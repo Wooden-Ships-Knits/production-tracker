@@ -1,0 +1,102 @@
+import { useState, type FormEvent } from 'react'
+import { adminApi } from '../../lib/api.ts'
+import { Field, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, td, th } from './styles.ts'
+import { errorText, useLoad } from './helpers.ts'
+
+export default function OperatorsPage() {
+  const [search, setSearch] = useState('')
+  const { data, error, reload } = useLoad(() => adminApi.operators(search || undefined), search)
+  const [form, setForm] = useState({ badge_code: '', name: '', nickname: '' })
+  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault()
+    try {
+      await adminApi.createOperator({ badge_code: form.badge_code.trim(), name: form.name.trim(), nickname: form.nickname.trim() || null })
+      setMessage({ tone: 'ok', text: `Operator ${form.name.trim()} ditambahkan` })
+      setForm({ badge_code: '', name: '', nickname: '' })
+      reload()
+    } catch (e) {
+      setMessage({ tone: 'error', text: errorText(e) })
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Operator"
+        intro="Operator masuk di stasiun dengan scan kartu atau mengetik NIK. Biasanya diisi lewat import sheet EMPLOYE."
+      />
+      {message && (
+        <div className="mb-4">
+          <Notice tone={message.tone}>{message.text}</Notice>
+        </div>
+      )}
+      <div className="mb-3 max-w-sm">
+        <Field label="Cari nama atau NIK">
+          <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
+        </Field>
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      {data && (
+        <div className="overflow-x-auto">
+          <table className="w-full max-w-4xl border-collapse">
+            <thead>
+              <tr>
+                <th className={th}>NIK</th>
+                <th className={th}>Nama</th>
+                <th className={th}>Panggilan</th>
+                <th className={th}>Status</th>
+                <th className={th}>
+                  <span className="sr-only">Aksi</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((op) => (
+                <tr key={op.id}>
+                  <td className={`${td} tabular-nums`}>{op.badge_code}</td>
+                  <td className={`${td} font-semibold`}>{op.name}</td>
+                  <td className={td}>{op.nickname ?? '–'}</td>
+                  <td className={`${td} ${op.active ? 'text-kale' : 'text-muted'}`}>{op.active ? 'Aktif' : 'Nonaktif'}</td>
+                  <td className={`${td} text-right`}>
+                    <button
+                      type="button"
+                      className={btn.small}
+                      onClick={() =>
+                        void adminApi
+                          .updateOperator(op.id, { active: !op.active })
+                          .then(reload)
+                          .catch((e: unknown) => setMessage({ tone: 'error', text: errorText(e) }))
+                      }
+                    >
+                      {op.active ? 'Nonaktifkan' : 'Aktifkan'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {data.length === 0 && <p className="mt-3 text-muted">Belum ada operator. Import sheet EMPLOYE di menu Produk dan import.</p>}
+        </div>
+      )}
+      <Section title="Tambah operator">
+        <form onSubmit={(e) => void create(e)} className="grid max-w-3xl gap-4 sm:grid-cols-[1fr_2fr_1fr_auto] sm:items-end">
+          <Field label="NIK">
+            <input className={input} value={form.badge_code} inputMode="numeric" pattern="\d{1,6}" required onChange={(e) => setForm({ ...form, badge_code: e.target.value })} />
+          </Field>
+          <Field label="Nama">
+            <input className={input} value={form.name} required onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </Field>
+          <Field label="Panggilan">
+            <input className={input} value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+          </Field>
+          <button type="submit" className={btn.primary}>
+            Tambah
+          </button>
+        </form>
+      </Section>
+    </>
+  )
+}

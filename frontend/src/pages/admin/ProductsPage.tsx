@@ -1,0 +1,210 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { adminApi, type ImportReport, type InitialStatusReport, type SoRepReport } from '../../lib/api.ts'
+import { Field, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, td, th } from './styles.ts'
+import { errorText, useLoad } from './helpers.ts'
+
+const PAGE = 50
+
+function ImportForm<T>({
+  accept,
+  run,
+  describe,
+  extra,
+  label,
+}: {
+  accept: string
+  run: (file: File) => Promise<T>
+  describe: (report: T) => string[]
+  extra?: ReactNode
+  label: string
+}) {
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ tone: 'ok' | 'error'; lines: string[] } | null>(null)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!file) return
+    setBusy(true)
+    try {
+      setResult({ tone: 'ok', lines: describe(await run(file)) })
+    } catch (e) {
+      setResult({ tone: 'error', lines: [errorText(e)] })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={submit} className="grid max-w-3xl gap-4">
+      <div className="grid gap-4 sm:grid-cols-[2fr_1fr] sm:items-end">
+        <Field label="File">
+          <input type="file" accept={accept} className={input} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </Field>
+        {extra}
+      </div>
+      <div>
+        <button type="submit" className={btn.primary} disabled={!file || busy}>
+          {busy ? 'Mengimpor…' : label}
+        </button>
+      </div>
+      {result && (
+        <Notice tone={result.tone}>
+          {result.lines.map((line) => (
+            <span key={line} className="block">
+              {line}
+            </span>
+          ))}
+        </Notice>
+      )}
+    </form>
+  )
+}
+
+function describeProducts(r: ImportReport): string[] {
+  const lines: string[] = []
+  if (r.products) {
+    lines.push(`Produk: ${r.products.inserted} baru, ${r.products.updated} diperbarui, ${r.products.skipped} dilewati.`)
+    if (r.products.duplicates) lines.push(`${r.products.duplicates} barcode muncul lebih dari sekali; baris terakhir yang dipakai.`)
+    const unknown = Object.entries(r.products.unknown_lines)
+    if (unknown.length)
+      lines.push(`LINE tidak dikenal (produk tanpa line): ${unknown.map(([k, n]) => `${k} (${n})`).join(', ')}.`)
+  }
+  if (r.operators) lines.push(`Operator: ${r.operators.inserted} baru, ${r.operators.updated} diperbarui.`)
+  return lines
+}
+
+function describeReps(r: SoRepReport): string[] {
+  const lines = [`${r.rows} SO dibaca, ${r.products_updated} produk mendapat nama rep.`]
+  if (r.unknown_so.length) lines.push(`SO tidak ditemukan: ${r.unknown_so.join(', ')}.`)
+  return lines
+}
+
+function describeStatus(r: InitialStatusReport): string[] {
+  return [
+    `${r.applied} produk diberi status awal.`,
+    ...r.skipped.map((s) => `Baris ${s.row} (${s.barcode}) dilewati: ${s.reason}.`),
+  ]
+}
+
+function ProductList() {
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [offset, setOffset] = useState(0)
+  const query = { search: search || null, status: status || null, limit: PAGE, offset }
+  const { data, error } = useLoad(() => adminApi.products(query), JSON.stringify(query))
+  return (
+    <>
+      <div className="mb-3 grid max-w-3xl gap-4 sm:grid-cols-[2fr_1fr]">
+        <Field label="Cari barcode, style, warna atau SO">
+          <input
+            className={input}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setOffset(0)
+            }}
+          />
+        </Field>
+        <Field label="Status">
+          <select
+            className={input}
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value)
+              setOffset(0)
+            }}
+          >
+            <option value="">Semua</option>
+            <option value="queue">Belum mulai</option>
+            <option value="wip">Sedang diproses</option>
+            <option value="done">Selesai</option>
+          </select>
+        </Field>
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      {data && (
+        <>
+          <p className="mb-2 text-muted">{data.total.toLocaleString('id-ID')} produk</p>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className={th}>Barcode</th>
+                  <th className={th}>Style</th>
+                  <th className={th}>Warna</th>
+                  <th className={th}>Ukuran</th>
+                  <th className={th}>SO</th>
+                  <th className={th}>Koleksi</th>
+                  <th className={th}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((p) => (
+                  <tr key={p.barcode}>
+                    <td className={`${td} tabular-nums`}>{p.barcode}</td>
+                    <td className={td}>{p.style}</td>
+                    <td className={td}>{p.color}</td>
+                    <td className={td}>{p.size ?? '–'}</td>
+                    <td className={`${td} whitespace-nowrap`}>{p.so_number}</td>
+                    <td className={td}>{[p.season, p.collection].filter(Boolean).join(' ')}</td>
+                    <td className={`${td} whitespace-nowrap font-semibold`}>{p.status_text}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex gap-3">
+            <button type="button" className={btn.secondary} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+              Sebelumnya
+            </button>
+            <button
+              type="button"
+              className={btn.secondary}
+              disabled={offset + PAGE >= data.total}
+              onClick={() => setOffset(offset + PAGE)}
+            >
+              Berikutnya
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+export default function ProductsPage() {
+  const [prefix, setPrefix] = useState('')
+  return (
+    <>
+      <PageHeader title="Produk dan import" intro="Produk diambil dari file Excel yang sudah dipakai sekarang, tanpa diketik ulang." />
+      <Section
+        title="Import produk dari Excel"
+        intro="Upload file kerja line (.xlsm/.xlsx). Sheet DATABARANG menjadi produk dengan GENERATE CODE sebagai barcode; sheet EMPLOYE menjadi operator. CSV dengan kolom template juga bisa."
+      >
+        <ImportForm
+          accept=".xlsx,.xlsm,.csv"
+          run={(file) => adminApi.importProducts(file, prefix)}
+          describe={describeProducts}
+          label="Import produk"
+          extra={
+            <Field label="Hanya Product Family" hint="Contoh F27. Kosongkan untuk semua.">
+              <input className={input} value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="F27" />
+            </Field>
+          }
+        />
+      </Section>
+      <Section title="SO ke rep" intro="CSV dengan kolom so_number,rep_name. Dipakai untuk ringkasan per rep.">
+        <ImportForm accept=".csv" run={adminApi.importSoReps} describe={describeReps} label="Import SO ke rep" />
+      </Section>
+      <Section
+        title="Status awal"
+        intro="CSV dengan kolom barcode,process_code,action untuk produk yang sudah di tengah proses saat scanning dimulai, supaya tidak terhitung antre."
+      >
+        <ImportForm accept=".csv" run={adminApi.importInitialStatus} describe={describeStatus} label="Import status awal" />
+      </Section>
+      <Section title="Daftar produk">
+        <ProductList />
+      </Section>
+    </>
+  )
+}

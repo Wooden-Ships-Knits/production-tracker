@@ -303,4 +303,176 @@ export const readApi = {
     `/api/v1/stream${query({ line, api_key: apiKey })}`,
 }
 
-export { query as toQuery }
+
+// ---- admin -----------------------------------------------------------------------------------
+
+export interface LineOut {
+  id: number
+  code: string
+  name: string
+}
+
+export interface AdminStation {
+  id: number
+  name: string
+  line_id: number
+  line_code: string
+  process_code: string
+  process_name: string
+  active: boolean
+  paired: boolean
+  online: boolean
+  last_seen_at: string | null
+  pairing_pending: boolean
+}
+
+export interface ProcessOut {
+  code: string
+  name: string
+  sort_order: number
+}
+
+export interface RouteStep {
+  process_code: string
+  label: string
+  is_optional: boolean
+  allow_rescan: boolean
+  seq?: number
+}
+
+export interface RouteUpdate {
+  steps: RouteStep[]
+  products_resequenced: number
+  products_off_route: number
+}
+
+export interface OperatorAdmin {
+  id: number
+  badge_code: string
+  name: string
+  nickname: string | null
+  active: boolean
+}
+
+export interface TargetOut {
+  line_id: number
+  process_code: string
+  qty_per_hour: number
+}
+
+export interface DailyPlan {
+  season: string
+  product_type: string
+  plan_date: string
+  planned_qty: number | null
+}
+
+export interface ApiKeyOut {
+  id: number
+  name: string
+  key_prefix: string
+  created_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+}
+
+export interface Settings {
+  sequence_mode: 'warn' | 'strict'
+  debounce_seconds: number
+  offline_after_seconds: number
+  dashboard_season: string
+}
+
+export interface ImportReport {
+  products: {
+    inserted: number
+    updated: number
+    skipped: number
+    duplicates: number
+    unknown_lines: Record<string, number>
+  } | null
+  operators: { inserted: number; updated: number } | null
+  sheets: string[]
+}
+
+export interface SoRepReport {
+  rows: number
+  products_updated: number
+  unknown_so: string[]
+}
+
+export interface InitialStatusReport {
+  applied: number
+  skipped: { row: number; barcode: string; reason: string }[]
+}
+
+function upload<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
+  const form = new FormData()
+  form.append('file', file)
+  for (const [k, v] of Object.entries(fields)) if (v) form.append(k, v)
+  return request<T>(path, { method: 'POST', form })
+}
+
+export const adminApi = {
+  login: (password: string) => request<void>('/api/admin/login', { method: 'POST', body: { password } }),
+  logout: () => request<void>('/api/admin/logout', { method: 'POST' }),
+  me: () => request<{ ok: boolean }>('/api/admin/me'),
+
+  lines: () => request<LineOut[]>('/api/admin/lines'),
+  createLine: (body: { code: string; name: string }) =>
+    request<LineOut>('/api/admin/lines', { method: 'POST', body }),
+
+  stations: () => request<AdminStation[]>('/api/admin/stations'),
+  createStation: (body: { line_id: number; process_code: string; name: string }) =>
+    request<AdminStation>('/api/admin/stations', { method: 'POST', body }),
+  updateStation: (id: number, body: Partial<{ name: string; process_code: string; active: boolean }>) =>
+    request<AdminStation>(`/api/admin/stations/${id}`, { method: 'PATCH', body }),
+  pairingCode: (id: number) =>
+    request<{ code: string; expires_at: string }>(`/api/admin/stations/${id}/pairing-code`, { method: 'POST' }),
+  unpair: (id: number) => request<void>(`/api/admin/stations/${id}/device`, { method: 'DELETE' }),
+
+  processes: () => request<ProcessOut[]>('/api/admin/processes'),
+  routes: () => request<Record<string, RouteStep[]>>('/api/admin/routes'),
+  saveRoute: (productType: string, steps: RouteStep[]) =>
+    request<RouteUpdate>(`/api/admin/routes/${productType}`, {
+      method: 'PUT',
+      body: steps.map(({ process_code, label, is_optional, allow_rescan }) => ({
+        process_code,
+        label,
+        is_optional,
+        allow_rescan,
+      })),
+    }),
+
+  operators: (search?: string) => request<OperatorAdmin[]>(`/api/admin/operators${query({ search })}`),
+  createOperator: (body: { badge_code: string; name: string; nickname?: string | null }) =>
+    request<OperatorAdmin>('/api/admin/operators', { method: 'POST', body }),
+  updateOperator: (id: number, body: Partial<{ name: string; nickname: string | null; active: boolean }>) =>
+    request<OperatorAdmin>(`/api/admin/operators/${id}`, { method: 'PATCH', body }),
+
+  products: (params: Record<string, string | number | null>) =>
+    request<ItemList>(`/api/admin/products${query(params)}`),
+  importProducts: (file: File, familyPrefix: string) =>
+    upload<ImportReport>('/api/admin/import/products', file, { family_prefix: familyPrefix }),
+  importSoReps: (file: File) => upload<SoRepReport>('/api/admin/import/so-reps', file),
+  importInitialStatus: (file: File) => upload<InitialStatusReport>('/api/admin/import/initial-status', file),
+
+  targets: (lineId: number) => request<TargetOut[]>(`/api/admin/targets?line_id=${lineId}`),
+  saveTargets: (lineId: number, body: { process_code: string; qty_per_hour: number }[]) =>
+    request<TargetOut[]>(`/api/admin/targets/${lineId}`, { method: 'PUT', body }),
+  dailyPlans: (params: Record<string, string | null>) =>
+    request<DailyPlan[]>(`/api/admin/daily-plans${query(params)}`),
+  saveDailyPlans: (body: DailyPlan[]) =>
+    request<{ upserted: number; deleted: number }>('/api/admin/daily-plans', { method: 'PUT', body }),
+
+  apiKeys: () => request<ApiKeyOut[]>('/api/admin/api-keys'),
+  createApiKey: (name: string) =>
+    request<{ id: number; name: string; key: string; key_prefix: string }>('/api/admin/api-keys', {
+      method: 'POST',
+      body: { name },
+    }),
+  revokeApiKey: (id: number) => request<void>(`/api/admin/api-keys/${id}`, { method: 'DELETE' }),
+
+  settings: () => request<Settings>('/api/admin/settings'),
+  saveSettings: (body: Partial<Settings>) => request<Settings>('/api/admin/settings', { method: 'PATCH', body }),
+}
