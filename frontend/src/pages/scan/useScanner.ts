@@ -1,0 +1,24 @@
+import { useEffect, useEffectEvent } from 'react'
+import { createScanDetector } from '../../lib/scanner.ts'
+import { sounds } from '../../lib/sound.ts'
+
+/** Listen to the HID scanner on the whole document; no input element needs focus. */
+export function useScanner(onScan: (code: string) => void): void {
+  const handle = useEffectEvent(onScan)
+
+  useEffect(() => {
+    const detector = createScanDetector({ onScan: (code) => handle(code) })
+    let audioUnlocked = false
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (detector.handleKey(event.key, event.timeStamp)) event.preventDefault()
+      if (!audioUnlocked) {
+        // Creating the AudioContext is slow; never do it in the middle of a scan burst.
+        audioUnlocked = true
+        setTimeout(sounds.unlock, 0)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+}
