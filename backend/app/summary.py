@@ -300,3 +300,165 @@ def stages_summary(
         "rows": rows,
         "total": stage_row("TOTAL", sum(int(v) for v in totals.values()), grand_done),
     }
+
+
+# ---- daily plan vs actual -------------------------------------------------------------------
+
+
+def daily_summary(
+    session: Session, filters: dict[str, str | None], from_date: date, to_date: date
+) -> dict[str, Any]:
+    """Per factory date: plan, cumulative plan, actual done, cumulative actual, variance, balance.
+
+    Actual = products whose last step was finished that day. Plans come from daily_plans for the
+    product type (and season when given); other filters narrow the actual and the total only.
+    """
+    cte, params = _items_cte(filters, "collection")
+    total = int(session.scalar(text(cte + " SELECT coalesce(sum(qty), 0) FROM items"), params) or 0)
+    _, range_end = local_day_bounds(to_date)
+    done_rows = session.execute(
+        text(cte + " SELECT done_at, qty FROM items WHERE done_at IS NOT NULL AND done_at < :end"),
+        {**params, "end": range_end},
+    ).all()
+    actual: dict[date, int] = {}
+    for r in done_rows:
+        day = r.done_at.astimezone(app_tz()).date()
+        actual[day] = actual.get(day, 0) + int(r.qty)
+    planned = dict(
+        session.execute(
+            text(
+                "SELECT plan_date, sum(planned_qty) FROM daily_plans"
+                " WHERE product_type = :t AND (CAST(:season AS text) IS NULL OR season = :season)"
+                " AND plan_date <= :to GROUP BY plan_date"
+            ),
+            {"t": filters["product_type"], "season": filters.get("season"), "to": to_date},
+        )
+        .tuples()
+        .all()
+    )
+    cum_plan = sum(int(q) for d, q in planned.items() if d < from_date)
+    cum_actual = sum(q for d, q in actual.items() if d < from_date)
+    rows = []
+    day = from_date
+    while day <= to_date:
+        plan_qty = int(planned.get(day, 0))
+        actual_qty = actual.get(day, 0)
+        cum_plan += plan_qty
+        cum_actual += actual_qty
+        rows.append(
+            {
+                "date": day,
+                "plan_qty": plan_qty,
+                "cum_plan_qty": cum_plan,
+                "actual_qty": actual_qty,
+                "cum_actual_qty": cum_actual,
+                "ctd_variance_qty": cum_actual - cum_plan,
+                "running_balance_qty": total - cum_actual,
+            }
+        )
+        day += timedelta(days=1)
+    return {"as_of": now_utc(), "total_qty": total, "rows": rows}
+
+
+# ---- items (STATUS Persection per product) ---------------------------------------------------
+
+_ITEMS_FROM = """
+FROM products p
+LEFT JOIN product_status ps ON ps.barcode = p.barcode
+LEFT JOIN lines l ON l.id = p.line_id
+LEFT JOIN route_steps rs ON rs.product_type = p.product_type
+     AND rs.process_code = ps.current_process
+LEFT JOIN (SELECT product_type, min(seq) FILTER (WHERE NOT is_optional) AS start_seq
+           FROM route_steps GROUP BY product_type) b ON b.product_type = p.product_type
+"""
+
+_ITEM_COLUMNS = """
+SELECT p.barcode, p.product_type, p.so_number, p.product_code, p.style, p.color, p.size, p.qty,
+       p.season, p.collection, p.rep_name, l.code AS line_code,
+       ps.current_process, ps.current_action, coalesce(rs.label, ps.current_process) AS label,
+       ps.last_scanned_at, ps.done_at
+"""
+
+_STATUS_CLAUSES = {
+    "queue": "(ps.barcode IS NULL OR b.start_seq IS NULL OR ps.current_seq < b.start_seq)",
+    "wip": "(ps.current_seq >= b.start_seq AND ps.done_at IS NULL)",
+    "done": "ps.done_at IS NOT NULL",
+}
+
+
+def _item_row(r: Any) -> dict[str, Any]:
+    started = r.current_process is not None
+    return {
+        "barcode": r.barcode,
+        "product_type": r.product_type,
+        "so_number": r.so_number,
+        "product_code": r.product_code,
+        "style": r.style,
+        "color": r.color,
+        "size": r.size,
+        "qty": r.qty,
+        "season": r.season,
+        "collection": r.collection,
+        "rep_name": r.rep_name,
+        "line_code": r.line_code,
+        "status_process": r.current_process,
+        "status_label": r.label,
+        "status_action": r.current_action,
+        "status_text": f"{r.label} · {r.current_action}" if started else "Belum mulai",
+        "last_scanned_at": r.last_scanned_at,
+        "done_at": r.done_at,
+    }
+
+
+def items_list(
+    session: Session,
+    filters: dict[str, str | None],
+    *,
+    status: str | None = None,
+    search: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> dict[str, Any]:
+    clauses, params = [], {}
+    for name, column in FILTER_COLUMNS.items():
+        value = filters.get(name)
+        if value is not None:
+            clauses.append(f"{column} = :{name}")
+            params[name] = value
+    if status in _STATUS_CLAUSES:
+        clauses.append(_STATUS_CLAUSES[status])
+    elif status:
+        clauses.append("ps.current_process = :status_process")
+        params["status_process"] = status
+    if search:
+        clauses.append(
+            "(p.barcode ILIKE :q OR p.style ILIKE :q OR p.so_number ILIKE :q OR p.color ILIKE :q"
+            " OR p.product_code ILIKE :q)"
+        )
+        params["q"] = f"%{search.strip()}%"
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    total = int(session.scalar(text("SELECT count(*) " + _ITEMS_FROM + where), params) or 0)
+    rows = session.execute(
+        text(
+            _ITEM_COLUMNS
+            + _ITEMS_FROM
+            + where
+            + " ORDER BY p.so_number NULLS LAST, p.style, p.color, p.size, p.barcode"
+            " LIMIT :limit OFFSET :offset"
+        ),
+        {**params, "limit": limit, "offset": offset},
+    ).all()
+    return {"as_of": now_utc(), "total": total, "rows": [_item_row(r) for r in rows]}
+
+
+def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
+    row = session.execute(
+        text(_ITEM_COLUMNS + _ITEMS_FROM + " WHERE p.barcode = :b"), {"b": barcode}
+    ).one_or_none()
+    if row is None:
+        return None
+    events = session.execute(
+        text(_FEED_SQL + " WHERE e.barcode = :b ORDER BY e.scanned_at, e.received_at"),
+        {"b": barcode},
+    ).all()
+    return {"item": _item_row(row), "events": [_feed_row(e) for e in events]}

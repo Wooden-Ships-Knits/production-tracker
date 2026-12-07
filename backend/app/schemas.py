@@ -1,5 +1,6 @@
 """Request/response models. Mirrored by hand in frontend/src/lib/api.ts: change both together."""
 
+import datetime as dt
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -216,3 +217,52 @@ class StageSummary(BaseModel):
     stages: list[StageInfo]
     rows: list[StageRow]
     total: StageRow
+
+
+class DailyRow(BaseModel):
+    date: dt.date
+    plan_qty: int
+    cum_plan_qty: int
+    actual_qty: int
+    cum_actual_qty: int
+    ctd_variance_qty: int = Field(description="cum_actual - cum_plan (negative = behind)")
+    running_balance_qty: int = Field(description="total - cum_actual")
+
+
+class DailySummary(BaseModel):
+    as_of: datetime
+    filters: dict[str, str]
+    total_qty: int
+    rows: list[DailyRow]
+
+
+class ItemRow(BaseModel):
+    barcode: str
+    product_type: str
+    so_number: str | None
+    product_code: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    season: str | None
+    collection: str | None
+    rep_name: str | None
+    line_code: str | None
+    status_process: str | None
+    status_label: str | None = Field(description="STATUS Persection value for this product type")
+    status_action: Action | None
+    status_text: str
+    last_scanned_at: datetime | None
+    done_at: datetime | None
+
+
+class ItemList(BaseModel):
+    as_of: datetime
+    total: int
+    rows: list[ItemRow]
+
+
+class ItemDetail(BaseModel):
+    item: ItemRow
+    events: list[FeedItem]

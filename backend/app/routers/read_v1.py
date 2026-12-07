@@ -1,22 +1,30 @@
 """Read API for the andon dashboard and other internal dashboards (X-API-Key or admin cookie)."""
 
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.clock import now_utc
+from app.clock import now_utc, today_local
 from app.db import get_session
 from app.deps import read_access
+from app.errors import ApiError
 from app.schemas import (
     CollectionSummary,
+    DailySummary,
     GroupBy,
+    ItemDetail,
+    ItemList,
     RecentScans,
     StageSummary,
     StationList,
 )
 from app.summary import (
     collections_summary,
+    daily_summary,
+    item_detail,
+    items_list,
     recent_scans,
     stages_summary,
     station_statuses,
@@ -106,3 +114,70 @@ def summary_stages(
     body = stages_summary(session, filters, group_by)
     body["filters"] = _echo(filters, group_by)
     return body
+
+
+@router.get("/summary/daily", response_model=DailySummary)
+def summary_daily(
+    product_type: str,
+    season: str | None = None,
+    collection: str | None = None,
+    line: str | None = None,
+    so_number: str | None = None,
+    rep: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Plan vs actual per factory date (default: the last 14 days). Actual = last step finished."""
+    to_date = to or today_local()
+    from_date = from_ or to_date - timedelta(days=13)
+    if from_date > to_date or (to_date - from_date).days > 366:
+        raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
+    filters = _filters(
+        product_type=product_type,
+        season=season,
+        collection=collection,
+        line=line,
+        so_number=so_number,
+        rep=rep,
+    )
+    body = daily_summary(session, filters, from_date, to_date)
+    body["filters"] = {k: v for k, v in filters.items() if v is not None}
+    return body
+
+
+@router.get("/items", response_model=ItemList)
+def list_items(
+    product_type: str | None = None,
+    season: str | None = None,
+    collection: str | None = None,
+    line: str | None = None,
+    so_number: str | None = None,
+    rep: str | None = None,
+    status: str | None = Query(
+        default=None, description="queue | wip | done | a process code (current step)"
+    ),
+    search: str | None = Query(default=None, description="barcode, style, color, SO, code"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Products with their current STATUS Persection (replaces the sheet's status column)."""
+    filters = _filters(
+        product_type=product_type,
+        season=season,
+        collection=collection,
+        line=line,
+        so_number=so_number,
+        rep=rep,
+    )
+    return items_list(session, filters, status=status, search=search, limit=limit, offset=offset)
+
+
+@router.get("/items/{barcode}", response_model=ItemDetail)
+def get_item(barcode: str, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """One product and every scan of it (accepted and rejected), oldest first."""
+    detail = item_detail(session, barcode.strip().upper())
+    if detail is None:
+        raise ApiError(404, "item_not_found", "Barcode tidak terdaftar")
+    return detail
