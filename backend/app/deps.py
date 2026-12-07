@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Any
 
 from fastapi import Depends, Header, Request
@@ -8,7 +9,7 @@ from app.clock import now_utc
 from app.db import get_session
 from app.errors import ApiError
 from app.master_data import DEFAULT_SETTINGS
-from app.models import SettingRow, Station
+from app.models import ApiKey, SettingRow, Station
 from app.security import hash_token, verify_admin_session
 
 ADMIN_COOKIE = "pt_admin"
@@ -46,3 +47,31 @@ def admin_required(request: Request) -> None:
 def get_setting(session: Session, key: str) -> Any:
     row = session.get(SettingRow, key)
     return row.value if row is not None else DEFAULT_SETTINGS[key]
+
+
+def check_read_access(session: Session, request: Request, api_key: str | None) -> None:
+    """Read API access: a valid API key (other dashboards) or the admin cookie."""
+    if api_key:
+        row = session.scalar(
+            select(ApiKey).where(
+                ApiKey.key_hash == hash_token(api_key), ApiKey.revoked_at.is_(None)
+            )
+        )
+        if row is None:
+            raise ApiError(401, "unauthorized", "API key tidak berlaku")
+        now = now_utc()
+        if row.last_used_at is None or now - row.last_used_at > timedelta(minutes=1):
+            row.last_used_at = now
+            session.commit()
+        return
+    if is_admin(request):
+        return
+    raise ApiError(401, "unauthorized", "API key required (header X-API-Key)")
+
+
+def read_access(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    session: Session = Depends(get_session),
+) -> None:
+    check_read_access(session, request, x_api_key)

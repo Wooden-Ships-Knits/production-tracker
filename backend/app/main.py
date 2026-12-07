@@ -1,15 +1,32 @@
+import asyncio
+import contextlib
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
+from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
-from app.routers import health, scans, station
+from app.routers import health, scans, station, stream
 
 log = logging.getLogger("app.request")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    task = None
+    if settings.enable_broker:
+        task = asyncio.create_task(broker.run(conninfo_from_url(settings.database_url)))
+    yield
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def create_app() -> FastAPI:
@@ -21,6 +38,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         redoc_url=None,
+        lifespan=lifespan,
     )
 
     @app.middleware("http")
@@ -51,6 +69,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(station.router)
     app.include_router(scans.router)
+    app.include_router(stream.router)
     return app
 
 

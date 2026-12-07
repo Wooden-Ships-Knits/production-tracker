@@ -66,7 +66,7 @@ def request(
         scan_id=scan_id or uuid.uuid4(),
         barcode=barcode,
         station_id=station_id,
-        action=action,  # type: ignore[arg-type]
+        action=action,
         scanned_at=at,
         operator_badge="1001",
     )
