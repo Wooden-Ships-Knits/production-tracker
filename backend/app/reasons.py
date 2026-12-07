@@ -5,16 +5,17 @@ REJECT_MESSAGES: dict[str, str] = {
     "DEBOUNCED": "Scan ganda diabaikan",
     "UPC_NOT_ALLOWED": "Ini barcode UPC — scan barcode produksi",
     "UNKNOWN_BARCODE": "Barcode tidak terdaftar",
+    "UNKNOWN_CARD": "Kartu proses {card} tidak dikenal",
+    "NEED_PROCESS": "{why}",
     "NOT_IN_ROUTE": "{process} tidak ada di alur {product_type}",
-    "ALREADY_STARTED": "Sudah MULAI di {label}",
-    "ALREADY_DONE": "Sudah {action} di {label}",
-    "BACKWARD": "Urutan salah: produk sudah di {label}",
+    "BAD_QTY": "Qty harus 1 atau lebih",
+    "OVER_QTY": "{why}",
     "PREVIOUS_NOT_DONE": "Urutan salah: {label} belum selesai",
 }
 
 WARNING_MESSAGES: dict[str, str] = {
     "SKIPPED_STEPS": "Tahap terlewat: {labels}",
-    "LATE": "Scan terlambat terkirim — dicatat, status tidak berubah",
+    "RESUMED": "Lanjutan dari {since}: waktu dijeda {paused}",
     "UNKNOWN_OPERATOR": "NIK {badge} tidak dikenal",
 }
 

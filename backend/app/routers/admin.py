@@ -15,7 +15,7 @@ from app.config import get_settings
 from app.db import get_session
 from app.deps import admin_required, get_setting
 from app.errors import ApiError
-from app.master_data import DEFAULT_SETTINGS
+from app.master_data import DEFAULT_SETTINGS, normalize_card
 from app.models import (
     ApiKey,
     DailyPlan,
@@ -23,6 +23,7 @@ from app.models import (
     Line,
     Operator,
     Process,
+    ProcessCard,
     RouteStepRow,
     SettingRow,
     Station,
@@ -33,6 +34,8 @@ from app.schemas import (
     ApiKeyCreated,
     ApiKeyIn,
     ApiKeyOut,
+    CardIn,
+    CardOut,
     DailyPlanIn,
     DailyPlanOut,
     ItemList,
@@ -120,10 +123,12 @@ def list_stations(session: Session = Depends(get_session)) -> list[dict[str, Any
     rows = session.execute(
         text(
             "SELECT s.id, s.name, s.line_id, l.code AS line_code, s.process_code,"
-            " pr.name AS process_name, s.active, s.device_token_hash IS NOT NULL AS paired,"
-            " s.last_seen_at, (s.pairing_code IS NOT NULL AND s.pairing_expires_at > now())"
-            " AS pairing_pending FROM stations s JOIN lines l ON l.id = s.line_id"
-            " JOIN processes pr ON pr.code = s.process_code ORDER BY l.code, pr.sort_order, s.id"
+            " pr.name AS process_name, s.default_action, s.active,"
+            " s.device_token_hash IS NOT NULL AS paired, s.last_seen_at,"
+            " (s.pairing_code IS NOT NULL AND s.pairing_expires_at > now()) AS pairing_pending"
+            " FROM stations s JOIN lines l ON l.id = s.line_id"
+            " LEFT JOIN processes pr ON pr.code = s.process_code"
+            " ORDER BY l.code, coalesce(pr.sort_order, 999), s.id"
         )
     ).all()
     return [
@@ -142,7 +147,8 @@ def _station_out(session: Session, station_id: int) -> dict[str, Any]:
 @router.post("/stations", response_model=AdminStation, status_code=201)
 def create_station(body: StationIn, session: Session = Depends(get_session)) -> dict[str, Any]:
     _require_line(session, body.line_id)
-    _require_process(session, body.process_code)
+    if body.process_code:
+        _require_process(session, body.process_code)
     exists = session.scalar(
         select(Station).where(Station.line_id == body.line_id, Station.name == body.name)
     )
@@ -166,12 +172,16 @@ def update_station(
     station_id: int, body: StationPatch, session: Session = Depends(get_session)
 ) -> dict[str, Any]:
     station = _get_station(session, station_id)
+    sent = body.model_fields_set
     if body.line_id is not None:
         _require_line(session, body.line_id)
         station.line_id = body.line_id
-    if body.process_code is not None:
-        _require_process(session, body.process_code)
+    if "process_code" in sent:
+        if body.process_code:
+            _require_process(session, body.process_code)
         station.process_code = body.process_code
+    if "default_action" in sent:
+        station.default_action = body.default_action
     if body.name is not None:
         station.name = body.name
     if body.active is not None:
@@ -262,29 +272,64 @@ def replace_route(
     for seq, step in enumerate(steps, start=1):
         session.add(RouteStepRow(product_type=product_type, seq=seq, **step.model_dump()))
     session.flush()
-    # Keep in-flight positions consistent with the new order.
-    moved = session.execute(
-        text(
-            "UPDATE product_status ps SET current_seq = rs.seq FROM products p, route_steps rs"
-            " WHERE p.barcode = ps.barcode AND p.product_type = :t AND rs.product_type = :t"
-            " AND rs.process_code = ps.current_process AND ps.current_seq <> rs.seq"
-            " RETURNING ps.barcode"
-        ),
-        {"t": product_type},
-    ).all()
     off_route = session.scalar(
         text(
-            "SELECT count(*) FROM product_status ps JOIN products p ON p.barcode = ps.barcode"
-            " WHERE p.product_type = :t AND ps.current_process <> ALL(:codes)"
+            "SELECT count(DISTINCT pp.barcode) FROM process_progress pp"
+            " JOIN products p ON p.barcode = pp.barcode"
+            " WHERE p.product_type = :t AND pp.process_code <> ALL(:codes)"
         ),
         {"t": product_type, "codes": codes},
     )
     session.commit()
     return RouteUpdate(
-        steps=_route_out(session, product_type),
-        products_resequenced=len(moved),
-        products_off_route=int(off_route or 0),
+        steps=_route_out(session, product_type), products_off_route=int(off_route or 0)
     )
+
+
+# ---- process cards -------------------------------------------------------------------------
+
+
+def _card_out(session: Session, card: ProcessCard) -> CardOut:
+    process = session.get(Process, card.process_code)
+    return CardOut(
+        code=card.code,
+        process_code=card.process_code,
+        process_name=process.name if process else card.process_code,
+        part=card.part,
+    )
+
+
+@router.get("/cards", response_model=list[CardOut])
+def list_cards(session: Session = Depends(get_session)) -> list[CardOut]:
+    return [
+        _card_out(session, c)
+        for c in session.scalars(select(ProcessCard).order_by(ProcessCard.code))
+    ]
+
+
+@router.put("/cards", response_model=CardOut)
+def save_card(body: CardIn, session: Session = Depends(get_session)) -> CardOut:
+    """Add or change a card. The code is stored as the scanner reads it, normalised."""
+    _require_process(session, body.process_code)
+    code = normalize_card(body.code)
+    card = session.get(ProcessCard, code) or ProcessCard(code=code)
+    card.process_code = body.process_code
+    card.part = (body.part or "").strip() or None
+    session.merge(card)
+    session.commit()
+    saved = session.get(ProcessCard, code)
+    assert saved is not None
+    return _card_out(session, saved)
+
+
+@router.delete("/cards/{code}", status_code=204)
+def delete_card(code: str, session: Session = Depends(get_session)) -> Response:
+    card = session.get(ProcessCard, normalize_card(code))
+    if card is None:
+        raise ApiError(404, "card_not_found", "Kartu tidak ditemukan")
+    session.delete(card)
+    session.commit()
+    return Response(status_code=204)
 
 
 # ---- operators --------------------------------------------------------------------------------

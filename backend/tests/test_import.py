@@ -1,6 +1,7 @@
 """Import from the Parwati workbook (DATABARANG + EMPLOYE), CSV template, SO→rep, status awal."""
 
 import io
+from datetime import date, datetime
 from typing import Any
 
 import pytest
@@ -9,7 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.db import get_engine
-from tests.factories import CSRF, make_product, set_status
+from tests.factories import CSRF, make_product, set_progress
 
 DATABARANG_HEADERS = [
     "SKU",
@@ -27,6 +28,7 @@ DATABARANG_HEADERS = [
     "Qty",
     "STOCK?",
     "LINE",
+    "KANBAN",
 ]
 
 
@@ -40,13 +42,14 @@ def databarang_row(
     size: Any,
     qty: int,
     line: str,
+    account: str = "SAMPLE WH0",
 ) -> list[Any]:
     return [
         f"{product_code}-{color}",
         int(so[-5:]),
         8108791500762,
         code,
-        "SAMPLE WH0",
+        account,
         1,
         so,
         family,
@@ -57,6 +60,7 @@ def databarang_row(
         qty,
         "ASAP",
         line,
+        datetime(2026, 10, 1),
     ]
 
 
@@ -91,7 +95,8 @@ ROWS = [
                    "SUNSHINE CREW CHUNKY COTTON", "BREAKER WHITE/SUNLIGHT", "S/M", 2,
                    "PARWATI - SRI"),
     databarang_row(27690741634, "SO-261128-0074163", "F26 - LUXE", "K57C2W481",
-                   "CHRISTMAS TREE CREW COTTON", "BREAKER WHITE/REAL RED", "M/L", 25, "PARWATI"),
+                   "CHRISTMAS TREE CREW COTTON", "BREAKER WHITE/REAL RED", "M/L", 25, "PARWATI",
+                   account="SY"),
 ]  # fmt: skip
 
 EMPLOYE = [
@@ -146,6 +151,10 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
     assert swatch.size is None
     assert swatch.upc == "8108791500762"
     assert swatch.line_code == "PARWATI"
+    assert (swatch.account, swatch.channel) == ("SAMPLE WH0", "Wholesale")
+    assert swatch.kanban_date == date(2026, 10, 1)
+    assert swatch.note == "ASAP"
+    assert product("27690741634").channel == "SY"
     sweater = product("100874124183")
     assert (sweater.product_type, sweater.qty, sweater.size) == ("SWEATER", 2, "S/M")
     assert product("507777413415").line_id is None
@@ -206,33 +215,41 @@ def test_so_to_rep_mapping(admin: TestClient) -> None:
 
 def test_initial_status(admin: TestClient) -> None:
     make_product("INIT-001")
-    make_product("INIT-002", "SWATCH")
+    make_product("INIT-002", "SWATCH", qty=8)
     make_product("INIT-003")
-    set_status("INIT-003", "QC", "SELESAI")
+    set_progress("INIT-003", "QC", finished=1)
     csv_text = (
-        "barcode,process_code,action\n"
-        "INIT-001,FIN,SELESAI\n"
-        "INIT-002,KNIT,MULAI\n"
-        "INIT-003,LINKING,SELESAI\n"
-        "NOPE-0001,KNIT,MULAI\n"
-        "INIT-001,LINKING,BOGUS\n"
+        "barcode,process_code,action,qty\n"
+        "INIT-001,FIN,SELESAI,\n"
+        "INIT-002,KNIT,MULAI,5\n"
+        "INIT-003,LINKING,SELESAI,\n"
+        "INIT-001,FIN,SELESAI,\n"
+        "NOPE-0001,KNIT,MULAI,\n"
+        "INIT-001,LINKING,BOGUS,\n"
     )
     report = upload(admin, "/api/admin/import/initial-status", "status.csv", csv_text.encode())
-    assert report["applied"] == 2
+    assert report["applied"] == 3
     assert [(s["row"], s["barcode"]) for s in report["skipped"]] == [
-        (4, "INIT-003"),
-        (5, "NOPE-0001"),
-        (6, "INIT-001"),
+        (5, "INIT-001"),
+        (6, "NOPE-0001"),
+        (7, "INIT-001"),
     ]
     with get_engine().connect() as conn:
-        status = conn.execute(
+        progress = conn.execute(
             sa.text(
-                "SELECT current_process, current_action FROM product_status"
-                " WHERE barcode = 'INIT-001'"
+                "SELECT barcode, process_code, started_qty, finished_qty FROM process_progress"
+                " ORDER BY barcode, process_code"
+            )
+        ).all()
+        event = conn.execute(
+            sa.text(
+                "SELECT source, station_id, status, qty FROM scan_events WHERE barcode = 'INIT-002'"
             )
         ).one()
-        event = conn.execute(
-            sa.text("SELECT source, station_id, status FROM scan_events WHERE barcode = 'INIT-001'")
-        ).one()
-    assert tuple(status) == ("FIN", "SELESAI")
-    assert tuple(event) == ("import", None, "ACCEPTED")
+    assert [tuple(r) for r in progress] == [
+        ("INIT-001", "FIN", 0, 1),
+        ("INIT-002", "KNIT", 5, 0),
+        ("INIT-003", "LINKING", 0, 1),
+        ("INIT-003", "QC", 0, 1),
+    ]
+    assert tuple(event) == ("import", None, "ACCEPTED", 5)

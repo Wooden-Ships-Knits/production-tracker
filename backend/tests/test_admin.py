@@ -1,5 +1,5 @@
-"""Admin API: login, lines, stations + pairing, routes, operators, targets, plans,
-API keys, settings."""
+"""Admin API: login, lines, stations + pairing, routes, process cards, operators, targets,
+plans, API keys, settings."""
 
 import re
 from datetime import datetime, timedelta
@@ -72,6 +72,17 @@ def test_stations_and_pairing(admin: TestClient) -> None:
         f"/api/admin/stations/{sid}", json={"process_code": "QC_FINAL"}, headers=CSRF
     )
     assert patched.json()["process_code"] == "QC_FINAL"
+    # A warehouse-style station: default process + default action; both can be cleared.
+    patched = admin.patch(
+        f"/api/admin/stations/{sid}", json={"default_action": "SELESAI"}, headers=CSRF
+    ).json()
+    assert (patched["process_code"], patched["default_action"]) == ("QC_FINAL", "SELESAI")
+    cleared = admin.patch(
+        f"/api/admin/stations/{sid}",
+        json={"process_code": None, "default_action": None},
+        headers=CSRF,
+    ).json()
+    assert (cleared["process_code"], cleared["default_action"]) == (None, None)
 
     code_res = admin.post(f"/api/admin/stations/{sid}/pairing-code", headers=CSRF)
     assert code_res.status_code == 200
@@ -123,14 +134,40 @@ def test_route_change_is_used_by_the_engine(admin: TestClient, st: Stations) -> 
     assert scan(admin, st["FINISHING"], SWEATER, "SELESAI", at=t(5))["warnings"] == []
 
 
-def test_route_reorder_keeps_positions_consistent(admin: TestClient, st: Stations) -> None:
-    scan(admin, st["LINKING"], SWEATER, "SELESAI", at=t(0))  # at LINKING (seq 2)
+def test_route_change_reports_products_at_removed_steps(admin: TestClient, st: Stations) -> None:
+    scan(admin, st["EMBRO"], SWEATER, "SELESAI", at=t(0))
     steps = admin.get("/api/admin/routes").json()["SWEATER"]
-    reordered = [steps[1], steps[0], *steps[2:]]  # LINKING before KNIT
-    res = admin.put("/api/admin/routes/SWEATER", json=reordered, headers=CSRF)
-    assert res.json()["products_resequenced"] == 1
-    # LINKING is now seq 1, so KNIT (seq 2) is forward, not backward.
-    assert scan(admin, st["RAJUT"], SWEATER, "SELESAI", at=t(5))["result"] == "OK"
+    without_embro = [s for s in steps if s["process_code"] != "EMBRO"]
+    res = admin.put("/api/admin/routes/SWEATER", json=without_embro, headers=CSRF).json()
+    assert res["products_off_route"] == 1
+    assert [s["seq"] for s in res["steps"]] == list(range(1, len(without_embro) + 1))
+
+
+def test_process_cards(admin: TestClient) -> None:
+    cards = {c["code"]: c for c in admin.get("/api/admin/cards").json()}
+    assert cards["RAJUT-BDN DPN"] == {
+        "code": "RAJUT-BDN DPN",
+        "process_code": "KNIT",
+        "process_name": "KNIT",
+        "part": "Badan depan",
+    }
+    saved = admin.put(
+        "/api/admin/cards",
+        json={"code": " rajut - saku. ", "process_code": "KNIT", "part": "Saku"},
+        headers=CSRF,
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["code"] == "RAJUT-SAKU"
+    changed = admin.put(
+        "/api/admin/cards", json={"code": "RAJUT-SAKU", "process_code": "LINKING"}, headers=CSRF
+    ).json()
+    assert (changed["process_code"], changed["part"]) == ("LINKING", None)
+    unknown = admin.put(
+        "/api/admin/cards", json={"code": "X", "process_code": "NOPE"}, headers=CSRF
+    )
+    assert unknown.status_code == 422
+    assert admin.delete("/api/admin/cards/rajut-saku", headers=CSRF).status_code == 204
+    assert admin.delete("/api/admin/cards/RAJUT-SAKU", headers=CSRF).status_code == 404
 
 
 def test_operators(admin: TestClient) -> None:

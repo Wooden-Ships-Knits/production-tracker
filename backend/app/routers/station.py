@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select, text
@@ -8,41 +9,61 @@ from app.clock import now_utc
 from app.db import get_session
 from app.deps import current_station, get_setting
 from app.errors import ApiError
-from app.models import Line, Operator, Process, RouteStepRow, Station
+from app.models import (
+    Line,
+    Operator,
+    OperatorEvent,
+    Process,
+    ProcessCard,
+    Product,
+    RouteStepRow,
+    Station,
+)
+from app.routing import load_route
+from app.scans import product_brief
 from app.schemas import (
+    CardOut,
     HeartbeatRequest,
     LineRef,
+    OpenLot,
+    OperatorEventIn,
+    OperatorEventOut,
     OperatorOut,
     PairRequest,
     PairResponse,
     ProcessRef,
+    ProductLookup,
     ServerTime,
     StationConfig,
     StationSettings,
 )
 from app.security import hash_token, new_device_token
+from app.summary import open_lots_view
 
 router = APIRouter(prefix="/api", tags=["station"])
 
 
 def station_config(session: Session, station: Station) -> StationConfig:
     line = session.get(Line, station.line_id)
-    process = session.get(Process, station.process_code)
-    assert line is not None and process is not None
-    labels = dict(
-        session.execute(
-            select(RouteStepRow.product_type, RouteStepRow.label).where(
-                RouteStepRow.process_code == station.process_code
+    assert line is not None
+    process = session.get(Process, station.process_code) if station.process_code else None
+    labels: dict[str, str] = {}
+    if process is not None:
+        labels = dict(
+            session.execute(
+                select(RouteStepRow.product_type, RouteStepRow.label).where(
+                    RouteStepRow.process_code == station.process_code
+                )
             )
+            .tuples()
+            .all()
         )
-        .tuples()
-        .all()
-    )
     return StationConfig(
         id=station.id,
         name=station.name,
         line=LineRef(id=line.id, code=line.code, name=line.name),
-        process=ProcessRef(code=process.code, name=process.name),
+        process=ProcessRef(code=process.code, name=process.name) if process else None,
+        default_action=station.default_action,
         labels=labels,
         settings=StationSettings(debounce_seconds=int(get_setting(session, "debounce_seconds"))),
     )
@@ -53,6 +74,11 @@ def notify_station(session: Session, station_id: int) -> None:
         text("SELECT pg_notify('station_status', :p)"),
         {"p": json.dumps({"station_id": station_id})},
     )
+
+
+def _own(station: Station, station_id: int) -> None:
+    if station.id != station_id:
+        raise ApiError(403, "station_mismatch", "Token milik stasiun lain")
 
 
 @router.post("/stations/pair", response_model=PairResponse)
@@ -79,6 +105,80 @@ def station_me(
     return station_config(session, station)
 
 
+@router.get("/station/cards", response_model=list[CardOut])
+def station_cards(
+    _: Station = Depends(current_station), session: Session = Depends(get_session)
+) -> list[CardOut]:
+    """Process cards the station recognises (cached by the kiosk for offline use)."""
+    rows = session.execute(
+        select(ProcessCard, Process.name)
+        .join(Process, Process.code == ProcessCard.process_code)
+        .order_by(ProcessCard.code)
+    ).all()
+    return [
+        CardOut(code=c.code, process_code=c.process_code, process_name=name, part=c.part)
+        for c, name in rows
+    ]
+
+
+@router.get("/station/products/{barcode}", response_model=ProductLookup)
+def station_product(
+    barcode: str,
+    _: Station = Depends(current_station),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Product, its progress per process and open lots, shown while the worker scans."""
+    product = session.get(Product, barcode.strip().upper())
+    if product is None:
+        raise ApiError(404, "product_not_found", "Barcode tidak terdaftar")
+    return {
+        "product": product_brief(session, product, load_route(session, product.product_type)),
+        "open_lots": open_lots_view(session, barcode=product.barcode),
+    }
+
+
+@router.get("/station/operators/{badge}/open-lots", response_model=list[OpenLot])
+def operator_open_lots(
+    badge: str,
+    _: Station = Depends(current_station),
+    session: Session = Depends(get_session),
+) -> list[dict[str, Any]]:
+    """Work the worker started and has not finished, including from earlier days."""
+    return open_lots_view(session, badge=badge.strip())
+
+
+@router.post("/stations/{station_id}/operator-events", response_model=OperatorEventOut)
+def operator_event(
+    station_id: int,
+    body: OperatorEventIn,
+    station: Station = Depends(current_station),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """LOGIN when the NIK is scanned, LOGOUT on the PULANG card: the day markers that pause
+    overnight work. Idempotent on event_id."""
+    _own(station, station_id)
+    badge = body.operator_badge.strip()
+    operator = session.scalar(select(Operator).where(Operator.badge_code == badge))
+    if session.get(OperatorEvent, body.event_id) is None:
+        session.add(
+            OperatorEvent(
+                event_id=body.event_id,
+                operator_badge=badge,
+                operator_id=operator.id if operator else None,
+                station_id=station.id,
+                kind=body.kind,
+                at=body.at,
+            )
+        )
+        notify_station(session, station.id)
+        session.commit()
+    return {
+        "server_time": now_utc(),
+        "operator_name": operator.name if operator else None,
+        "open_lots": open_lots_view(session, badge=badge),
+    }
+
+
 @router.post("/stations/{station_id}/heartbeat", response_model=ServerTime)
 def heartbeat(
     station_id: int,
@@ -86,8 +186,7 @@ def heartbeat(
     station: Station = Depends(current_station),
     session: Session = Depends(get_session),
 ) -> ServerTime:
-    if station.id != station_id:
-        raise ApiError(403, "station_mismatch", "Token milik stasiun lain")
+    _own(station, station_id)
     now = now_utc()
     station.last_seen_at = now
     station.last_heartbeat = body.model_dump()

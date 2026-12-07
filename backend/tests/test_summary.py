@@ -3,10 +3,11 @@
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from app.clock import now_utc
-from tests.factories import make_product, reader, set_status
+from app.db import get_engine
+from tests.factories import make_product, reader, set_progress
 
 
 @pytest.fixture
@@ -14,23 +15,23 @@ def sample() -> None:
     # Sweaters, season F27
     make_product("S-A", collection="GAME DAY", rep_name="AVIVA LANDIN")  # not started
     make_product("S-B", collection="GAME DAY", rep_name="AVIVA LANDIN")
-    set_status("S-B", "KNIT", "MULAI")
+    set_progress("S-B", "KNIT", started=1)
     make_product("S-C", collection="GAME DAY", rep_name="DENISE ARNETT")
-    set_status("S-C", "QC_FINAL", "SELESAI")
+    set_progress("S-C", "QC_FINAL", finished=1)
     make_product("S-D", collection="GAME DAY", rep_name="DENISE ARNETT")
-    set_status("S-D", "ST5", "SELESAI", done_at=now_utc())
+    set_progress("S-D", "ST5", finished=1)
     make_product("S-E", collection="LUXE", qty=2)
-    set_status("S-E", "LINKING", "SELESAI")
+    set_progress("S-E", "LINKING", finished=2)
     make_product("S-F", collection="LUXE")  # not started
     # Another season that the F27 summary must leave out
     make_product("S-OLD", collection="LUXE", season="F26")
     # Swatches, season F27
     for code in ["W-G", "W-H", "W-I", "W-J", "W-K"]:
         make_product(code, "SWATCH", collection="ESSENTIALS COTTON")
-    set_status("W-H", "HDR_RECEIVED", "SELESAI")
-    set_status("W-I", "KNIT", "MULAI")
-    set_status("W-J", "FIN", "SELESAI")
-    set_status("W-K", "ST5", "SELESAI", done_at=now_utc())
+    set_progress("W-H", "HDR_RECEIVED", finished=1)
+    set_progress("W-I", "KNIT", started=1)
+    set_progress("W-J", "FIN", finished=1)
+    set_progress("W-K", "ST5", finished=1)
 
 
 def row(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
@@ -123,3 +124,23 @@ def test_stages_need_a_product_type(client: TestClient) -> None:
 def test_unknown_group_is_refused(client: TestClient) -> None:
     res = client.get("/api/v1/summary/collections?group_by=colour", headers=reader())
     assert res.status_code == 422
+
+
+def test_partial_delivery_counts_pieces(client: TestClient) -> None:
+    make_product("S-P", collection="FALL", qty=8)
+    set_progress("S-P", "QC_FINAL", finished=8)
+    set_progress("S-P", "ST5", finished=4)  # 4 of 8 received by the warehouse
+    res = client.get(
+        "/api/v1/summary/collections?product_type=SWEATER&collection=FALL", headers=reader()
+    )
+    assert counts(res.json()["total"]) == (8, 0, 8, 8, 4, 4, 50.0)
+
+
+def test_group_by_channel(client: TestClient) -> None:
+    make_product("S-SY1", collection="FALL")
+    make_product("S-WH1", collection="FALL")
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE products SET channel = 'SY' WHERE barcode = 'S-SY1'"))
+        conn.execute(sa.text("UPDATE products SET channel = 'Wholesale' WHERE barcode = 'S-WH1'"))
+    res = client.get("/api/v1/summary/collections?group_by=channel", headers=reader())
+    assert [r["key"] for r in res.json()["rows"]] == ["SY", "Wholesale"]

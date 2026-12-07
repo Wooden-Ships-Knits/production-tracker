@@ -7,7 +7,7 @@ import io
 import re
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from openpyxl import load_workbook
@@ -17,9 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.errors import ApiError
-from app.models import Line, Operator, Product, ProductStatus, ScanEvent
+from app.models import Line, Operator, ProcessProgress, Product, ScanEvent
 from app.routing import load_route
-from app.scans import advance_status
 
 BATCH = 500
 
@@ -37,6 +36,9 @@ DATABARANG_COLUMNS = {
     "LINE": "line",
     "UPC BARCODE": "upc",
     "SKU": "sku",
+    "ACCOUNT": "account",
+    "KANBAN": "kanban_date",
+    "STOCK?": "note",
 }
 TEMPLATE_FIELDS = {
     "barcode",
@@ -53,6 +55,9 @@ TEMPLATE_FIELDS = {
     "line",
     "upc",
     "sku",
+    "account",
+    "kanban_date",
+    "note",
 }
 
 
@@ -78,6 +83,32 @@ def _qty(value: Any) -> int:
     except (TypeError, ValueError):
         return 1
     return qty if qty > 0 else 1
+
+
+def channel_of(account: str | None) -> str | None:
+    """Kanban ACCOUNT -> report channel: SY, Wholesale (WH0, SAMPLE WH0), else as written."""
+    value = (account or "").strip().upper()
+    if not value:
+        return None
+    if value == "SY":
+        return "SY"
+    if "WH0" in value or "WHOLESALE" in value:
+        return "Wholesale"
+    return (account or "").strip()
+
+
+def _date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text_value = cell_str(value)
+    if not text_value:
+        return None
+    try:
+        return date.fromisoformat(text_value[:10])
+    except ValueError:
+        return None
 
 
 def _split_family(family: str | None) -> tuple[str | None, str | None]:
@@ -123,6 +154,10 @@ def _product_from_databarang(row: dict[str, Any]) -> dict[str, Any]:
         "line": cell_str(fields["line"]),
         "upc": cell_str(fields["upc"]),
         "sku": cell_str(fields["sku"]),
+        "account": cell_str(fields["account"]),
+        "channel": channel_of(cell_str(fields["account"])),
+        "kanban_date": _date(fields["kanban_date"]),
+        "note": cell_str(fields["note"]),
         "family": cell_str(fields["family"]),
     }
 
@@ -150,6 +185,10 @@ def _product_from_template(row: dict[str, Any]) -> dict[str, Any]:
         "line": cell_str(fields["line"]),
         "upc": cell_str(fields["upc"]),
         "sku": cell_str(fields["sku"]),
+        "account": cell_str(fields["account"]),
+        "channel": channel_of(cell_str(fields["account"])),
+        "kanban_date": _date(fields["kanban_date"]),
+        "note": cell_str(fields["note"]),
         "family": season,
     }
 
@@ -202,6 +241,10 @@ def _upsert_products(
                         "line_id",
                         "upc",
                         "sku",
+                        "account",
+                        "channel",
+                        "kanban_date",
+                        "note",
                     )
                 },
                 # A file without reps (DATABARANG) keeps the reps mapped earlier.
@@ -310,10 +353,11 @@ def import_so_reps(session: Session, data: bytes) -> dict[str, Any]:
 
 
 def import_initial_status(session: Session, data: bytes) -> dict[str, Any]:
-    """CSV barcode,process_code,action[,scanned_at]: where products already are at go-live.
+    """CSV barcode,process_code,action[,qty][,scanned_at]: where products already are at go-live.
 
-    Each applied row is an ACCEPTED event with source 'import' (no station). A row is skipped
-    when it would not move the product forward. Commits.
+    Each applied row adds its pieces (default: all of the barcode) to that process and is logged
+    as an ACCEPTED event with source 'import' (no station, no worker lot). Rows that would exceed
+    the barcode qty are skipped. Commits.
     """
     rows = _csv_rows(data, {"barcode", "process_code", "action"})
     applied = 0
@@ -338,34 +382,49 @@ def import_initial_status(session: Session, data: bytes) -> dict[str, Any]:
         if route is None or step is None:
             skip(f"{process_code} tidak ada di alur {product.product_type}")
             continue
-        status = session.get(ProductStatus, barcode)
-        if status is not None and (
-            status.current_seq > step.seq
-            or (
-                status.current_seq == step.seq
-                and not (action == "SELESAI" and status.current_action == "MULAI")
-            )
-        ):
-            skip(f"Produk sudah di {status.current_process} {status.current_action}")
+        progress = session.get(ProcessProgress, (barcode, process_code))
+        done = (
+            (progress.started_qty if action == "MULAI" else progress.finished_qty)
+            if progress
+            else 0
+        )
+        qty = int(row["qty"]) if row.get("qty", "").isdigit() else product.qty - done
+        if qty < 1 or done + qty > product.qty:
+            skip(f"Melebihi qty ({done}/{product.qty} sudah {action} di {process_code})")
             continue
         at = datetime.fromisoformat(row["scanned_at"]) if row.get("scanned_at") else now_utc()
-        scan_id = uuid.uuid4()
+        if progress is None:
+            progress = ProcessProgress(
+                barcode=barcode,
+                process_code=process_code,
+                started_qty=0,
+                finished_qty=0,
+                first_at=at,
+                last_at=at,
+            )
+            session.add(progress)
+        if action == "MULAI":
+            progress.started_qty += qty
+        else:
+            progress.finished_qty += qty
+            progress.last_finished_at = max(progress.last_finished_at or at, at)
+        progress.first_at = min(progress.first_at, at)
+        progress.last_at = max(progress.last_at, at)
         session.add(
             ScanEvent(
-                scan_id=scan_id,
+                scan_id=uuid.uuid4(),
                 barcode=barcode,
                 station_id=None,
                 line_id=product.line_id,
                 process_code=process_code,
                 action=action,
-                qty=product.qty,
+                qty=qty,
                 scanned_at=at,
                 status="ACCEPTED",
                 detail={"note": "status awal (import)"},
                 source="import",
             )
         )
-        advance_status(session, status, barcode, route, step, action, at, None, scan_id)
         session.flush()
         applied += 1
     session.commit()

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.clock import app_tz, now_utc, today_local
 from app.db import get_engine
-from tests.factories import Stations, auth, make_product, reader, scan, set_status
+from tests.factories import Stations, auth, make_product, reader, scan, set_progress
 
 
 def today_at(hour: int, minute: int = 0) -> datetime:
@@ -21,17 +21,17 @@ def by_code(processes: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
     make_product("S1")
-    set_status("S1", "KNIT", "MULAI")
+    set_progress("S1", "KNIT", started=1)
     make_product("S2")
-    set_status("S2", "KNIT", "SELESAI")
+    set_progress("S2", "KNIT", finished=1)
     make_product("S3")
-    set_status("S3", "FIN", "SELESAI")  # EMBRO is optional: waits for QC
+    set_progress("S3", "FIN", finished=1)  # EMBRO is optional: waits for QC
     make_product("W1", "SWATCH")
-    set_status("W1", "KNIT", "SELESAI")  # waits for Attach Header (FIN)
+    set_progress("W1", "KNIT", finished=1)  # waits for Attach Header (FIN)
     make_product("W2", "SWATCH")
-    set_status("W2", "FIN", "MULAI")
+    set_progress("W2", "FIN", started=1)
     make_product("DONE")
-    set_status("DONE", "ST5", "SELESAI", done_at=now_utc())
+    set_progress("DONE", "ST5", finished=1)
 
     res = client.get("/api/v1/wip?line=PARWATI", headers=reader())
     assert res.status_code == 200, res.text
@@ -139,3 +139,21 @@ def test_dashboard_in_one_request(client: TestClient, st: Stations) -> None:
     assert by_code(body["wip"]["processes"])["KNIT"]["in_progress_qty"] == 1
     assert len(body["stations"]) == 8
     assert body["recent"][0]["barcode"] == "DASH-001"
+
+
+def test_partial_bundle_waits_and_works_in_pieces(client: TestClient) -> None:
+    make_product("B8", qty=8)
+    set_progress("B8", "KNIT", started=8, finished=6)  # 2 still on the machine
+    set_progress("B8", "LINKING", started=4)  # 4 being linked, 2 waiting for linking
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    assert (procs["KNIT"]["waiting_qty"], procs["KNIT"]["in_progress_qty"]) == (0, 2)
+    assert (procs["LINKING"]["waiting_qty"], procs["LINKING"]["in_progress_qty"]) == (2, 4)
+
+
+def test_work_left_overnight_shows_as_paused(client: TestClient, st: Stations) -> None:
+    make_product("PAUSE-001", qty=8)
+    yesterday = today_at(15) - timedelta(days=1)
+    scan(client, st["RAJUT"], "PAUSE-001", "MULAI", at=yesterday)
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    assert procs["KNIT"]["in_progress_qty"] == 8
+    assert procs["KNIT"]["paused_qty"] == 8

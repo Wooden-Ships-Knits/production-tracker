@@ -46,7 +46,10 @@ class Station(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     line_id: Mapped[int] = mapped_column(Integer, ForeignKey("lines.id"))
-    process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
+    # Default process when a scan has no process card (v2); default_action for fixed-purpose
+    # stations such as the warehouse (ST5 + SELESAI).
+    process_code: Mapped[str | None] = mapped_column(Text, ForeignKey("processes.code"))
+    default_action: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     device_token_hash: Mapped[str | None] = mapped_column(Text, unique=True)
     pairing_code: Mapped[str | None] = mapped_column(Text, unique=True)
@@ -74,6 +77,10 @@ class Product(Base):
     line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
     upc: Mapped[str | None] = mapped_column(Text)
     sku: Mapped[str | None] = mapped_column(Text)
+    account: Mapped[str | None] = mapped_column(Text)
+    channel: Mapped[str | None] = mapped_column(Text)
+    kanban_date: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -96,7 +103,7 @@ class ScanEvent(Base):
     barcode: Mapped[str] = mapped_column(Text)
     station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
     line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
-    process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
+    process_code: Mapped[str | None] = mapped_column(Text, ForeignKey("processes.code"))
     action: Mapped[str] = mapped_column(Text)
     operator_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("operators.id"))
     operator_badge: Mapped[str | None] = mapped_column(Text)
@@ -110,21 +117,62 @@ class ScanEvent(Base):
     warnings: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     detail: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     source: Mapped[str] = mapped_column(Text, default="station")
+    part: Mapped[str | None] = mapped_column(Text)
+    lot_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class ProductStatus(Base):
-    __tablename__ = "product_status"
+class ProcessCard(Base):
+    __tablename__ = "process_cards"
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
+    part: Mapped[str | None] = mapped_column(Text)
+
+
+class ProcessProgress(Base):
+    __tablename__ = "process_progress"
 
     barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"), primary_key=True)
-    current_process: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
-    current_seq: Mapped[int] = mapped_column(Integer)
-    current_action: Mapped[str] = mapped_column(Text)
-    last_station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
-    last_scan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    last_scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"), primary_key=True)
+    started_qty: Mapped[int] = mapped_column(Integer, default=0)
+    finished_qty: Mapped[int] = mapped_column(Integer, default=0)
+    first_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WorkLot(Base):
+    __tablename__ = "work_lots"
+
+    lot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
+    process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
+    part: Mapped[str | None] = mapped_column(Text)
+    operator_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("operators.id"))
+    operator_badge: Mapped[str | None] = mapped_column(Text)
+    station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
+    qty: Mapped[int] = mapped_column(Integer)
+    open_qty: Mapped[int] = mapped_column(Integer)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    work_seconds: Mapped[int | None] = mapped_column(Integer)
+    paused_seconds: Mapped[int | None] = mapped_column(Integer)
+
+
+class OperatorEvent(Base):
+    __tablename__ = "operator_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    operator_badge: Mapped[str] = mapped_column(Text)
+    operator_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("operators.id"))
+    station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class HourlyTarget(Base):

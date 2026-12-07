@@ -32,8 +32,11 @@ class StationConfig(BaseModel):
     id: int
     name: str
     line: LineRef
-    process: ProcessRef
-    # Label of this station's process per product type (STATUS Persection value).
+    # Default process (used when a scan has no process card) and, for fixed-purpose stations
+    # such as the warehouse, the default action.
+    process: ProcessRef | None
+    default_action: Action | None
+    # Label of the default process per product type (STATUS Persection value).
     labels: dict[str, str]
     settings: StationSettings
 
@@ -49,6 +52,7 @@ class PairResponse(BaseModel):
 
 class HeartbeatRequest(BaseModel):
     queue_length: int = Field(default=0, ge=0)
+    draft_count: int = Field(default=0, ge=0, description="Scans waiting for leader confirmation")
     operator_badge: str | None = Field(default=None, max_length=32)
     mode: Action | None = None
     app_version: str | None = Field(default=None, max_length=32)
@@ -73,7 +77,17 @@ class ScanRequest(BaseModel):
     barcode: str = Field(min_length=1, max_length=64)
     station_id: int
     action: Action
+    qty: int | None = Field(
+        default=None, description="Pieces taken/finished; empty = what is left for this step"
+    )
+    process_card: str | None = Field(
+        default=None, max_length=64, description="Text of the scanned process card"
+    )
+    process_code: str | None = Field(default=None, max_length=32)
     scanned_at: datetime
+    confirmed_at: datetime | None = Field(
+        default=None, description="When the line leader confirmed it on the station"
+    )
     operator_badge: str | None = Field(default=None, max_length=32)
     operator_id: int | None = None
 
@@ -86,6 +100,18 @@ class ScanWarning(BaseModel):
 class ProcessLabel(BaseModel):
     code: str
     label: str
+    part: str | None = None
+
+
+class StepProgress(BaseModel):
+    process_code: str
+    label: str
+    seq: int
+    is_optional: bool
+    started_qty: int
+    finished_qty: int
+    reached_qty: int = Field(description="Pieces at this step or further")
+    done_qty: int = Field(description="Pieces finished here or seen at a later step")
 
 
 class ProductBrief(BaseModel):
@@ -97,9 +123,10 @@ class ProductBrief(BaseModel):
     qty: int
     so_number: str | None
     collection: str | None
-    current_process: str | None
-    current_label: str | None
-    current_action: Action | None
+    channel: str | None
+    line_code: str | None
+    status_text: str
+    steps: list[StepProgress]
 
 
 class ScanResponse(BaseModel):
@@ -109,9 +136,55 @@ class ScanResponse(BaseModel):
     reason: str | None
     warnings: list[ScanWarning]
     action: Action
-    process: ProcessLabel
+    qty: int | None
+    process: ProcessLabel | None
     product: ProductBrief | None
     server_time: datetime
+
+
+class CardOut(BaseModel):
+    code: str
+    process_code: str
+    process_name: str
+    part: str | None
+
+
+class OpenLot(BaseModel):
+    lot_id: uuid.UUID
+    started_before_today: bool
+    barcode: str
+    style: str | None
+    color: str | None
+    size: str | None
+    process_code: str
+    process_label: str
+    part: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    qty: int
+    open_qty: int
+    started_at: datetime
+    paused_since: datetime | None = Field(
+        description="Set when the worker's last activity was on an earlier day (overnight)"
+    )
+
+
+class ProductLookup(BaseModel):
+    product: ProductBrief
+    open_lots: list[OpenLot]
+
+
+class OperatorEventIn(BaseModel):
+    event_id: uuid.UUID
+    kind: Literal["LOGIN", "LOGOUT"]
+    operator_badge: str = Field(min_length=1, max_length=32)
+    at: datetime
+
+
+class OperatorEventOut(BaseModel):
+    server_time: datetime
+    operator_name: str | None
+    open_lots: list[OpenLot]
 
 
 # ---- read API v1 ----------------------------------------------------------------------------
@@ -139,8 +212,10 @@ class FeedItem(BaseModel):
     station_id: int | None
     station_name: str | None
     line_code: str | None
-    process_code: str
-    process_label: str
+    process_code: str | None
+    process_label: str | None
+    part: str | None
+    qty: int | None
     operator_name: str | None
     product: FeedProduct | None
 
@@ -154,8 +229,8 @@ class StationStatus(BaseModel):
     id: int
     name: str
     line_code: str
-    process_code: str
-    process_name: str
+    process_code: str | None
+    process_name: str | None
     active: bool
     paired: bool
     online: bool
@@ -164,6 +239,7 @@ class StationStatus(BaseModel):
     operator_badge: str | None
     operator_name: str | None
     mode: str | None
+    draft_count: int | None
     scans_today: int
 
 
@@ -172,7 +248,7 @@ class StationList(BaseModel):
     stations: list[StationStatus]
 
 
-GroupBy = Literal["collection", "rep", "line", "so"]
+GroupBy = Literal["collection", "rep", "line", "so", "channel"]
 
 
 class CollectionRow(BaseModel):
@@ -247,14 +323,14 @@ class ItemRow(BaseModel):
     qty: int
     season: str | None
     collection: str | None
+    channel: str | None = Field(description="SY or Wholesale, from the kanban ACCOUNT column")
     rep_name: str | None
     line_code: str | None
-    status_process: str | None
+    status_process: str | None = Field(description="Furthest process with activity")
     status_label: str | None = Field(description="STATUS Persection value for this product type")
-    status_action: Action | None
-    status_text: str
+    status_text: str = Field(description="e.g. 'Attach Header 4/8, 2 dikerjakan'")
+    received_qty: int = Field(description="Pieces finished at the last step (ST5 / Done)")
     last_scanned_at: datetime | None
-    done_at: datetime | None
 
 
 class ItemList(BaseModel):
@@ -265,6 +341,8 @@ class ItemList(BaseModel):
 
 class ItemDetail(BaseModel):
     item: ItemRow
+    steps: list[StepProgress]
+    open_lots: list[OpenLot]
     events: list[FeedItem]
 
 
@@ -273,7 +351,8 @@ class WipProcess(BaseModel):
     name: str
     labels: dict[str, str] = Field(description="Label per product type (STATUS Persection)")
     waiting_qty: int = Field(description="Finished the step before, not started here yet")
-    in_progress_qty: int = Field(description="Last scan here was MULAI")
+    in_progress_qty: int = Field(description="Started here, not finished yet (pieces)")
+    paused_qty: int = Field(description="Of those, held overnight: the worker has not come back")
     avg_minutes_today: float | None = Field(description="Mean MULAI→SELESAI today")
     is_bottleneck: bool
 
@@ -298,6 +377,48 @@ class OutputHourly(BaseModel):
     date: dt.date
     hours: list[int]
     processes: list[OutputProcess]
+
+
+class ReportGroup(BaseModel):
+    key: str
+    kanban_qty: int
+    received_qty: int
+    received_pct: float
+    complete: int = Field(description="Barcodes fully received")
+    partial: int = Field(description="Barcodes partly received, e.g. 4/8")
+
+
+class ReportDay(BaseModel):
+    date: dt.date
+    received_qty: int
+
+
+class PartialItem(BaseModel):
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    line_code: str
+    channel: str
+    received_qty: int
+    qty: int
+    last_received_at: datetime | None
+
+
+class Report(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    total: ReportGroup
+    received_in_period: int
+    by_channel: list[ReportGroup]
+    by_line: list[ReportGroup]
+    by_collection: list[ReportGroup]
+    by_day: list[ReportDay]
+    partial: list[PartialItem]
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
 
 
 class Dashboard(BaseModel):
@@ -337,14 +458,18 @@ class LineOut(BaseModel):
 
 class StationIn(BaseModel):
     line_id: int
-    process_code: str
+    process_code: str | None = Field(default=None, description="Default process (optional)")
+    default_action: Action | None = None
     name: str = Field(min_length=1, max_length=60)
     active: bool = True
 
 
 class StationPatch(BaseModel):
+    """Fields left out stay as they are; process_code/default_action may be set to null."""
+
     line_id: int | None = None
     process_code: str | None = None
+    default_action: Action | None = None
     name: str | None = Field(default=None, min_length=1, max_length=60)
     active: bool | None = None
 
@@ -354,8 +479,9 @@ class AdminStation(BaseModel):
     name: str
     line_id: int
     line_code: str
-    process_code: str
-    process_name: str
+    process_code: str | None
+    process_name: str | None
+    default_action: Action | None
     active: bool
     paired: bool
     online: bool
@@ -387,8 +513,13 @@ class RouteStepOut(RouteStepIn):
 
 class RouteUpdate(BaseModel):
     steps: list[RouteStepOut]
-    products_resequenced: int = Field(description="In-flight products whose position moved")
-    products_off_route: int = Field(description="In-flight products whose step was removed")
+    products_off_route: int = Field(description="Products with progress at a removed step")
+
+
+class CardIn(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    process_code: str
+    part: str | None = Field(default=None, max_length=60)
 
 
 class OperatorIn(BaseModel):

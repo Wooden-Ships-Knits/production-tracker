@@ -1,21 +1,33 @@
 """Demo data for a local walkthrough: `python -m app.seed demo`.
 
-Dummy F27 products (both types), operators 1001-1010, hourly targets, daily plans and a few
-hundred scans pushed through the real scan engine, plus one API key printed once. Real data
-comes from the admin import instead. Running it twice does nothing the second time.
+Dummy F27 products (both types, SY and Wholesale), operators 1001-1010, hourly targets, daily
+plans and a few hundred confirmed scans pushed through the real scan engine: process cards,
+quantities, warehouse deliveries in parts (e.g. 6/8) and one worker's unfinished work from
+yesterday (paused overnight). Plus one API key printed once. Real data comes from the admin
+import instead. Running it twice does nothing the second time.
 """
 
 import random
 import sys
 import uuid
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.clock import now_utc, today_local
+from app.clock import app_tz, now_utc, today_local
 from app.db import session_factory
-from app.models import ApiKey, DailyPlan, HourlyTarget, Line, Operator, Product, Station
+from app.importer import channel_of
+from app.models import (
+    ApiKey,
+    DailyPlan,
+    HourlyTarget,
+    Line,
+    Operator,
+    OperatorEvent,
+    Product,
+    Station,
+)
 from app.routing import load_route
 from app.scans import process_scan
 from app.schemas import ScanRequest
@@ -32,16 +44,18 @@ STYLES = [
 ]
 COLORS = ["NIGHT NAVY", "PURE SNOW", "RED GINGER", "KALE GREEN", "ALMOND BUTTER"]
 SIZES = ["X/S", "S/M", "M/L", "X/L"]
-# Station that scans each process in the demo (seeded stations of line PARWATI).
+ACCOUNTS = ["SY", "SAMPLE WH0", "WH0"]
+# Station and process card used for each process in the demo (seeded stations of PARWATI).
 STATION_FOR = {
-    "KNIT": "RAJUT",
-    "LINKING": "LINKING",
-    "FIN": "FINISHING",
-    "EMBRO": "EMBRO",
-    "QC": "QC",
-    "QC_FINAL": "QC FINAL",
-    "ST5": "ST5",
+    "KNIT": ("RAJUT", "RAJUT-BDN DPN"),
+    "LINKING": ("LINKING", "LINKING"),
+    "FIN": ("FINISHING", "FINISHING"),
+    "EMBRO": ("EMBRO", "EMBRO"),
+    "QC": ("QC", "QC"),
+    "QC_FINAL": ("QC FINAL", "QC FINAL"),
+    "ST5": ("ST5", None),
 }
+OVERNIGHT_BADGE = "1009"
 
 
 def seed_demo() -> None:
@@ -66,6 +80,7 @@ def seed_demo() -> None:
                     n += 1
                     rep_index = n % len(REPS)
                     so = f"SO-DEMO-{c_index * len(REPS) + rep_index + 1:04d}"
+                    account = ACCOUNTS[n % len(ACCOUNTS)]
                     products.append(
                         Product(
                             barcode=f"99{n:011d}",
@@ -75,7 +90,9 @@ def seed_demo() -> None:
                             style=rng.choice(STYLES),
                             color=rng.choice(COLORS),
                             size=None if kind == "SWATCH" else rng.choice(SIZES),
-                            qty=1,
+                            qty=1 if kind == "SWATCH" else rng.choice([1, 1, 2, 4, 8]),
+                            account=account,
+                            channel=channel_of(account),
                             season="F27",
                             collection=collection,
                             rep_name=REPS[rep_index],
@@ -103,8 +120,38 @@ def seed_demo() -> None:
 
         stations = {s.name: s for s in session.scalars(select(Station))}
         scans = _demo_scans(session, products, stations, rng)
+        scans += _overnight_work(session, products, stations)
         print(f"Demo: {len(products)} products, 10 operators, {scans} scans.")
         print(f"Demo API key (shown once): {key}")
+
+
+def _scan(
+    session: Session,
+    station: Station,
+    barcode: str,
+    action: str,
+    at: datetime,
+    badge: str,
+    *,
+    qty: int | None = None,
+    card: str | None = None,
+) -> None:
+    """One scan as the kiosk sends it after the line leader confirmed it."""
+    process_scan(
+        session,
+        station,
+        ScanRequest(
+            scan_id=uuid.uuid4(),
+            barcode=barcode,
+            station_id=station.id,
+            action=action,
+            qty=qty,
+            process_card=card,
+            scanned_at=at,
+            confirmed_at=min(now_utc(), at + timedelta(minutes=3)),
+            operator_badge=badge,
+        ),
+    )
 
 
 def _demo_scans(
@@ -113,7 +160,7 @@ def _demo_scans(
     """Walk each product some way along its route over the last 8 hours."""
     start = now_utc() - timedelta(hours=8)
     count = 0
-    for product in products:
+    for product in products[:-3]:  # the last three are for _overnight_work
         route = load_route(session, product.product_type)
         assert route is not None
         line_steps = [s for s in route.steps if s.process_code in STATION_FOR]
@@ -123,46 +170,70 @@ def _demo_scans(
             line_steps = [s for s in line_steps if s.process_code != "EMBRO"]
         reach = rng.choice(range(len(line_steps) + 1))
         at = start + timedelta(minutes=rng.randint(0, 120))
-        badge = str(rng.randint(1001, 1010))
         for index, step in enumerate(line_steps[:reach]):
-            station = stations[STATION_FOR[step.process_code]]
-            actions = ["MULAI", "SELESAI"] if rng.random() < 0.4 else ["SELESAI"]
+            name, card = STATION_FOR[step.process_code]
+            station = stations[name]
+            badge = str(rng.randint(1001, 1008))
             last = index == reach - 1
+            at += timedelta(minutes=rng.randint(3, 35))
+            if at > now_utc():
+                return count
+            if step.process_code == "ST5":
+                # The warehouse receives bigger bundles in parts; sometimes not all yet.
+                parts = [product.qty]
+                if product.qty >= 4:
+                    parts = [product.qty // 4, product.qty // 2, product.qty - 3 * product.qty // 4]
+                    if rng.random() < 0.5:
+                        parts = parts[:-1]
+                for qty in parts:
+                    _scan(session, station, product.barcode, "SELESAI", at, badge, qty=qty)
+                    at += timedelta(minutes=rng.randint(10, 40))
+                    count += 1
+                continue
             if last and rng.random() < 0.3:
-                actions = ["MULAI"]  # still in progress
-            for action in actions:
+                # Still in progress: part of the bundle taken.
+                taken = max(1, product.qty // 2) if rng.random() < 0.5 else product.qty
+                _scan(session, station, product.barcode, "MULAI", at, badge, qty=taken, card=card)
+                count += 1
+                continue
+            if rng.random() < 0.4:
+                _scan(session, station, product.barcode, "MULAI", at, badge, card=card)
                 at += timedelta(minutes=rng.randint(3, 35))
+                count += 1
                 if at > now_utc():
                     return count
-                process_scan(
-                    session,
-                    station,
-                    ScanRequest(
-                        scan_id=uuid.uuid4(),
-                        barcode=product.barcode,
-                        station_id=station.id,
-                        action=action,
-                        scanned_at=at,
-                        operator_badge=badge,
-                    ),
-                )
-                count += 1
+            _scan(session, station, product.barcode, "SELESAI", at, badge, card=card)
+            count += 1
     # A few rejected scans so the feed shows reasons too.
     rajut = stations["RAJUT"]
-    for barcode in ("8108791480909", "99999999999", products[0].barcode):
-        process_scan(
-            session,
-            rajut,
-            ScanRequest(
-                scan_id=uuid.uuid4(),
-                barcode=barcode,
-                station_id=rajut.id,
-                action="SELESAI",
-                scanned_at=now_utc() - timedelta(minutes=rng.randint(1, 30)),
-                operator_badge="1001",
-            ),
-        )
+    for barcode in ("8108791480909", "99999999999"):
+        at = now_utc() - timedelta(minutes=rng.randint(1, 30))
+        _scan(session, rajut, barcode, "SELESAI", at, "1001", card="RAJUT-BDN DPN")
         count += 1
+    return count
+
+
+def _overnight_work(session: Session, products: list[Product], stations: dict[str, Station]) -> int:
+    """Worker 1009 took three bundles at 15.30 yesterday and went home at 16.40: the work is
+    paused overnight and continues when they scan their NIK again."""
+    yesterday = today_local() - timedelta(days=1)
+    tz = app_tz()
+    rajut = stations["RAJUT"]
+    count = 0
+    for minute, product in enumerate(products[-3:]):
+        at = datetime.combine(yesterday, time(15, 30 + minute), tzinfo=tz)
+        _scan(session, rajut, product.barcode, "MULAI", at, OVERNIGHT_BADGE, card="RAJUT-LENGAN")
+        count += 1
+    session.add(
+        OperatorEvent(
+            event_id=uuid.uuid4(),
+            operator_badge=OVERNIGHT_BADGE,
+            station_id=rajut.id,
+            kind="LOGOUT",
+            at=datetime.combine(yesterday, time(16, 40), tzinfo=tz),
+        )
+    )
+    session.commit()
     return count
 
 

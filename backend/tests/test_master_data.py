@@ -1,6 +1,7 @@
 import sqlalchemy as sa
 
 from app.db import get_engine
+from app.master_data import normalize_card
 
 
 def _route(product_type: str) -> list[tuple[str, str, bool]]:
@@ -44,20 +45,37 @@ def test_pilot_line_has_eight_stations() -> None:
     with get_engine().connect() as conn:
         rows = conn.execute(
             sa.text(
-                "SELECT l.code AS line, s.name, s.process_code FROM stations s"
+                "SELECT l.code AS line, s.name, s.process_code, s.default_action FROM stations s"
                 " JOIN lines l ON l.id = s.line_id ORDER BY s.id"
             )
         ).all()
-    assert [(r.line, r.name, r.process_code) for r in rows] == [
-        ("PARWATI", "RAJUT", "KNIT"),
-        ("PARWATI", "SWOTCH", "KNIT"),
-        ("PARWATI", "LINKING", "LINKING"),
-        ("PARWATI", "FINISHING", "FIN"),
-        ("PARWATI", "EMBRO", "EMBRO"),
-        ("PARWATI", "QC", "QC"),
-        ("PARWATI", "QC FINAL", "QC_FINAL"),
-        ("PARWATI", "ST5", "ST5"),
+    assert [(r.line, r.name, r.process_code, r.default_action) for r in rows] == [
+        ("PARWATI", "RAJUT", "KNIT", None),
+        ("PARWATI", "SWOTCH", "KNIT", None),
+        ("PARWATI", "LINKING", "LINKING", None),
+        ("PARWATI", "FINISHING", "FIN", None),
+        ("PARWATI", "EMBRO", "EMBRO", None),
+        ("PARWATI", "QC", "QC", None),
+        ("PARWATI", "QC FINAL", "QC_FINAL", None),
+        ("PARWATI", "ST5", "ST5", "SELESAI"),
     ]
+
+
+def test_process_cards_cover_the_excel_station_names() -> None:
+    with get_engine().connect() as conn:
+        cards = {
+            r.code: (r.process_code, r.part)
+            for r in conn.execute(sa.text("SELECT code, process_code, part FROM process_cards"))
+        }
+    assert cards["RAJUT-BDN DPN"] == ("KNIT", "Badan depan")
+    assert cards["RAJUT-BDN BLKNG"] == ("KNIT", "Badan belakang")
+    assert cards["SWOTCH"] == ("KNIT", "Swatch")
+    assert cards["LINKING"] == ("LINKING", None)
+    assert cards["STEAM"] == ("FIN", "Steam")
+    assert cards["QC FINAL"] == ("QC_FINAL", None)
+    assert cards["GUDANG"] == ("ST5", None)
+    # Every card is already in its normalised form (what the engine looks up).
+    assert all(normalize_card(code) == code for code in cards)
 
 
 def test_default_settings() -> None:

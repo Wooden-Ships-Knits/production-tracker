@@ -1,12 +1,13 @@
-"""The scan engine: the only place the scan rules of spec §7 live.
+"""The scan engine: the only place the scan rules live (spec §7 + v2 §3-§4).
 
-process_scan() validates one scan, appends it to scan_events (accepted or rejected), moves
-product_status forward when accepted, and notifies listeners, all in one transaction. A
-per-barcode advisory lock serializes scans of the same product from different stations.
+process_scan() validates one confirmed scan, appends it to scan_events (accepted or rejected),
+adds its pieces to process_progress, opens or closes the worker's lots, and notifies listeners,
+all in one transaction. A per-barcode advisory lock serializes scans of the same product.
 """
 
 import json
 import re
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -15,13 +16,26 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.clock import now_utc
+from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
-from app.models import Operator, Process, Product, ProductStatus, ScanEvent, Station
+from app.master_data import normalize_card
+from app.models import (
+    Line,
+    Operator,
+    Process,
+    ProcessCard,
+    ProcessProgress,
+    Product,
+    ScanEvent,
+    Station,
+    WorkLot,
+)
+from app.progress import Counts, Progress, load_progress, status_text, step_values
 from app.reasons import reject_message, warning
 from app.routing import Route, Step, load_route
 from app.schemas import ProductBrief, ScanRequest, ScanResponse
+from app.worktime import pauses, work_time
 
 
 @dataclass
@@ -30,24 +44,18 @@ class Decision:
     reason_code: str | None = None
     reason: str | None = None
     warnings: list[dict[str, str]] = field(default_factory=list)
-    advance: bool = False  # move product_status to this step
+    resume_lot: WorkLot | None = None
 
 
-def _reject(code: str, **values: object) -> Decision:
-    return Decision(accepted=False, reason_code=code, reason=reject_message(code, **values))
+class Rejected(Exception):
+    def __init__(self, code: str, **values: object) -> None:
+        super().__init__(code)
+        self.code = code
+        self.message = reject_message(code, **values)
 
 
-def _accepted_exists(session: Session, barcode: str, process_code: str, action: str) -> bool:
-    return (
-        session.scalar(
-            text(
-                "SELECT 1 FROM scan_events WHERE barcode = :b AND process_code = :p"
-                " AND action = :a AND status = 'ACCEPTED' LIMIT 1"
-            ),
-            {"b": barcode, "p": process_code, "a": action},
-        )
-        is not None
-    )
+def _local(dt: datetime) -> str:
+    return dt.astimezone(app_tz()).strftime("%d %b %H.%M")
 
 
 def _debounced(
@@ -66,95 +74,173 @@ def _debounced(
     )
 
 
-def _position_rules(
+def open_lots(
+    session: Session, barcode: str, process_code: str | None = None, badge: str | None = None
+) -> list[WorkLot]:
+    query = select(WorkLot).where(WorkLot.barcode == barcode, WorkLot.open_qty > 0)
+    if process_code:
+        query = query.where(WorkLot.process_code == process_code)
+    if badge:
+        query = query.where(WorkLot.operator_badge == badge)
+    return list(session.scalars(query.order_by(WorkLot.started_at)))
+
+
+def _resolve_process(
+    session: Session, station: Station, req: ScanRequest, barcode: str, badge: str | None
+) -> tuple[str, str | None]:
+    """Card first; for SELESAI the worker's open lot; then the station's default process."""
+    if req.process_card:
+        card = session.get(ProcessCard, normalize_card(req.process_card))
+        if card is None:
+            raise Rejected("UNKNOWN_CARD", card=req.process_card.strip())
+        return card.process_code, card.part
+    if req.process_code:
+        if session.get(Process, req.process_code) is None:
+            raise Rejected("UNKNOWN_CARD", card=req.process_code)
+        return req.process_code, None
+    if req.action == "SELESAI" and badge:
+        lots = open_lots(session, barcode, badge=badge)
+        processes = {lot.process_code for lot in lots}
+        if len(processes) == 1:
+            return lots[0].process_code, lots[0].part
+        if len(processes) > 1:
+            raise Rejected("NEED_PROCESS", why="Ada beberapa proses terbuka: scan kartu proses")
+    if station.process_code:
+        return station.process_code, None
+    raise Rejected("NEED_PROCESS", why="Scan kartu proses dulu")
+
+
+def _skipped(
+    route: Route, step: Step, progress: Progress, qty: int, reached_after: int
+) -> list[Step]:
+    """Mandatory earlier steps that have not passed as many pieces as now reach this step."""
+    values = {v["process_code"]: v for v in step_values(route, progress, qty)}
+    return [
+        s
+        for s in route.mandatory_between(0, step.seq)
+        if values[s.process_code]["done_qty"] < reached_after
+    ]
+
+
+def _over(verb: str, done: int, total: int, label: str) -> str:
+    if done >= total:
+        return f"Sudah {verb} semua di {label} ({done}/{total})"
+    return f"Melebihi qty: {done} dari {total} sudah {verb} di {label}, sisa {total - done}"
+
+
+def _quantity_rules(
     session: Session,
-    barcode: str,
-    action: str,
+    req: ScanRequest,
     at: datetime,
+    product: Product,
     route: Route,
     step: Step,
-    status: ProductStatus | None,
-) -> Decision:
-    current = status.current_seq if status else 0
-    current_action = status.current_action if status else None
+    progress: Progress,
+    badge: str | None,
+) -> tuple[Decision, int]:
+    total = product.qty
+    here = progress.get(step.process_code, Counts())
+    own = open_lots(session, product.barcode, step.process_code, badge) if badge else []
 
-    def late() -> bool:
-        # A scan made before the product's latest known scan, delivered late (offline queue).
-        return (
-            status is not None
-            and at < status.last_scanned_at
-            and not _accepted_exists(session, barcode, step.process_code, action)
-        )
+    if req.action == "MULAI":
+        # Started on an earlier day and still open: the worker is continuing, not starting again.
+        today = at.astimezone(app_tz()).date()
+        earlier = [lot for lot in own if lot.started_at.astimezone(app_tz()).date() < today]
+        if earlier:
+            lot = earlier[0]
+            gaps = pauses(session, badge, lot.started_at, at)
+            paused = f"{_local(gaps[0][0])} sampai {_local(gaps[-1][1])}" if gaps else "-"
+            resumed = warning("RESUMED", since=_local(lot.started_at), paused=paused)
+            return Decision(accepted=True, warnings=[resumed], resume_lot=lot), lot.open_qty
+        qty = req.qty if req.qty is not None else total - here.started
+        if req.qty is not None and qty < 1:
+            raise Rejected("BAD_QTY")
+        if qty < 1 or here.started + qty > total:
+            raise Rejected("OVER_QTY", why=_over("dimulai", here.started, total, step.label))
+        reached_after = max(here.started + qty, here.finished)
+    else:
+        default = sum(lot.open_qty for lot in own) or total - here.finished
+        qty = req.qty if req.qty is not None else default
+        if req.qty is not None and qty < 1:
+            raise Rejected("BAD_QTY")
+        if qty < 1 or here.finished + qty > total:
+            raise Rejected("OVER_QTY", why=_over("selesai", here.finished, total, step.label))
+        reached_after = max(here.started, here.finished + qty)
 
-    if step.allow_rescan:
-        return Decision(accepted=True, advance=True)
-
-    if step.seq > current:
-        skipped = route.mandatory_between(current, step.seq)
-        if current_action == "MULAI":
-            unfinished = route.step_at(current)
-            if unfinished is not None:
-                skipped.insert(0, unfinished)
-        if not skipped:
-            return Decision(accepted=True, advance=True)
-        if get_setting(session, "sequence_mode") == "strict":
-            return _reject("PREVIOUS_NOT_DONE", label=skipped[0].label)
-        labels = ", ".join(s.label for s in skipped)
-        return Decision(
-            accepted=True, advance=True, warnings=[warning("SKIPPED_STEPS", labels=labels)]
-        )
-
-    if step.seq == current:
-        if action == "SELESAI" and current_action == "MULAI":
-            return Decision(accepted=True, advance=True)
-        if late():
-            return Decision(accepted=True, warnings=[warning("LATE")])
-        if action == "MULAI" and current_action == "MULAI":
-            return _reject("ALREADY_STARTED", label=step.label)
-        return _reject("ALREADY_DONE", action=current_action, label=step.label)
-
-    if late():
-        return Decision(accepted=True, warnings=[warning("LATE")])
-    if _accepted_exists(session, barcode, step.process_code, action):
-        return _reject("ALREADY_DONE", action=action, label=step.label)
-    at_step = route.step_at(current)
-    return _reject("BACKWARD", label=at_step.label if at_step else status_label(status))
+    skipped = _skipped(route, step, progress, total, reached_after)
+    if not skipped:
+        return Decision(accepted=True), qty
+    if get_setting(session, "sequence_mode") == "strict":
+        raise Rejected("PREVIOUS_NOT_DONE", label=skipped[0].label)
+    labels = ", ".join(s.label for s in skipped)
+    return Decision(accepted=True, warnings=[warning("SKIPPED_STEPS", labels=labels)]), qty
 
 
-def status_label(status: ProductStatus | None) -> str:
-    return status.current_process if status else "-"
-
-
-def advance_status(
+def _apply(
     session: Session,
-    status: ProductStatus | None,
-    barcode: str,
-    route: Route,
-    step: Step,
-    action: str,
+    req: ScanRequest,
     at: datetime,
-    station_id: int | None,
-    scan_id: Any,
-) -> ProductStatus:
-    """Move a product's current position to `step` (also used by the status-awal import)."""
-    if status is None:
-        status = ProductStatus(barcode=barcode, started_at=at, last_scanned_at=at)
-        session.add(status)
-    status.current_process = step.process_code
-    status.current_seq = step.seq
-    status.current_action = action
-    status.last_station_id = station_id
-    status.last_scan_id = scan_id
-    status.last_scanned_at = max(status.last_scanned_at, at)
-    finished = step.seq == route.final_seq and action == "SELESAI"
-    status.done_at = at if finished else None
-    status.updated_at = now_utc()
-    return status
+    station: Station,
+    product: Product,
+    step: Step,
+    part: str | None,
+    qty: int,
+    operator: Operator | None,
+    badge: str | None,
+) -> uuid.UUID | None:
+    """Add the pieces to process_progress and open/close lots. Returns the lot touched."""
+    row = session.get(ProcessProgress, (product.barcode, step.process_code))
+    if row is None:
+        row = ProcessProgress(
+            barcode=product.barcode,
+            process_code=step.process_code,
+            started_qty=0,
+            finished_qty=0,
+            first_at=at,
+            last_at=at,
+        )
+        session.add(row)
+    row.first_at = min(row.first_at, at)
+    row.last_at = max(row.last_at, at)
+    if req.action == "MULAI":
+        row.started_qty += qty
+        lot = WorkLot(
+            lot_id=uuid.uuid4(),
+            barcode=product.barcode,
+            process_code=step.process_code,
+            part=part,
+            operator_id=operator.id if operator else None,
+            operator_badge=badge,
+            station_id=station.id,
+            qty=qty,
+            open_qty=qty,
+            started_at=at,
+        )
+        session.add(lot)
+        return lot.lot_id
+    row.finished_qty += qty
+    row.last_finished_at = max(row.last_finished_at or at, at)
+    first: uuid.UUID | None = None
+    remaining = qty
+    for lot in open_lots(session, product.barcode, step.process_code, badge) if badge else []:
+        if remaining == 0:
+            break
+        take = min(lot.open_qty, remaining)
+        lot.open_qty -= take
+        remaining -= take
+        first = first or lot.lot_id
+        if lot.open_qty == 0:
+            lot.finished_at = at
+            lot.work_seconds, lot.paused_seconds = work_time(session, badge, lot.started_at, at)
+    return first
 
 
-def _brief(product: Product, status: ProductStatus | None, route: Route | None) -> ProductBrief:
-    current = status.current_process if status else None
-    current_step = route.step_for(current) if route and current else None
+def product_brief(session: Session, product: Product, route: Route | None) -> ProductBrief:
+    steps = (
+        step_values(route, load_progress(session, product.barcode), product.qty) if route else []
+    )
+    status, _ = status_text(steps, product.qty)
+    line = session.get(Line, product.line_id) if product.line_id else None
     return ProductBrief(
         barcode=product.barcode,
         product_type=product.product_type,
@@ -164,9 +250,10 @@ def _brief(product: Product, status: ProductStatus | None, route: Route | None) 
         qty=product.qty,
         so_number=product.so_number,
         collection=product.collection,
-        current_process=current,
-        current_label=current_step.label if current_step else current,
-        current_action=status.current_action if status else None,
+        channel=product.channel,
+        line_code=line.code if line else None,
+        status_text=status,
+        steps=steps,
     )
 
 
@@ -203,42 +290,51 @@ def process_scan(
         )
     if operator is None and (req.operator_badge or req.operator_id is not None):
         warnings.append(warning("UNKNOWN_OPERATOR", badge=req.operator_badge or req.operator_id))
+    badge = operator.badge_code if operator else (req.operator_badge or "").strip() or None
 
-    process = session.get(Process, station.process_code)
-    assert process is not None
     product: Product | None = None
     route: Route | None = None
     step: Step | None = None
-    status: ProductStatus | None = None
-
-    if not re.fullmatch(get_settings().product_code_pattern, barcode):
-        decision = _reject("INVALID_FORMAT")
-    elif _debounced(
-        session, barcode, station.id, req.action, at, int(get_setting(session, "debounce_seconds"))
-    ):
-        decision = _reject("DEBOUNCED")
-    else:
+    process_code: str | None = None
+    part: str | None = None
+    qty: int | None = None
+    lot_id: uuid.UUID | None = None
+    try:
+        if not re.fullmatch(get_settings().product_code_pattern, barcode):
+            raise Rejected("INVALID_FORMAT")
+        debounce = int(get_setting(session, "debounce_seconds"))
+        if _debounced(session, barcode, station.id, req.action, at, debounce):
+            raise Rejected("DEBOUNCED")
         product = session.get(Product, barcode)
         if product is None:
             upc = session.scalar(select(Product.barcode).where(Product.upc == barcode).limit(1))
-            decision = _reject("UPC_NOT_ALLOWED" if upc else "UNKNOWN_BARCODE")
+            raise Rejected("UPC_NOT_ALLOWED" if upc else "UNKNOWN_BARCODE")
+        route = load_route(session, product.product_type)
+        process_code, part = _resolve_process(session, station, req, barcode, badge)
+        step = route.step_for(process_code) if route else None
+        if route is None or step is None:
+            process = session.get(Process, process_code)
+            raise Rejected(
+                "NOT_IN_ROUTE",
+                process=process.name if process else process_code,
+                product_type=product.product_type,
+            )
+        progress = load_progress(session, barcode)
+        decision, qty = _quantity_rules(session, req, at, product, route, step, progress, badge)
+        if decision.resume_lot is not None:
+            decision.resume_lot.resumed_at = at
+            lot_id = decision.resume_lot.lot_id
         else:
-            route = load_route(session, product.product_type)
-            step = route.step_for(station.process_code) if route else None
-            status = session.get(ProductStatus, barcode)
-            if route is None or step is None:
-                decision = _reject(
-                    "NOT_IN_ROUTE", process=process.name, product_type=product.product_type
-                )
-            else:
-                decision = _position_rules(session, barcode, req.action, at, route, step, status)
-
-    if decision.accepted and decision.advance and route and step:
-        status = advance_status(
-            session, status, barcode, route, step, req.action, at, station.id, req.scan_id
-        )
+            lot_id = _apply(session, req, at, station, product, step, part, qty, operator, badge)
+    except Rejected as rejected:
+        decision = Decision(accepted=False, reason_code=rejected.code, reason=rejected.message)
 
     all_warnings = warnings + decision.warnings
+    label = step.label if step else None
+    if label is None and process_code:
+        process = session.get(Process, process_code)
+        label = process.name if process else process_code
+    session.flush()
     response = ScanResponse(
         scan_id=req.scan_id,
         result="OK" if decision.accepted else "REJECTED",
@@ -246,26 +342,31 @@ def process_scan(
         reason=decision.reason,
         warnings=all_warnings,
         action=req.action,
-        process={"code": station.process_code, "label": step.label if step else process.name},
-        product=_brief(product, status, route) if product else None,
+        qty=qty if decision.accepted else req.qty,
+        process=({"code": process_code, "label": label, "part": part} if process_code else None),
+        product=product_brief(session, product, route) if product else None,
         server_time=now_utc(),
     ).model_dump(mode="json")
 
+    known_process = process_code if process_code and session.get(Process, process_code) else None
     session.add(
         ScanEvent(
             scan_id=req.scan_id,
             barcode=barcode,
             station_id=station.id,
             line_id=station.line_id,
-            process_code=station.process_code,
+            process_code=known_process or station.process_code,
+            part=part,
             action=req.action,
             operator_id=operator.id if operator else None,
-            operator_badge=req.operator_badge,
-            qty=product.qty if product else None,
+            operator_badge=badge,
+            qty=qty if decision.accepted else req.qty,
             scanned_at=at,
+            confirmed_at=req.confirmed_at,
             status="ACCEPTED" if decision.accepted else "REJECTED",
             reject_reason=decision.reason_code,
             warnings=[w["code"] for w in all_warnings] or None,
+            lot_id=lot_id,
             detail={"response": response},
             source=source,
         )

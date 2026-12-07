@@ -1,6 +1,5 @@
 """Delivery guarantees: retries are idempotent, scans of one product are serialized,
-double scans are debounced, and offline scans that arrive late are kept without
-moving the product backwards."""
+double scans are debounced, and offline scans that arrive late still add up per process."""
 
 import threading
 import uuid
@@ -28,15 +27,16 @@ def count_events(barcode: str | None = None) -> int:
         return int(n or 0)
 
 
-def current(barcode: str) -> tuple[str, str]:
+def current(barcode: str) -> dict[str, tuple[int, int]]:
     with get_engine().connect() as conn:
-        row = conn.execute(
+        rows = conn.execute(
             sa.text(
-                "SELECT current_process, current_action FROM product_status WHERE barcode = :b"
+                "SELECT process_code, started_qty, finished_qty FROM process_progress"
+                " WHERE barcode = :b"
             ),
             {"b": barcode},
-        ).one()
-    return row.current_process, row.current_action
+        ).all()
+    return {r.process_code: (r.started_qty, r.finished_qty) for r in rows}
 
 
 def without_time(body: dict[str, Any]) -> dict[str, Any]:
@@ -91,7 +91,7 @@ def test_same_scan_id_from_five_threads_is_recorded_once(st: Stations) -> None:
     assert count_events() == 1
 
 
-def test_two_knit_stations_at_once_only_one_starts(st: Stations) -> None:
+def test_two_knit_stations_at_once_only_one_takes_the_last_piece(st: Stations) -> None:
     rajut, _ = st["RAJUT"]
     swotch, _ = st["SWOTCH"]
     results = run_in_parallel(
@@ -100,7 +100,7 @@ def test_two_knit_stations_at_once_only_one_starts(st: Stations) -> None:
             (swotch, request(swotch, SWEATER, "MULAI", t(0))),
         ]
     )
-    assert sorted(r["reason_code"] or "OK" for r in results) == ["ALREADY_STARTED", "OK"]
+    assert sorted(r["reason_code"] or "OK" for r in results) == ["OK", "OVER_QTY"]
     assert count_events() == 2
 
 
@@ -112,24 +112,13 @@ def test_double_scan_within_five_seconds_is_debounced(client: TestClient, st: St
     assert res["reason"] == "Scan ganda diabaikan"
 
 
-def test_offline_scan_arriving_late_keeps_the_newer_position(
-    client: TestClient, st: Stations
-) -> None:
+def test_offline_scans_arriving_late_still_add_up(client: TestClient, st: Stations) -> None:
     # LINKING (online) starts the product at 09:01 ...
-    scan(client, st["LINKING"], SWEATER, "MULAI", at=t(1))
+    scan(client, st["LINKING"], SWEATER, "MULAI", at=t(1), badge="1002")
     # ... while RAJUT, offline since 09:00, delivers its KNIT SELESAI afterwards.
-    res = scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0))
+    res = scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0), badge="1001")
     assert res["result"] == "OK"
-    assert [w["code"] for w in res["warnings"]] == ["LATE"]
-    assert current(SWEATER) == ("LINKING", "MULAI")
-
-
-def test_late_mulai_on_the_same_step_is_kept(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(5))
-    res = scan(client, st["SWOTCH"], SWEATER, "MULAI", at=t(0))
-    assert res["result"] == "OK"
-    assert [w["code"] for w in res["warnings"]] == ["LATE"]
-    assert current(SWEATER) == ("KNIT", "SELESAI")
+    assert current(SWEATER) == {"KNIT": (0, 1), "LINKING": (1, 0)}
 
 
 def test_offline_burst_sent_twice_has_no_duplicates(client: TestClient, st: Stations) -> None:

@@ -1,11 +1,29 @@
-from datetime import timedelta
+import uuid
+from datetime import datetime, time, timedelta
 
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from app.clock import now_utc
+from app.clock import app_tz, now_utc, today_local
 from app.db import get_engine
-from tests.factories import CSRF, auth, make_operator, pair, set_pairing_code, station_id
+from tests.factories import (
+    CSRF,
+    SWEATER,
+    Stations,
+    auth,
+    make_operator,
+    pair,
+    scan,
+    set_pairing_code,
+    station_id,
+    t,
+)
+
+
+def local(days_ago: int, hour: int, minute: int = 0) -> datetime:
+    """A factory-local time `days_ago` days before today."""
+    day = today_local() - timedelta(days=days_ago)
+    return datetime.combine(day, time(hour, minute), tzinfo=app_tz())
 
 
 def test_pairing_returns_token_and_station_config(client: TestClient) -> None:
@@ -18,6 +36,7 @@ def test_pairing_returns_token_and_station_config(client: TestClient) -> None:
     assert station["name"] == "RAJUT"
     assert station["line"]["code"] == "PARWATI"
     assert station["process"] == {"code": "KNIT", "name": "KNIT"}
+    assert station["default_action"] is None
     assert station["labels"] == {"SWEATER": "KNIT", "SWATCH": "Knit"}
     assert station["settings"] == {"debounce_seconds": 5, "heartbeat_seconds": 30}
     with get_engine().connect() as conn:
@@ -103,3 +122,84 @@ def test_operator_lookup_by_badge(client: TestClient) -> None:
     missing = client.get("/api/operators/by-badge/9999", headers=auth(token))
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "operator_not_found"
+
+
+def test_warehouse_station_config_has_a_default_action(client: TestClient) -> None:
+    _, token = pair("ST5")
+    me = client.get("/api/station/me", headers=auth(token)).json()
+    assert (me["process"]["code"], me["default_action"]) == ("ST5", "SELESAI")
+
+
+def test_station_cards_for_offline_matching(client: TestClient) -> None:
+    _, token = pair("RAJUT")
+    cards = {c["code"]: c for c in client.get("/api/station/cards", headers=auth(token)).json()}
+    assert cards["RAJUT-BDN BLKNG"]["process_code"] == "KNIT"
+    assert cards["RAJUT-BDN BLKNG"]["part"] == "Badan belakang"
+    assert cards["QC FINAL"]["process_name"] == "QC FINAL"
+
+
+def test_product_lookup_shows_progress_and_open_work(client: TestClient, st: Stations) -> None:
+    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), card="RAJUT-BDN DPN")
+    res = client.get(f"/api/station/products/{SWEATER}", headers=auth(st["RAJUT"][1]))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["product"]["status_text"] == "KNIT 0/1, 1 dikerjakan"
+    knit = body["product"]["steps"][0]
+    assert (knit["process_code"], knit["started_qty"], knit["finished_qty"]) == ("KNIT", 1, 0)
+    [lot] = body["open_lots"]
+    assert (lot["process_code"], lot["part"], lot["open_qty"]) == ("KNIT", "Badan depan", 1)
+    missing = client.get("/api/station/products/9999999999", headers=auth(st["RAJUT"][1]))
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "product_not_found"
+
+
+def test_login_shows_yesterdays_unfinished_work(client: TestClient, st: Stations) -> None:
+    sid, token = st["RAJUT"]
+    scan(client, st["RAJUT"], SWEATER, "MULAI", at=local(1, 15))
+    event = {
+        "event_id": str(uuid.uuid4()),
+        "kind": "LOGOUT",
+        "operator_badge": "1001",
+        "at": local(1, 16, 40).isoformat(),
+    }
+    assert (
+        client.post(
+            f"/api/stations/{sid}/operator-events", json=event, headers=auth(token)
+        ).status_code
+        == 200
+    )
+    login = {
+        **event,
+        "event_id": str(uuid.uuid4()),
+        "kind": "LOGIN",
+        "at": local(0, 7, 5).isoformat(),
+    }
+    res = client.post(f"/api/stations/{sid}/operator-events", json=login, headers=auth(token))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["operator_name"] == "Operator Satu"
+    [lot] = body["open_lots"]
+    assert lot["started_before_today"] is True
+    assert datetime.fromisoformat(lot["paused_since"]) == local(1, 16, 40)
+    # The same event sent again (outbox retry) is stored once.
+    again = client.post(f"/api/stations/{sid}/operator-events", json=login, headers=auth(token))
+    assert again.status_code == 200
+    with get_engine().connect() as conn:
+        kinds = conn.scalars(sa.text("SELECT kind FROM operator_events ORDER BY at")).all()
+    assert kinds == ["LOGOUT", "LOGIN"]
+    listed = client.get("/api/station/operators/1001/open-lots", headers=auth(token)).json()
+    assert [x["lot_id"] for x in listed] == [lot["lot_id"]]
+
+
+def test_operator_event_for_another_station_is_forbidden(client: TestClient) -> None:
+    _, token = pair("FINISHING")
+    event = {
+        "event_id": str(uuid.uuid4()),
+        "kind": "LOGIN",
+        "operator_badge": "1001",
+        "at": now_utc().isoformat(),
+    }
+    res = client.post(
+        f"/api/stations/{station_id('RAJUT')}/operator-events", json=event, headers=auth(token)
+    )
+    assert res.status_code == 403
