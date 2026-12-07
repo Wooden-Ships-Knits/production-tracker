@@ -28,7 +28,15 @@ from app.main import create_app  # noqa: E402
 
 # Tables emptied before every test. Master data (processes, routes, lines, stations, settings)
 # comes from migration 0002 and is reset instead of truncated.
-TRANSACTIONAL_TABLES: tuple[str, ...] = ()
+TRANSACTIONAL_TABLES: tuple[str, ...] = (
+    "scan_events",
+    "product_status",
+    "products",
+    "operators",
+    "api_keys",
+    "daily_plans",
+    "hourly_targets",
+)
 
 
 def _ensure_database() -> None:
