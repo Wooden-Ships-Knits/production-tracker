@@ -13,21 +13,27 @@ from app.errors import ApiError
 from app.schemas import (
     CollectionSummary,
     DailySummary,
+    Dashboard,
     GroupBy,
     ItemDetail,
     ItemList,
+    OutputHourly,
     RecentScans,
     StageSummary,
     StationList,
+    WipSummary,
 )
 from app.summary import (
     collections_summary,
     daily_summary,
+    dashboard,
     item_detail,
     items_list,
+    output_hourly,
     recent_scans,
     stages_summary,
     station_statuses,
+    wip_summary,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["read"], dependencies=[Depends(read_access)])
@@ -181,3 +187,27 @@ def get_item(barcode: str, session: Session = Depends(get_session)) -> dict[str,
     if detail is None:
         raise ApiError(404, "item_not_found", "Barcode tidak terdaftar")
     return detail
+
+
+@router.get("/wip", response_model=WipSummary)
+def wip(line: str | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Waiting / in progress per process for started, unfinished products; bottleneck flagged."""
+    return wip_summary(session, line)
+
+
+@router.get("/output/hourly", response_model=OutputHourly)
+def output(
+    line: str | None = None,
+    date_: date | None = Query(default=None, alias="date"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Accepted SELESAI qty per process per hour (factory time zone) with the hourly target."""
+    return output_hourly(session, line, date_ or today_local())
+
+
+@router.get("/dashboard", response_model=Dashboard)
+def dashboard_view(
+    line: str | None = None, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Everything the andon screen needs in one request: wip, output, stations, recent scans."""
+    return dashboard(session, line)

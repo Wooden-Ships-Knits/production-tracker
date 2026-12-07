@@ -462,3 +462,192 @@ def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
         {"b": barcode},
     ).all()
     return {"item": _item_row(row), "events": [_feed_row(e) for e in events]}
+
+
+# ---- andon: WIP per process, output per hour --------------------------------------------------
+
+
+def _line_processes(session: Session, line: str | None) -> list[Any]:
+    """Processes that have an active station on the line, in display order."""
+    return list(
+        session.execute(
+            text(
+                "SELECT pr.code, pr.name, pr.sort_order FROM processes pr WHERE EXISTS ("
+                " SELECT 1 FROM stations s JOIN lines l ON l.id = s.line_id"
+                " WHERE s.process_code = pr.code AND s.active"
+                " AND (CAST(:line AS text) IS NULL OR l.code = :line))"
+                " ORDER BY pr.sort_order"
+            ),
+            {"line": line},
+        ).all()
+    )
+
+
+def _with_extra_processes(session: Session, base: list[Any], extra: set[str]) -> list[Any]:
+    missing = extra - {p.code for p in base}
+    if not missing:
+        return base
+    more = session.execute(
+        text("SELECT code, name, sort_order FROM processes WHERE code = ANY(:c)"),
+        {"c": list(missing)},
+    ).all()
+    return sorted([*base, *more], key=lambda p: p.sort_order)
+
+
+def _labels(session: Session) -> dict[str, dict[str, str]]:
+    labels: dict[str, dict[str, str]] = {}
+    for r in session.execute(
+        text("SELECT process_code, product_type, label FROM route_steps ORDER BY product_type")
+    ).all():
+        labels.setdefault(r.process_code, {})[r.product_type] = r.label
+    return labels
+
+
+def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
+    """Started, unfinished products by where they are: in progress at a process (last scan
+    MULAI there) or waiting for it (last scan SELESAI at the step before; optional steps
+    skipped). Bottleneck = most WIP, ties broken by the longest average time today."""
+    rows = session.execute(
+        text(
+            """
+            WITH st AS (
+                SELECT p.product_type, p.qty, ps.current_seq AS pos, ps.current_action AS act,
+                       ps.current_process
+                FROM product_status ps
+                JOIN products p ON p.barcode = ps.barcode
+                LEFT JOIN lines l ON l.id = p.line_id
+                WHERE ps.done_at IS NULL AND (CAST(:line AS text) IS NULL OR l.code = :line)
+            )
+            SELECT coalesce(nx.process_code, st.current_process) AS process_code,
+                   coalesce(sum(st.qty) FILTER (WHERE st.act = 'SELESAI'), 0) AS waiting,
+                   coalesce(sum(st.qty) FILTER (WHERE st.act = 'MULAI'), 0) AS in_progress
+            FROM st
+            LEFT JOIN LATERAL (
+                SELECT rs.process_code FROM route_steps rs
+                WHERE st.act = 'SELESAI' AND rs.product_type = st.product_type
+                  AND rs.seq > st.pos AND NOT rs.is_optional
+                ORDER BY rs.seq LIMIT 1
+            ) nx ON true
+            GROUP BY 1
+            """
+        ),
+        {"line": line},
+    ).all()
+    wip = {r.process_code: (int(r.waiting), int(r.in_progress)) for r in rows}
+    day_start, day_end = local_day_bounds(today_local())
+    avg = dict(
+        session.execute(
+            text(
+                """
+                SELECT s.process_code, avg(extract(epoch FROM s.scanned_at - m.scanned_at) / 60)
+                FROM scan_events s
+                JOIN LATERAL (
+                    SELECT m.scanned_at FROM scan_events m
+                    WHERE m.barcode = s.barcode AND m.process_code = s.process_code
+                      AND m.action = 'MULAI' AND m.status = 'ACCEPTED'
+                      AND m.scanned_at <= s.scanned_at
+                    ORDER BY m.scanned_at DESC LIMIT 1
+                ) m ON true
+                LEFT JOIN lines l ON l.id = s.line_id
+                WHERE s.action = 'SELESAI' AND s.status = 'ACCEPTED'
+                  AND s.scanned_at >= :start AND s.scanned_at < :end
+                  AND (CAST(:line AS text) IS NULL OR l.code = :line)
+                GROUP BY s.process_code
+                """
+            ),
+            {"line": line, "start": day_start, "end": day_end},
+        )
+        .tuples()
+        .all()
+    )
+    processes = _with_extra_processes(session, _line_processes(session, line), set(wip))
+    labels = _labels(session)
+    out = []
+    for p in processes:
+        waiting, in_progress = wip.get(p.code, (0, 0))
+        minutes = avg.get(p.code)
+        out.append(
+            {
+                "process_code": p.code,
+                "name": p.name,
+                "labels": labels.get(p.code, {}),
+                "waiting_qty": waiting,
+                "in_progress_qty": in_progress,
+                "avg_minutes_today": round(float(minutes), 1) if minutes is not None else None,
+                "is_bottleneck": False,
+            }
+        )
+    busy = [p for p in out if p["waiting_qty"] + p["in_progress_qty"] > 0]
+    if busy:
+        worst = max(
+            busy,
+            key=lambda p: (p["waiting_qty"] + p["in_progress_qty"], p["avg_minutes_today"] or 0),
+        )
+        worst["is_bottleneck"] = True
+    return {"as_of": now_utc(), "line": line, "processes": out}
+
+
+def output_hourly(session: Session, line: str | None, day: date) -> dict[str, Any]:
+    """Accepted SELESAI qty per process per hour of the factory day, with targets per hour."""
+    start, end = local_day_bounds(day)
+    rows = session.execute(
+        text(
+            """
+            SELECT e.process_code,
+                   CAST(extract(hour FROM e.scanned_at AT TIME ZONE :tz) AS int) AS hour,
+                   sum(coalesce(e.qty, 0)) AS qty
+            FROM scan_events e
+            LEFT JOIN lines l ON l.id = e.line_id
+            WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'
+              AND e.scanned_at >= :start AND e.scanned_at < :end
+              AND (CAST(:line AS text) IS NULL OR l.code = :line)
+            GROUP BY 1, 2
+            """
+        ),
+        {"tz": str(app_tz()), "start": start, "end": end, "line": line},
+    ).all()
+    by_process: dict[str, dict[str, int]] = {}
+    for r in rows:
+        by_process.setdefault(r.process_code, {})[str(r.hour)] = int(r.qty)
+    targets = dict(
+        session.execute(
+            text(
+                "SELECT ht.process_code, ht.qty_per_hour FROM hourly_targets ht"
+                " JOIN lines l ON l.id = ht.line_id WHERE l.code = :line"
+            ),
+            {"line": line},
+        )
+        .tuples()
+        .all()
+    )
+    hours_seen = [int(h) for counts in by_process.values() for h in counts]
+    first = min([7, *hours_seen])
+    last = max([18, *hours_seen])
+    processes = _with_extra_processes(session, _line_processes(session, line), set(by_process))
+    return {
+        "as_of": now_utc(),
+        "line": line,
+        "date": day,
+        "hours": list(range(first, last + 1)),
+        "processes": [
+            {
+                "process_code": p.code,
+                "name": p.name,
+                "target_per_hour": targets.get(p.code),
+                "by_hour": by_process.get(p.code, {}),
+                "total_qty": sum(by_process.get(p.code, {}).values()),
+            }
+            for p in processes
+        ],
+    }
+
+
+def dashboard(session: Session, line: str | None) -> dict[str, Any]:
+    return {
+        "as_of": now_utc(),
+        "line": line,
+        "wip": wip_summary(session, line),
+        "output": output_hourly(session, line, today_local()),
+        "stations": station_statuses(session, line),
+        "recent": recent_scans(session, line, 30),
+    }

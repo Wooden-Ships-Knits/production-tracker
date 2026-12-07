@@ -266,3 +266,44 @@ class ItemList(BaseModel):
 class ItemDetail(BaseModel):
     item: ItemRow
     events: list[FeedItem]
+
+
+class WipProcess(BaseModel):
+    process_code: str
+    name: str
+    labels: dict[str, str] = Field(description="Label per product type (STATUS Persection)")
+    waiting_qty: int = Field(description="Finished the step before, not started here yet")
+    in_progress_qty: int = Field(description="Last scan here was MULAI")
+    avg_minutes_today: float | None = Field(description="Mean MULAI→SELESAI today")
+    is_bottleneck: bool
+
+
+class WipSummary(BaseModel):
+    as_of: datetime
+    line: str | None
+    processes: list[WipProcess]
+
+
+class OutputProcess(BaseModel):
+    process_code: str
+    name: str
+    target_per_hour: int | None
+    by_hour: dict[str, int] = Field(description='Accepted SELESAI qty per hour, e.g. {"8": 12}')
+    total_qty: int
+
+
+class OutputHourly(BaseModel):
+    as_of: datetime
+    line: str | None
+    date: dt.date
+    hours: list[int]
+    processes: list[OutputProcess]
+
+
+class Dashboard(BaseModel):
+    as_of: datetime
+    line: str | None
+    wip: WipSummary
+    output: OutputHourly
+    stations: list[StationStatus]
+    recent: list[FeedItem]
