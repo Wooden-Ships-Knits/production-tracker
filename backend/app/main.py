@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request, Response
 
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
-from app.routers import health
+from app.routers import health, station
 
 log = logging.getLogger("app.request")
 
@@ -49,6 +49,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)  # /health for container healthchecks
     app.include_router(health.router, prefix="/api/v1")
+    app.include_router(station.router)
     return app
 
 

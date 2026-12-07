@@ -1,0 +1,130 @@
+"""Small helpers that put rows straight into the test database and drive the station API."""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from app.clock import now_utc
+from app.db import get_engine
+from app.security import hash_token, new_device_token
+
+STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
+
+
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def station_id(name: str) -> int:
+    with get_engine().connect() as conn:
+        sid = conn.scalar(sa.text("SELECT id FROM stations WHERE name = :n"), {"n": name})
+    assert sid is not None, name
+    return int(sid)
+
+
+def pair(name: str) -> tuple[int, str]:
+    """Give a seeded station a device token without going through the pairing flow."""
+    token = new_device_token()
+    with get_engine().begin() as conn:
+        sid = conn.scalar(
+            sa.text("UPDATE stations SET device_token_hash = :h WHERE name = :n RETURNING id"),
+            {"h": hash_token(token), "n": name},
+        )
+    assert sid is not None, name
+    return int(sid), token
+
+
+def pair_all() -> dict[str, tuple[int, str]]:
+    return {name: pair(name) for name in STATION_NAMES}
+
+
+def set_pairing_code(name: str, code: str, expires_at: datetime) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE stations SET pairing_code = :c, pairing_expires_at = :e WHERE name = :n"
+            ),
+            {"c": code, "e": expires_at, "n": name},
+        )
+
+
+def make_product(
+    barcode: str,
+    product_type: str = "SWEATER",
+    *,
+    qty: int = 1,
+    so_number: str | None = "SO-261119-0074124",
+    product_code: str | None = None,
+    style: str | None = "MERRY CREW CHUNKY",
+    color: str | None = "NIGHT NAVY/RED PAPRIKA",
+    size: str | None = "S/M",
+    season: str | None = "F27",
+    collection: str | None = "LUXE",
+    rep_name: str | None = None,
+    upc: str | None = None,
+    line: str | None = "PARWATI",
+) -> None:
+    if product_code is None:
+        product_code = "SWATCH59Y2W235" if product_type == "SWATCH" else "K59Y2W235"
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO products (barcode, product_type, so_number, product_code, style,"
+                " color, size, qty, season, collection, rep_name, upc, line_id)"
+                " VALUES (:barcode, :product_type, :so_number, :product_code, :style, :color,"
+                " :size, :qty, :season, :collection, :rep_name, :upc,"
+                " (SELECT id FROM lines WHERE code = :line))"
+            ),
+            {
+                "barcode": barcode,
+                "product_type": product_type,
+                "so_number": so_number,
+                "product_code": product_code,
+                "style": style,
+                "color": color,
+                "size": None if product_type == "SWATCH" else size,
+                "qty": qty,
+                "season": season,
+                "collection": collection,
+                "rep_name": rep_name,
+                "upc": upc,
+                "line": line,
+            },
+        )
+
+
+def make_operator(badge: str = "1001", name: str = "Operator Satu") -> int:
+    with get_engine().begin() as conn:
+        oid = conn.scalar(
+            sa.text("INSERT INTO operators (badge_code, name) VALUES (:b, :n) RETURNING id"),
+            {"b": badge, "n": name},
+        )
+    return int(oid)
+
+
+def scan(
+    client: TestClient,
+    station: tuple[int, str],
+    barcode: str,
+    action: str,
+    *,
+    at: datetime | None = None,
+    scan_id: uuid.UUID | None = None,
+    badge: str | None = "1001",
+) -> dict[str, Any]:
+    sid, token = station
+    body = {
+        "scan_id": str(scan_id or uuid.uuid4()),
+        "barcode": barcode,
+        "station_id": sid,
+        "action": action,
+        "scanned_at": (at or now_utc()).isoformat(),
+        "operator_badge": badge,
+    }
+    res = client.post("/api/scans", json=body, headers=auth(token))
+    assert res.status_code == 200, res.text
+    data: dict[str, Any] = res.json()
+    return data
