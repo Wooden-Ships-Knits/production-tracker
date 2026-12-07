@@ -1,0 +1,65 @@
+import os
+from collections.abc import Iterator
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.engine import make_url
+
+# Point the app at a dedicated test database BEFORE importing it.
+_base = make_url(
+    os.environ.get("DATABASE_URL", "postgresql+psycopg://tracker:tracker@db:5432/tracker")
+)
+TEST_DB = "tracker_test"
+_test_url = _base.set(database=TEST_DB)
+os.environ["DATABASE_URL"] = _test_url.render_as_string(hide_password=False)
+os.environ["APP_TIMEZONE"] = "Asia/Makassar"
+os.environ["CORS_ORIGINS"] = "http://dash.example.test"
+os.environ["ADMIN_PASSWORD"] = "test-admin"
+os.environ["SESSION_SECRET"] = "test-secret"
+# Tests that need the LISTEN/NOTIFY broker start it themselves.
+os.environ["ENABLE_BROKER"] = "false"
+
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from alembic import command  # noqa: E402
+from app.db import get_engine  # noqa: E402
+from app.main import create_app  # noqa: E402
+
+# Tables emptied before every test. Master data (processes, routes, lines, stations, settings)
+# comes from migration 0002 and is reset instead of truncated.
+TRANSACTIONAL_TABLES: tuple[str, ...] = ()
+
+
+def _ensure_database() -> None:
+    admin = sa.create_engine(_base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        exists = conn.scalar(
+            sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
+        )
+        if not exists:
+            conn.execute(sa.text(f'CREATE DATABASE "{TEST_DB}"'))
+    admin.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _database() -> Iterator[None]:
+    _ensure_database()
+    command.upgrade(Config("alembic.ini"), "head")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean() -> None:
+    if not TRANSACTIONAL_TABLES:
+        return
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("TRUNCATE " + ", ".join(TRANSACTIONAL_TABLES) + " RESTART IDENTITY CASCADE")
+        )
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with TestClient(create_app()) as c:
+        yield c
