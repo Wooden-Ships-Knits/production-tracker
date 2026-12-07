@@ -117,6 +117,7 @@ function ProductList() {
             <option value="">Semua</option>
             <option value="queue">Belum mulai</option>
             <option value="wip">Sedang diproses</option>
+            <option value="partial">Diterima gudang sebagian</option>
             <option value="done">Selesai</option>
           </select>
         </Field>
@@ -135,6 +136,7 @@ function ProductList() {
                   <th className={th}>Ukuran</th>
                   <th className={th}>SO</th>
                   <th className={th}>Koleksi</th>
+                  <th className={th}>Kanal</th>
                   <th className={th}>Status</th>
                 </tr>
               </thead>
@@ -147,7 +149,15 @@ function ProductList() {
                     <td className={td}>{p.size ?? '–'}</td>
                     <td className={`${td} whitespace-nowrap`}>{p.so_number}</td>
                     <td className={td}>{[p.season, p.collection].filter(Boolean).join(' ')}</td>
-                    <td className={`${td} whitespace-nowrap font-semibold`}>{p.status_text}</td>
+                    <td className={td}>{p.channel ?? '–'}</td>
+                    <td className={`${td} whitespace-nowrap font-semibold`}>
+                      {p.status_text}
+                      {p.received_qty > 0 && p.received_qty < p.qty && (
+                        <span className="ml-2 rounded-md bg-sun-soft px-2 py-0.5 text-sm text-navy">
+                          gudang {p.received_qty}/{p.qty}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -179,7 +189,7 @@ export default function ProductsPage() {
       <PageHeader title="Produk dan import" intro="Produk diambil dari file Excel yang sudah dipakai sekarang, tanpa diketik ulang." />
       <Section
         title="Import produk dari Excel"
-        intro="Upload file kerja line (.xlsm/.xlsx). Sheet DATABARANG menjadi produk dengan GENERATE CODE sebagai barcode; sheet EMPLOYE menjadi operator. CSV dengan kolom template juga bisa."
+        intro="Upload file kerja line (.xlsm/.xlsx). Sheet DATABARANG menjadi produk dengan GENERATE CODE sebagai barcode (ACCOUNT menjadi kanal SY / Wholesale, KANBAN menjadi tanggal kanban); sheet EMPLOYE menjadi operator. CSV dengan kolom template juga bisa."
       >
         <ImportForm
           accept=".xlsx,.xlsm,.csv"
@@ -198,7 +208,7 @@ export default function ProductsPage() {
       </Section>
       <Section
         title="Status awal"
-        intro="CSV dengan kolom barcode,process_code,action untuk produk yang sudah di tengah proses saat scanning dimulai, supaya tidak terhitung antre."
+        intro="CSV dengan kolom barcode,process_code,action,qty untuk produk yang sudah di tengah proses saat scanning dimulai, supaya tidak terhitung antre. qty kosong = semua pcs."
       >
         <ImportForm accept=".csv" run={adminApi.importInitialStatus} describe={describeStatus} label="Import status awal" />
       </Section>

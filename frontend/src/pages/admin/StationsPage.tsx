@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { adminApi, type AdminStation } from '../../lib/api.ts'
+import { adminApi, type Action, type AdminStation } from '../../lib/api.ts'
 import { Barcode, Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad, when } from './helpers.ts'
@@ -18,7 +18,7 @@ export default function StationsPage() {
   )
   const [pairing, setPairing] = useState<{ station: AdminStation; code: string; expires_at: string } | null>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
-  const [form, setForm] = useState({ name: '', line_id: '', process_code: '' })
+  const [form, setForm] = useState({ name: '', line_id: '', process_code: '', default_action: '' })
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     try {
@@ -32,13 +32,18 @@ export default function StationsPage() {
 
   const create = (event: FormEvent) => {
     event.preventDefault()
-    const [, lines, processes] = data ?? [[], [], []]
+    const [, lines] = data ?? [[], [], []]
     const lineId = Number(form.line_id || lines[0]?.id)
-    const process = form.process_code || processes[0]?.code || ''
     void act(
-      () => adminApi.createStation({ line_id: lineId, process_code: process, name: form.name.trim() }),
+      () =>
+        adminApi.createStation({
+          line_id: lineId,
+          process_code: form.process_code || null,
+          default_action: (form.default_action || null) as Action | null,
+          name: form.name.trim(),
+        }),
       `Stasiun ${form.name.trim()} ditambahkan`,
-    ).then(() => setForm({ name: '', line_id: '', process_code: '' }))
+    ).then(() => setForm({ name: '', line_id: '', process_code: '', default_action: '' }))
   }
 
   if (error) return <Notice tone="error">{error}</Notice>
@@ -49,7 +54,7 @@ export default function StationsPage() {
     <>
       <PageHeader
         title="Stasiun"
-        intro="Setiap perangkat scan dipasangkan ke satu stasiun. Satu stasiun mencatat satu proses."
+        intro="Setiap perangkat scan dipasangkan ke satu stasiun. Proses diambil dari kartu proses yang di-scan; proses bawaan dipakai kalau worker tidak scan kartu. Aksi tetap untuk stasiun seperti gudang (ST5 selalu SELESAI)."
       />
       {message && (
         <div className="mb-4">
@@ -78,7 +83,8 @@ export default function StationsPage() {
             <tr>
               <th className={th}>Stasiun</th>
               <th className={th}>Line</th>
-              <th className={th}>Proses</th>
+              <th className={th}>Proses bawaan</th>
+              <th className={th}>Aksi tetap</th>
               <th className={th}>Status</th>
               <th className={th}>Terakhir terlihat</th>
               <th className={th}>
@@ -96,20 +102,41 @@ export default function StationsPage() {
                   <td className={td}>
                     <select
                       className="rounded-md border border-line bg-paper px-2 py-1"
-                      value={s.process_code}
-                      aria-label={`Proses stasiun ${s.name}`}
+                      value={s.process_code ?? ''}
+                      aria-label={`Proses bawaan stasiun ${s.name}`}
                       onChange={(e) =>
                         void act(
-                          () => adminApi.updateStation(s.id, { process_code: e.target.value }),
-                          `Proses stasiun ${s.name} diubah`,
+                          () => adminApi.updateStation(s.id, { process_code: e.target.value || null }),
+                          `Proses bawaan stasiun ${s.name} diubah`,
                         )
                       }
                     >
+                      <option value="">Tanpa (wajib kartu)</option>
                       {processes.map((p) => (
                         <option key={p.code} value={p.code}>
                           {p.name}
                         </option>
                       ))}
+                    </select>
+                  </td>
+                  <td className={td}>
+                    <select
+                      className="rounded-md border border-line bg-paper px-2 py-1"
+                      value={s.default_action ?? ''}
+                      aria-label={`Aksi tetap stasiun ${s.name}`}
+                      onChange={(e) =>
+                        void act(
+                          () =>
+                            adminApi.updateStation(s.id, {
+                              default_action: (e.target.value || null) as Action | null,
+                            }),
+                          `Aksi stasiun ${s.name} diubah`,
+                        )
+                      }
+                    >
+                      <option value="">Bebas</option>
+                      <option value="MULAI">MULAI</option>
+                      <option value="SELESAI">SELESAI</option>
                     </select>
                   </td>
                   <td className={`${td} font-semibold ${st.className}`}>{st.text}</td>
@@ -166,7 +193,7 @@ export default function StationsPage() {
       </div>
 
       <Section title="Tambah stasiun">
-        <form onSubmit={create} className="grid max-w-3xl gap-4 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+        <form onSubmit={create} className="grid max-w-4xl gap-4 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-end">
           <Field label="Nama stasiun">
             <input
               className={input}
@@ -185,17 +212,29 @@ export default function StationsPage() {
               ))}
             </select>
           </Field>
-          <Field label="Proses">
+          <Field label="Proses bawaan">
             <select
               className={input}
               value={form.process_code}
               onChange={(e) => setForm({ ...form, process_code: e.target.value })}
             >
+              <option value="">Tanpa (wajib kartu)</option>
               {processes.map((p) => (
                 <option key={p.code} value={p.code}>
                   {p.name}
                 </option>
               ))}
+            </select>
+          </Field>
+          <Field label="Aksi tetap">
+            <select
+              className={input}
+              value={form.default_action}
+              onChange={(e) => setForm({ ...form, default_action: e.target.value })}
+            >
+              <option value="">Bebas</option>
+              <option value="MULAI">MULAI</option>
+              <option value="SELESAI">SELESAI</option>
             </select>
           </Field>
           <button type="submit" className={btn.primary}>

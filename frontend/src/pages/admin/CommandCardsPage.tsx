@@ -2,19 +2,19 @@ import { Barcode, PageHeader } from './ui.tsx'
 import { btn } from './styles.ts'
 
 const CARDS = [
-  { code: 'CMD-MULAI', title: 'Mode MULAI', help: 'Scan untuk mencatat produk sebagai mulai dikerjakan.' },
-  { code: 'CMD-SELESAI', title: 'Mode SELESAI', help: 'Scan untuk mencatat produk sebagai selesai dikerjakan.' },
-  { code: 'CMD-LOGOUT', title: 'Operator keluar', help: 'Scan saat ganti shift atau ganti operator.' },
+  { code: 'MULAI', title: 'MULAI', help: 'Ambil bundel untuk dikerjakan. Lalu scan kartu proses.' },
+  { code: 'SELESAI', title: 'SELESAI', help: 'Bundel selesai dikerjakan, atau diterima gudang.' },
+  { code: 'PULANG', title: 'PULANG', help: 'Scan saat pulang. Pekerjaan yang belum selesai dijeda sampai besok.' },
 ]
 
-/** Printable cards, so operators switch mode with the scanner instead of touching the screen. */
+/** Printable action cards (the line's existing MULAI/SELESAI cards read the same). */
 export default function CommandCardsPage() {
   return (
     <>
       <div className="print:hidden">
         <PageHeader
           title="Kartu perintah"
-          intro="Cetak, laminasi dan tempel di tiap stasiun. Scanner membaca kartu ini seperti barcode biasa."
+          intro="Cetak, laminasi dan tempel di tiap stasiun. Kartu MULAI/SELESAI yang sudah ada di line tetap terbaca (juga versi CMD-MULAI, CMD-SELESAI, CMD-LOGOUT). Kartu proses dicetak dari menu Kartu proses."
         />
         <button type="button" className={`${btn.primary} mb-6`} onClick={() => window.print()}>
           Cetak kartu

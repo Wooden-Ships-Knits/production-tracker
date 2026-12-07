@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   ApiError,
@@ -6,33 +6,20 @@ import {
   type CollectionSummary,
   type Dashboard,
   type FeedItem,
+  type Report,
   type StageSummary,
 } from '../../lib/api.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
+import KeyPrompt from '../shared/KeyPrompt.tsx'
+import { useReadKey } from '../shared/useReadKey.ts'
 import HourlyBoard from './HourlyBoard.tsx'
+import PartialList from './PartialList.tsx'
 import ProcessStrip from './ProcessStrip.tsx'
 import RepSummary from './RepSummary.tsx'
 import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
 
-const KEY_STORAGE = 'pt.readKey.v1'
-const FEED_SIZE = 6
-
-function storedKey(): string | null {
-  try {
-    return localStorage.getItem(KEY_STORAGE)
-  } catch {
-    return null
-  }
-}
-
-function saveKey(key: string): void {
-  try {
-    localStorage.setItem(KEY_STORAGE, key)
-  } catch {
-    // no storage: the key stays in the URL instead
-  }
-}
+const FEED_SIZE = 5
 
 /** The current time, refreshed every `everyMs`. */
 function useNow(everyMs: number): Date {
@@ -58,79 +45,38 @@ function Clock() {
   )
 }
 
-function KeyPrompt({ onKey }: { onKey: (key: string) => void }) {
-  const [value, setValue] = useState('')
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (value.trim()) onKey(value.trim())
-  }
-  return (
-    <main className="flex min-h-full items-center justify-center bg-navy px-6 text-snow">
-      <form onSubmit={submit} className="w-full max-w-lg">
-        <h1 className="font-display text-5xl font-bold">Dashboard line</h1>
-        <p className="mt-3 text-xl text-navy-4">
-          Masukkan API key dashboard. Key dibuat di Admin, menu API key, dan disimpan di perangkat ini.
-        </p>
-        <label className="mt-6 block text-lg font-semibold" htmlFor="api-key">
-          API key
-        </label>
-        <input
-          id="api-key"
-          className="mt-2 w-full rounded-lg border-2 border-navy-3 bg-navy-2 px-4 py-3 text-lg text-snow"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          autoComplete="off"
-          placeholder="ptk_…"
-        />
-        <button type="submit" className="mt-4 rounded-lg bg-snow px-5 py-3 text-lg font-bold text-navy">
-          Simpan dan buka dashboard
-        </button>
-      </form>
-    </main>
-  )
-}
-
 export default function DashboardPage() {
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const line = params.get('line')
   const seasonParam = params.get('season')
-  const [key, setKey] = useState<string | null>(() => params.get('key') ?? storedKey())
-  const [needKey, setNeedKey] = useState(false)
+  const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const [data, setData] = useState<Dashboard | null>(null)
   const [sweaters, setSweaters] = useState<CollectionSummary | null>(null)
   const [swatches, setSwatches] = useState<StageSummary | null>(null)
+  const [received, setReceived] = useState<Report | null>(null)
   const [feed, setFeed] = useState<FeedItem[]>([])
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   const now = useNow(30_000)
-  const apiKey = key ?? undefined
-
-  // A key passed in the URL is remembered, then removed from the address bar.
-  useEffect(() => {
-    const fromUrl = params.get('key')
-    if (fromUrl) {
-      saveKey(fromUrl)
-      params.delete('key')
-      setParams(params, { replace: true })
-    }
-  }, [params, setParams])
 
   async function load() {
     try {
       const dashboard = await readApi.dashboard(line, apiKey)
       const season = seasonParam ?? dashboard.season
-      const [sweaterSummary, swatchSummary] = await Promise.all([
+      const [sweaterSummary, swatchSummary, report] = await Promise.all([
         readApi.collections({ product_type: 'SWEATER', season, line }, apiKey),
         readApi.stages({ product_type: 'SWATCH', season, line }, apiKey),
+        readApi.report({ season, line }, apiKey),
       ])
       setData(dashboard)
       setFeed(dashboard.recent.slice(0, FEED_SIZE))
       setSweaters(sweaterSummary)
       setSwatches(swatchSummary)
+      setReceived(report)
       setProblem(null)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setNeedKey(true)
+      if (e instanceof ApiError && e.status === 401) askForKey()
       else setProblem('Server tidak bisa dihubungi. Angka di layar adalah data terakhir.')
     }
   }
@@ -149,7 +95,7 @@ export default function DashboardPage() {
       clearTimeout(first)
       clearInterval(timer)
     }
-  }, [line, seasonParam, key])
+  }, [line, seasonParam, apiKey])
 
   const stream = useEventStream(needKey ? null : readApi.streamUrl(line, apiKey), {
     scan: (item) => {
@@ -166,17 +112,7 @@ export default function DashboardPage() {
     reconnect: scheduleLoad,
   })
 
-  if (needKey) {
-    return (
-      <KeyPrompt
-        onKey={(value) => {
-          saveKey(value)
-          setKey(value)
-          setNeedKey(false)
-        }}
-      />
-    )
-  }
+  if (needKey) return <KeyPrompt title="Dashboard line" onKey={acceptKey} />
 
   const currentHour = now.getHours()
   const streamLabel = { live: 'Live', connecting: 'Menyambung…', down: 'Terputus' }[stream]
@@ -206,7 +142,10 @@ export default function DashboardPage() {
         <div className="mt-6 grid gap-8">
           <ProcessStrip processes={data.wip.processes} />
           <div className="grid gap-8 xl:grid-cols-2 2xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-            <HourlyBoard output={data.output} currentHour={currentHour} />
+            <div className="grid min-w-0 content-start gap-8">
+              <HourlyBoard output={data.output} currentHour={currentHour} />
+              {received && <PartialList items={received.partial.slice(0, 4)} total={received.total.partial} />}
+            </div>
             <RepSummary season={seasonParam ?? data.season} sweaters={sweaters} swatches={swatches} />
             <div className="grid content-start gap-8 xl:col-span-2 xl:grid-cols-2 2xl:col-span-1 2xl:grid-cols-1">
               <ScanFeed items={feed} fresh={fresh} />

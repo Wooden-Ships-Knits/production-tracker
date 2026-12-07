@@ -7,7 +7,8 @@ export function useScanner(onScan: (code: string) => void): void {
   const handle = useEffectEvent(onScan)
 
   useEffect(() => {
-    const detector = createScanDetector({ onScan: (code) => handle(code) })
+    // NIK cards can be 1-2 digits (e.g. 16): a burst that fast is a scanner, whatever its length.
+    const detector = createScanDetector({ onScan: (code) => handle(code), minLength: 1 })
     let audioUnlocked = false
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return

@@ -1,24 +1,44 @@
-// What a scanned code is: a command card, an operator's NIK, or a production barcode.
-
-export type Command = 'MULAI' | 'SELESAI' | 'LOGOUT'
+// What a scanned code is. The order of scans is free, so the content alone decides: an
+// operator's NIK, a production barcode, the MULAI/SELESAI card, the PULANG card, or a process
+// card such as "RAJUT-BDN DPN".
+import type { Action, CardOut } from './api.ts'
 
 export type Scanned =
   | { kind: 'product'; barcode: string }
   | { kind: 'operator'; badge: string }
-  | { kind: 'command'; command: Command }
+  | { kind: 'action'; action: Action }
+  | { kind: 'logout' }
+  /** `card` is null when the code is not a registered process card. */
+  | { kind: 'card'; code: string; card: CardOut | null }
   | { kind: 'invalid'; raw: string }
 
-const COMMAND = /^CMD-(MULAI|SELESAI|LOGOUT)$/
+const ACTION = /^(?:CMD-)?(MULAI|SELESAI)$/
+const LOGOUT = /^(?:CMD-)?(?:LOGOUT|PULANG)$/
 const NIK = /^\d{1,6}$/
-// GENERATE CODE is 9-13 digits; a few carry a suffix such as 219151-EXC3.
-const PRODUCT = /^[0-9A-Z-]{6,16}$/
+// GENERATE CODE: 9-13 digits; a few carry a suffix such as 219151-EXC3.
+const PRODUCT = /^\d[0-9A-Z-]{5,15}$/
+const CARD = /^[A-Z][A-Z0-9 ./&()-]{0,63}$/
 
-export function classifyScan(raw: string): Scanned {
+/** Same as the backend's normalize_card: upper case, single spaces, no spaces around "-",
+ * no dots at the ends ("Rajut - Bdn dpn." -> "RAJUT-BDN DPN"). */
+export function normalizeCard(raw: string): string {
+  const text = raw.trim().replace(/^\.+|\.+$/g, '').toUpperCase().split(/\s+/).filter(Boolean).join(' ')
+  return text.replace(/\s*-\s*/g, '-')
+}
+
+export function cardIndex(cards: CardOut[]): Map<string, CardOut> {
+  return new Map(cards.map((card) => [normalizeCard(card.code), card]))
+}
+
+export function classifyScan(raw: string, cards: Map<string, CardOut> = new Map()): Scanned {
   const code = raw.trim().toUpperCase()
-  const command = COMMAND.exec(code)
-  if (command) return { kind: 'command', command: command[1] as Command }
+  const action = ACTION.exec(code)
+  if (action) return { kind: 'action', action: action[1] as Action }
+  if (LOGOUT.test(code)) return { kind: 'logout' }
   if (code.startsWith('CMD-')) return { kind: 'invalid', raw: raw.trim() } // unknown command card
   if (NIK.test(code)) return { kind: 'operator', badge: code }
   if (PRODUCT.test(code)) return { kind: 'product', barcode: code }
+  const card = normalizeCard(raw)
+  if (CARD.test(card)) return { kind: 'card', code: card, card: cards.get(card) ?? null }
   return { kind: 'invalid', raw: raw.trim() }
 }

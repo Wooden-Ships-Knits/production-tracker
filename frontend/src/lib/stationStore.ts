@@ -1,11 +1,12 @@
-// What a kiosk remembers between restarts: its pairing, the operator, the scan mode and the
-// difference between its clock and the server's. Storage can be unavailable (private mode),
-// so every access is guarded and the page still works, just without memory.
-import type { Action, StationConfig } from './api.ts'
+// What a kiosk remembers between restarts: its pairing, the operator of the day, the process
+// cards (to read them offline) and the difference between its clock and the server's.
+// Storage can be unavailable (private mode), so every access is guarded and the page still
+// works, just without memory.
+import type { CardOut, StationConfig } from './api.ts'
 
 const STATION = 'pt.station.v1'
-const OPERATOR = 'pt.operator.v1'
-const MODE = 'pt.mode.v1'
+const OPERATOR = 'pt.operator.v2'
+const CARDS = 'pt.cards.v1'
 const CLOCK = 'pt.clockOffset.v1'
 
 export interface StoredStation {
@@ -16,6 +17,9 @@ export interface StoredStation {
 export interface StoredOperator {
   badge: string
   name: string | null
+  nickname: string | null
+  /** Factory date of the login (YYYY-MM-DD): a new day asks for the NIK again. */
+  day: string
 }
 
 function read<T>(key: string): T | null {
@@ -41,8 +45,8 @@ export const stationStore = {
   saveStation: (value: StoredStation | null) => write(STATION, value),
   operator: () => read<StoredOperator>(OPERATOR),
   saveOperator: (value: StoredOperator | null) => write(OPERATOR, value),
-  mode: (): Action => read<Action>(MODE) ?? 'SELESAI',
-  saveMode: (value: Action) => write(MODE, value),
+  cards: () => read<CardOut[]>(CARDS) ?? [],
+  saveCards: (value: CardOut[]) => write(CARDS, value),
   clockOffset: () => read<number>(CLOCK) ?? 0,
   saveClockOffset: (ms: number) => write(CLOCK, ms),
 }
@@ -50,6 +54,13 @@ export const stationStore = {
 /** "Now" on the server's clock, using the last known offset (also while offline). */
 export function serverNowIso(): string {
   return new Date(Date.now() + stationStore.clockOffset()).toISOString()
+}
+
+/** Today's date on the station (server clock, device time zone = the factory's). */
+export function localDay(): string {
+  const now = new Date(Date.now() + stationStore.clockOffset())
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 /** Remember how far the device clock is from the server's (from any response's server_time). */

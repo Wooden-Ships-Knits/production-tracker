@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { adminApi } from '../../lib/api.ts'
 import ApiKeysPage from './ApiKeysPage.tsx'
+import CardsPage from './CardsPage.tsx'
 import CommandCardsPage from './CommandCardsPage.tsx'
 import OperatorsPage from './OperatorsPage.tsx'
 import PlansPage from './PlansPage.tsx'
@@ -16,12 +17,13 @@ import { btn, input } from './styles.ts'
 const NAV = [
   { to: 'stasiun', label: 'Stasiun' },
   { to: 'alur', label: 'Alur proses' },
+  { to: 'kartu-proses', label: 'Kartu proses' },
   { to: 'produk', label: 'Produk dan import' },
   { to: 'operator', label: 'Operator' },
   { to: 'rencana', label: 'Target dan rencana' },
   { to: 'api-key', label: 'API key' },
   { to: 'pengaturan', label: 'Pengaturan' },
-  { to: 'kartu', label: 'Kartu perintah' },
+  { to: 'kartu', label: 'Kartu MULAI/SELESAI' },
 ]
 
 function LoginPage({ onLogin }: { onLogin: () => void }) {
@@ -95,6 +97,9 @@ export default function AdminApp() {
           <a className="rounded-lg px-3 py-2 text-navy-4 hover:text-snow" href="/dashboard">
             Buka dashboard line
           </a>
+          <a className="rounded-lg px-3 py-2 text-navy-4 hover:text-snow" href="/laporan">
+            Buka laporan gudang
+          </a>
           <button
             type="button"
             className="rounded-lg px-3 py-2 text-left text-navy-4 hover:text-snow"
@@ -109,6 +114,7 @@ export default function AdminApp() {
           <Route index element={<Navigate to="/admin/stasiun" replace />} />
           <Route path="stasiun" element={<StationsPage />} />
           <Route path="alur" element={<RoutesPage />} />
+          <Route path="kartu-proses" element={<CardsPage />} />
           <Route path="produk" element={<ProductsPage />} />
           <Route path="operator" element={<OperatorsPage />} />
           <Route path="rencana" element={<PlansPage />} />

@@ -1,31 +1,36 @@
 import 'fake-indexeddb/auto'
+import { openDB } from 'idb'
 import { describe, expect, it } from 'vitest'
 import type { ScanResponse } from '../lib/api.ts'
-import { createOutbox, type NewScan, type OutboxItem, type SendResult } from '../lib/outbox.ts'
+import { createOutbox, operatorItem, scanItem, type NewItem, type OutboxItem, type SendResult } from '../lib/outbox.ts'
 
 let dbCount = 0
 const dbName = () => `outbox-test-${++dbCount}`
 
-function scan(n: number): NewScan {
-  return {
+function scan(n: number): NewItem {
+  return scanItem({
     scan_id: `id-${n}`,
     barcode: `10000000${n}`,
     station_id: 1,
     action: 'SELESAI',
     scanned_at: new Date(2026, 11, 7, 9, n).toISOString(),
     operator_badge: '1001',
-  }
+  })
 }
 
 function ok(item: OutboxItem): SendResult {
+  if (item.kind === 'operator') {
+    return { kind: 'ok', response: { server_time: new Date().toISOString(), operator_name: 'Operator Satu', open_lots: [] } }
+  }
   const response: ScanResponse = {
-    scan_id: item.scan_id,
+    scan_id: item.id,
     result: 'OK',
     reason_code: null,
     reason: null,
     warnings: [],
-    action: item.action,
-    process: { code: 'KNIT', label: 'KNIT' },
+    action: item.body.action,
+    qty: item.body.qty ?? 1,
+    process: { code: 'KNIT', label: 'KNIT', part: null },
     product: null,
     server_time: new Date().toISOString(),
   }
@@ -38,7 +43,7 @@ describe('outbox', () => {
     const box = await createOutbox({
       dbName: dbName(),
       send: async (item) => {
-        sent.push(item.scan_id)
+        sent.push(item.id)
         return ok(item)
       },
     })
@@ -111,14 +116,14 @@ describe('outbox', () => {
   it('marks a scan the server can never accept as failed and moves on', async () => {
     const box = await createOutbox({
       dbName: dbName(),
-      send: async (item) => (item.scan_id === 'id-1' ? { kind: 'fatal', error: 'bad request' } : ok(item)),
+      send: async (item) => (item.id === 'id-1' ? { kind: 'fatal', error: 'bad request' } : ok(item)),
     })
     await box.add(scan(1))
     await box.add(scan(2))
     await box.flush()
     expect(await box.pendingCount()).toBe(0)
     const recent = await box.recent(10)
-    expect(recent.map((i) => [i.scan_id, i.state])).toEqual([
+    expect(recent.map((i) => [i.id, i.state])).toEqual([
       ['id-2', 'done'],
       ['id-1', 'failed'],
     ])
@@ -130,7 +135,8 @@ describe('outbox', () => {
     const waiting = box.waitFor('id-1', 1000)
     await box.add(scan(1))
     await box.flush()
-    expect((await waiting)?.response?.result).toBe('OK')
+    const answered = await waiting
+    expect(answered?.kind === 'scan' && answered.response?.result).toBe('OK')
 
     const offline = await createOutbox({ dbName: dbName(), send: async () => ({ kind: 'retry', error: 'offline' }) })
     await offline.add(scan(2))
@@ -144,7 +150,7 @@ describe('outbox', () => {
     const box = await createOutbox({ dbName: dbName(), keepDone: 3, send: async (item) => ok(item) })
     for (const n of [1, 2, 3, 4, 5]) await box.add(scan(n))
     await box.flush()
-    expect((await box.recent(10)).map((i) => i.scan_id)).toEqual(['id-5', 'id-4', 'id-3'])
+    expect((await box.recent(10)).map((i) => i.id)).toEqual(['id-5', 'id-4', 'id-3'])
     box.close()
   })
 
@@ -153,10 +159,127 @@ describe('outbox', () => {
     await box.add(scan(1))
     await box.add(scan(2))
     const recent = await box.recent(10)
-    expect(recent.map((i) => [i.scan_id, i.state])).toEqual([
+    expect(recent.map((i) => [i.id, i.state])).toEqual([
       ['id-2', 'pending'],
       ['id-1', 'pending'],
     ])
+    box.close()
+  })
+
+  it('adding the same id twice keeps one item', async () => {
+    const box = await createOutbox({ dbName: dbName(), send: async () => ({ kind: 'retry', error: 'x' }) })
+    await box.add(scan(1))
+    await box.add(scan(1))
+    expect(await box.pendingCount()).toBe(1)
+    box.close()
+  })
+})
+
+describe('drafts and leader confirmation', () => {
+  it('drafts wait on the station and are never sent before confirmation', async () => {
+    const sent: string[] = []
+    const box = await createOutbox({
+      dbName: dbName(),
+      send: async (item) => {
+        sent.push(item.id)
+        return ok(item)
+      },
+    })
+    await box.add(scan(1), { draft: true })
+    await box.add(scan(2), { draft: true })
+    await box.flush()
+    expect(sent).toEqual([])
+    expect(await box.draftCount()).toBe(2)
+    expect(await box.recent(10)).toEqual([])
+    expect((await box.drafts()).map((d) => d.id)).toEqual(['id-1', 'id-2'])
+    box.close()
+  })
+
+  it('the leader edits a qty, removes a wrong scan, then confirms the rest', async () => {
+    const sent: OutboxItem[] = []
+    const box = await createOutbox({
+      dbName: dbName(),
+      send: async (item) => {
+        sent.push(item)
+        return ok(item)
+      },
+    })
+    for (const n of [1, 2, 3]) await box.add(scan(n), { draft: true })
+    await box.updateDraft('id-1', { qty: 4 })
+    await box.removeDraft('id-2')
+    const queued = await box.confirm(['id-1', 'id-2', 'id-3'], '2026-12-07T02:00:00.000Z')
+    expect(queued).toBe(2)
+    expect(await box.draftCount()).toBe(0)
+    await box.flush()
+    expect(sent.map((i) => i.id)).toEqual(['id-1', 'id-3'])
+    const first = sent[0]!
+    expect(first.kind === 'scan' && [first.body.qty, first.body.confirmed_at]).toEqual([4, '2026-12-07T02:00:00.000Z'])
+    box.close()
+  })
+
+  it('operator day markers skip the drafts and go out right away', async () => {
+    const sent: string[] = []
+    const box = await createOutbox({
+      dbName: dbName(),
+      send: async (item) => {
+        sent.push(`${item.kind}:${item.id}`)
+        return ok(item)
+      },
+    })
+    await box.add(scan(1), { draft: true })
+    await box.add(operatorItem({ event_id: 'ev-1', kind: 'LOGIN', operator_badge: '1001', at: '2026-12-07T00:05:00Z' }))
+    await box.flush()
+    expect(sent).toEqual(['operator:ev-1'])
+    const login = await box.waitFor('ev-1', 50)
+    expect(login?.kind === 'operator' && login.response?.operator_name).toBe('Operator Satu')
+    box.close()
+  })
+})
+
+describe('upgrade from the v1 outbox', () => {
+  it('keeps scans that were still waiting', async () => {
+    const name = dbName()
+    const v1 = await openDB(name, 1, {
+      upgrade(database) {
+        const store = database.createObjectStore('scans', { keyPath: 'seq', autoIncrement: true })
+        store.createIndex('scan_id', 'scan_id', { unique: true })
+        store.createIndex('state', 'state')
+      },
+    })
+    await v1.add('scans', {
+      scan_id: 'old-1',
+      barcode: '100000001',
+      station_id: 1,
+      action: 'SELESAI',
+      scanned_at: '2026-12-06T08:00:00Z',
+      operator_badge: '1001',
+      state: 'pending',
+      attempts: 2,
+      created_at: 1,
+    })
+    v1.close()
+
+    const sent: OutboxItem[] = []
+    const box = await createOutbox({
+      dbName: name,
+      send: async (item) => {
+        sent.push(item)
+        return ok(item)
+      },
+    })
+    expect(await box.pendingCount()).toBe(1)
+    await box.flush()
+    const [item] = sent
+    expect(item?.kind).toBe('scan')
+    expect(item?.id).toBe('old-1')
+    expect(item?.kind === 'scan' && item.body).toEqual({
+      scan_id: 'old-1',
+      barcode: '100000001',
+      station_id: 1,
+      action: 'SELESAI',
+      scanned_at: '2026-12-06T08:00:00Z',
+      operator_badge: '1001',
+    })
     box.close()
   })
 })

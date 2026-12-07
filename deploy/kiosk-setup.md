@@ -37,12 +37,19 @@ Satu stasiun = satu perangkat (PC mini atau tablet) + satu scanner USB/Bluetooth
 
 1. Admin > **Stasiun** > pilih stasiun > **Buat kode pairing**. Kode berlaku 10 menit.
 2. Di perangkat stasiun: ketik 6 angka itu, atau scan barcode kode di layar admin.
-3. Header menampilkan `LINE PARWATI – KNIT` (line dan proses stasiun).
+3. Header menampilkan `LINE PARWATI – RAJUT` (line dan nama stasiun) dan proses bawaannya.
 4. Operator scan kartu NIK (atau ketik NIK lalu **Masuk**).
-5. Tempel kartu perintah (Admin > **Kartu perintah**): `CMD-MULAI`, `CMD-SELESAI`, `CMD-LOGOUT`.
+5. Siapkan kartu di stasiun: MULAI, SELESAI, PULANG (kartu yang sudah ada terbaca; cetak yang
+   kurang dari Admin > **Kartu MULAI/SELESAI**) dan kartu proses (Admin > **Kartu proses**).
+
+## Konfirmasi line leader
+
+Scan worker menunggu di daftar "Belum dikonfirmasi" di perangkat (tidak hilang kalau browser
+ditutup). Leader menekan **Konfirmasi**, memeriksa daftar, lalu **Konfirmasi & simpan**. Jumlah yang
+belum dikonfirmasi tampil juga di dashboard line.
 
 ## Kalau jaringan putus
 
-Scan tetap diterima dan disimpan di perangkat (layar biru "Tersimpan"). Header menunjukkan
+Scan dan konfirmasi tetap jalan; yang sudah dikonfirmasi disimpan di perangkat. Header menunjukkan
 "N scan menunggu terkirim". Saat jaringan kembali, scan dikirim otomatis sesuai urutan; tidak ada
 yang hilang dan tidak ada yang dobel. Jangan menutup browser dengan menghapus data situs.

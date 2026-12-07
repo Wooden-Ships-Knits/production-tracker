@@ -29,6 +29,9 @@ export default function StationList({ stations }: { stations: StationStatus[] })
                 {s.operator_name ?? 'Tanpa operator'}, {num(s.scans_today)} scan
                 {s.queue_length ? `, ${num(s.queue_length)} antre di perangkat` : ''}
               </p>
+              {s.draft_count ? (
+                <p className="text-sm font-semibold text-sun">{num(s.draft_count)} belum dikonfirmasi leader</p>
+              ) : null}
             </li>
           )
         })}

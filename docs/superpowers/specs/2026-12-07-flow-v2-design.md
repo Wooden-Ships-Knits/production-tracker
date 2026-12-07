@@ -129,3 +129,16 @@ Halaman `/laporan` + `GET /api/v1/report/st5?from&to&channel&line&season`:
 
 Identitas leader saat konfirmasi (sesuai jawaban: tanpa NIK), sub-alur per bagian rajut, cetak
 barcode kanban (tetap di sticker-generator), ekspor Excel laporan.
+
+## 9. Catatan implementasi
+
+- Aksi (MULAI/SELESAI) dan kartu proses **tetap terpakai** untuk barcode berikutnya sampai diganti,
+  ganti worker, atau PULANG; stasiun dengan aksi tetap (ST5) selalu memakai aksinya.
+- Scan barcode berikutnya **menambahkan scan sebelumnya ke daftar** bila sudah lengkap; scan yang
+  belum lengkap dibuang dengan pesan. Hal yang sama saat scan NIK lain, PULANG, atau Konfirmasi.
+- Kiosk memeriksa sisa qty sendiri (`frontend/src/lib/slot.ts`: progres saat barcode di-scan dikurangi
+  draft yang belum dikonfirmasi), jadi `OVER_QTY` biasanya sudah terlihat sebelum leader menyimpan.
+  Saat offline qty boleh kosong: server memakai sisa.
+- "Lanjutan dari kemarin" memakai jawaban event LOGIN: lot terbuka yang dimulai sebelum hari ini,
+  dengan `paused_since` = aktivitas terakhir worker sebelum hari ini.
+- Scanner: semburan tombol < 50 ms dihitung scan berapa pun panjangnya (NIK bisa 2 digit, mis. 16).

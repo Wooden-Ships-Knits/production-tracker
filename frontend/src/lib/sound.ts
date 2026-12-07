@@ -31,6 +31,8 @@ export const sounds = {
   /** Call from a key press or tap: browsers only allow audio after a user gesture. */
   unlock: () => void audio(),
   ok: () => tone(1320, 0, 0.12),
+  /** A part of the scan was read (barcode, card); the scan itself is not finished yet. */
+  step: () => tone(1100, 0, 0.06, 'sine', 0.2),
   warn: () => {
     tone(880, 0, 0.1)
     tone(1320, 0.13, 0.12)
