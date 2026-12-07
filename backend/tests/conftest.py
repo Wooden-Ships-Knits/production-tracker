@@ -26,6 +26,14 @@ from alembic import command  # noqa: E402
 from app.db import get_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.master_data import reset_master_data  # noqa: E402
+from tests.factories import (  # noqa: E402
+    SWATCH,
+    SWEATER,
+    Stations,
+    make_operator,
+    make_product,
+    pair_all,
+)
 
 # Tables emptied before every test. Master data (processes, routes, lines, stations, settings)
 # comes from migration 0002 and is reset instead of truncated.
@@ -65,6 +73,15 @@ def _clean() -> None:
             sa.text("TRUNCATE " + ", ".join(TRANSACTIONAL_TABLES) + " RESTART IDENTITY CASCADE")
         )
         reset_master_data(conn)
+
+
+@pytest.fixture
+def st() -> Stations:
+    """Operator 1001, one sweater and one swatch product, every seeded station paired."""
+    make_operator("1001", "Operator Satu")
+    make_product(SWEATER, "SWEATER")
+    make_product(SWATCH, "SWATCH", style="AMELIA ROLLNECK CARDI CHUNKY")
+    return pair_all()
 
 
 @pytest.fixture

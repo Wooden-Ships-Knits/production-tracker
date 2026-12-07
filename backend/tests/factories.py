@@ -1,7 +1,7 @@
 """Small helpers that put rows straight into the test database and drive the station API."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -12,6 +12,17 @@ from app.db import get_engine
 from app.security import hash_token, new_device_token
 
 STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
+
+SWEATER = "1000000001"
+SWATCH = "2000000001"
+BASE = datetime(2026, 12, 7, 1, 0, tzinfo=UTC)  # 09:00 WITA
+
+Stations = dict[str, tuple[int, str]]
+
+
+def t(minutes: float) -> datetime:
+    """A fixed scan time, `minutes` after 09:00 WITA on 7 Dec 2026."""
+    return BASE + timedelta(minutes=minutes)
 
 
 def auth(token: str) -> dict[str, str]:

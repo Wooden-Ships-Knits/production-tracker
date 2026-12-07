@@ -1,6 +1,5 @@
 """Scan rules (spec §7): sequence, duplicates, routes per product type, rejections."""
 
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -8,25 +7,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from app.db import get_engine
-from tests.factories import auth, make_operator, make_product, pair_all, scan
-
-SWEATER = "1000000001"
-SWATCH = "2000000001"
-BASE = datetime(2026, 12, 7, 1, 0, tzinfo=UTC)  # 09:00 WITA
-
-Stations = dict[str, tuple[int, str]]
-
-
-def t(minutes: float) -> datetime:
-    return BASE + timedelta(minutes=minutes)
-
-
-@pytest.fixture
-def st() -> Stations:
-    make_operator("1001", "Operator Satu")
-    make_product(SWEATER, "SWEATER")
-    make_product(SWATCH, "SWATCH", style="AMELIA ROLLNECK CARDI CHUNKY")
-    return pair_all()
+from tests.factories import SWATCH, SWEATER, Stations, auth, make_product, scan, t
 
 
 def status_of(barcode: str) -> Any:
