@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from alembic import command  # noqa: E402
 from app.db import get_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.master_data import reset_master_data  # noqa: E402
 
 # Tables emptied before every test. Master data (processes, routes, lines, stations, settings)
 # comes from migration 0002 and is reset instead of truncated.
@@ -59,12 +60,11 @@ def _database() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _clean() -> None:
-    if not TRANSACTIONAL_TABLES:
-        return
     with get_engine().begin() as conn:
         conn.execute(
             sa.text("TRUNCATE " + ", ".join(TRANSACTIONAL_TABLES) + " RESTART IDENTITY CASCADE")
         )
+        reset_master_data(conn)
 
 
 @pytest.fixture

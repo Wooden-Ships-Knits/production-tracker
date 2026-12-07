@@ -1,0 +1,146 @@
+"""Pilot master data: processes, routing per product type (= STATUS Persection), line, stations.
+
+Migration 0002 inserts it on a fresh database. After that the admin pages own these rows;
+editing this file does not change an existing database. Tests call reset_master_data().
+"""
+
+import json
+
+import sqlalchemy as sa
+from sqlalchemy.engine import Connection
+
+# code, display name, sort order (andon / admin order)
+PROCESSES: list[tuple[str, str, int]] = [
+    ("HDR_CREATE", "CREATE HEADER", 1),
+    ("HDR_PRINT", "PRINT HEADER", 2),
+    ("HDR_RECEIVED", "HEADER RECEIVED", 3),
+    ("KNIT", "KNIT", 10),
+    ("LINKING", "LINKING", 20),
+    ("FIN", "FINISHING", 30),
+    ("EMBRO", "EMBRO", 40),
+    ("QC", "QC", 50),
+    ("QC_FINAL", "QC FINAL", 60),
+    ("ST5", "ST5", 70),
+]
+
+# product type -> ordered steps: (process code, label shown for this type, optional)
+ROUTES: dict[str, list[tuple[str, str, bool]]] = {
+    "SWEATER": [
+        ("KNIT", "KNIT", False),
+        ("LINKING", "LINKING", False),
+        ("FIN", "FIN", False),
+        ("EMBRO", "EMBRO", True),
+        ("QC", "QC", False),
+        ("QC_FINAL", "QC FINAL", False),
+        ("ST5", "ST5", False),
+    ],
+    "SWATCH": [
+        # Header steps happen at PPIC; optional so the line can start at Knit.
+        ("HDR_CREATE", "Created Header", True),
+        ("HDR_PRINT", "Print Header", True),
+        ("HDR_RECEIVED", "Header Received", True),
+        ("KNIT", "Knit", False),
+        # Finishing operators attach the knitted swatch to its header.
+        ("FIN", "Attach Header", False),
+        ("EMBRO", "EMBRO", True),
+        ("QC_FINAL", "QC Final", False),
+        ("ST5", "Done", False),
+    ],
+}
+
+LINES: list[tuple[str, str]] = [("PARWATI", "Line Parwati")]
+
+# line code, station name, process code. Names follow the PROCESS values used in the Excel log.
+STATIONS: list[tuple[str, str, str]] = [
+    ("PARWATI", "RAJUT", "KNIT"),
+    ("PARWATI", "SWOTCH", "KNIT"),
+    ("PARWATI", "LINKING", "LINKING"),
+    ("PARWATI", "FINISHING", "FIN"),
+    ("PARWATI", "EMBRO", "EMBRO"),
+    ("PARWATI", "QC", "QC"),
+    ("PARWATI", "QC FINAL", "QC_FINAL"),
+    ("PARWATI", "ST5", "ST5"),
+]
+
+DEFAULT_SETTINGS: dict[str, object] = {
+    "sequence_mode": "warn",
+    "debounce_seconds": 5,
+    "offline_after_seconds": 120,
+    "dashboard_season": "F27",
+}
+
+
+def _insert_routes(conn: Connection) -> None:
+    for product_type, steps in ROUTES.items():
+        for seq, (process_code, label, optional) in enumerate(steps, start=1):
+            conn.execute(
+                sa.text(
+                    "INSERT INTO route_steps (product_type, process_code, seq, label, is_optional)"
+                    " VALUES (:t, :p, :s, :l, :o) ON CONFLICT DO NOTHING"
+                ),
+                {"t": product_type, "p": process_code, "s": seq, "l": label, "o": optional},
+            )
+
+
+def _upsert_settings(conn: Connection) -> None:
+    for key, value in DEFAULT_SETTINGS.items():
+        conn.execute(
+            sa.text(
+                "INSERT INTO settings (key, value) VALUES (:k, CAST(:v AS jsonb))"
+                " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+            ),
+            {"k": key, "v": json.dumps(value)},
+        )
+
+
+def insert_master_data(conn: Connection) -> None:
+    for code, name, order in PROCESSES:
+        conn.execute(
+            sa.text(
+                "INSERT INTO processes (code, name, sort_order) VALUES (:c, :n, :o)"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"c": code, "n": name, "o": order},
+        )
+    _insert_routes(conn)
+    for code, name in LINES:
+        conn.execute(
+            sa.text("INSERT INTO lines (code, name) VALUES (:c, :n) ON CONFLICT DO NOTHING"),
+            {"c": code, "n": name},
+        )
+    for line_code, name, process_code in STATIONS:
+        conn.execute(
+            sa.text(
+                "INSERT INTO stations (line_id, process_code, name)"
+                " SELECT id, :p, :n FROM lines WHERE code = :l ON CONFLICT DO NOTHING"
+            ),
+            {"l": line_code, "n": name, "p": process_code},
+        )
+    _upsert_settings(conn)
+
+
+def reset_master_data(conn: Connection) -> None:
+    """Put master data back to the seed state. Call after truncating products and scan_events."""
+    seeded = [(line, name) for line, name, _ in STATIONS]
+    rows = conn.execute(
+        sa.text("SELECT s.id, l.code, s.name FROM stations s JOIN lines l ON l.id = s.line_id")
+    ).all()
+    extra = [r.id for r in rows if (r.code, r.name) not in seeded]
+    if extra:
+        conn.execute(sa.text("DELETE FROM stations WHERE id = ANY(:ids)"), {"ids": extra})
+    conn.execute(
+        sa.text("DELETE FROM lines WHERE code <> ALL(:codes)"),
+        {"codes": [code for code, _ in LINES]},
+    )
+    for line_code, name, process_code in STATIONS:
+        conn.execute(
+            sa.text(
+                "UPDATE stations s SET process_code = :p, active = true, device_token_hash = NULL,"
+                " pairing_code = NULL, pairing_expires_at = NULL, last_seen_at = NULL,"
+                " last_heartbeat = NULL FROM lines l"
+                " WHERE l.id = s.line_id AND l.code = :l AND s.name = :n"
+            ),
+            {"l": line_code, "n": name, "p": process_code},
+        )
+    conn.execute(sa.text("DELETE FROM route_steps"))
+    insert_master_data(conn)
