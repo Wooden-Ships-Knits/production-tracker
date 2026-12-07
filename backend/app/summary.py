@@ -136,3 +136,167 @@ def station_statuses(
             }
         )
     return result
+
+
+# ---- rep sample summary (collections, stages) ----------------------------------------------
+
+GROUP_COLUMNS = {
+    "collection": "p.collection",
+    "rep": "p.rep_name",
+    "line": "l.code",
+    "so": "p.so_number",
+}
+FILTER_COLUMNS = {
+    "product_type": "p.product_type",
+    "season": "p.season",
+    "collection": "p.collection",
+    "line": "l.code",
+    "so_number": "p.so_number",
+    "rep": "p.rep_name",
+}
+EMPTY_GROUP = "(kosong)"
+
+
+def _items_cte(filters: dict[str, str | None], group_by: str) -> tuple[str, dict[str, Any]]:
+    """Every product in scope with its position: pos = seq of its current step (0 = not started)."""
+    clauses, params = [], {}
+    for name, column in FILTER_COLUMNS.items():
+        value = filters.get(name)
+        if value is not None:
+            clauses.append(f"{column} = :{name}")
+            params[name] = value
+    where = " AND ".join(clauses) or "TRUE"
+    group = GROUP_COLUMNS[group_by]
+    sql = f"""
+    WITH bounds AS (
+        SELECT product_type,
+               min(seq) FILTER (WHERE NOT is_optional) AS start_seq,
+               min(seq) FILTER (WHERE process_code = 'QC_FINAL') AS qc_seq
+        FROM route_steps GROUP BY product_type
+    ),
+    items AS (
+        SELECT p.product_type, p.qty, coalesce({group}, '{EMPTY_GROUP}') AS key,
+               coalesce(ps.current_seq, 0) AS pos, ps.current_action AS act, ps.done_at,
+               b.start_seq, b.qc_seq
+        FROM products p
+        LEFT JOIN product_status ps ON ps.barcode = p.barcode
+        LEFT JOIN lines l ON l.id = p.line_id
+        LEFT JOIN bounds b ON b.product_type = p.product_type
+        WHERE {where}
+    )
+    """
+    return sql, params
+
+
+def _collection_row(key: str, total: int, queue: int, qc_final: int, done: int) -> dict[str, Any]:
+    return {
+        "key": key,
+        "total_qty": total,
+        "queue_qty": queue,
+        "wip_qty": total - queue,
+        "qc_final_qty": qc_final,
+        "done_qty": done,
+        "not_done_qty": total - done,
+        "completion_pct": round(done * 100 / total, 1) if total else 0.0,
+    }
+
+
+def collections_summary(
+    session: Session, filters: dict[str, str | None], group_by: str = "collection"
+) -> dict[str, Any]:
+    """Per group: total, queue (not started), WIP (started), QC FINAL reached, done (last step)."""
+    cte, params = _items_cte(filters, group_by)
+    rows = session.execute(
+        text(
+            cte
+            + """
+            SELECT key, sum(qty) AS total,
+                   coalesce(sum(qty) FILTER (
+                       WHERE start_seq IS NULL OR pos < start_seq), 0) AS queue,
+                   coalesce(sum(qty) FILTER (WHERE qc_seq IS NOT NULL AND pos >= qc_seq), 0) AS qc,
+                   coalesce(sum(qty) FILTER (WHERE done_at IS NOT NULL), 0) AS done
+            FROM items GROUP BY key ORDER BY key
+            """
+        ),
+        params,
+    ).all()
+    out = [_collection_row(r.key, int(r.total), int(r.queue), int(r.qc), int(r.done)) for r in rows]
+    total = _collection_row(
+        "TOTAL",
+        sum(r["total_qty"] for r in out),
+        sum(r["queue_qty"] for r in out),
+        sum(r["qc_final_qty"] for r in out),
+        sum(r["done_qty"] for r in out),
+    )
+    return {"as_of": now_utc(), "rows": out, "total": total}
+
+
+def stages_summary(
+    session: Session, filters: dict[str, str | None], group_by: str = "collection"
+) -> dict[str, Any]:
+    """Cumulative funnel per stage of one product type: done = reached and finished (or passed)."""
+    product_type = filters["product_type"]
+    steps = session.execute(
+        text(
+            "SELECT process_code, label, seq, is_optional FROM route_steps"
+            " WHERE product_type = :t ORDER BY seq"
+        ),
+        {"t": product_type},
+    ).all()
+    cte, params = _items_cte(filters, group_by)
+    totals = dict(
+        session.execute(
+            text(cte + " SELECT key, sum(qty) FROM items GROUP BY key ORDER BY key"), params
+        )
+        .tuples()
+        .all()
+    )
+    done_rows = session.execute(
+        text(
+            cte
+            + """
+            SELECT i.key, rs.process_code,
+                   coalesce(sum(i.qty) FILTER (
+                       WHERE i.pos > rs.seq OR (i.pos = rs.seq AND i.act = 'SELESAI')), 0) AS done
+            FROM items i JOIN route_steps rs ON rs.product_type = i.product_type
+            GROUP BY i.key, rs.process_code
+            """
+        ),
+        params,
+    ).all()
+    done = {(r.key, r.process_code): int(r.done) for r in done_rows}
+
+    def stage_row(key: str, total: int, done_of: dict[str, int]) -> dict[str, Any]:
+        return {
+            "key": key,
+            "total_qty": total,
+            "stages": {
+                s.process_code: {
+                    "done": done_of.get(s.process_code, 0),
+                    "not_yet": total - done_of.get(s.process_code, 0),
+                }
+                for s in steps
+            },
+        }
+
+    rows = [
+        stage_row(key, int(total), {code: n for (k, code), n in done.items() if k == key})
+        for key, total in totals.items()
+    ]
+    grand_done: dict[str, int] = {}
+    for (_, code), n in done.items():
+        grand_done[code] = grand_done.get(code, 0) + n
+    return {
+        "as_of": now_utc(),
+        "stages": [
+            {
+                "process_code": s.process_code,
+                "label": s.label,
+                "seq": s.seq,
+                "is_optional": s.is_optional,
+            }
+            for s in steps
+        ],
+        "rows": rows,
+        "total": stage_row("TOTAL", sum(int(v) for v in totals.values()), grand_done),
+    }

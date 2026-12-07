@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.clock import now_utc
 from app.db import get_engine
-from app.security import hash_token, new_device_token
+from app.security import hash_token, key_prefix, new_api_key, new_device_token
 
 STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
 
@@ -141,3 +141,49 @@ def scan(
     assert res.status_code == 200, res.text
     data: dict[str, Any] = res.json()
     return data
+
+
+def make_api_key(*, revoked: bool = False, name: str = "dashboard") -> str:
+    key = new_api_key()
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO api_keys (name, key_prefix, key_hash, revoked_at)"
+                " VALUES (:n, :p, :h, :r)"
+            ),
+            {
+                "n": name,
+                "p": key_prefix(key),
+                "h": hash_token(key),
+                "r": now_utc() if revoked else None,
+            },
+        )
+    return key
+
+
+def reader() -> dict[str, str]:
+    """Headers of a read-API client (another dashboard)."""
+    return {"X-API-Key": make_api_key()}
+
+
+def set_status(
+    barcode: str,
+    process_code: str,
+    action: str,
+    *,
+    at: datetime | None = None,
+    done_at: datetime | None = None,
+) -> None:
+    """Put a product at a position directly (the seq comes from its route)."""
+    at = at or now_utc()
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO product_status (barcode, current_process, current_seq,"
+                " current_action, last_scanned_at, started_at, done_at)"
+                " SELECT p.barcode, :proc, rs.seq, :act, :at, :at, :done FROM products p"
+                " JOIN route_steps rs ON rs.product_type = p.product_type"
+                " AND rs.process_code = :proc WHERE p.barcode = :b"
+            ),
+            {"b": barcode, "proc": process_code, "act": action, "at": at, "done": done_at},
+        )

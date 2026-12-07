@@ -169,3 +169,50 @@ class StationStatus(BaseModel):
 class StationList(BaseModel):
     as_of: datetime
     stations: list[StationStatus]
+
+
+GroupBy = Literal["collection", "rep", "line", "so"]
+
+
+class CollectionRow(BaseModel):
+    key: str
+    total_qty: int
+    queue_qty: int = Field(description="Not started (before the first mandatory step)")
+    wip_qty: int = Field(description="Started = total - queue (includes QC and done)")
+    qc_final_qty: int = Field(description="At QC FINAL or further")
+    done_qty: int = Field(description="Last step (ST5 / Done) finished")
+    not_done_qty: int
+    completion_pct: float
+
+
+class CollectionSummary(BaseModel):
+    as_of: datetime
+    filters: dict[str, str]
+    rows: list[CollectionRow]
+    total: CollectionRow
+
+
+class StageInfo(BaseModel):
+    process_code: str
+    label: str
+    seq: int
+    is_optional: bool
+
+
+class StageCount(BaseModel):
+    done: int
+    not_yet: int
+
+
+class StageRow(BaseModel):
+    key: str
+    total_qty: int
+    stages: dict[str, StageCount]
+
+
+class StageSummary(BaseModel):
+    as_of: datetime
+    filters: dict[str, str]
+    stages: list[StageInfo]
+    rows: list[StageRow]
+    total: StageRow
