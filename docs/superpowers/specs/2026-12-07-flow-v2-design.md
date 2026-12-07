@@ -1,0 +1,131 @@
+# Desain v2: alur scan hasil diskusi (qty, konfirmasi leader, jeda malam, laporan gudang)
+
+- Tanggal: 2026-12-07
+- Mengubah: `2026-12-07-production-tracker-design.md` (bagian yang tidak disebut di sini tetap berlaku)
+- Sumber: alur hasil diskusi + jawaban: konfirmasi di layar stasiun tanpa NIK, bagian rajut hanya
+  dicatat, jam kerja fleksibel, laporan akhir berupa dashboard (SY vs Wholesale, per line, dll.)
+
+## 1. Alur
+
+Kanban (sheet DATABARANG: barang turun ke produksi + line) → barcode tercetak → worker scan:
+
+1. **NIK** (sekali, tetap tersimpan sampai ganti orang atau scan kartu PULANG/`CMD-LOGOUT`).
+2. **Barcode produk** → layar menampilkan produk dan progres per proses (mis. `KNIT 8/8, FIN 4/8`).
+3. **Kartu MULAI / SELESAI** (kartu fisik yang sudah ada).
+4. **Kartu proses** bila MULAI (mis. `RAJUT-BDN DPN`). Bila SELESAI, proses diambil otomatis dari
+   pekerjaan worker itu yang masih terbuka untuk barcode tersebut; kartu hanya perlu bila ambigu.
+5. **Qty** yang diambil/diselesaikan: numpad, terisi otomatis dengan sisa.
+6. Masuk **daftar belum dikonfirmasi** di stasiun. **Line leader** menekan Konfirmasi di layar
+   stasiun (tanpa NIK), bisa ubah qty atau hapus baris. Baru setelah itu data dikirim dan disimpan.
+
+Urutan scan bebas: setiap scan dikenali dari isinya (NIK = 1–6 digit, barcode produk diawali angka,
+MULAI/SELESAI, kartu proses = teks yang terdaftar). Stasiun gudang (ST5) cukup barcode + qty.
+
+## 2. Kartu proses
+
+Tabel `process_cards`: kode kartu (dinormalkan: huruf besar, spasi di sekitar `-` dibuang, titik di
+ujung dibuang) → proses STATUS Persection + **bagian** (opsional). Bagian rajut hanya dicatat.
+Seed dari nama di log Excel dan sheet station:
+
+| Kartu | Proses | Bagian |
+|---|---|---|
+| RAJUT-BDN DPN, RAJUT-BADAN DEPAN | KNIT | Badan depan |
+| RAJUT-BDN BLKNG, RAJUT-BADAN BELAKANG | KNIT | Badan belakang |
+| RAJUT-LENGAN | KNIT | Lengan |
+| RAJUT-KERAH | KNIT | Kerah |
+| RAJUT-RIBS, RAJUT-RIBS BDN DPN, RAJUT-RIBS BDN BLKNG | KNIT | Ribs |
+| RAJUT-KANTONG | KNIT | Kantong |
+| SWOTCH, SWATCH | KNIT | Swatch |
+| LINKING | LINKING | |
+| FINISHING, STEAM, REPAIR | FIN | (Steam / Repair) |
+| EMBRO, EMBRO SWOOT | EMBRO | |
+| QC | QC | |
+| QC FINAL | QC_FINAL | |
+| ST5, GUDANG | ST5 | |
+
+Admin bisa menambah/mengubah kartu. Kartu yang tidak terdaftar ditolak dengan pesan yang jelas.
+
+## 3. Status berbasis qty
+
+Satu barcode = satu baris kanban dengan `qty` (mis. 8). Status disimpan **per proses**:
+`process_progress(barcode, process, started_qty, finished_qty)`, diperbarui dalam transaksi yang sama
+dengan event. Barcode yang sama boleh di-scan berkali-kali selama total per proses ≤ qty.
+
+Aturan per scan (selain format, debounce, barcode/UPC, alur seperti sebelumnya):
+
+| Kode | Kondisi | Pesan |
+|---|---|---|
+| `UNKNOWN_CARD` | kartu proses tidak terdaftar | Kartu proses X tidak dikenal |
+| `NEED_PROCESS` | MULAI tanpa kartu, atau SELESAI tanpa pekerjaan terbuka dan tanpa kartu | Scan kartu proses dulu |
+| `BAD_QTY` | qty < 1 | Qty harus 1 atau lebih |
+| `OVER_QTY` | MULAI: mulai(P)+qty > qty barcode; SELESAI: selesai(P)+qty > qty barcode | Melebihi qty: sudah 6 dari 8, sisa 2 |
+| `NOT_IN_ROUTE` | proses tidak ada di alur tipe produk | (tetap) |
+
+- Melompati tahap wajib (qty yang dimulai di P lebih besar dari yang sudah selesai di tahap wajib
+  sebelumnya) → `warn`: diterima + `SKIPPED_STEPS`; `strict`: ditolak `PREVIOUS_NOT_DONE`.
+- SELESAI tanpa MULAI tetap boleh.
+- `ALREADY_STARTED`/`ALREADY_DONE`/`BACKWARD` lama digantikan oleh batas qty (`OVER_QTY`).
+- **Pemenuhan bertahap** (mis. ST5 menerima 2, lalu 4, lalu 2): masing-masing diterima, tampil
+  `2/8`, `6/8`, `8/8`. Selama belum penuh ditandai kuning "belum lengkap" di stasiun, dashboard dan
+  laporan.
+
+Ringkasan (pcs, per produk dengan qty Q):
+- `reached(S)` = min(Q, maks mulai/selesai di S atau tahap setelahnya)
+- `done(S)` = min(Q, maks(selesai(S), mulai/selesai di tahap setelah S))
+- queue = Q − reached(tahap wajib pertama); wip = Q − queue; qc_final = reached(QC FINAL);
+  done = selesai di tahap terakhir (ST5); funnel per tahap memakai `done(S)`.
+- WIP andon (produk yang sudah mulai): dikerjakan(P) = mulai(P) − selesai(P) (≥ 0);
+  antre(P) = done(tahap wajib sebelumnya) − reached(P) (≥ 0; tahap pertama: Q − reached).
+
+## 4. Pekerjaan worker dan jeda malam (jam fleksibel)
+
+Setiap MULAI membuat **lot kerja** milik worker: `work_lots(barcode, proses, bagian, worker, qty,
+qty_terbuka, mulai, selesai)`. SELESAI menutup lot worker itu untuk barcode+proses (FIFO).
+
+Jam pulang fleksibel, jadi jeda tidak diambil dari jadwal tetapi dari **aktivitas worker**:
+- Stasiun mengirim event `LOGIN` saat NIK di-scan dan `LOGOUT` saat kartu PULANG/`CMD-LOGOUT`
+  atau ganti operator. Saat tanggal berganti, stasiun otomatis meminta NIK lagi.
+- **Jeda** = setiap celah di antara dua aktivitas worker yang berbeda tanggal (aktivitas terakhir
+  hari itu, LOGOUT bila ada, sampai aktivitas pertama hari berikutnya, biasanya LOGIN).
+- **Durasi kerja lot** = selesai − mulai − jeda di dalamnya.
+- **Lanjutan otomatis**: saat worker login, stasiun menampilkan lot miliknya yang masih terbuka
+  dari hari sebelumnya ("Lanjutan dari kemarin, dijeda 16.40–07.05"). Scan MULAI ulang untuk lot
+  itu dicatat sebagai lanjutan (`RESUMED`), bukan pekerjaan baru dan bukan scan ganda.
+
+## 5. Konfirmasi leader
+
+Scan worker disimpan dulu di perangkat stasiun sebagai **draft** (IndexedDB), seperti sheet MENU di
+Excel. Tombol **Konfirmasi (N)** membuka daftar draft: leader cek, ubah qty, hapus, lalu
+"Konfirmasi & simpan". Draft terkonfirmasi masuk outbox yang sama (offline-first, idempoten) lalu ke
+`POST /api/scans`. Jadi `scan_events` hanya berisi data yang sudah dikonfirmasi; `confirmed_at`
+dicatat. Jumlah draft per stasiun dikirim lewat heartbeat dan tampil di dashboard sebagai
+"N belum dikonfirmasi".
+
+Untuk umpan balik saat scan (sebelum konfirmasi), stasiun memanggil
+`GET /api/station/products/{barcode}`: produk, alur, progres per proses, lot terbuka.
+
+## 6. Laporan gudang (dashboard)
+
+Halaman `/laporan` + `GET /api/v1/report/st5?from&to&channel&line&season`:
+- Kanal dari kolom ACCOUNT kanban: `SY` → SY; `WH0`, `SAMPLE WH0` → Wholesale; lainnya
+  (mis. PHOTOSHOOT) tampil apa adanya.
+- Angka: pcs diterima gudang di periode, pcs kanban, % terpenuhi, barcode lengkap vs belum lengkap.
+- Per kanal (SY vs Wholesale), per line, per koleksi, per hari (diterima per hari).
+- Daftar **belum lengkap** (0 < diterima < qty): SO, style, warna, ukuran, line, `4/8`,
+  terakhir diterima.
+
+## 7. Perubahan data
+
+- `products`: + `account`, `channel`, `kanban_date`, `note` (kolom STOCK?).
+- `stations`: `process_code` jadi opsional (proses bawaan, dipakai bila tidak ada kartu) + 
+  `default_action` (mis. GUDANG = ST5 + SELESAI). Stasiun seed tetap, prosesnya jadi bawaan.
+- Baru: `process_cards`, `process_progress`, `work_lots`, `operator_events` (append-only).
+- `scan_events`: + `part`, `lot_id`, `confirmed_at`; `qty` = qty yang di-scan.
+- `product_status` dihapus (digantikan `process_progress`).
+- API scan: `{scan_id, barcode, station_id, action, qty, process_card?, process_code?,
+  scanned_at, confirmed_at, operator_badge}`.
+
+## 8. Di luar cakupan v2
+
+Identitas leader saat konfirmasi (sesuai jawaban: tanpa NIK), sub-alur per bagian rajut, cetak
+barcode kanban (tetap di sticker-generator), ekspor Excel laporan.
