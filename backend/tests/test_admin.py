@@ -1,0 +1,250 @@
+"""Admin API: login, lines, stations + pairing, routes, operators, targets, plans,
+API keys, settings."""
+
+import re
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.clock import now_utc
+from tests.factories import CSRF, SWEATER, Stations, auth, make_operator, make_product, scan, t
+
+
+@pytest.fixture
+def admin(client: TestClient) -> TestClient:
+    res = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
+    assert res.status_code == 204, res.text
+    return client
+
+
+def test_login_logout(client: TestClient) -> None:
+    bad = client.post("/api/admin/login", json={"password": "nope"}, headers=CSRF)
+    assert bad.status_code == 401
+    assert bad.json()["error"]["code"] == "invalid_password"
+    assert client.get("/api/admin/me").status_code == 401
+    ok = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
+    assert ok.status_code == 204
+    cookie = ok.headers["set-cookie"]
+    assert "pt_admin=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
+    assert client.get("/api/admin/me").json() == {"ok": True}
+    assert client.post("/api/admin/logout", headers=CSRF).status_code == 204
+    assert client.get("/api/admin/me").status_code == 401
+
+
+def test_admin_routes_need_login(client: TestClient) -> None:
+    for path in ["/api/admin/lines", "/api/admin/stations", "/api/admin/settings"]:
+        assert client.get(path).status_code == 401
+
+
+def test_lines(admin: TestClient) -> None:
+    created = admin.post(
+        "/api/admin/lines", json={"code": "RINCE", "name": "Line Rince"}, headers=CSRF
+    )
+    assert created.status_code == 201, created.text
+    line_id = created.json()["id"]
+    dup = admin.post("/api/admin/lines", json={"code": "RINCE", "name": "x"}, headers=CSRF)
+    assert dup.status_code == 409
+    patched = admin.patch(
+        f"/api/admin/lines/{line_id}", json={"name": "Line Bu Rince"}, headers=CSRF
+    )
+    assert patched.json()["name"] == "Line Bu Rince"
+    codes = [line["code"] for line in admin.get("/api/admin/lines").json()]
+    assert codes == ["PARWATI", "RINCE"]
+
+
+def test_stations_and_pairing(admin: TestClient) -> None:
+    lines = admin.get("/api/admin/lines").json()
+    created = admin.post(
+        "/api/admin/stations",
+        json={"line_id": lines[0]["id"], "process_code": "QC", "name": "QC 2"},
+        headers=CSRF,
+    )
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    bad = admin.post(
+        "/api/admin/stations",
+        json={"line_id": lines[0]["id"], "process_code": "NOPE", "name": "X"},
+        headers=CSRF,
+    )
+    assert bad.status_code == 422
+    patched = admin.patch(
+        f"/api/admin/stations/{sid}", json={"process_code": "QC_FINAL"}, headers=CSRF
+    )
+    assert patched.json()["process_code"] == "QC_FINAL"
+
+    code_res = admin.post(f"/api/admin/stations/{sid}/pairing-code", headers=CSRF)
+    assert code_res.status_code == 200
+    code = code_res.json()["code"]
+    assert re.fullmatch(r"\d{6}", code)
+    expires = datetime.fromisoformat(code_res.json()["expires_at"])
+    assert timedelta(minutes=9) < expires - now_utc() <= timedelta(minutes=10)
+    listed = {s["id"]: s for s in admin.get("/api/admin/stations").json()}
+    assert listed[sid]["pairing_pending"] is True
+
+    paired = admin.post("/api/stations/pair", json={"pairing_code": code}, headers=CSRF)
+    token = paired.json()["device_token"]
+    assert admin.get("/api/station/me", headers=auth(token)).status_code == 200
+    assert admin.delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
+    assert admin.get("/api/station/me", headers=auth(token)).status_code == 401
+
+
+def test_routes_read_and_validation(admin: TestClient) -> None:
+    routes = admin.get("/api/admin/routes").json()
+    assert [s["process_code"] for s in routes["SWEATER"]][:3] == ["KNIT", "LINKING", "FIN"]
+    assert routes["SWATCH"][4]["label"] == "Attach Header"
+    dup = admin.put(
+        "/api/admin/routes/SWEATER",
+        json=[{"process_code": "KNIT", "label": "KNIT"}, {"process_code": "KNIT", "label": "X"}],
+        headers=CSRF,
+    )
+    assert dup.status_code == 422
+    all_optional = admin.put(
+        "/api/admin/routes/SWEATER",
+        json=[{"process_code": "KNIT", "label": "KNIT", "is_optional": True}],
+        headers=CSRF,
+    )
+    assert all_optional.status_code == 422
+    unknown = admin.put(
+        "/api/admin/routes/SWEATER", json=[{"process_code": "NOPE", "label": "X"}], headers=CSRF
+    )
+    assert unknown.status_code == 422
+
+
+def test_route_change_is_used_by_the_engine(admin: TestClient, st: Stations) -> None:
+    scan(admin, st["RAJUT"], SWEATER, "SELESAI", at=t(0))
+    # Make LINKING optional: FIN right after KNIT then needs no warning.
+    steps = admin.get("/api/admin/routes").json()["SWEATER"]
+    for step in steps:
+        if step["process_code"] == "LINKING":
+            step["is_optional"] = True
+    res = admin.put("/api/admin/routes/SWEATER", json=steps, headers=CSRF)
+    assert res.status_code == 200, res.text
+    assert scan(admin, st["FINISHING"], SWEATER, "SELESAI", at=t(5))["warnings"] == []
+
+
+def test_route_reorder_keeps_positions_consistent(admin: TestClient, st: Stations) -> None:
+    scan(admin, st["LINKING"], SWEATER, "SELESAI", at=t(0))  # at LINKING (seq 2)
+    steps = admin.get("/api/admin/routes").json()["SWEATER"]
+    reordered = [steps[1], steps[0], *steps[2:]]  # LINKING before KNIT
+    res = admin.put("/api/admin/routes/SWEATER", json=reordered, headers=CSRF)
+    assert res.json()["products_resequenced"] == 1
+    # LINKING is now seq 1, so KNIT (seq 2) is forward, not backward.
+    assert scan(admin, st["RAJUT"], SWEATER, "SELESAI", at=t(5))["result"] == "OK"
+
+
+def test_operators(admin: TestClient) -> None:
+    created = admin.post(
+        "/api/admin/operators",
+        json={"badge_code": "2450", "name": "Maksimilian Narjo", "nickname": "Maks"},
+        headers=CSRF,
+    )
+    assert created.status_code == 201
+    dup = admin.post("/api/admin/operators", json={"badge_code": "2450", "name": "X"}, headers=CSRF)
+    assert dup.status_code == 409
+    oid = created.json()["id"]
+    patched = admin.patch(f"/api/admin/operators/{oid}", json={"active": False}, headers=CSRF)
+    assert patched.json()["active"] is False
+    make_operator("1558", "Ahmad Sidik")
+    found = admin.get("/api/admin/operators?search=sidik").json()
+    assert [o["badge_code"] for o in found] == ["1558"]
+
+
+def test_products_list_for_admin(admin: TestClient) -> None:
+    make_product("ADMIN-001", style="CHLOE CREW COTTON")
+    res = admin.get("/api/admin/products?search=chloe").json()
+    assert res["total"] == 1
+    assert res["rows"][0]["barcode"] == "ADMIN-001"
+
+
+def test_hourly_targets(admin: TestClient) -> None:
+    line_id = admin.get("/api/admin/lines").json()[0]["id"]
+    res = admin.put(
+        f"/api/admin/targets/{line_id}",
+        json=[
+            {"process_code": "KNIT", "qty_per_hour": 30},
+            {"process_code": "FIN", "qty_per_hour": 25},
+        ],
+        headers=CSRF,
+    )
+    assert res.status_code == 200, res.text
+    admin.put(
+        f"/api/admin/targets/{line_id}",
+        json=[{"process_code": "KNIT", "qty_per_hour": 32}],
+        headers=CSRF,
+    )
+    got = admin.get(f"/api/admin/targets?line_id={line_id}").json()
+    assert [(x["process_code"], x["qty_per_hour"]) for x in got] == [("KNIT", 32)]
+
+
+def test_daily_plans(admin: TestClient) -> None:
+    res = admin.put(
+        "/api/admin/daily-plans",
+        json=[
+            {
+                "season": "F27",
+                "product_type": "SWATCH",
+                "plan_date": "2026-11-24",
+                "planned_qty": 34,
+            },
+            {
+                "season": "F27",
+                "product_type": "SWATCH",
+                "plan_date": "2026-11-25",
+                "planned_qty": 216,
+            },
+        ],
+        headers=CSRF,
+    )
+    assert res.json() == {"upserted": 2, "deleted": 0}
+    res = admin.put(
+        "/api/admin/daily-plans",
+        json=[
+            {
+                "season": "F27",
+                "product_type": "SWATCH",
+                "plan_date": "2026-11-24",
+                "planned_qty": None,
+            },
+            {
+                "season": "F27",
+                "product_type": "SWATCH",
+                "plan_date": "2026-11-25",
+                "planned_qty": 200,
+            },
+        ],
+        headers=CSRF,
+    )
+    assert res.json() == {"upserted": 1, "deleted": 1}
+    got = admin.get("/api/admin/daily-plans?season=F27&product_type=SWATCH").json()
+    assert [(p["plan_date"], p["planned_qty"]) for p in got] == [("2026-11-25", 200)]
+
+
+def test_api_keys(admin: TestClient) -> None:
+    created = admin.post("/api/admin/api-keys", json={"name": "Dashboard PPIC"}, headers=CSRF)
+    assert created.status_code == 201
+    key = created.json()["key"]
+    assert key.startswith("ptk_")
+    listed = admin.get("/api/admin/api-keys").json()
+    assert listed[0]["key_prefix"] == key[:12]
+    assert "key" not in listed[0]
+    admin.cookies.clear()
+    assert admin.get("/api/v1/stations", headers={"X-API-Key": key}).status_code == 200
+    admin.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
+    revoke = admin.delete(f"/api/admin/api-keys/{created.json()['id']}", headers=CSRF)
+    assert revoke.status_code == 204
+    admin.cookies.clear()
+    assert admin.get("/api/v1/stations", headers={"X-API-Key": key}).status_code == 401
+
+
+def test_settings(admin: TestClient) -> None:
+    assert admin.get("/api/admin/settings").json() == {
+        "sequence_mode": "warn",
+        "debounce_seconds": 5,
+        "offline_after_seconds": 120,
+        "dashboard_season": "F27",
+    }
+    res = admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF)
+    assert res.json()["sequence_mode"] == "strict"
+    bad = admin.patch("/api/admin/settings", json={"sequence_mode": "foo"}, headers=CSRF)
+    assert bad.status_code == 422
