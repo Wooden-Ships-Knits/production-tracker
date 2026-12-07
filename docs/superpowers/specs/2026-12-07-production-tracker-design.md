@@ -126,7 +126,7 @@ sweater (label FIN) dan swatch (label Attach Header) karena prosesnya sama (`FIN
 
 ```sql
 lines(id serial PK, code text UNIQUE, name text, created_at)
-processes(code text PK, name text)
+processes(code text PK, name text, sort_order int)
 route_steps(product_type text, process_code text FK, seq int, label text,
             is_optional bool, allow_rescan bool,
             PK(product_type, process_code), UNIQUE(product_type, seq))
@@ -138,7 +138,7 @@ products(barcode text PK, product_type text, so_number text, product_code text,
          season text, collection text, rep_name text NULL, line_id FK NULL,
          upc text NULL, sku text NULL, created_at, updated_at)
 operators(id serial PK, badge_code text UNIQUE, name text, nickname text, line_id FK NULL, active bool)
-scan_events(scan_id uuid PK, barcode text, station_id FK, line_id int, process_code text,
+scan_events(scan_id uuid PK, barcode text, station_id FK NULL, line_id int NULL, process_code text,
             action text CHECK IN ('MULAI','SELESAI'), operator_id FK NULL, operator_badge text NULL,
             qty int NULL, scanned_at timestamptz, received_at timestamptz DEFAULT now(),
             status text CHECK IN ('ACCEPTED','REJECTED'), reject_reason text NULL,
@@ -151,14 +151,15 @@ daily_plans(season text, product_type text, plan_date date, planned_qty int,
             PK(season, product_type, plan_date))
 api_keys(id serial PK, name text, key_prefix text, key_hash text UNIQUE,
          created_at, last_used_at NULL, revoked_at NULL)
-settings(key text PK, value jsonb)   -- sequence_mode, debounce_seconds, offline_after_seconds
+settings(key text PK, value jsonb)   -- sequence_mode, debounce_seconds, offline_after_seconds,
+                                     -- dashboard_season
 ```
 
 Catatan:
 - Skema, seed master (proses, alur, line, stasiun), dan trigger dibuat lewat migrasi Alembic;
   model SQLAlchemy di `app/models.py`.
 - `scan_events` **append-only**: trigger menolak `UPDATE`/`DELETE`. `barcode` tanpa FK supaya scan
-  barcode tak dikenal tetap tercatat. `line_id`, `process_code`, `qty` adalah snapshot saat scan.
+  barcode tak dikenal tetap tercatat. `station_id`/`line_id` kosong untuk event `source='import'`. `line_id`, `process_code`, `qty` adalah snapshot saat scan.
 - `source` (`station` | `edge` | `admin` | `import`) membuat tabel netral terhadap jenis device.
 - `season`/`collection` dipecah dari Product Family (`F27 - LUXE` → `F27` / `LUXE`).
 - `po_number` di brief = `so_number` (istilah pabrik).
