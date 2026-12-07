@@ -75,3 +75,39 @@ class ScanRequest(BaseModel):
     scanned_at: datetime
     operator_badge: str | None = Field(default=None, max_length=32)
     operator_id: int | None = None
+
+
+class ScanWarning(BaseModel):
+    code: str
+    message: str
+
+
+class ProcessLabel(BaseModel):
+    code: str
+    label: str
+
+
+class ProductBrief(BaseModel):
+    barcode: str
+    product_type: str
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    so_number: str | None
+    collection: str | None
+    current_process: str | None
+    current_label: str | None
+    current_action: Action | None
+
+
+class ScanResponse(BaseModel):
+    scan_id: uuid.UUID
+    result: Literal["OK", "REJECTED"]
+    reason_code: str | None
+    reason: str | None
+    warnings: list[ScanWarning]
+    action: Action
+    process: ProcessLabel
+    product: ProductBrief | None
+    server_time: datetime
