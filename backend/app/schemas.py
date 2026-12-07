@@ -111,3 +111,61 @@ class ScanResponse(BaseModel):
     process: ProcessLabel
     product: ProductBrief | None
     server_time: datetime
+
+
+# ---- read API v1 ----------------------------------------------------------------------------
+
+
+class FeedProduct(BaseModel):
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    product_type: str
+
+
+class FeedItem(BaseModel):
+    scan_id: str
+    status: Literal["ACCEPTED", "REJECTED"]
+    reason_code: str | None
+    reason: str | None
+    warnings: list[ScanWarning]
+    barcode: str
+    action: Action
+    scanned_at: datetime
+    received_at: datetime
+    source: str
+    station_id: int | None
+    station_name: str | None
+    line_code: str | None
+    process_code: str
+    process_label: str
+    operator_name: str | None
+    product: FeedProduct | None
+
+
+class RecentScans(BaseModel):
+    as_of: datetime
+    rows: list[FeedItem]
+
+
+class StationStatus(BaseModel):
+    id: int
+    name: str
+    line_code: str
+    process_code: str
+    process_name: str
+    active: bool
+    paired: bool
+    online: bool
+    last_seen_at: datetime | None
+    queue_length: int | None
+    operator_badge: str | None
+    operator_name: str | None
+    mode: str | None
+    scans_today: int
+
+
+class StationList(BaseModel):
+    as_of: datetime
+    stations: list[StationStatus]

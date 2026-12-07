@@ -7,13 +7,31 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
-from app.routers import health, scans, station, stream
+from app.routers import health, read_v1, scans, station, stream
 
 log = logging.getLogger("app.request")
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# Browsers send a custom header cross-site only after a CORS preflight, so requiring it on
+# every browser write (plus SameSite=Lax on the admin cookie) blocks cross-site forgery.
+# Devices (Bearer token) and API-key clients are not browsers riding on a cookie.
+CSRF_HEADER = "x-requested-with"
+CSRF_VALUE = "fetch"
+
+
+def _needs_csrf_header(request: Request) -> bool:
+    if request.method not in UNSAFE_METHODS or not request.url.path.startswith("/api/"):
+        return False
+    if request.headers.get("authorization", "").lower().startswith("bearer "):
+        return False
+    if request.headers.get("x-api-key"):
+        return False
+    return request.headers.get(CSRF_HEADER) != CSRF_VALUE
 
 
 @asynccontextmanager
@@ -49,7 +67,12 @@ def create_app() -> FastAPI:
         started = time.perf_counter()
         response: Response
         try:
-            response = await call_next(request)
+            if _needs_csrf_header(request):
+                response = error_response(
+                    403, "csrf_failed", "Request rejected: missing X-Requested-With header"
+                )
+            else:
+                response = await call_next(request)
         except Exception:
             log.exception("unhandled exception request_id=%s", request_id)
             response = error_response(500, "internal_error", "Internal server error")
@@ -64,12 +87,24 @@ def create_app() -> FastAPI:
         )
         return response
 
+    if settings.cors_origin_list:
+        # Other dashboards read /api/v1 from the browser with an API key; no cookies cross-site.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_credentials=False,
+            allow_methods=["GET"],
+            allow_headers=["X-API-Key", "Content-Type", "Cache-Control", "Last-Event-ID"],
+            max_age=600,
+        )
+
     register_error_handlers(app)
     app.include_router(health.router)  # /health for container healthchecks
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(station.router)
     app.include_router(scans.router)
     app.include_router(stream.router)
+    app.include_router(read_v1.router)
     return app
 
 

@@ -13,6 +13,8 @@ from app.security import hash_token, new_device_token
 
 STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
 
+CSRF = {"X-Requested-With": "fetch"}
+
 SWEATER = "1000000001"
 SWATCH = "2000000001"
 BASE = datetime(2026, 12, 7, 1, 0, tzinfo=UTC)  # 09:00 WITA
