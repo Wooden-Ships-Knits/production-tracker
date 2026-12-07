@@ -33,39 +33,52 @@ difilter per season/koleksi.
 | Barcode per pcs/bundle | Pakai GENERATE CODE yang sudah tercetak, satu per baris SO, dengan `qty`. |
 | Proses & urutan | §5. Disimpan sebagai data (bisa diubah di admin tanpa ubah kode). |
 | Line & stasiun | Pilot 1 line `PARWATI`, 8 stasiun seed (§5.3). Admin bisa tambah/nonaktifkan. |
-| Hosting | Docker Compose (`db`, `api`, `web`/Caddy) — sama untuk server LAN maupun VPS. |
+| Hosting | Docker Compose (`db`, `backend`, `frontend`). Produksi di VM `reports-vm` seperti app lain: subdomain `*.pt-infashion.com` di belakang host nginx + certbot. Server LAN tetap bisa dengan compose yang sama. |
 | Login operator | Scan kartu atau ketik NIK sekali per sesi di stasiun (seperti ID NUMBER di Excel). |
 | Format barcode | Klien: `^\d{1,6}$` → NIK, `CMD-*` → perintah, selain itu → produk. Server: `^[0-9A-Z-]{6,16}$` lalu cek di `products`. Pola bisa diubah lewat env. |
 | Mode scan | Mode MULAI/SELESAI dipilih di layar (tombol besar atau scan kartu `CMD-MULAI`/`CMD-SELESAI`), tersimpan per stasiun. |
 | Validasi urutan | Setting global `sequence_mode`: `warn` (default selama pilot) atau `strict`. Scan mundur dan scan ganda selalu ditolak. |
-| Dashboard lain | Web app internal → REST JSON `/api/v1/*` + API key (`X-API-Key`) + CORS allowlist + SSE. Kontrak OpenAPI di `/api/docs`. |
-| Zona waktu | `APP_TZ=Asia/Makassar` (WITA), bisa diubah lewat env. |
+| Dashboard lain | Web app internal → REST JSON `/api/v1/*` + API key (`X-API-Key`) + CORS allowlist + SSE. Kontrak OpenAPI otomatis dari FastAPI di `/api/docs`. |
+| Zona waktu | `APP_TIMEZONE=Asia/Makassar` (WITA), sama dengan default project to-do-list. |
+| Tech stack | Sama dengan project lain (to-do-list, im-matrix-master-app, wholesale-dashboard), §4. |
 
 ## 4. Arsitektur & stack
 
 ```
 Scanner HID → PC/tablet (Chrome kiosk, PWA /scan)
    └─ IndexedDB outbox → POST /api/scans (retry + backoff)
-        → Fastify API → PostgreSQL (scan_events + product_status, 1 transaksi)
-             └─ pg_notify → LISTEN di API → SSE /api/v1/stream
+        → FastAPI → PostgreSQL (scan_events + product_status, 1 transaksi)
+             └─ pg_notify → LISTEN di backend → SSE /api/v1/stream
                   → /dashboard (andon TV) dan dashboard lain (web app internal)
 ```
 
-- **Backend:** Node.js 22 + TypeScript, Fastify, `pg` (SQL langsung, tanpa ORM), TypeBox untuk
-  validasi + OpenAPI (`@fastify/swagger`), migrasi SQL dengan runner kecil (`schema_migrations`).
-- **Frontend:** React + Vite + TypeScript, React Router; `idb` untuk IndexedDB; `vite-plugin-pwa`
-  untuk app shell offline; `jsbarcode` untuk mencetak kartu perintah/pairing.
-- **Web server:** Caddy — menyajikan SPA, reverse proxy `/api` ke API, HTTPS (`tls internal` untuk
-  LAN, Let's Encrypt otomatis kalau pakai domain publik).
-- **Deploy:** `docker compose up -d` (Postgres 16, api, web).
+Stack mengikuti project lain (pola to-do-list, im-matrix-master-app, wholesale-dashboard), bukan
+Node/Fastify dari brief, supaya tooling, deploy, dan cara maintain sama:
+
+- **Backend (`backend/`):** Python 3.12, FastAPI + uvicorn, SQLAlchemy 2.0, Alembic, psycopg 3,
+  Pydantic v2 + pydantic-settings. Layout `app/` seperti to-do-list (`config.py`, `db.py`,
+  `main.py`, `routers/`, `errors.py`, `clock.py`, `seed.py`). Endpoint CRUD/scan sinkron (threadpool);
+  SSE lewat `StreamingResponse` async. LISTEN/NOTIFY memakai koneksi async psycopg 3 di task
+  `lifespan` yang membagikan event ke antrean per klien SSE. Import Excel pakai openpyxl
+  (mode `read_only`). Lint: ruff + mypy strict.
+- **Frontend (`frontend/`):** React 19 + Vite + TypeScript strict, Tailwind v4 dengan token tema
+  sendiri, React Router 7, lucide-react; `idb` untuk IndexedDB, `vite-plugin-pwa` untuk app shell
+  offline, `jsbarcode` untuk kartu perintah. Kontrak JSON di-mirror manual di `src/lib/api.ts`
+  (seperti wholesale-dashboard). Lint: oxlint; `npm run build` (`tsc -b && vite build`) = typecheck.
+- **Serving:** image frontend = build Vite → `nginx:1.27-alpine` (SPA fallback, proxy `/api` ke
+  backend, `proxy_buffering off` untuk `/api/v1/stream`).
+- **Compose:** `db` (postgres:16-alpine), `backend` (`alembic upgrade head && uvicorn` saat start),
+  `frontend` (nginx). `docker-compose.dev.yml` untuk hot reload. `Makefile`: `dev`, `up`, `down`,
+  `seed`, `reset-db`, `test`, `lint`. `CLAUDE.md` berisi aturan yang mengikat.
 
 Pendekatan lain yang dipertimbangkan:
-- *Supabase* (Postgres + realtime terkelola): backend lebih sedikit, tapi butuh internet stabil dan
-  sulit dijalankan di LAN pabrik.
-- *Satu app Node + SQLite*: paling cepat untuk demo, tapi tanpa LISTEN/NOTIFY dan harus ditulis
-  ulang untuk produksi.
+- *Node + Fastify (usulan brief)*: sama mampunya, tapi jadi satu-satunya backend Node di antara
+  project lain.
+- *Supabase*: backend lebih sedikit, tapi butuh internet stabil dan berbeda dari pola deploy VM.
+- *Satu app + SQLite*: paling cepat untuk demo, tapi tanpa LISTEN/NOTIFY dan harus ditulis ulang.
 
-Dipilih stack brief karena siap untuk fase berikutnya (edge box MQTT, lapisan AI) tanpa ganti fondasi.
+Fondasi tetap siap untuk fase berikutnya (edge box MQTT, lapisan AI): kontrak API dan tabel event
+netral terhadap device.
 
 ## 5. Proses, alur, dan stasiun
 
@@ -142,6 +155,8 @@ settings(key text PK, value jsonb)   -- sequence_mode, debounce_seconds, offline
 ```
 
 Catatan:
+- Skema, seed master (proses, alur, line, stasiun), dan trigger dibuat lewat migrasi Alembic;
+  model SQLAlchemy di `app/models.py`.
 - `scan_events` **append-only**: trigger menolak `UPDATE`/`DELETE`. `barcode` tanpa FK supaya scan
   barcode tak dikenal tetap tercatat. `line_id`, `process_code`, `qty` adalah snapshot saat scan.
 - `source` (`station` | `edge` | `admin` | `import`) membuat tabel netral terhadap jenis device.
@@ -224,7 +239,7 @@ mengirim header. CORS hanya untuk `/api/v1/*`, origin dari env `CORS_ORIGINS`. S
 memuat `as_of`. Filter umum: `season`, `collection`, `line`, `so_number`, `rep`.
 Filter `line` pada summary/items/WIP memakai line produk (`products.line_id`); pada output per jam
 dan feed memakai line stasiun yang men-scan (`scan_events.line_id`). Pengelompokan per jam/hari
-memakai `scanned_at` dalam zona `APP_TZ`. Grup tanpa nilai (mis. rep kosong) muncul sebagai `(kosong)`.
+memakai `scanned_at` dalam zona `APP_TIMEZONE`. Grup tanpa nilai (mis. rep kosong) muncul sebagai `(kosong)`.
 
 | Endpoint | Isi |
 |---|---|
@@ -311,26 +326,37 @@ Import:
 ## 11. Keamanan
 
 - Device token acak 32 byte, disimpan sebagai SHA-256. API key `ptk_…`, disimpan sebagai hash,
-  bisa dicabut. Admin: password dari env, cookie `httpOnly` ditandatangani `SESSION_SECRET`.
-- HTTPS lewat Caddy. Untuk LAN: `tls internal`, root CA Caddy dipasang sekali di tiap device
-  (langkah di README). `localhost` tetap bisa untuk development.
+  bisa dicabut.
+- Admin (prototype): satu password dari env `ADMIN_PASSWORD`, sesi cookie `httpOnly` +
+  `SameSite=Lax` (`COOKIE_SECURE=true` di belakang TLS). Seperti to-do-list, request tulis dari
+  browser wajib header `X-Requested-With: fetch` (anti-CSRF); request ber-device-token atau API key
+  dikecualikan. Akun per user (seperti to-do-list) bisa menyusul saat produksi.
+- HTTPS dari host nginx + certbot di VM (sertifikat asli, jadi tablet tidak perlu memasang CA
+  sendiri; service worker dan Wake Lock butuh HTTPS). Untuk server LAN: sertifikat self-signed/mkcert
+  yang dipasang di tiap device. `localhost` tetap bisa untuk development.
 
 ## 12. Deploy & kiosk
 
-- `docker compose up -d` → `https://<host>/scan`, `/dashboard`, `/admin`, `/api/docs`.
-- Env: `DATABASE_URL`, `ADMIN_PASSWORD`, `SESSION_SECRET`, `APP_TZ`, `CORS_ORIGINS`, `SITE_ADDRESS`.
+- Lokal: `make up` → `http://localhost:<FRONTEND_PORT>/scan`, `/dashboard`, `/admin`, `/api/docs`.
+- Produksi: clone di `reports-vm`, `docker compose up -d --build`, port container hanya di
+  `127.0.0.1`, host nginx + certbot untuk subdomain (contoh di `deploy/host-nginx.conf`, termasuk
+  blok `/api/v1/stream` tanpa buffering). Deploy ulang = `git pull` + rebuild service yang berubah.
+- Env: `DATABASE_URL`, `APP_TIMEZONE`, `CORS_ORIGINS`, `COOKIE_SECURE`, `ADMIN_PASSWORD`,
+  `SESSION_SECRET`, `LOG_LEVEL`.
 - README: setup kiosk (Chrome `--kiosk`, nonaktifkan sleep/screensaver, autostart saat boot; Android
-  via mode kiosk), pemasangan sertifikat LAN, pairing stasiun, import data, cara pilot paralel Excel.
+  via mode kiosk), pairing stasiun, import data, cara pilot paralel Excel, dan apa yang terjadi saat
+  internet pabrik putus (antrean offline).
 
 ## 13. Testing & kriteria selesai
 
-- **API (vitest + Postgres asli):** matriks validasi §7 (setiap kode alasan), idempoten (scan_id
-  sama 2×/bersamaan → 1 event), LATE, mode `warn` vs `strict`, append-only trigger, perhitungan
-  summary/funnel/harian/WIP dengan data fixture.
-- **Web (vitest):** deteksi scanner vs ketikan manusia, outbox (gagal N kali lalu sukses → terkirim
-  sekali, urutan terjaga) dengan `fake-indexeddb`.
-- **Skrip penerimaan:** `scripts/simulate-scans.ts` mengirim scan dan mengukur latensi sampai event
-  SSE diterima (< 1 detik).
+- **Backend (pytest + Postgres asli, database `tracker_test`, pola conftest to-do-list):** matriks
+  validasi §7 (setiap kode alasan), idempoten (scan_id sama 2×/bersamaan → 1 event), LATE, mode
+  `warn` vs `strict`, trigger append-only, perhitungan summary/funnel/harian/WIP dengan data fixture,
+  import DATABARANG/EMPLOYE. `make lint`: ruff + mypy.
+- **Frontend (vitest):** deteksi scanner vs ketikan manusia, outbox (gagal N kali lalu sukses →
+  terkirim sekali, urutan terjaga) dengan `fake-indexeddb`. `npm run build` + oxlint.
+- **Skrip penerimaan:** `backend/scripts/simulate_scans.py` mengirim scan dan mengukur latensi
+  sampai event SSE diterima (< 1 detik).
 - **Kriteria selesai (brief):** scan muncul di dashboard < 1 detik; jaringan putus 5 menit lalu
   tersambung → tidak ada scan hilang/duplikat; urutan salah ditolak dengan alasan jelas
   (scan mundur selalu, lompatan saat `strict`); siap pilot 1 line paralel dengan Excel.
