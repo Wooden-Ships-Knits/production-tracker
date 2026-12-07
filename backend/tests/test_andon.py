@@ -134,7 +134,8 @@ def test_dashboard_in_one_request(client: TestClient, st: Stations) -> None:
     res = client.get("/api/v1/dashboard?line=PARWATI", headers=reader())
     assert res.status_code == 200, res.text
     body = res.json()
-    assert set(body) >= {"as_of", "line", "wip", "output", "stations", "recent"}
+    assert set(body) >= {"as_of", "line", "season", "wip", "output", "stations", "recent"}
+    assert body["season"] == "F27"  # settings.dashboard_season
     assert by_code(body["wip"]["processes"])["KNIT"]["in_progress_qty"] == 1
     assert len(body["stations"]) == 8
     assert body["recent"][0]["barcode"] == "DASH-001"

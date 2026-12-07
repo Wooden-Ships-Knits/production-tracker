@@ -646,6 +646,8 @@ def dashboard(session: Session, line: str | None) -> dict[str, Any]:
     return {
         "as_of": now_utc(),
         "line": line,
+        # Season the dashboard summarises (admin setting), e.g. F27 for the rep samples.
+        "season": get_setting(session, "dashboard_season"),
         "wip": wip_summary(session, line),
         "output": output_hourly(session, line, today_local()),
         "stations": station_statuses(session, line),

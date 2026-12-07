@@ -24,6 +24,12 @@
   --color-sun-soft: #fdf3d8;
   --color-blue: #3b6ea8;
   --color-blue-soft: #e5edf6;
+
+  /* Status steps for the dark surfaces (kiosk, andon): >= 4.5:1 on navy as text.
+     Status always comes with an icon and a word, never colour alone. */
+  --color-ok-on-dark: #4cb27b;
+  --color-crit-on-dark: #f0605d;
+  --color-info-on-dark: #6fa0d8;
 }
 
 html,
@@ -51,5 +57,15 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* The one moving thing on the andon: a new scan row lights up briefly. */
+@keyframes feed-in {
+  from {
+    background-color: var(--color-navy-3);
+  }
+  to {
+    background-color: transparent;
   }
 }

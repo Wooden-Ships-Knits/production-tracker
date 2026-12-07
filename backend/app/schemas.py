@@ -303,6 +303,7 @@ class OutputHourly(BaseModel):
 class Dashboard(BaseModel):
     as_of: datetime
     line: str | None
+    season: str
     wip: WipSummary
     output: OutputHourly
     stations: list[StationStatus]

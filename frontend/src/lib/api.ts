@@ -210,6 +210,7 @@ export interface OutputHourly {
 export interface Dashboard {
   as_of: string
   line: string | null
+  season: string
   wip: WipSummary
   output: OutputHourly
   stations: StationStatus[]
