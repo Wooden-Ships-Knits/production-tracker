@@ -7,3 +7,14 @@ services:
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
     volumes:
       - ./backend:/app
+
+  frontend:
+    build:
+      target: dev
+    environment:
+      VITE_API_PROXY: http://backend:8000
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:5190:5190"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules

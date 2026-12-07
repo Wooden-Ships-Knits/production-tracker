@@ -1,0 +1,9 @@
+{
+  "name": "Production Tracker",
+  "short_name": "Tracker",
+  "start_url": "/scan",
+  "display": "fullscreen",
+  "background_color": "#1B2440",
+  "theme_color": "#1B2440",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

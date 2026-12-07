@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+/* Colours come from the F27 yarn cards: night navy, pure snow, kale green, real red,
+   sunlight, highline blue. Each surface (kiosk, andon, admin) uses them its own way. */
+@theme {
+  --font-sans: 'Barlow', system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Barlow', system-ui, sans-serif;
+
+  --color-navy: #1b2440;
+  --color-navy-2: #243056;
+  --color-navy-3: #34416f;
+  --color-navy-4: #8b94b3;
+  --color-snow: #f3f4f1;
+  --color-paper: #ffffff;
+  --color-ink: #1b2440;
+  --color-muted: #5b6380;
+  --color-line: #d9dce3;
+
+  --color-kale: #2f7d4f;
+  --color-kale-soft: #e3f1e8;
+  --color-red: #c62828;
+  --color-red-soft: #fbe7e7;
+  --color-sun: #f2b632;
+  --color-sun-soft: #fdf3d8;
+  --color-blue: #3b6ea8;
+  --color-blue-soft: #e5edf6;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--color-snow);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-sun);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

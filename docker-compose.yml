@@ -46,5 +46,17 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # BIND_ADDR=0.0.0.0 makes the stack reachable from tablets on the LAN.
+      - "${BIND_ADDR:-127.0.0.1}:${FRONTEND_PORT:-8098}:80"
+    restart: unless-stopped
+
 volumes:
   pgdata:
