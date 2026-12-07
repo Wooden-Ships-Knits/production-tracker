@@ -125,7 +125,7 @@ def status_label(status: ProductStatus | None) -> str:
     return status.current_process if status else "-"
 
 
-def _advance(
+def advance_status(
     session: Session,
     status: ProductStatus | None,
     barcode: str,
@@ -133,16 +133,17 @@ def _advance(
     step: Step,
     action: str,
     at: datetime,
-    station: Station,
+    station_id: int | None,
     scan_id: Any,
 ) -> ProductStatus:
+    """Move a product's current position to `step` (also used by the status-awal import)."""
     if status is None:
         status = ProductStatus(barcode=barcode, started_at=at, last_scanned_at=at)
         session.add(status)
     status.current_process = step.process_code
     status.current_seq = step.seq
     status.current_action = action
-    status.last_station_id = station.id
+    status.last_station_id = station_id
     status.last_scan_id = scan_id
     status.last_scanned_at = max(status.last_scanned_at, at)
     finished = step.seq == route.final_seq and action == "SELESAI"
@@ -233,8 +234,8 @@ def process_scan(
                 decision = _position_rules(session, barcode, req.action, at, route, step, status)
 
     if decision.accepted and decision.advance and route and step:
-        status = _advance(
-            session, status, barcode, route, step, req.action, at, station, req.scan_id
+        status = advance_status(
+            session, status, barcode, route, step, req.action, at, station.id, req.scan_id
         )
 
     all_warnings = warnings + decision.warnings

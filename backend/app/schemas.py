@@ -474,3 +474,39 @@ class SettingsPatch(BaseModel):
     debounce_seconds: int | None = Field(default=None, ge=0, le=60)
     offline_after_seconds: int | None = Field(default=None, ge=30, le=3600)
     dashboard_season: str | None = Field(default=None, min_length=1, max_length=10)
+
+
+class ProductImportReport(BaseModel):
+    inserted: int
+    updated: int
+    skipped: int = Field(description="Rows without a code, or outside family_prefix")
+    duplicates: int = Field(description="Codes repeated in the file (the last row wins)")
+    unknown_lines: dict[str, int] = Field(description="LINE values with no matching line")
+
+
+class OperatorImportReport(BaseModel):
+    inserted: int
+    updated: int
+
+
+class ImportReport(BaseModel):
+    products: ProductImportReport | None
+    operators: OperatorImportReport | None
+    sheets: list[str]
+
+
+class SoRepReport(BaseModel):
+    rows: int
+    products_updated: int
+    unknown_so: list[str]
+
+
+class InitialStatusSkip(BaseModel):
+    row: int
+    barcode: str
+    reason: str
+
+
+class InitialStatusReport(BaseModel):
+    applied: int
+    skipped: list[InitialStatusSkip]

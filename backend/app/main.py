@@ -12,7 +12,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
-from app.routers import admin, admin_auth, health, read_v1, scans, station, stream
+from app.routers import (
+    admin,
+    admin_auth,
+    admin_import,
+    health,
+    read_v1,
+    scans,
+    station,
+    stream,
+)
 
 log = logging.getLogger("app.request")
 
@@ -107,6 +116,7 @@ def create_app() -> FastAPI:
     app.include_router(read_v1.router)
     app.include_router(admin_auth.router)
     app.include_router(admin.router)
+    app.include_router(admin_import.router)
     return app
 
 
