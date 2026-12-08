@@ -39,7 +39,7 @@ def station_id(name: str) -> int:
 
 
 def pair(name: str) -> tuple[int, str]:
-    """Give a seeded station a device token without going through the pairing flow."""
+    """Give a seeded station a device token, as if a device had chosen it on /scan."""
     token = new_device_token()
     with get_engine().begin() as conn:
         sid = conn.scalar(
@@ -52,16 +52,6 @@ def pair(name: str) -> tuple[int, str]:
 
 def pair_all() -> dict[str, tuple[int, str]]:
     return {name: pair(name) for name in STATION_NAMES}
-
-
-def set_pairing_code(name: str, code: str, expires_at: datetime) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(
-            sa.text(
-                "UPDATE stations SET pairing_code = :c, pairing_expires_at = :e WHERE name = :n"
-            ),
-            {"c": code, "e": expires_at, "n": name},
-        )
 
 
 def make_product(
@@ -79,6 +69,7 @@ def make_product(
     rep_name: str | None = None,
     upc: str | None = None,
     line: str | None = "PARWATI",
+    channel: str | None = None,
 ) -> None:
     if product_code is None:
         product_code = "SWATCH59Y2W235" if product_type == "SWATCH" else "K59Y2W235"
@@ -86,9 +77,9 @@ def make_product(
         conn.execute(
             sa.text(
                 "INSERT INTO products (barcode, product_type, so_number, product_code, style,"
-                " color, size, qty, season, collection, rep_name, upc, line_id)"
+                " color, size, qty, season, collection, rep_name, upc, channel, line_id)"
                 " VALUES (:barcode, :product_type, :so_number, :product_code, :style, :color,"
-                " :size, :qty, :season, :collection, :rep_name, :upc,"
+                " :size, :qty, :season, :collection, :rep_name, :upc, :channel,"
                 " (SELECT id FROM lines WHERE code = :line))"
             ),
             {
@@ -104,6 +95,7 @@ def make_product(
                 "collection": collection,
                 "rep_name": rep_name,
                 "upc": upc,
+                "channel": channel,
                 "line": line,
             },
         )
@@ -127,9 +119,11 @@ def scan(
     at: datetime | None = None,
     scan_id: uuid.UUID | None = None,
     badge: str | None = "1001",
+    qty: int | None = None,
+    card: str | None = None,
 ) -> dict[str, Any]:
     sid, token = station
-    body = {
+    body: dict[str, Any] = {
         "scan_id": str(scan_id or uuid.uuid4()),
         "barcode": barcode,
         "station_id": sid,
@@ -137,6 +131,10 @@ def scan(
         "scanned_at": (at or now_utc()).isoformat(),
         "operator_badge": badge,
     }
+    if qty is not None:
+        body["qty"] = qty
+    if card is not None:
+        body["process_card"] = card
     res = client.post("/api/scans", json=body, headers=auth(token))
     assert res.status_code == 200, res.text
     data: dict[str, Any] = res.json()
@@ -166,24 +164,22 @@ def reader() -> dict[str, str]:
     return {"X-API-Key": make_api_key()}
 
 
-def set_status(
+def set_progress(
     barcode: str,
     process_code: str,
-    action: str,
     *,
+    started: int = 0,
+    finished: int = 0,
     at: datetime | None = None,
-    done_at: datetime | None = None,
 ) -> None:
-    """Put a product at a position directly (the seq comes from its route)."""
+    """Put pieces of a product at a process directly (no scan, no lot)."""
     at = at or now_utc()
     with get_engine().begin() as conn:
         conn.execute(
             sa.text(
-                "INSERT INTO product_status (barcode, current_process, current_seq,"
-                " current_action, last_scanned_at, started_at, done_at)"
-                " SELECT p.barcode, :proc, rs.seq, :act, :at, :at, :done FROM products p"
-                " JOIN route_steps rs ON rs.product_type = p.product_type"
-                " AND rs.process_code = :proc WHERE p.barcode = :b"
+                "INSERT INTO process_progress (barcode, process_code, started_qty, finished_qty,"
+                " first_at, last_at, last_finished_at)"
+                " VALUES (:b, :p, :s, :f, :at, :at, CASE WHEN :f > 0 THEN :at END)"
             ),
-            {"b": barcode, "proc": process_code, "act": action, "at": at, "done": done_at},
+            {"b": barcode, "p": process_code, "s": started, "f": finished, "at": at},
         )

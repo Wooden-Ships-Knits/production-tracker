@@ -5,6 +5,7 @@ editing this file does not change an existing database. Tests call reset_master_
 """
 
 import json
+import re
 
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection
@@ -61,6 +62,46 @@ STATIONS: list[tuple[str, str, str]] = [
     ("PARWATI", "QC FINAL", "QC_FINAL"),
     ("PARWATI", "ST5", "ST5"),
 ]
+
+# Stations with a fixed purpose: scans there need no MULAI/SELESAI or process card.
+STATION_DEFAULT_ACTIONS: dict[str, str] = {"ST5": "SELESAI"}  # gudang receives finished goods
+
+# Physical process cards (text as printed, as seen in the Excel log and sheet "station")
+# -> process + part. Parts are only recorded (spec v2 §2).
+PROCESS_CARDS: list[tuple[str, str, str | None]] = [
+    ("RAJUT-BDN DPN", "KNIT", "Badan depan"),
+    ("RAJUT-BADAN DEPAN", "KNIT", "Badan depan"),
+    ("RAJUT-BDN BLKNG", "KNIT", "Badan belakang"),
+    ("RAJUT-BADAN BELAKANG", "KNIT", "Badan belakang"),
+    ("RAJUT-LENGAN", "KNIT", "Lengan"),
+    ("RAJUT-KERAH", "KNIT", "Kerah"),
+    ("RAJUT-RIBS", "KNIT", "Ribs"),
+    ("RAJUT-RIBS BDN DPN", "KNIT", "Ribs badan depan"),
+    ("RAJUT-RIBS BDN BLKNG", "KNIT", "Ribs badan belakang"),
+    ("RAJUT-KANTONG", "KNIT", "Kantong"),
+    ("KNITTING", "KNIT", None),
+    ("SWOTCH", "KNIT", "Swatch"),
+    ("SWATCH", "KNIT", "Swatch"),
+    ("LINKING", "LINKING", None),
+    ("FINISHING", "FIN", None),
+    ("STEAM", "FIN", "Steam"),
+    ("REPAIR", "FIN", "Repair"),
+    ("REPAIR/SERVICE", "FIN", "Repair"),
+    ("EMBRO", "EMBRO", None),
+    ("EMBRO SWOOT", "EMBRO", "Swatch"),
+    ("QC", "QC", None),
+    ("QC FINAL", "QC_FINAL", None),
+    ("ST5", "ST5", None),
+    ("GUDANG", "ST5", None),
+]
+
+
+def normalize_card(raw: str) -> str:
+    """Card text as stored: upper case, dots at the ends dropped, single spaces, no spaces
+    around '-' (the Excel log has 'RAJUT - RIBS', 'RAJUT-RIBS' and '.SELESAI')."""
+    text = " ".join(raw.strip().strip(".").upper().split())
+    return re.sub(r"\s*-\s*", "-", text)
+
 
 DEFAULT_SETTINGS: dict[str, object] = {
     "sequence_mode": "warn",
@@ -119,6 +160,23 @@ def insert_master_data(conn: Connection) -> None:
     _upsert_settings(conn)
 
 
+def insert_cards_and_defaults(conn: Connection) -> None:
+    """Process cards and fixed-purpose stations (added in v2, migration 0003)."""
+    for code, process_code, part in PROCESS_CARDS:
+        conn.execute(
+            sa.text(
+                "INSERT INTO process_cards (code, process_code, part) VALUES (:c, :p, :part)"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"c": normalize_card(code), "p": process_code, "part": part},
+        )
+    for name, action in STATION_DEFAULT_ACTIONS.items():
+        conn.execute(
+            sa.text("UPDATE stations SET default_action = :a WHERE name = :n"),
+            {"a": action, "n": name},
+        )
+
+
 def reset_master_data(conn: Connection) -> None:
     """Put master data back to the seed state. Call after truncating products and scan_events."""
     seeded = [(line, name) for line, name, _ in STATIONS]
@@ -135,12 +193,14 @@ def reset_master_data(conn: Connection) -> None:
     for line_code, name, process_code in STATIONS:
         conn.execute(
             sa.text(
-                "UPDATE stations s SET process_code = :p, active = true, device_token_hash = NULL,"
-                " pairing_code = NULL, pairing_expires_at = NULL, last_seen_at = NULL,"
+                "UPDATE stations s SET process_code = :p, default_action = NULL, active = true,"
+                " device_token_hash = NULL, last_seen_at = NULL,"
                 " last_heartbeat = NULL FROM lines l"
                 " WHERE l.id = s.line_id AND l.code = :l AND s.name = :n"
             ),
             {"l": line_code, "n": name, "p": process_code},
         )
     conn.execute(sa.text("DELETE FROM route_steps"))
+    conn.execute(sa.text("DELETE FROM process_cards"))
     insert_master_data(conn)
+    insert_cards_and_defaults(conn)

@@ -1,28 +1,59 @@
-// Offline-first delivery of scans. Every scan is written to IndexedDB first, then sent in
-// the order it was made, one at a time. A failed send waits with exponential backoff; the
-// server is idempotent on scan_id, so resending after a lost answer never duplicates.
-import { openDB, type IDBPDatabase } from 'idb'
-import type { ScanRequest, ScanResponse } from './api.ts'
+// Offline-first delivery from the station. Everything is written to IndexedDB first, then
+// sent in the order it was made, one at a time. A failed send waits with exponential backoff;
+// the server is idempotent on the item id, so resending after a lost answer never duplicates.
+//
+// Scans start as drafts: they wait on the station until the line leader confirms them, and
+// only then join the queue (one transaction, so a scan is never lost or sent twice).
+// Operator day markers (LOGIN / LOGOUT) go straight into the queue.
+import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb'
+import type { OperatorEventIn, OperatorEventOut, ScanRequest, ScanResponse } from './api.ts'
 
-export type OutboxState = 'pending' | 'done' | 'failed'
+export type OutboxState = 'draft' | 'pending' | 'done' | 'failed'
 
-export type NewScan = Required<Pick<ScanRequest, 'scan_id' | 'barcode' | 'station_id' | 'action' | 'scanned_at'>> & {
-  operator_badge: string | null
+/** What the station shows for a draft, so the leader can check it without the server. */
+export interface DraftInfo {
+  operator_name: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  product_qty: number | null
+  process_label: string | null
+  part: string | null
 }
 
-export interface OutboxItem extends NewScan {
+interface Delivery {
   seq?: number
   state: OutboxState
   attempts: number
   created_at: number
-  response?: ScanResponse
   error?: string
 }
 
+export interface ScanItem extends Delivery {
+  kind: 'scan'
+  /** The scan_id. */
+  id: string
+  body: ScanRequest
+  info?: DraftInfo
+  response?: ScanResponse
+}
+
+export interface OperatorItem extends Delivery {
+  kind: 'operator'
+  /** The event_id. */
+  id: string
+  body: OperatorEventIn
+  response?: OperatorEventOut
+}
+
+export type OutboxItem = ScanItem | OperatorItem
+
+export type NewItem = Pick<ScanItem, 'kind' | 'id' | 'body' | 'info'> | Pick<OperatorItem, 'kind' | 'id' | 'body'>
+
 export type SendResult =
-  | { kind: 'ok'; response: ScanResponse }
+  | { kind: 'ok'; response: ScanResponse | OperatorEventOut }
   | { kind: 'retry'; error: string } // network down, server busy: try again later
-  | { kind: 'auth'; error: string } // device token refused: keep scans, re-pair the station
+  | { kind: 'auth'; error: string } // device token refused: keep everything, re-pair the station
   | { kind: 'fatal'; error: string } // the request itself is wrong: retrying cannot help
 
 export type OutboxEvent = { type: 'change' } | { type: 'auth'; error: string } | { type: 'sent'; item: OutboxItem }
@@ -38,6 +69,23 @@ export interface OutboxOptions {
 }
 
 const STORE = 'scans'
+const VERSION = 2
+
+type UpgradeTx = IDBPTransaction<unknown, string[], 'versionchange'>
+
+/** v1 stored bare scans ({scan_id, barcode, ...}); v2 wraps them as {kind, id, body}. */
+async function upgradeFromV1(tx: UpgradeTx): Promise<void> {
+  const store = tx.objectStore(STORE)
+  store.deleteIndex('scan_id')
+  store.createIndex('id', 'id', { unique: true })
+  let cursor = await store.openCursor()
+  while (cursor) {
+    const old = cursor.value as Record<string, unknown>
+    const { seq, state, attempts, created_at, response, error, ...body } = old
+    await cursor.update({ seq, state, attempts, created_at, response, error, kind: 'scan', id: old.scan_id, body })
+    cursor = await cursor.continue()
+  }
+}
 
 export async function createOutbox(options: OutboxOptions) {
   const {
@@ -50,13 +98,19 @@ export async function createOutbox(options: OutboxOptions) {
     keepDone = 200,
   } = options
 
-  const db: IDBPDatabase = await openDB(dbName, 1, {
-    upgrade(database) {
-      const store = database.createObjectStore(STORE, { keyPath: 'seq', autoIncrement: true })
-      store.createIndex('scan_id', 'scan_id', { unique: true })
-      store.createIndex('state', 'state')
+  let migration: Promise<void> | null = null
+  const db: IDBPDatabase = await openDB(dbName, VERSION, {
+    upgrade(database, oldVersion, _newVersion, tx) {
+      if (oldVersion < 1) {
+        const store = database.createObjectStore(STORE, { keyPath: 'seq', autoIncrement: true })
+        store.createIndex('id', 'id', { unique: true })
+        store.createIndex('state', 'state')
+      } else if (oldVersion < 2) {
+        migration = upgradeFromV1(tx as unknown as UpgradeTx)
+      }
     },
   })
+  await migration
 
   const listeners = new Set<(event: OutboxEvent) => void>()
   let failures = 0
@@ -67,15 +121,21 @@ export async function createOutbox(options: OutboxOptions) {
     for (const listener of listeners) listener(event)
   }
 
-  async function add(scan: NewScan): Promise<void> {
-    const item: OutboxItem = { ...scan, state: 'pending', attempts: 0, created_at: now() }
-    await db.add(STORE, item)
-    emit({ type: 'change' })
+  async function find(id: string): Promise<OutboxItem | undefined> {
+    return (await db.getFromIndex(STORE, 'id', id)) as OutboxItem | undefined
   }
 
-  async function pending(): Promise<OutboxItem[]> {
-    const items = (await db.getAllFromIndex(STORE, 'state', 'pending')) as OutboxItem[]
+  async function byState(state: OutboxState): Promise<OutboxItem[]> {
+    const items = (await db.getAllFromIndex(STORE, 'state', state)) as OutboxItem[]
     return items.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  }
+
+  /** Queue an item (or keep a scan as a draft). Adding the same id twice is a no-op. */
+  async function add(item: NewItem, { draft = false }: { draft?: boolean } = {}): Promise<void> {
+    if (await find(item.id)) return
+    const state: OutboxState = draft && item.kind === 'scan' ? 'draft' : 'pending'
+    await db.add(STORE, { ...item, state, attempts: 0, created_at: now() })
+    emit({ type: 'change' })
   }
 
   async function prune(): Promise<void> {
@@ -84,14 +144,14 @@ export async function createOutbox(options: OutboxOptions) {
     let cursor = await tx.store.openCursor(null, 'prev')
     while (cursor) {
       const item = cursor.value as OutboxItem
-      if (item.state !== 'pending' && ++kept > keepDone) await cursor.delete()
+      if ((item.state === 'done' || item.state === 'failed') && ++kept > keepDone) await cursor.delete()
       cursor = await cursor.continue()
     }
     await tx.done
   }
 
   async function run(): Promise<void> {
-    for (const item of await pending()) {
+    for (const item of await byState('pending')) {
       const result = await send(item)
       item.attempts += 1
       if (result.kind === 'retry') {
@@ -111,7 +171,7 @@ export async function createOutbox(options: OutboxOptions) {
       retryAt = 0
       if (result.kind === 'ok') {
         item.state = 'done'
-        item.response = result.response
+        item.response = result.response as ScanResponse & OperatorEventOut
       } else {
         item.state = 'failed'
         item.error = result.error
@@ -123,7 +183,7 @@ export async function createOutbox(options: OutboxOptions) {
     await prune()
   }
 
-  /** Send what is waiting. Respects the backoff unless forced (new scan, network back). */
+  /** Send what is waiting. Respects the backoff unless forced (new item, network back). */
   async function flush({ force = false }: { force?: boolean } = {}): Promise<void> {
     if (running) return running
     if (!force && retryAt && now() < retryAt) return
@@ -137,23 +197,62 @@ export async function createOutbox(options: OutboxOptions) {
     return db.countFromIndex(STORE, 'state', 'pending')
   }
 
-  /** Newest first. */
-  async function recent(limit: number): Promise<OutboxItem[]> {
-    const items: OutboxItem[] = []
+  async function draftCount(): Promise<number> {
+    return db.countFromIndex(STORE, 'state', 'draft')
+  }
+
+  /** Scans waiting for the leader, oldest first. */
+  async function drafts(): Promise<ScanItem[]> {
+    return (await byState('draft')) as ScanItem[]
+  }
+
+  async function updateDraft(id: string, change: { qty: number | null }): Promise<void> {
+    const item = await find(id)
+    if (!item || item.kind !== 'scan' || item.state !== 'draft') return
+    item.body = { ...item.body, qty: change.qty }
+    await db.put(STORE, item)
+    emit({ type: 'change' })
+  }
+
+  async function removeDraft(id: string): Promise<void> {
+    const item = await find(id)
+    if (!item || item.state !== 'draft' || item.seq === undefined) return
+    await db.delete(STORE, item.seq)
+    emit({ type: 'change' })
+  }
+
+  /** The leader confirmed these drafts: stamp them and queue them, all or nothing. */
+  async function confirm(ids: string[], confirmedAt: string): Promise<number> {
+    const tx = db.transaction(STORE, 'readwrite')
+    const index = tx.store.index('id')
+    let queued = 0
+    for (const id of ids) {
+      const item = (await index.get(id)) as ScanItem | undefined
+      if (!item || item.state !== 'draft') continue
+      item.state = 'pending'
+      item.body = { ...item.body, confirmed_at: confirmedAt }
+      await tx.store.put(item)
+      queued += 1
+    }
+    await tx.done
+    emit({ type: 'change' })
+    return queued
+  }
+
+  /** Scans that left the drafts (sent or waiting to be), newest first. */
+  async function recent(limit: number): Promise<ScanItem[]> {
+    const items: ScanItem[] = []
     let cursor = await db.transaction(STORE).store.openCursor(null, 'prev')
     while (cursor && items.length < limit) {
-      items.push(cursor.value as OutboxItem)
+      const item = cursor.value as OutboxItem
+      if (item.kind === 'scan' && item.state !== 'draft') items.push(item)
       cursor = await cursor.continue()
     }
     return items
   }
 
-  async function find(scanId: string): Promise<OutboxItem | undefined> {
-    return (await db.getFromIndex(STORE, 'scan_id', scanId)) as OutboxItem | undefined
-  }
-
   /** Resolves with the item once it has an answer (done/failed), or null after timeoutMs. */
-  function waitFor(scanId: string, timeoutMs: number): Promise<OutboxItem | null> {
+  function waitFor(id: string, timeoutMs: number): Promise<OutboxItem | null> {
     return new Promise((resolve) => {
       let settled = false
       const finish = (value: OutboxItem | null) => {
@@ -164,12 +263,12 @@ export async function createOutbox(options: OutboxOptions) {
         resolve(value)
       }
       const onEvent = (event: OutboxEvent) => {
-        if (event.type === 'sent' && event.item.scan_id === scanId) finish(event.item)
+        if (event.type === 'sent' && event.item.id === id) finish(event.item)
       }
       listeners.add(onEvent)
       const timer = setTimeout(() => finish(null), timeoutMs)
-      void find(scanId).then((item) => {
-        if (item && item.state !== 'pending') finish(item)
+      void find(id).then((item) => {
+        if (item && (item.state === 'done' || item.state === 'failed')) finish(item)
       })
     })
   }
@@ -183,6 +282,11 @@ export async function createOutbox(options: OutboxOptions) {
     add,
     flush,
     pendingCount,
+    draftCount,
+    drafts,
+    updateDraft,
+    removeDraft,
+    confirm,
     recent,
     waitFor,
     subscribe,
@@ -192,3 +296,13 @@ export async function createOutbox(options: OutboxOptions) {
 }
 
 export type Outbox = Awaited<ReturnType<typeof createOutbox>>
+
+/** A new scan as the station records it (a draft until the leader confirms it). */
+export function scanItem(body: ScanRequest, info?: DraftInfo): NewItem {
+  return { kind: 'scan', id: body.scan_id, body, info }
+}
+
+export function operatorItem(body: OperatorEventIn): NewItem {
+  return { kind: 'operator', id: body.event_id, body }
+}
+

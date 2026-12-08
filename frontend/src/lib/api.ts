@@ -59,12 +59,26 @@ export interface StationConfig {
   id: number
   name: string
   line: { id: number; code: string; name: string }
-  process: { code: string; name: string }
+  /** Default process, used when a scan has no process card. */
+  process: { code: string; name: string } | null
+  /** Fixed-purpose stations (the warehouse) always record this action. */
+  default_action: Action | null
   labels: Record<string, string>
   settings: { debounce_seconds: number; heartbeat_seconds: number }
 }
 
-export interface PairResponse {
+/** A station a device can become, on the /scan start screen. */
+export interface StationChoice {
+  id: number
+  name: string
+  line: { id: number; code: string; name: string }
+  process: { code: string; name: string } | null
+  default_action: Action | null
+  /** Another device is using it right now. */
+  in_use: boolean
+}
+
+export interface StationClaim {
   device_token: string
   station: StationConfig
 }
@@ -74,13 +88,32 @@ export interface ScanRequest {
   barcode: string
   station_id: number
   action: Action
+  /** Pieces taken/finished; null = what is left for this step (the server works it out). */
+  qty?: number | null
+  process_card?: string | null
+  process_code?: string | null
   scanned_at: string
+  /** When the line leader confirmed it on the station. */
+  confirmed_at?: string | null
   operator_badge?: string | null
 }
 
 export interface ScanWarning {
   code: string
   message: string
+}
+
+export interface StepProgress {
+  process_code: string
+  label: string
+  seq: number
+  is_optional: boolean
+  started_qty: number
+  finished_qty: number
+  /** Pieces at this step or further. */
+  reached_qty: number
+  /** Pieces finished here or already seen at a later step. */
+  done_qty: number
 }
 
 export interface ProductBrief {
@@ -92,9 +125,16 @@ export interface ProductBrief {
   qty: number
   so_number: string | null
   collection: string | null
-  current_process: string | null
-  current_label: string | null
-  current_action: Action | null
+  channel: string | null
+  line_code: string | null
+  status_text: string
+  steps: StepProgress[]
+}
+
+export interface ProcessLabel {
+  code: string
+  label: string
+  part: string | null
 }
 
 export interface ScanResponse {
@@ -104,9 +144,54 @@ export interface ScanResponse {
   reason: string | null
   warnings: ScanWarning[]
   action: Action
-  process: { code: string; label: string }
+  qty: number | null
+  process: ProcessLabel | null
   product: ProductBrief | null
   server_time: string
+}
+
+export interface CardOut {
+  code: string
+  process_code: string
+  process_name: string
+  part: string | null
+}
+
+export interface OpenLot {
+  lot_id: string
+  started_before_today: boolean
+  barcode: string
+  style: string | null
+  color: string | null
+  size: string | null
+  process_code: string
+  process_label: string
+  part: string | null
+  operator_badge: string | null
+  operator_name: string | null
+  qty: number
+  open_qty: number
+  started_at: string
+  /** The worker's last activity before today, when the work was left overnight. */
+  paused_since: string | null
+}
+
+export interface ProductLookup {
+  product: ProductBrief
+  open_lots: OpenLot[]
+}
+
+export interface OperatorEventIn {
+  event_id: string
+  kind: 'LOGIN' | 'LOGOUT'
+  operator_badge: string
+  at: string
+}
+
+export interface OperatorEventOut {
+  server_time: string
+  operator_name: string | null
+  open_lots: OpenLot[]
 }
 
 export interface OperatorOut {
@@ -117,15 +202,26 @@ export interface OperatorOut {
 }
 
 export const stationApi = {
-  pair: (pairingCode: string) =>
-    request<PairResponse>('/api/stations/pair', { method: 'POST', body: { pairing_code: pairingCode } }),
+  choices: () => request<StationChoice[]>('/api/stations/choices'),
+  claim: (stationId: number) => request<StationClaim>(`/api/stations/${stationId}/claim`, { method: 'POST' }),
   me: (token: string) => request<StationConfig>('/api/station/me', { token }),
   scan: (token: string, body: ScanRequest) =>
     request<ScanResponse>('/api/scans', { method: 'POST', body, token }),
+  cards: (token: string) => request<CardOut[]>('/api/station/cards', { token }),
+  product: (token: string, barcode: string, signal?: AbortSignal) =>
+    request<ProductLookup>(`/api/station/products/${encodeURIComponent(barcode)}`, { token, signal }),
+  operatorEvent: (token: string, stationId: number, body: OperatorEventIn) =>
+    request<OperatorEventOut>(`/api/stations/${stationId}/operator-events`, { method: 'POST', body, token }),
   heartbeat: (
     token: string,
     stationId: number,
-    body: { queue_length: number; operator_badge: string | null; mode: Action; app_version: string },
+    body: {
+      queue_length: number
+      draft_count: number
+      operator_badge: string | null
+      mode: Action | null
+      app_version: string
+    },
   ) =>
     request<{ server_time: string }>(`/api/stations/${stationId}/heartbeat`, {
       method: 'POST',
@@ -152,8 +248,10 @@ export interface FeedItem {
   station_id: number | null
   station_name: string | null
   line_code: string | null
-  process_code: string
-  process_label: string
+  process_code: string | null
+  process_label: string | null
+  part: string | null
+  qty: number | null
   operator_name: string | null
   product: { style: string | null; color: string | null; size: string | null; qty: number; product_type: string } | null
 }
@@ -162,8 +260,8 @@ export interface StationStatus {
   id: number
   name: string
   line_code: string
-  process_code: string
-  process_name: string
+  process_code: string | null
+  process_name: string | null
   active: boolean
   paired: boolean
   online: boolean
@@ -172,6 +270,8 @@ export interface StationStatus {
   operator_badge: string | null
   operator_name: string | null
   mode: string | null
+  /** Scans waiting on the station for the line leader's confirmation. */
+  draft_count: number | null
   scans_today: number
 }
 
@@ -181,6 +281,8 @@ export interface WipProcess {
   labels: Record<string, string>
   waiting_qty: number
   in_progress_qty: number
+  /** Of the pieces in progress, those left overnight (the worker has not come back yet). */
+  paused_qty: number
   avg_minutes_today: number | null
   is_bottleneck: boolean
 }
@@ -267,20 +369,59 @@ export interface ItemRow {
   qty: number
   season: string | null
   collection: string | null
+  channel: string | null
   rep_name: string | null
   line_code: string | null
   status_process: string | null
   status_label: string | null
-  status_action: Action | null
+  /** e.g. "Attach Header 4/8, 2 dikerjakan" */
   status_text: string
+  /** Pieces finished at the last step (ST5 / Done). */
+  received_qty: number
   last_scanned_at: string | null
-  done_at: string | null
 }
 
 export interface ItemList {
   as_of: string
   total: number
   rows: ItemRow[]
+}
+
+export interface ReportGroup {
+  key: string
+  kanban_qty: number
+  received_qty: number
+  received_pct: number
+  /** Barcodes fully received. */
+  complete: number
+  /** Barcodes received in part, e.g. 4/8. */
+  partial: number
+}
+
+export interface PartialItem {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  line_code: string
+  channel: string
+  received_qty: number
+  qty: number
+  last_received_at: string | null
+}
+
+export interface Report {
+  as_of: string
+  from: string
+  to: string
+  total: ReportGroup
+  received_in_period: number
+  by_channel: ReportGroup[]
+  by_line: ReportGroup[]
+  by_collection: ReportGroup[]
+  by_day: { date: string; received_qty: number }[]
+  partial: PartialItem[]
 }
 
 function query(params: Record<string, string | number | null | undefined>): string {
@@ -299,6 +440,8 @@ export const readApi = {
     request<StageSummary>(`/api/v1/summary/stages${query(params)}`, { apiKey }),
   items: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
+  report: (params: Record<string, string | null>, apiKey?: string) =>
+    request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
   streamUrl: (line: string | null, apiKey?: string) =>
     `/api/v1/stream${query({ line, api_key: apiKey })}`,
 }
@@ -317,13 +460,13 @@ export interface AdminStation {
   name: string
   line_id: number
   line_code: string
-  process_code: string
-  process_name: string
+  process_code: string | null
+  process_name: string | null
+  default_action: Action | null
   active: boolean
   paired: boolean
   online: boolean
   last_seen_at: string | null
-  pairing_pending: boolean
 }
 
 export interface ProcessOut {
@@ -342,7 +485,7 @@ export interface RouteStep {
 
 export interface RouteUpdate {
   steps: RouteStep[]
-  products_resequenced: number
+  /** Products with progress at a step that is no longer on the route. */
   products_off_route: number
 }
 
@@ -423,12 +566,17 @@ export const adminApi = {
     request<LineOut>('/api/admin/lines', { method: 'POST', body }),
 
   stations: () => request<AdminStation[]>('/api/admin/stations'),
-  createStation: (body: { line_id: number; process_code: string; name: string }) =>
-    request<AdminStation>('/api/admin/stations', { method: 'POST', body }),
-  updateStation: (id: number, body: Partial<{ name: string; process_code: string; active: boolean }>) =>
+  createStation: (body: {
+    line_id: number
+    process_code: string | null
+    default_action: Action | null
+    name: string
+  }) => request<AdminStation>('/api/admin/stations', { method: 'POST', body }),
+  updateStation: (
+    id: number,
+    body: Partial<{ name: string; process_code: string | null; default_action: Action | null; active: boolean }>,
+  ) =>
     request<AdminStation>(`/api/admin/stations/${id}`, { method: 'PATCH', body }),
-  pairingCode: (id: number) =>
-    request<{ code: string; expires_at: string }>(`/api/admin/stations/${id}/pairing-code`, { method: 'POST' }),
   unpair: (id: number) => request<void>(`/api/admin/stations/${id}/device`, { method: 'DELETE' }),
 
   processes: () => request<ProcessOut[]>('/api/admin/processes'),
@@ -443,6 +591,11 @@ export const adminApi = {
         allow_rescan,
       })),
     }),
+
+  cards: () => request<CardOut[]>('/api/admin/cards'),
+  saveCard: (body: { code: string; process_code: string; part: string | null }) =>
+    request<CardOut>('/api/admin/cards', { method: 'PUT', body }),
+  deleteCard: (code: string) => request<void>(`/api/admin/cards/${encodeURIComponent(code)}`, { method: 'DELETE' }),
 
   operators: (search?: string) => request<OperatorAdmin[]>(`/api/admin/operators${query({ search })}`),
   createOperator: (body: { badge_code: string; name: string; nickname?: string | null }) =>

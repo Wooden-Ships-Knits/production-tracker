@@ -33,9 +33,12 @@ export default function ScanFeed({ items, fresh }: { items: FeedItem[]; fresh: S
                   <span className="font-semibold">{item.station_name ?? 'Import'}</span>
                   <span className={`ml-auto truncate font-semibold ${s.className}`}>{s.text}</span>
                 </p>
-                <p className="truncate">
-                  {item.action} {item.process_label}
-                  <span className="text-navy-4"> {p?.style ?? item.barcode}</span>
+                <p className="flex items-baseline gap-3">
+                  <span className="truncate">
+                    {[item.action, item.process_label, item.part].filter(Boolean).join(' ')}
+                    <span className="text-navy-4"> {p?.style ?? item.barcode}</span>
+                  </span>
+                  {item.qty !== null && <span className="ml-auto shrink-0 tabular-nums">{item.qty} pcs</span>}
                 </p>
               </li>
             )

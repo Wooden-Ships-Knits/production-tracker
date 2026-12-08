@@ -19,6 +19,7 @@ from app.schemas import (
     ItemList,
     OutputHourly,
     RecentScans,
+    Report,
     StageSummary,
     StationList,
     WipSummary,
@@ -31,6 +32,7 @@ from app.summary import (
     items_list,
     output_hourly,
     recent_scans,
+    report_st5,
     stages_summary,
     station_statuses,
     wip_summary,
@@ -73,6 +75,7 @@ def summary_collections(
     line: str | None = None,
     so_number: str | None = None,
     rep: str | None = None,
+    channel: str | None = None,
     group_by: GroupBy = "collection",
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -88,6 +91,7 @@ def summary_collections(
         line=line,
         so_number=so_number,
         rep=rep,
+        channel=channel,
     )
     body = collections_summary(session, filters, group_by)
     body["filters"] = _echo(filters, group_by)
@@ -102,6 +106,7 @@ def summary_stages(
     line: str | None = None,
     so_number: str | None = None,
     rep: str | None = None,
+    channel: str | None = None,
     group_by: GroupBy = "collection",
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -116,6 +121,7 @@ def summary_stages(
         line=line,
         so_number=so_number,
         rep=rep,
+        channel=channel,
     )
     body = stages_summary(session, filters, group_by)
     body["filters"] = _echo(filters, group_by)
@@ -130,6 +136,7 @@ def summary_daily(
     line: str | None = None,
     so_number: str | None = None,
     rep: str | None = None,
+    channel: str | None = None,
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = None,
     session: Session = Depends(get_session),
@@ -146,6 +153,7 @@ def summary_daily(
         line=line,
         so_number=so_number,
         rep=rep,
+        channel=channel,
     )
     body = daily_summary(session, filters, from_date, to_date)
     body["filters"] = {k: v for k, v in filters.items() if v is not None}
@@ -160,8 +168,10 @@ def list_items(
     line: str | None = None,
     so_number: str | None = None,
     rep: str | None = None,
+    channel: str | None = None,
     status: str | None = Query(
-        default=None, description="queue | wip | done | a process code (current step)"
+        default=None,
+        description="queue | wip | done | partial (received, not all) | a process code",
     ),
     search: str | None = Query(default=None, description="barcode, style, color, SO, code"),
     limit: int = Query(default=100, ge=1, le=500),
@@ -176,6 +186,7 @@ def list_items(
         line=line,
         so_number=so_number,
         rep=rep,
+        channel=channel,
     )
     return items_list(session, filters, status=status, search=search, limit=limit, offset=offset)
 
@@ -211,3 +222,23 @@ def dashboard_view(
 ) -> dict[str, Any]:
     """Everything the andon screen needs in one request: wip, output, stations, recent scans."""
     return dashboard(session, line)
+
+
+@router.get("/report/st5", response_model=Report)
+def report(
+    channel: str | None = None,
+    line: str | None = None,
+    season: str | None = None,
+    collection: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Warehouse report: pieces received at the last step (ST5) against the kanban, per channel
+    (SY / Wholesale), line, collection and day, plus barcodes received only in part (4/8)."""
+    to_date = to or today_local()
+    from_date = from_ or to_date - timedelta(days=13)
+    if from_date > to_date or (to_date - from_date).days > 366:
+        raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
+    filters = _filters(channel=channel, line=line, season=season, collection=collection)
+    return report_st5(session, filters, from_date, to_date)

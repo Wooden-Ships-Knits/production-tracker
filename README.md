@@ -4,12 +4,39 @@ Pengganti macro scan Excel (file kerja line, mis. `Parwati 30 november 2026.xlsm
 langsung masuk database, tampil di dashboard line dalam < 1 detik, dan ringkasan rep sample (seperti
 tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 
-- **Stasiun scan** `/scan`: scanner USB mode keyboard, mode MULAI/SELESAI, tetap jalan saat offline.
+- **Stasiun scan** `/scan`: scanner USB mode keyboard. Worker scan NIK, barcode, kartu MULAI/SELESAI,
+  kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
+  Tetap jalan saat offline.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
-- **Admin** `/admin`: stasiun dan pairing, alur proses, import produk dari Excel, target, API key.
+- **Laporan gudang** `/laporan`: barang yang diterima ST5 dibanding kanban, per kanal SY dan
+  Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
+- **Admin** `/admin`: stasiun dan perangkatnya, alur proses, kartu proses, import produk dari Excel,
+  target, API key.
 - **API** `/api/v1/*` untuk dashboard lain; dokumentasi di `/api/docs`.
 
-Desain dan aturan lengkap: `docs/superpowers/specs/2026-12-07-production-tracker-design.md`.
+Desain dan aturan: `docs/superpowers/specs/2026-12-07-production-tracker-design.md` (dasar) dan
+`docs/superpowers/specs/2026-12-07-flow-v2-design.md` (alur v2: qty per proses, kartu proses,
+konfirmasi leader, jeda malam, laporan gudang).
+
+## Alur di stasiun
+
+1. Worker scan **kartu NIK** (sekali per hari; tetap tersimpan sampai ganti orang atau kartu PULANG).
+   Kalau ada pekerjaannya yang belum selesai dari kemarin, layar menampilkan "Lanjutan dari kemarin"
+   dan waktu semalam otomatis dijeda.
+2. Scan **barcode produk**: layar menampilkan produk dan progres per proses (mis. `KNIT 8/8`,
+   `FIN 4/8`; kuning = baru sebagian).
+3. Scan kartu **MULAI** atau **SELESAI**, lalu (untuk MULAI) **kartu proses** seperti `RAJUT-BDN DPN`.
+   Untuk SELESAI proses diambil dari pekerjaan worker itu yang masih terbuka. Urutan scan bebas;
+   aksi dan kartu proses tetap dipakai untuk barcode berikutnya sampai diganti.
+4. **Qty** terisi otomatis dengan sisa; ubah dengan angka di layar. Tekan Tambah, atau langsung scan
+   barcode berikutnya.
+5. **Line leader** menekan Konfirmasi di stasiun (tanpa NIK), memeriksa daftar, mengubah qty atau
+   menghapus yang salah, lalu "Konfirmasi & simpan". Baru saat itu data dikirim ke server.
+6. Gudang (stasiun ST5, selalu SELESAI) cukup scan barcode + qty. Barang yang datang bertahap
+   (2, lalu 4, lalu 2 dari 8) tercatat semuanya dan tampil "belum lengkap" sampai 8/8.
+
+Jam pulang fleksibel: kartu PULANG mencatat jam pulang. Jeda = waktu antara aktivitas terakhir
+worker di satu hari dan aktivitas pertamanya di hari berikutnya (biasanya scan NIK); tanpa jadwal shift.
 
 ## Menjalankan di komputer sendiri
 
@@ -29,15 +56,21 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
 
 1. **Produk dan operator**: Admin > Produk dan import > upload file kerja `.xlsm` line. Sheet
    `DATABARANG` menjadi produk (barcode = GENERATE CODE, kode `SWATCH…` menjadi hanging swatch,
-   Product Family `F27 - LUXE` menjadi season F27 koleksi LUXE); sheet `EMPLOYE` menjadi operator.
-   Isi "Hanya Product Family" dengan `F27` untuk rep sample saja.
+   Product Family `F27 - LUXE` menjadi season F27 koleksi LUXE, ACCOUNT `SY` / `SAMPLE WH0` / `WH0`
+   menjadi kanal SY / Wholesale); sheet `EMPLOYE` menjadi operator. Isi "Hanya Product Family"
+   dengan `F27` untuk rep sample saja.
 2. **Rep per SO** (opsional, untuk ringkasan per rep): upload CSV `so_number,rep_name`.
-3. **Produk yang sudah di tengah proses**: upload CSV `barcode,process_code,action` di "Status awal",
-   supaya tidak terhitung antre.
-4. **Stasiun**: siapkan perangkat sesuai `deploy/kiosk-setup.md`, lalu pairing dari Admin > Stasiun.
-5. **Kartu perintah**: cetak dari Admin > Kartu perintah dan tempel di tiap stasiun.
-6. **Target**: Admin > Target dan rencana (target per jam per proses, rencana selesai per hari).
-7. Jalankan paralel dengan Excel 1–2 minggu. Mode urutan "Terima dengan catatan" (default) mencatat
+3. **Produk yang sudah di tengah proses**: upload CSV `barcode,process_code,action,qty` di "Status
+   awal" (qty kosong = semua pcs), supaya tidak terhitung antre.
+4. **Kartu proses**: Admin > Kartu proses berisi nama kartu dari log Excel (RAJUT-BDN DPN, LINKING,
+   STEAM, QC FINAL, ...). Tambahkan kartu yang belum ada; kartu yang tidak terdaftar ditolak.
+5. **Stasiun**: siapkan perangkat sesuai `deploy/kiosk-setup.md`, buka `/scan` lalu pilih stasiunnya
+   (tanpa kode).
+   Proses bawaan stasiun dipakai kalau worker tidak scan kartu proses; ST5 selalu SELESAI.
+6. **Kartu MULAI/SELESAI/PULANG**: kartu yang sudah ada di line terbaca; cetak yang kurang dari
+   Admin > Kartu MULAI/SELESAI.
+7. **Target**: Admin > Target dan rencana (target per jam per proses, rencana selesai per hari).
+8. Jalankan paralel dengan Excel 1–2 minggu. Mode urutan "Terima dengan catatan" (default) mencatat
    tahap yang terlewat tanpa menolak scan; ganti ke "Tolak" di Pengaturan setelah semua stasiun ikut.
 
 Alur proses mengikuti dropdown STATUS Persection:
@@ -46,7 +79,7 @@ Alur proses mengikuti dropdown STATUS Persection:
 - **Hanging swatch**: Created Header, Print Header, Header Received (tahap PPIC, boleh dilewati),
   Knit, Attach Header, EMBRO (boleh dilewati), QC Final, Done.
 
-Stasiun FINISHING mencatat FIN untuk sweater dan Attach Header untuk swatch. Semua bisa diubah di
+Kartu FINISHING mencatat FIN untuk sweater dan Attach Header untuk swatch. Semua bisa diubah di
 Admin > Alur proses.
 
 ## API untuk dashboard lain
@@ -63,16 +96,19 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/summary/collections?product_type=SWEATER
 curl -H "X-API-Key: $KEY" "$BASE/api/v1/summary/stages?product_type=SWATCH&season=F27"
 # Rencana vs aktual harian
 curl -H "X-API-Key: $KEY" "$BASE/api/v1/summary/daily?product_type=SWATCH&season=F27&from=2026-11-23"
-# Status per produk (pengganti kolom STATUS Persection)
+# Status per produk (pengganti kolom STATUS Persection), mis. "Attach Header 4/8, 2 dikerjakan"
 curl -H "X-API-Key: $KEY" "$BASE/api/v1/items?season=F27&status=wip&limit=100"
+# Laporan gudang: SY vs Wholesale, per line, koleksi, hari, dan barcode belum lengkap (4/8)
+curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to=2026-12-14"
 ```
 
 | Endpoint | Isi |
 |---|---|
-| `/api/v1/summary/collections` | Per koleksi (atau `group_by=rep|line|so`): total, queue, wip, qc_final, done, not_done, % |
+| `/api/v1/summary/collections` | Per koleksi (atau `group_by=rep|line|so|channel`): total, queue, wip, qc_final, done, not_done, % |
 | `/api/v1/summary/stages` | Per tahap alur: done / not_yet |
 | `/api/v1/summary/daily` | Per tanggal: plan, kumulatif, actual, selisih, sisa |
-| `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk dan riwayat scan |
+| `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk (`status=queue|wip|done|partial`), progres per proses, pekerjaan terbuka, riwayat scan |
+| `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
 | `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |
 | `/api/v1/stream` | Realtime (Server-Sent Events): event `scan` dan `station` |
@@ -84,9 +120,10 @@ const events = new EventSource(`${BASE}/api/v1/stream?line=PARWATI&api_key=${KEY
 events.addEventListener('scan', (e) => console.log(JSON.parse(e.data)))
 ```
 
-Definisi angka (pcs = jumlah `qty`): **queue** belum ada scan di tahap wajib pertama; **wip** =
-total − queue; **qc_final** sudah di QC FINAL atau lebih jauh; **done** tahap terakhir SELESAI;
-**completion_pct** = done / total.
+Definisi angka dalam pcs, dihitung per proses (satu barcode = satu baris kanban dengan `qty`):
+**queue** belum mulai di tahap wajib pertama; **wip** = total − queue; **qc_final** sudah sampai QC
+FINAL atau lebih jauh; **done** pcs yang SELESAI di tahap terakhir (diterima gudang);
+**completion_pct** = done / total. Kanal: ACCOUNT `SY` = SY, `WH0`/`SAMPLE WH0` = Wholesale.
 
 ## Deploy ke reports-vm
 
@@ -112,5 +149,5 @@ make simulate   # latensi scan sampai dashboard pada stack yang jalan (target < 
 
 ## Belum termasuk (fase berikutnya)
 
-MQTT/edge box, lapisan AI, WhatsApp, tulis balik ke Google Sheet, ekspor CSV, detail produk saat
-stasiun offline. Kontrak API dan kolom `scan_events.source` sudah disiapkan untuk edge box.
+MQTT/edge box, lapisan AI, WhatsApp, tulis balik ke Google Sheet, ekspor CSV/Excel laporan, detail
+produk saat stasiun offline, identitas leader saat konfirmasi, alur terpisah per bagian rajut. Kontrak API dan kolom `scan_events.source` sudah disiapkan untuk edge box.

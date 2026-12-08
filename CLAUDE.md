@@ -2,8 +2,11 @@
 
 Phase-1 prototype that replaces the line's Excel scan macro: kiosk scan stations, a realtime andon
 dashboard, admin pages, and a read API (`/api/v1`) other internal dashboards pull the rep-sample
-summary from. Read `README.md` to run it and `docs/superpowers/specs/2026-12-07-production-tracker-design.md`
-for the rules behind every number. Same stack and layout as to-do-list / wholesale-dashboard.
+summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
+`docs/superpowers/specs/2026-12-07-production-tracker-design.md` for the base rules and
+`docs/superpowers/specs/2026-12-07-flow-v2-design.md` for the v2 flow (qty per process, process
+cards, leader confirmation, overnight pause), which overrides the base spec where they differ.
+Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
 
@@ -12,25 +15,41 @@ for the rules behind every number. Same stack and layout as to-do-list / wholesa
 - **All scan rules live in `backend/app/scans.py`**; the codes and the Indonesian text operators see
   are in `app/reasons.py`. One transaction per scan under `pg_advisory_xact_lock(hashtext(barcode))`;
   the stored response in `detail.response` is what makes a retried `scan_id` idempotent.
-- **Late offline scans**: a scan older than the product's latest scan for a step it never had is
-  accepted with warning `LATE` and does not move the product. Don't "fix" it into a rejection: it is
-  how a station that was offline catches up without losing scans.
+- **Status is pieces per process** (`process_progress.started_qty / finished_qty`), never a single
+  "current step". One barcode is one kanban row with `qty`; it may be scanned many times as long as
+  each process stays within qty (`OVER_QTY`). `reached`/`done` per step are cumulative (activity at a
+  later step counts), see `app/progress.py`; order of arrival does not matter, so late offline scans
+  simply add up.
+- **Process resolution** (server `_resolve_process` and kiosk `lib/slot.ts` must agree): process card
+  → explicit `process_code` → for SELESAI the operator's open lots on that barcode → station default
+  process → `NEED_PROCESS`. Cards are matched after `normalize_card` (mirrored by `normalizeCard`).
+- **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
+  There is no shift calendar: a pause is any gap between two activities of the worker that falls on
+  different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
+- **Leader confirmation happens on the device**: scans are drafts in the kiosk outbox (IndexedDB,
+  state `draft`) until "Konfirmasi & simpan" flips them to `pending` in one transaction. The server
+  only ever sees confirmed scans (`confirmed_at`). Operator events skip the drafts.
 - **The JSON contract is hand-mirrored** in `frontend/src/lib/api.ts`. Change a response in
   `app/schemas.py` → change the type there.
-- **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual) are in
-  `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec §8.2).
+- **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
+  report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
+  §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
+  (`importer.channel_of`).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
-  `0002` from `app/master_data.py`. Editing that file does not change an existing database; use the
-  admin pages or a new migration. Tests reset it with `reset_master_data`.
+  `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`. Editing
+  that file does not change an existing database; use the admin pages or a new migration. Tests
+  reset it with `reset_master_data`.
 - **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,
-  every key within 50 ms). Never do slow work inside the keydown handler (creating the AudioContext
-  there split real scans in testing; it is deferred).
+  every key within 50 ms; any length, NIK cards can be 2 digits). What a code is comes from its
+  content alone (`lib/classify.ts`): NIK, product (starts with a digit), MULAI/SELESAI, PULANG,
+  process card. Never do slow work inside the keydown handler (creating the AudioContext there
+  split real scans in testing; it is deferred).
 - **React Router 7**: links inside the `/admin/*` splat route must be absolute (`/admin/...`):
   relative links resolve against the full URL there.
 

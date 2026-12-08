@@ -1,9 +1,19 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { ApiError, stationApi, type Action, type ScanResponse } from '../../lib/api.ts'
-import { classifyScan } from '../../lib/classify.ts'
-import { createOutbox, type NewScan, type Outbox, type OutboxItem, type SendResult } from '../../lib/outbox.ts'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { ApiError, stationApi, type Action, type CardOut, type OpenLot } from '../../lib/api.ts'
+import { cardIndex, classifyScan } from '../../lib/classify.ts'
+import {
+  createOutbox,
+  operatorItem,
+  scanItem,
+  type Outbox,
+  type OutboxItem,
+  type ScanItem,
+  type SendResult,
+} from '../../lib/outbox.ts'
+import { emptySlot, slotStatus, type Lookup, type Slot, type SlotStatus } from '../../lib/slot.ts'
 import { sounds } from '../../lib/sound.ts'
 import {
+  localDay,
   newScanId,
   serverNowIso,
   stationStore,
@@ -11,26 +21,33 @@ import {
   type StoredOperator,
   type StoredStation,
 } from '../../lib/stationStore.ts'
-import ModeToggle from './ModeToggle.tsx'
+import ConfirmSheet from './ConfirmSheet.tsx'
+import DraftList from './DraftList.tsx'
 import OperatorView from './OperatorView.tsx'
-import PairingView from './PairingView.tsx'
+import OvernightPanel from './OvernightPanel.tsx'
 import RecentScans from './RecentScans.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
+import ResultsSheet, { type ConfirmedScan } from './ResultsSheet.tsx'
+import SlotPanel from './SlotPanel.tsx'
+import StationPicker from './StationPicker.tsx'
 import StatusBar from './StatusBar.tsx'
 import { useScanner } from './useScanner.ts'
 
-const APP_VERSION = '0.1.0'
-const WAIT_FOR_ANSWER_MS = 2500
-const OVERLAY_MS: Record<OverlayContent['tone'], number> = { ok: 1500, warn: 2800, reject: 4500, offline: 2200 }
+const APP_VERSION = '0.2.0'
+const WAIT_FOR_ANSWER_MS = 4000
+const CARDS_REFRESH_MS = 10 * 60_000
 
 type Toast = { tone: 'info' | 'warn' | 'error'; text: string }
+type Sheet = { kind: 'confirm' } | { kind: 'sending' } | { kind: 'results'; results: ConfirmedScan[] }
 
 export default function ScanPage() {
   const [stored, setStored] = useState<StoredStation | null>(() => stationStore.station())
+  const [previousId, setPreviousId] = useState<number | null>(null)
   if (!stored) {
     return (
-      <PairingView
-        onPaired={({ device_token, station }) => {
+      <StationPicker
+        previousId={previousId}
+        onChosen={({ device_token, station }) => {
           const value = { token: device_token, station }
           stationStore.saveStation(value)
           setStored(value)
@@ -42,7 +59,8 @@ export default function ScanPage() {
     <Kiosk
       key={stored.token}
       stored={stored}
-      onUnpair={() => {
+      onChangeStation={() => {
+        setPreviousId(stored.station.id)
         stationStore.saveStation(null)
         setStored(null)
       }}
@@ -50,18 +68,19 @@ export default function ScanPage() {
   )
 }
 
-/** How a send attempt ended, for the outbox: retry later, re-pair, or give up on this scan. */
-async function sendScan(token: string, item: OutboxItem, setOnline: (v: boolean) => void): Promise<SendResult> {
+/** How a send attempt ended, for the outbox: retry later, re-pair, or give up on this item. */
+async function deliver(
+  token: string,
+  stationId: number,
+  item: OutboxItem,
+  setOnline: (v: boolean) => void,
+): Promise<SendResult> {
   const sentAt = Date.now()
   try {
-    const response = await stationApi.scan(token, {
-      scan_id: item.scan_id,
-      barcode: item.barcode,
-      station_id: item.station_id,
-      action: item.action,
-      scanned_at: item.scanned_at,
-      operator_badge: item.operator_badge,
-    })
+    const response =
+      item.kind === 'scan'
+        ? await stationApi.scan(token, item.body)
+        : await stationApi.operatorEvent(token, stationId, item.body)
     syncClock(response.server_time, sentAt, Date.now())
     setOnline(true)
     return { kind: 'ok', response }
@@ -79,52 +98,44 @@ async function sendScan(token: string, item: OutboxItem, setOnline: (v: boolean)
   }
 }
 
-function overlayFor(item: NewScan, done: OutboxItem | null): OverlayContent | 'debounced' {
-  if (!done) {
-    return {
-      tone: 'offline',
-      title: 'Tersimpan',
-      lines: ['Belum terkirim. Akan dikirim otomatis saat jaringan kembali.'],
-      barcode: item.barcode,
-      product: null,
-    }
-  }
-  if (done.state === 'failed' || !done.response) {
-    return { tone: 'reject', title: 'Tidak terkirim', lines: [done.error ?? ''], barcode: item.barcode, product: null }
-  }
-  const r: ScanResponse = done.response
-  if (r.reason_code === 'DEBOUNCED') return 'debounced'
-  const title = `${r.action} ${r.process.label}`
-  if (r.result === 'REJECTED') {
-    return { tone: 'reject', title: r.reason ?? 'Ditolak', lines: [title], barcode: item.barcode, product: r.product }
-  }
-  const warnings = r.warnings.map((w) => w.message)
-  return { tone: warnings.length ? 'warn' : 'ok', title, lines: warnings, barcode: item.barcode, product: r.product }
+/** The operator stays logged in for the day; a new day asks for the NIK again. */
+function todaysOperator(): StoredOperator | null {
+  const stored = stationStore.operator()
+  return stored && stored.day === localDay() ? stored : null
 }
 
-function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => void }) {
+function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeStation: () => void }) {
   const { token, station } = stored
-  const [operator, setOperatorState] = useState<StoredOperator | null>(() => stationStore.operator())
-  const [mode, setModeState] = useState<Action>(() => stationStore.mode())
-  const [online, setOnline] = useState(() => navigator.onLine)
+  const [operator, setOperatorState] = useState<StoredOperator | null>(todaysOperator)
+  const [cards, setCards] = useState<CardOut[]>(() => stationStore.cards())
+  const [slot, setSlot] = useState<Slot>(() => emptySlot(station))
+  const [drafts, setDrafts] = useState<ScanItem[]>([])
+  const [recent, setRecent] = useState<ScanItem[]>([])
   const [pending, setPending] = useState(0)
-  const [recent, setRecent] = useState<OutboxItem[]>([])
-  const [overlay, setOverlay] = useState<OverlayContent | null>(null)
+  const [online, setOnline] = useState(() => navigator.onLine)
   const [toast, setToast] = useState<Toast | null>(null)
+  const [overlay, setOverlay] = useState<OverlayContent | null>(null)
   const [authProblem, setAuthProblem] = useState(false)
+  const [overnight, setOvernight] = useState<{ lots: OpenLot[]; at: string } | null>(null)
+  const [sheet, setSheet] = useState<Sheet | null>(null)
   const outbox = useRef<Outbox | null>(null)
-  const lastScan = useRef<{ code: string; action: Action; at: number } | null>(null)
+  const lastProduct = useRef<{ code: string; at: number } | null>(null)
+  const cardMap = useMemo(() => cardIndex(cards), [cards])
+  const status = slotStatus(slot, station, operator?.badge ?? null, drafts)
 
-  // Outbox: open it, keep the counters fresh, retry every 2 s and as soon as the network returns.
+  // Outbox: open it, keep the lists fresh, retry every 2 s and as soon as the network returns.
   useEffect(() => {
     let closed = false
     let box: Outbox | null = null
     const refresh = async () => {
       if (!box || closed) return
-      setPending(await box.pendingCount())
-      setRecent(await box.recent(10))
+      const [p, d, r] = await Promise.all([box.pendingCount(), box.drafts(), box.recent(10)])
+      if (closed) return
+      setPending(p)
+      setDrafts(d)
+      setRecent(r)
     }
-    void createOutbox({ send: (item) => sendScan(token, item, setOnline) }).then((created) => {
+    void createOutbox({ send: (item) => deliver(token, station.id, item, setOnline) }).then((created) => {
       if (closed) {
         created.close()
         return
@@ -148,16 +159,38 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
       box?.close()
       outbox.current = null
     }
+  }, [token, station.id])
+
+  // Process cards: cached on the device so cards are read offline too.
+  useEffect(() => {
+    let stop = false
+    const load = async () => {
+      try {
+        const fresh = await stationApi.cards(token)
+        if (stop) return
+        stationStore.saveCards(fresh)
+        setCards(fresh)
+      } catch {
+        // offline: keep the cached cards
+      }
+    }
+    void load()
+    const timer = setInterval(() => void load(), CARDS_REFRESH_MS)
+    return () => {
+      stop = true
+      clearInterval(timer)
+    }
   }, [token])
 
-  // Heartbeat: tells the dashboard this station is alive, and keeps the clock offset fresh.
-  async function sendHeartbeat(values: { operator: StoredOperator | null; mode: Action }) {
+  // Heartbeat: tells the dashboard this station is alive (and how many scans wait for the leader).
+  async function sendHeartbeat() {
     const sentAt = Date.now()
     try {
       const res = await stationApi.heartbeat(token, station.id, {
         queue_length: pending,
-        operator_badge: values.operator?.badge ?? null,
-        mode: values.mode,
+        draft_count: drafts.length,
+        operator_badge: operator?.badge ?? null,
+        mode: slot.action,
         app_version: APP_VERSION,
       })
       syncClock(res.server_time, sentAt, Date.now())
@@ -168,16 +201,34 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
       else setOnline(false)
     }
   }
-  const beat = useEffectEvent(() => void sendHeartbeat({ operator, mode }))
+  const beat = useEffectEvent(() => void sendHeartbeat())
   useEffect(() => {
-    const tick = () => beat()
-    const first = setTimeout(tick, 0)
-    const timer = setInterval(tick, station.settings.heartbeat_seconds * 1000)
+    const first = setTimeout(() => beat(), 0)
+    const timer = setInterval(() => beat(), station.settings.heartbeat_seconds * 1000)
     return () => {
       clearTimeout(first)
       clearInterval(timer)
     }
   }, [station.settings.heartbeat_seconds])
+  useEffect(() => {
+    const soon = setTimeout(() => beat(), 300)
+    return () => clearTimeout(soon)
+  }, [drafts.length, operator?.badge])
+
+  // A new day: whoever is still logged in has to scan the NIK again (that LOGIN ends the pause).
+  function dropYesterdaysOperator(): boolean {
+    if (!operator || operator.day === localDay()) return false
+    setOperator(null)
+    setSlot(emptySlot(station))
+    setOvernight(null)
+    setToast({ tone: 'info', text: 'Hari baru: scan NIK untuk mulai' })
+    return true
+  }
+  const checkDay = useEffectEvent(() => void dropYesterdaysOperator())
+  useEffect(() => {
+    const timer = setInterval(() => checkDay(), 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   // Keep the screen on while the kiosk page is open.
   useEffect(() => {
@@ -197,35 +248,118 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
 
   useEffect(() => {
     if (!overlay) return
-    const timer = setTimeout(() => setOverlay(null), OVERLAY_MS[overlay.tone])
+    const timer = setTimeout(() => setOverlay(null), 4000)
     return () => clearTimeout(timer)
   }, [overlay])
 
   useEffect(() => {
     if (!toast) return
-    const timer = setTimeout(() => setToast(null), 3000)
+    const timer = setTimeout(() => setToast(null), 3500)
     return () => clearTimeout(timer)
   }, [toast])
 
-  // Operator and mode changes are sent right away so the dashboard shows them.
   function setOperator(value: StoredOperator | null) {
     stationStore.saveOperator(value)
     setOperatorState(value)
-    void sendHeartbeat({ operator: value, mode })
   }
 
-  function setMode(value: Action) {
-    stationStore.saveMode(value)
-    setModeState(value)
-    void sendHeartbeat({ operator, mode: value })
+  function queueOperatorEvent(kind: 'LOGIN' | 'LOGOUT', badge: string, at: string): string {
+    const eventId = newScanId()
+    const box = outbox.current
+    if (box) {
+      void box
+        .add(operatorItem({ event_id: eventId, kind, operator_badge: badge, at }))
+        .then(() => box.flush({ force: true }))
+    }
+    return eventId
   }
 
-  async function login(badge: string) {
+  /** The scan being built goes into the leader's list (only when it is complete). */
+  async function addDraft(current: Slot, st: SlotStatus, op: StoredOperator | null): Promise<boolean> {
+    const box = outbox.current
+    if (!box || !op || !st.ready || !st.process || !current.barcode || !current.action) return false
+    const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
+    await box.add(
+      scanItem(
+        {
+          scan_id: newScanId(),
+          barcode: current.barcode,
+          station_id: station.id,
+          action: current.action,
+          qty: st.qty,
+          process_card: current.card?.code ?? null,
+          process_code: st.process.code,
+          scanned_at: current.scannedAt ?? serverNowIso(),
+          operator_badge: op.badge,
+        },
+        {
+          operator_name: op.nickname ?? op.name,
+          style: product?.style ?? null,
+          color: product?.color ?? null,
+          size: product?.size ?? null,
+          product_qty: product?.qty ?? null,
+          process_label: st.process.label,
+          part: st.process.part,
+        },
+      ),
+      { draft: true },
+    )
+    return true
+  }
+
+  /** Before the slot is replaced (next barcode, other worker, PULANG): keep it if complete. */
+  async function settleSlot(): Promise<void> {
+    if (!slot.barcode) return
+    if (await addDraft(slot, status, operator)) {
+      sounds.ok()
+      setToast({ tone: 'info', text: `Ditambahkan ke daftar: ${slot.barcode}` })
+    } else {
+      setToast({ tone: 'warn', text: `Scan ${slot.barcode} belum lengkap, tidak dicatat` })
+    }
+  }
+
+  async function lookUp(barcode: string) {
+    let lookup: Lookup
     try {
-      const op = await stationApi.operatorByBadge(token, badge)
-      setOperator({ badge, name: op.name })
-      sounds.operator()
-      setToast({ tone: 'info', text: `Halo, ${op.nickname ?? op.name}` })
+      lookup = { state: 'found', data: await stationApi.product(token, barcode) }
+      setOnline(true)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) lookup = { state: 'missing' }
+      else {
+        if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
+        else if (!(e instanceof ApiError)) setOnline(false)
+        lookup = { state: 'offline' }
+      }
+    }
+    setSlot((current) => (current.barcode === barcode ? { ...current, lookup } : current))
+    if (lookup.state === 'missing') sounds.reject()
+  }
+
+  async function startProduct(barcode: string) {
+    const now = Date.now()
+    const last = lastProduct.current
+    if (last && last.code === barcode && now - last.at < station.settings.debounce_seconds * 1000) {
+      setToast({ tone: 'warn', text: 'Scan ganda diabaikan' })
+      return
+    }
+    lastProduct.current = { code: barcode, at: now }
+    await settleSlot()
+    sounds.step()
+    setSlot({ ...emptySlot(station, slot), barcode, scannedAt: serverNowIso(), lookup: { state: 'loading' } })
+    void lookUp(barcode)
+  }
+
+  async function switchOperator(badge: string) {
+    if (operator?.badge === badge) {
+      setToast({ tone: 'info', text: `${operator.nickname ?? operator.name ?? `NIK ${badge}`} sudah masuk` })
+      return
+    }
+    let name: string | null = null
+    let nickname: string | null = null
+    try {
+      const found = await stationApi.operatorByBadge(token, badge)
+      name = found.name
+      nickname = found.nickname
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         sounds.reject()
@@ -237,71 +371,116 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
         return
       }
       // Offline: accept the badge now, the server checks it when the scans arrive.
-      setOperator({ badge, name: null })
-      sounds.operator()
-      setToast({ tone: 'warn', text: `NIK ${badge} dipakai. Nama dicek saat online.` })
+    }
+    await settleSlot()
+    const at = serverNowIso()
+    if (operator) queueOperatorEvent('LOGOUT', operator.badge, at)
+    setOperator({ badge, name, nickname, day: localDay() })
+    setSlot(emptySlot(station))
+    setOvernight(null)
+    sounds.operator()
+    setToast(
+      name
+        ? { tone: 'info', text: `Halo, ${nickname ?? name}` }
+        : { tone: 'warn', text: `NIK ${badge} dipakai. Nama dicek saat online.` },
+    )
+    const eventId = queueOperatorEvent('LOGIN', badge, at)
+    const answer = await outbox.current?.waitFor(eventId, WAIT_FOR_ANSWER_MS)
+    if (answer?.kind === 'operator' && answer.response) {
+      const lots = answer.response.open_lots.filter((lot) => lot.started_before_today)
+      if (lots.length > 0) {
+        setOvernight({ lots, at })
+        sounds.warn()
+      }
     }
   }
 
-  async function scanProduct(barcode: string) {
-    if (!operator) {
+  async function endShift(reason: 'pulang' | 'ganti') {
+    if (!operator) return
+    await settleSlot()
+    queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
+    const who = operator.nickname ?? operator.name ?? `NIK ${operator.badge}`
+    setOperator(null)
+    setSlot(emptySlot(station))
+    setOvernight(null)
+    sounds.operator()
+    setToast({
+      tone: 'info',
+      text: reason === 'pulang' ? `${who} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` : `${who} keluar`,
+    })
+  }
+
+  function setAction(action: Action) {
+    if (station.default_action && action !== station.default_action) {
       sounds.reject()
-      setToast({ tone: 'error', text: 'Scan kartu NIK dulu sebelum scan produk' })
+      setToast({ tone: 'error', text: `Stasiun ini hanya mencatat ${station.default_action}` })
       return
     }
-    const now = Date.now()
-    const last = lastScan.current
-    if (last && last.code === barcode && last.action === mode && now - last.at < station.settings.debounce_seconds * 1000) {
-      setToast({ tone: 'warn', text: 'Scan ganda diabaikan' })
-      return
+    sounds.step()
+    setSlot((s) => ({ ...s, action, qty: null }))
+  }
+
+  function setCard(card: CardOut | null) {
+    if (card) sounds.step()
+    setSlot((s) => ({ ...s, card, qty: null }))
+  }
+
+  async function openConfirm() {
+    if (slot.barcode && status.ready) {
+      await addDraft(slot, status, operator)
+      setSlot(emptySlot(station, slot))
     }
-    lastScan.current = { code: barcode, action: mode, at: now }
+    setSheet({ kind: 'confirm' })
+  }
+
+  async function confirmDrafts(ids: string[]) {
     const box = outbox.current
     if (!box) return
-    const item: NewScan = {
-      scan_id: newScanId(),
-      barcode,
-      station_id: station.id,
-      action: mode,
-      scanned_at: serverNowIso(),
-      operator_badge: operator.badge,
-    }
-    await box.add(item)
+    const chosen = drafts.filter((d) => ids.includes(d.id))
+    await box.confirm(ids, serverNowIso())
+    setSheet({ kind: 'sending' })
     void box.flush({ force: true })
-    const shown = overlayFor(item, await box.waitFor(item.scan_id, WAIT_FOR_ANSWER_MS))
-    if (shown === 'debounced') {
-      setToast({ tone: 'warn', text: 'Scan ganda diabaikan' })
-      return
-    }
-    ;({ ok: sounds.ok, warn: sounds.warn, reject: sounds.reject, offline: sounds.offline })[shown.tone]()
-    setOverlay(shown)
+    const answers = await Promise.all(ids.map((id) => box.waitFor(id, WAIT_FOR_ANSWER_MS)))
+    const results = chosen.map((draft) => ({ draft, answer: answers[ids.indexOf(draft.id)] ?? null }))
+    const rejected = results.some((r) => r.answer?.kind === 'scan' && r.answer.response?.result === 'REJECTED')
+    const warned = results.some((r) => r.answer?.kind === 'scan' && r.answer.response?.warnings.length)
+    ;(rejected ? sounds.reject : warned ? sounds.warn : sounds.ok)()
+    setSheet({ kind: 'results', results })
   }
 
   useScanner((raw) => {
-    const scanned = classifyScan(raw)
-    if (scanned.kind === 'command') {
-      if (scanned.command === 'LOGOUT') {
-        setOperator(null)
-        setToast({ tone: 'info', text: 'Operator keluar' })
-      } else {
-        setMode(scanned.command)
-        setToast({ tone: 'info', text: `Mode ${scanned.command}` })
-      }
-    } else if (scanned.kind === 'operator') {
-      void login(scanned.badge)
-    } else if (scanned.kind === 'product') {
-      void scanProduct(scanned.barcode)
-    } else {
+    if (sheet) {
+      sounds.reject()
+      setToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
+      return
+    }
+    const current = dropYesterdaysOperator() ? null : operator
+    const scanned = classifyScan(raw, cardMap)
+    if (scanned.kind === 'invalid') {
       sounds.reject()
       setOverlay({ tone: 'reject', title: 'Kode tidak dikenali', lines: [], barcode: scanned.raw, product: null })
+      return
     }
+    if (scanned.kind === 'operator') return void switchOperator(scanned.badge)
+    if (scanned.kind === 'logout') return void endShift('pulang')
+    if (!current) {
+      sounds.reject()
+      setToast({ tone: 'error', text: 'Scan kartu NIK dulu' })
+      return
+    }
+    setOvernight(null)
+    if (scanned.kind === 'action') return setAction(scanned.action)
+    if (scanned.kind === 'card') {
+      if (!scanned.card) {
+        sounds.reject()
+        setToast({ tone: 'error', text: `Kartu proses ${scanned.code} tidak dikenal` })
+        return
+      }
+      return setCard(scanned.card)
+    }
+    void startProduct(scanned.barcode)
   })
 
-  // Process labels per product type, e.g. FINISHING is recorded as FIN (sweater) / Attach Header (swatch).
-  const seen = new Set([station.process.name.toLowerCase()])
-  const processLabels = Object.values(station.labels)
-    .filter((label) => !seen.has(label.toLowerCase()) && seen.add(label.toLowerCase()))
-    .join(' / ')
   const toastStyle = { info: 'bg-snow text-navy', warn: 'bg-sun text-navy', error: 'bg-red text-snow' }
 
   return (
@@ -309,63 +488,98 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
       <header className="flex flex-wrap items-start justify-between gap-6 border-b border-navy-3 px-6 py-5 sm:px-10">
         <div>
           <h1 className="font-display text-5xl font-bold leading-none sm:text-6xl">
-            LINE {station.line.code} – {station.process.name}
+            LINE {station.line.code} – {station.name}
           </h1>
           <p className="mt-2 text-xl text-navy-4">
-            Stasiun {station.name}
-            {processLabels ? `, dicatat sebagai ${processLabels}` : ''}
+            {station.process
+              ? `Proses bawaan ${station.process.name}${station.default_action ? `, selalu ${station.default_action}` : ''}. Kartu proses mengganti proses.`
+              : 'Proses dari kartu proses yang di-scan.'}
           </p>
         </div>
-        <StatusBar online={online} pending={pending} />
+        <div className="flex flex-col items-end gap-2">
+          <StatusBar online={online} pending={pending} />
+          <button
+            type="button"
+            className="text-base font-semibold text-navy-4 underline-offset-4 hover:text-snow hover:underline"
+            onClick={() => {
+              // Scans still on this device belong to this station: send or confirm them first.
+              if (drafts.length || pending) {
+                setToast({
+                  tone: 'warn',
+                  text: 'Konfirmasi dan kirim dulu semua scan di perangkat ini sebelum ganti stasiun',
+                })
+              } else if (window.confirm(`Ganti stasiun perangkat ini? Sekarang: ${station.name}`)) {
+                onChangeStation()
+              }
+            }}
+          >
+            Ganti stasiun
+          </button>
+        </div>
       </header>
 
       {authProblem && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-4 bg-sun px-6 py-4 text-navy sm:px-10">
           <p className="text-lg font-semibold">
-            Stasiun ini ditolak server (pairing dicabut). Scan tetap tersimpan di perangkat sampai dipasangkan ulang.
+            {station.name} sekarang dipakai perangkat lain atau dicabut dari Admin. Scan tetap tersimpan di
+            perangkat ini; pilih {station.name} lagi untuk mengirimnya.
           </p>
-          <button type="button" className="rounded-lg bg-navy px-4 py-2 font-semibold text-snow" onClick={onUnpair}>
-            Pasangkan ulang
+          <button type="button" className="rounded-lg bg-navy px-4 py-2 font-semibold text-snow" onClick={onChangeStation}>
+            Pilih stasiun lagi
           </button>
         </div>
       )}
 
-      {!operator ? (
-        <OperatorView onLogin={(badge) => void login(badge)} />
-      ) : (
-        <main className="grid flex-1 gap-8 px-6 py-6 sm:px-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <section className="flex flex-col gap-6">
+      <main className="grid flex-1 gap-8 px-6 py-6 sm:px-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        {!operator ? (
+          <OperatorView onLogin={(badge) => void switchOperator(badge)} />
+        ) : (
+          <section className="flex min-w-0 flex-col gap-5" aria-label="Scan">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <p className="text-2xl">
-                <span className="text-navy-4">Operator </span>
-                <strong className="font-semibold">{operator.name ?? 'Nama belum dicek'}</strong>
+                <strong className="font-semibold">{operator.nickname ?? operator.name ?? 'Nama belum dicek'}</strong>
                 <span className="text-navy-4"> NIK {operator.badge}</span>
               </p>
               <button
                 type="button"
                 className="rounded-lg border-2 border-navy-3 px-4 py-2 text-lg font-semibold hover:border-navy-4"
-                onClick={() => setOperator(null)}
+                onClick={() => void endShift('ganti')}
               >
                 Ganti operator
               </button>
             </div>
-            <ModeToggle mode={mode} onChange={setMode} />
-            <div className="rounded-2xl border-2 border-dashed border-navy-3 px-6 py-8 text-center lg:mt-auto">
-              <p className="font-display text-4xl font-semibold">Scan barcode produk</p>
-              <p className="mt-2 text-lg text-navy-4">
-                Setiap scan dicatat sebagai <strong className="text-snow">{mode}</strong>. Kartu CMD-MULAI dan
-                CMD-SELESAI mengganti mode.
-              </p>
-            </div>
+            {overnight && (
+              <OvernightPanel lots={overnight.lots} resumedAt={overnight.at} onDismiss={() => setOvernight(null)} />
+            )}
+            <SlotPanel
+              slot={slot}
+              status={status}
+              station={station}
+              cards={cards}
+              onAction={setAction}
+              onCard={setCard}
+              onQty={(qty) => setSlot((s) => ({ ...s, qty }))}
+              onAdd={() =>
+                void addDraft(slot, status, operator).then((added) => {
+                  if (!added) return
+                  sounds.ok()
+                  setSlot(emptySlot(station, slot))
+                })
+              }
+              onCancel={() => setSlot(emptySlot(station, slot))}
+            />
           </section>
+        )}
+        <aside className="flex min-w-0 flex-col gap-8">
+          <DraftList drafts={drafts} onConfirm={() => void openConfirm()} />
           <section aria-labelledby="recent-title" className="min-w-0">
-            <h2 id="recent-title" className="mb-2 font-display text-3xl font-semibold">
-              10 scan terakhir
+            <h2 id="recent-title" className="mb-1 font-display text-3xl font-semibold">
+              Terkirim
             </h2>
             <RecentScans items={recent} />
           </section>
-        </main>
-      )}
+        </aside>
+      </main>
 
       {toast && (
         <div
@@ -376,6 +590,21 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
         </div>
       )}
       {overlay && <ResultOverlay content={overlay} onClose={() => setOverlay(null)} />}
+      {sheet?.kind === 'confirm' && (
+        <ConfirmSheet
+          drafts={drafts}
+          onQty={(id, qty) => void outbox.current?.updateDraft(id, { qty })}
+          onRemove={(id) => void outbox.current?.removeDraft(id)}
+          onConfirm={(ids) => void confirmDrafts(ids)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.kind === 'sending' && (
+        <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-snow text-navy">
+          <p className="font-display text-5xl font-bold">Menyimpan…</p>
+        </div>
+      )}
+      {sheet?.kind === 'results' && <ResultsSheet results={sheet.results} onClose={() => setSheet(null)} />}
     </div>
   )
 }

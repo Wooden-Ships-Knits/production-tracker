@@ -128,9 +128,8 @@ def main() -> int:
         sys.exit("admin login failed (check --password / ADMIN_PASSWORD)")
 
     station_id = simulator_station(client, args.line)
-    _, pairing = client.call("POST", f"/api/admin/stations/{station_id}/pairing-code")
-    _, paired = client.call("POST", "/api/stations/pair", {"pairing_code": pairing["code"]})
-    token = paired["device_token"]
+    _, claimed = client.call("POST", f"/api/stations/{station_id}/claim")
+    token = claimed["device_token"]
 
     run = f"{int(time.time()) % 100000:05d}"
     barcodes = [f"SIM{run}{i:03d}" for i in range(args.count)]

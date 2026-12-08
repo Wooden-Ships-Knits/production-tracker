@@ -1,6 +1,8 @@
-"""Scan rules (spec §7): sequence, duplicates, routes per product type, rejections."""
+"""Scan rules v2 (spec v2 §2-§4): process cards, quantities per process, worker lots, resume."""
 
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -9,29 +11,39 @@ from fastapi.testclient import TestClient
 from app.db import get_engine
 from tests.factories import SWATCH, SWEATER, Stations, auth, make_product, scan, t
 
+WITA = ZoneInfo("Asia/Makassar")
+EIGHT = "1000000008"  # a sweater bundle of 8 pieces
 
-def status_of(barcode: str) -> Any:
+
+def wita(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, tzinfo=WITA)
+
+
+@pytest.fixture
+def eight() -> str:
+    make_product(EIGHT, qty=8)
+    return EIGHT
+
+
+def progress(barcode: str) -> dict[str, tuple[int, int]]:
     with get_engine().connect() as conn:
-        return conn.execute(
-            sa.text("SELECT * FROM product_status WHERE barcode = :b"), {"b": barcode}
-        ).one_or_none()
+        rows = conn.execute(
+            sa.text(
+                "SELECT process_code, started_qty, finished_qty FROM process_progress"
+                " WHERE barcode = :b"
+            ),
+            {"b": barcode},
+        ).all()
+    return {r.process_code: (r.started_qty, r.finished_qty) for r in rows}
 
 
-def events(barcode: str) -> list[Any]:
+def lots(barcode: str) -> list[Any]:
     with get_engine().connect() as conn:
         return list(
             conn.execute(
-                sa.text("SELECT * FROM scan_events WHERE barcode = :b ORDER BY received_at"),
+                sa.text("SELECT * FROM work_lots WHERE barcode = :b ORDER BY started_at"),
                 {"b": barcode},
             ).all()
-        )
-
-
-def set_sequence_mode(mode: str) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(
-            sa.text("UPDATE settings SET value = to_jsonb(CAST(:m AS text)) WHERE key = :k"),
-            {"m": mode, "k": "sequence_mode"},
         )
 
 
@@ -42,171 +54,170 @@ def rejected(res: dict[str, Any], code: str, reason: str | None = None) -> None:
         assert res["reason"] == reason
 
 
-def test_first_knit_mulai_is_accepted(client: TestClient, st: Stations) -> None:
-    res = scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
-    assert res["result"] == "OK"
-    assert res["reason_code"] is None
+def ok(res: dict[str, Any]) -> dict[str, Any]:
+    assert res["result"] == "OK", res
+    return res
+
+
+def set_sequence_mode(mode: str) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE settings SET value = to_jsonb(CAST(:m AS text)) WHERE key = :k"),
+            {"m": mode, "k": "sequence_mode"},
+        )
+
+
+def test_mulai_with_a_card_opens_a_lot(client: TestClient, st: Stations, eight: str) -> None:
+    res = ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=8, card="RAJUT-BDN DPN"))
+    assert res["process"] == {"code": "KNIT", "label": "KNIT", "part": "Badan depan"}
+    assert res["qty"] == 8
     assert res["warnings"] == []
-    assert res["action"] == "MULAI"
-    assert res["process"] == {"code": "KNIT", "label": "KNIT"}
-    product = res["product"]
-    assert product["style"] == "MERRY CREW CHUNKY"
-    assert product["current_process"] == "KNIT"
-    assert product["current_label"] == "KNIT"
-    assert product["current_action"] == "MULAI"
+    assert res["product"]["status_text"] == "KNIT 0/8, 8 dikerjakan"
+    assert progress(eight) == {"KNIT": (8, 0)}
+    (lot,) = lots(eight)
+    assert (lot.open_qty, lot.part, lot.operator_badge) == (8, "Badan depan", "1001")
 
 
-def test_selesai_after_mulai(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
-    res = scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(30))
-    assert res["result"] == "OK"
-    assert res["product"]["current_action"] == "SELESAI"
+def test_card_text_is_normalised(client: TestClient, st: Stations, eight: str) -> None:
+    res = ok(scan(client, st["LINKING"], eight, "MULAI", at=t(0), card=" rajut - bdn dpn. "))
+    assert res["process"]["code"] == "KNIT"
 
 
-def test_selesai_without_mulai_is_fine(client: TestClient, st: Stations) -> None:
-    assert scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0))["warnings"] == []
-    res = scan(client, st["LINKING"], SWEATER, "SELESAI", at=t(10))
-    assert res["result"] == "OK"
-    assert res["warnings"] == []
-    assert res["product"]["current_process"] == "LINKING"
+def test_unknown_card_is_rejected(client: TestClient, st: Stations, eight: str) -> None:
+    res = scan(client, st["RAJUT"], eight, "MULAI", at=t(0), card="MESIN JAHIT")
+    rejected(res, "UNKNOWN_CARD", "Kartu proses MESIN JAHIT tidak dikenal")
+    assert progress(eight) == {}
 
 
-def test_mulai_twice_is_already_started(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
-    res = scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0.1))  # 6 s later: past debounce
-    rejected(res, "ALREADY_STARTED", "Sudah MULAI di KNIT")
+def test_without_a_card_the_station_default_is_used(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    res = ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0)))
+    assert res["process"]["code"] == "KNIT"
+    assert res["qty"] == 8  # default: everything not started yet
 
 
-def test_selesai_twice_is_already_done(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0))
-    res = scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0.1))
-    rejected(res, "ALREADY_DONE", "Sudah SELESAI di KNIT")
+def test_no_card_and_no_default_needs_a_card(client: TestClient, st: Stations, eight: str) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE stations SET process_code = NULL WHERE name = 'LINKING'"))
+    res = scan(client, st["LINKING"], eight, "MULAI", at=t(0))
+    rejected(res, "NEED_PROCESS", "Scan kartu proses dulu")
+    assert res["process"] is None
 
 
-def test_mulai_after_selesai_is_already_done(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0))
-    rejected(scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(1)), "ALREADY_DONE")
+def test_selesai_finds_the_workers_open_lot(client: TestClient, st: Stations, eight: str) -> None:
+    ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=5, card="RAJUT-LENGAN"))
+    # Finished at another table, no card: the open lot says which process it was.
+    res = ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(30)))
+    assert res["process"] == {"code": "KNIT", "label": "KNIT", "part": "Lengan"}
+    assert res["qty"] == 5
+    assert progress(eight) == {"KNIT": (5, 5)}
+    (lot,) = lots(eight)
+    assert lot.open_qty == 0
+    assert lot.finished_at == t(30)
+    assert lot.work_seconds == 30 * 60
 
 
-def test_backward_scan_is_rejected(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(0))
-    scan(client, st["LINKING"], SWEATER, "SELESAI", at=t(10))
-    res = scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(20))
-    rejected(res, "BACKWARD", "Urutan salah: produk sudah di LINKING")
-    assert status_of(SWEATER).current_process == "LINKING"
+def test_warehouse_receives_in_parts(client: TestClient, st: Stations, eight: str) -> None:
+    """The double-barcode case: 8 pieces reach ST5 as 2, then 4, then 2."""
+    gudang = st["ST5"]  # fixed purpose: ST5 + SELESAI, so barcode + qty is enough
+    first = ok(scan(client, gudang, eight, "SELESAI", at=t(0), qty=2))
+    assert first["process"]["code"] == "ST5"
+    assert first["product"]["status_text"] == "ST5 2/8"
+    ok(scan(client, gudang, eight, "SELESAI", at=t(10), qty=4))
+    last = ok(scan(client, gudang, eight, "SELESAI", at=t(20), qty=2))
+    assert last["product"]["status_text"] == "ST5 8/8"
+    assert progress(eight)["ST5"] == (0, 8)
+    extra = scan(client, gudang, eight, "SELESAI", at=t(30), qty=1)
+    rejected(extra, "OVER_QTY", "Sudah selesai semua di ST5 (8/8)")
 
 
-def test_skipping_steps_is_accepted_with_a_warning(client: TestClient, st: Stations) -> None:
-    res = scan(client, st["FINISHING"], SWEATER, "SELESAI", at=t(0))
-    assert res["result"] == "OK"
+def test_taking_more_than_is_left_is_rejected(client: TestClient, st: Stations, eight: str) -> None:
+    ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=6))
+    res = scan(client, st["SWOTCH"], eight, "MULAI", at=t(1), qty=3, badge="1001")
+    rejected(res, "OVER_QTY", "Melebihi qty: 6 dari 8 sudah dimulai di KNIT, sisa 2")
+    ok(scan(client, st["SWOTCH"], eight, "MULAI", at=t(2), qty=2))
+    assert progress(eight)["KNIT"] == (8, 0)
+    assert len(lots(eight)) == 2
+
+
+def test_qty_must_be_positive(client: TestClient, st: Stations, eight: str) -> None:
+    rejected(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=0), "BAD_QTY")
+
+
+def test_skipping_steps_is_a_warning(client: TestClient, st: Stations, eight: str) -> None:
+    res = ok(scan(client, st["FINISHING"], eight, "SELESAI", at=t(0), qty=4, card="FINISHING"))
     assert res["warnings"] == [
         {"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT, LINKING"}
     ]
-    assert status_of(SWEATER).current_process == "FIN"
-    assert events(SWEATER)[0].warnings == ["SKIPPED_STEPS"]
 
 
-def test_unfinished_step_counts_as_skipped(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
-    res = scan(client, st["LINKING"], SWEATER, "SELESAI", at=t(10))
-    assert res["result"] == "OK"
-    assert res["warnings"] == [{"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT"}]
-
-
-def test_strict_mode_rejects_skipping(client: TestClient, st: Stations) -> None:
+def test_strict_mode_rejects_skipping(client: TestClient, st: Stations, eight: str) -> None:
     set_sequence_mode("strict")
-    res = scan(client, st["FINISHING"], SWEATER, "SELESAI", at=t(0))
+    res = scan(client, st["FINISHING"], eight, "SELESAI", at=t(0), qty=4, card="FINISHING")
     rejected(res, "PREVIOUS_NOT_DONE", "Urutan salah: KNIT belum selesai")
-    assert status_of(SWEATER) is None
+    assert progress(eight) == {}
+
+
+def test_only_pieces_beyond_what_passed_are_skipped(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(0), qty=4))
+    assert ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(1), qty=4))["warnings"] == []
+    more = ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(2), qty=2))
+    assert more["warnings"] == [{"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT"}]
 
 
 def test_optional_step_can_be_skipped(client: TestClient, st: Stations) -> None:
     for i, name in enumerate(["RAJUT", "LINKING", "FINISHING"]):
-        scan(client, st[name], SWEATER, "SELESAI", at=t(i))
-    res = scan(client, st["QC"], SWEATER, "SELESAI", at=t(10))
-    assert res["result"] == "OK"
-    assert res["warnings"] == []
+        ok(scan(client, st[name], SWEATER, "SELESAI", at=t(i)))
+    assert ok(scan(client, st["QC"], SWEATER, "SELESAI", at=t(10)))["warnings"] == []
 
 
 def test_swatch_starts_at_knit_without_header_steps(client: TestClient, st: Stations) -> None:
-    res = scan(client, st["SWOTCH"], SWATCH, "MULAI", at=t(0))
-    assert res["result"] == "OK"
+    res = ok(scan(client, st["RAJUT"], SWATCH, "MULAI", at=t(0), card="SWOTCH"))
     assert res["warnings"] == []
-    assert res["process"] == {"code": "KNIT", "label": "Knit"}
+    assert res["process"] == {"code": "KNIT", "label": "Knit", "part": "Swatch"}
 
 
-def test_process_not_in_route_is_rejected(client: TestClient, st: Stations) -> None:
-    res = scan(client, st["LINKING"], SWATCH, "SELESAI", at=t(0))
+def test_process_not_in_route(client: TestClient, st: Stations) -> None:
+    res = scan(client, st["RAJUT"], SWATCH, "SELESAI", at=t(0), card="LINKING")
     rejected(res, "NOT_IN_ROUTE", "LINKING tidak ada di alur SWATCH")
-    assert res["product"]["style"] == "AMELIA ROLLNECK CARDI CHUNKY"
 
 
 def test_label_depends_on_product_type(client: TestClient, st: Stations) -> None:
-    scan(client, st["SWOTCH"], SWATCH, "SELESAI", at=t(0))
-    res = scan(client, st["FINISHING"], SWATCH, "SELESAI", at=t(10))
-    assert res["process"] == {"code": "FIN", "label": "Attach Header"}
-    assert res["product"]["current_label"] == "Attach Header"
+    ok(scan(client, st["SWOTCH"], SWATCH, "SELESAI", at=t(0)))
+    res = ok(scan(client, st["FINISHING"], SWATCH, "SELESAI", at=t(10)))
+    assert res["process"]["label"] == "Attach Header"
+    assert res["product"]["status_text"] == "Attach Header 1/1"
 
 
-def test_unknown_barcode_is_rejected_and_logged(client: TestClient, st: Stations) -> None:
-    res = scan(client, st["RAJUT"], "9999999999", "SELESAI", at=t(0))
-    rejected(res, "UNKNOWN_BARCODE", "Barcode tidak terdaftar")
-    assert res["product"] is None
-    rows = events("9999999999")
-    assert len(rows) == 1
-    assert rows[0].status == "REJECTED"
-    assert rows[0].reject_reason == "UNKNOWN_BARCODE"
-
-
-def test_upc_barcode_gets_a_hint(client: TestClient, st: Stations) -> None:
+def test_unknown_barcode_upc_and_format(client: TestClient, st: Stations) -> None:
     make_product("3000000001", upc="8108791480909")
-    res = scan(client, st["RAJUT"], "8108791480909", "SELESAI", at=t(0))
-    rejected(res, "UPC_NOT_ALLOWED", "Ini barcode UPC — scan barcode produksi")
+    rejected(scan(client, st["RAJUT"], "9999999999", "SELESAI", at=t(0)), "UNKNOWN_BARCODE")
+    rejected(scan(client, st["RAJUT"], "8108791480909", "SELESAI", at=t(1)), "UPC_NOT_ALLOWED")
+    rejected(
+        scan(client, st["RAJUT"], "12345678901234567890", "SELESAI", at=t(2)), "INVALID_FORMAT"
+    )
 
 
-@pytest.mark.parametrize("barcode", ["12345678901234567890", "AB", "1234 5678"])
-def test_invalid_format_is_rejected(client: TestClient, st: Stations, barcode: str) -> None:
-    rejected(scan(client, st["RAJUT"], barcode, "SELESAI", at=t(0)), "INVALID_FORMAT")
-
-
-def test_last_step_selesai_marks_done(client: TestClient, st: Stations) -> None:
-    names = ["RAJUT", "LINKING", "FINISHING", "QC", "QC FINAL"]
-    for i, name in enumerate(names):
-        assert scan(client, st[name], SWEATER, "SELESAI", at=t(i))["warnings"] == []
-    assert status_of(SWEATER).done_at is None
-    res = scan(client, st["ST5"], SWEATER, "SELESAI", at=t(10))
-    assert res["result"] == "OK"
-    assert res["product"]["current_label"] == "ST5"
-    assert status_of(SWEATER).done_at == t(10)
-
-
-def test_every_scan_is_logged(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
-    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(1))  # ALREADY_STARTED
-    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(2))
-    scan(client, st["LINKING"], SWATCH, "SELESAI", at=t(3))  # NOT_IN_ROUTE
-    scan(client, st["LINKING"], SWEATER, "SELESAI", at=t(4))
-    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(5))  # ALREADY_DONE
+def test_every_scan_is_logged(client: TestClient, st: Stations, eight: str) -> None:
+    ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=4))
+    scan(client, st["RAJUT"], eight, "MULAI", at=t(1), qty=9)  # OVER_QTY
+    scan(client, st["RAJUT"], eight, "MULAI", at=t(2), card="NOPE")  # UNKNOWN_CARD
+    ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(3)))
     with get_engine().connect() as conn:
-        rows = conn.execute(sa.text("SELECT status, count(*) FROM scan_events GROUP BY 1"))
-        counts = dict(rows.tuples().all())
-    assert counts == {"ACCEPTED": 3, "REJECTED": 3}
-
-
-def test_operator_is_recorded(client: TestClient, st: Stations) -> None:
-    scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), badge="1001")
-    row = events(SWEATER)[0]
-    assert row.operator_id is not None
-    assert row.operator_badge == "1001"
+        counts = dict(
+            conn.execute(sa.text("SELECT status, count(*) FROM scan_events GROUP BY 1"))
+            .tuples()
+            .all()
+        )
+    assert counts == {"ACCEPTED": 2, "REJECTED": 2}
 
 
 def test_unknown_operator_is_only_a_warning(client: TestClient, st: Stations) -> None:
-    res = scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), badge="9999")
-    assert res["result"] == "OK"
+    res = ok(scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), badge="9999"))
     assert res["warnings"] == [{"code": "UNKNOWN_OPERATOR", "message": "NIK 9999 tidak dikenal"}]
-    row = events(SWEATER)[0]
-    assert row.operator_id is None
-    assert row.operator_badge == "9999"
 
 
 def test_station_must_match_its_token(client: TestClient, st: Stations) -> None:
@@ -224,10 +235,55 @@ def test_station_must_match_its_token(client: TestClient, st: Stations) -> None:
         headers=auth(token),
     )
     assert res.status_code == 403
-    assert res.json()["error"]["code"] == "station_mismatch"
 
 
-def test_event_keeps_a_qty_snapshot(client: TestClient, st: Stations) -> None:
-    make_product("1000000007", qty=7)
-    scan(client, st["RAJUT"], "1000000007", "SELESAI", at=t(0))
-    assert events("1000000007")[0].qty == 7
+def day_marker(client: TestClient, station: tuple[int, str], kind: str, at: datetime) -> Any:
+    sid, token = station
+    res = client.post(
+        f"/api/stations/{sid}/operator-events",
+        json={
+            "event_id": f"00000000-0000-4000-8000-{int(at.timestamp()):012d}",
+            "kind": kind,
+            "operator_badge": "1001",
+            "at": at.isoformat(),
+        },
+        headers=auth(token),
+    )
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_next_morning_mulai_is_a_resume_and_the_night_is_paused(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    rajut = st["RAJUT"]
+    ok(scan(client, rajut, eight, "MULAI", at=wita(6, 15, 0), card="RAJUT-BDN DPN"))
+    day_marker(client, rajut, "LOGOUT", wita(6, 16, 40))  # PULANG card
+    login = day_marker(client, rajut, "LOGIN", wita(7, 7, 5))
+    (open_lot,) = login["open_lots"]
+    assert open_lot["open_qty"] == 8
+
+    resume = ok(scan(client, rajut, eight, "MULAI", at=wita(7, 7, 10), card="RAJUT-BDN DPN"))
+    assert [w["code"] for w in resume["warnings"]] == ["RESUMED"]
+    assert resume["warnings"][0]["message"] == (
+        "Lanjutan dari 06 Dec 15.00: waktu dijeda 06 Dec 16.40 sampai 07 Dec 07.05"
+    )
+    assert progress(eight) == {"KNIT": (8, 0)}  # nothing new started
+    assert len(lots(eight)) == 1
+
+    ok(scan(client, rajut, eight, "SELESAI", at=wita(7, 9, 0)))
+    (lot,) = lots(eight)
+    # Worked 15.00-16.40 and 07.05-09.00; the night in between is paused.
+    assert lot.work_seconds == (100 + 115) * 60
+    assert lot.paused_seconds == (14 * 60 + 25) * 60
+
+
+def test_without_pulang_card_the_pause_starts_at_the_last_scan(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    rajut = st["RAJUT"]
+    ok(scan(client, rajut, eight, "MULAI", at=wita(6, 15, 0)))
+    day_marker(client, rajut, "LOGIN", wita(7, 7, 0))
+    ok(scan(client, rajut, eight, "SELESAI", at=wita(7, 8, 0)))
+    (lot,) = lots(eight)
+    assert lot.work_seconds == 60 * 60

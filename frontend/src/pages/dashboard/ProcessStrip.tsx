@@ -37,6 +37,11 @@ export default function ProcessStrip({ processes }: { processes: WipProcess[] })
                 <p className="mt-1.5 text-base text-navy-4 tabular-nums">
                   {num(p.waiting_qty)} antre, {num(p.in_progress_qty)} dikerjakan
                 </p>
+                {p.paused_qty > 0 && (
+                  <p className="text-base font-semibold text-info-on-dark tabular-nums">
+                    ❚❚ {num(p.paused_qty)} dijeda dari kemarin
+                  </p>
+                )}
                 {p.is_bottleneck ? (
                   <p className="mt-1 rounded-md bg-sun px-2.5 py-0.5 text-base font-bold text-navy">▲ Bottleneck</p>
                 ) : (

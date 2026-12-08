@@ -21,11 +21,6 @@ def test_api_key_has_prefix() -> None:
     assert security.key_prefix(key) == key[:12]
 
 
-def test_pairing_code_is_six_digits() -> None:
-    for _ in range(20):
-        assert re.fullmatch(r"\d{6}", security.new_pairing_code())
-
-
 def test_admin_session_roundtrip() -> None:
     now = now_utc()
     token = security.sign_admin_session(now)

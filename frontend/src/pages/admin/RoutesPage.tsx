@@ -20,10 +20,9 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
     try {
       const result = await adminApi.saveRoute(productType, steps)
       setSteps(result.steps)
-      const notes = [
-        result.products_resequenced ? `${result.products_resequenced} produk dalam proses disesuaikan urutannya.` : '',
-        result.products_off_route ? `${result.products_off_route} produk ada di tahap yang sudah dihapus dari alur.` : '',
-      ].filter(Boolean)
+      const notes = result.products_off_route
+        ? [`${result.products_off_route} produk punya progres di tahap yang sudah dihapus dari alur.`]
+        : []
       setMessage({ tone: 'ok', text: ['Alur tersimpan.', ...notes].join(' ') })
     } catch (e) {
       setMessage({ tone: 'error', text: errorText(e) })
