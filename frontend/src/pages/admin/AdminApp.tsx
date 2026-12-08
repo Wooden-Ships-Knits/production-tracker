@@ -9,6 +9,8 @@ import PlansPage from './PlansPage.tsx'
 import ProductsPage from './ProductsPage.tsx'
 import RoutesPage from './RoutesPage.tsx'
 import SettingsPage from './SettingsPage.tsx'
+import ShipmentAdminPage from './ShipmentAdminPage.tsx'
+import AppMenu from '../shared/AppMenu.tsx'
 import StationsPage from './StationsPage.tsx'
 import { errorText } from './helpers.ts'
 import { btn, input } from './styles.ts'
@@ -21,6 +23,7 @@ const NAV = [
   { to: 'produk', label: 'Produk dan import' },
   { to: 'operator', label: 'Operator' },
   { to: 'rencana', label: 'Target dan rencana' },
+  { to: 'shipment', label: 'Shipment' },
   { to: 'api-key', label: 'API key' },
   { to: 'pengaturan', label: 'Pengaturan' },
   { to: 'kartu', label: 'Kartu MULAI/SELESAI' },
@@ -40,6 +43,7 @@ function LoginPage({ onLogin }: { onLogin: () => void }) {
   }
   return (
     <main className="flex min-h-full items-center justify-center px-6">
+      <AppMenu tone="light" floating />
       <form onSubmit={submit} className="w-full max-w-sm">
         <h1 className="font-display text-4xl font-bold">Admin Production Tracker</h1>
         <label className="mt-6 block font-semibold" htmlFor="password">
@@ -81,7 +85,10 @@ export default function AdminApp() {
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       <nav className="flex shrink-0 flex-col gap-1 bg-navy px-4 py-6 text-snow md:w-60 print:hidden" aria-label="Menu admin">
-        <p className="mb-4 px-3 font-display text-2xl font-bold">Production Tracker</p>
+        <div className="mb-4 flex items-center gap-3 px-1">
+          <AppMenu />
+          <p className="font-display text-2xl font-bold">Production Tracker</p>
+        </div>
         {NAV.map((item) => (
           <NavLink
             key={item.to}
@@ -99,6 +106,9 @@ export default function AdminApp() {
           </a>
           <a className="rounded-lg px-3 py-2 text-navy-4 hover:text-snow" href="/laporan">
             Buka laporan gudang
+          </a>
+          <a className="rounded-lg px-3 py-2 text-navy-4 hover:text-snow" href="/shipment">
+            Buka papan shipment
           </a>
           <button
             type="button"
@@ -118,6 +128,7 @@ export default function AdminApp() {
           <Route path="produk" element={<ProductsPage />} />
           <Route path="operator" element={<OperatorsPage />} />
           <Route path="rencana" element={<PlansPage />} />
+          <Route path="shipment" element={<ShipmentAdminPage />} />
           <Route path="api-key" element={<ApiKeysPage />} />
           <Route path="pengaturan" element={<SettingsPage />} />
           <Route path="kartu" element={<CommandCardsPage />} />

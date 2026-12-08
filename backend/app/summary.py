@@ -344,7 +344,13 @@ def _received_events(
                 " JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id"
                 + _FINAL_STEP_JOIN
                 + " WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end"
-                " AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND " + where
+                " AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND "
+                + where
+                # Corrected receipts (shipment control) come off the day they were corrected.
+                + " UNION ALL SELECT w.created_at, -w.qty FROM warehouse_events w"
+                " JOIN products p ON p.barcode = w.barcode LEFT JOIN lines l ON l.id = p.line_id"
+                " WHERE w.kind = 'UNRECEIVE' AND w.created_at < :end"
+                " AND (CAST(:start AS timestamptz) IS NULL OR w.created_at >= :start) AND " + where
             ),
             {**params, "end": end, "start": start},
         ).all()

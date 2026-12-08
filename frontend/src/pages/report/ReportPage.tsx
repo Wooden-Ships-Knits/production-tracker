@@ -4,6 +4,7 @@ import { ApiError, readApi, type Report, type ReportGroup } from '../../lib/api.
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
+import AppMenu from '../shared/AppMenu.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import DailyColumns from './DailyColumns.tsx'
 import GroupMeters from './GroupMeters.tsx'
@@ -126,11 +127,14 @@ export default function ReportPage() {
     <div className="min-h-full bg-snow text-ink">
       <header className="bg-navy px-4 py-6 text-snow sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display text-5xl font-bold leading-none">Laporan gudang</h1>
-            <p className="mt-2 text-lg text-navy-4">
-              Barang yang sudah diterima ST5 dibanding qty kanban, per kanal SY dan Wholesale, line, koleksi dan hari.
-            </p>
+          <div className="flex items-start gap-4">
+            <AppMenu />
+            <div>
+              <h1 className="font-display text-5xl font-bold leading-none">Laporan gudang</h1>
+              <p className="mt-2 text-lg text-navy-4">
+                Barang yang sudah diterima ST5 dibanding qty kanban, per kanal SY dan Wholesale, line, koleksi dan hari.
+              </p>
+            </div>
           </div>
           <p className="flex items-center gap-2 text-base">
             <span

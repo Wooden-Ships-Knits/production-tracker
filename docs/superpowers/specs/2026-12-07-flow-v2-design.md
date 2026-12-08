@@ -12,14 +12,17 @@ Kanban (sheet DATABARANG: barang turun ke produksi + line) → barcode tercetak 
 1. **NIK** (sekali, tetap tersimpan sampai ganti orang atau scan kartu PULANG/`CMD-LOGOUT`).
 2. **Barcode produk** → layar menampilkan produk dan progres per proses (mis. `KNIT 8/8, FIN 4/8`).
 3. **Kartu MULAI / SELESAI** (kartu fisik yang sudah ada).
-4. **Kartu proses** bila MULAI (mis. `RAJUT-BDN DPN`). Bila SELESAI, proses diambil otomatis dari
-   pekerjaan worker itu yang masih terbuka untuk barcode tersebut; kartu hanya perlu bila ambigu.
+4. **Kartu proses** (mis. `RAJUT-BDN DPN`), untuk MULAI dan SELESAI.
+   *Diubah 2026-12-08:* produk, aksi dan proses selalu di-scan, setiap kali dan di setiap stasiun
+   (ST5 juga). Proses tidak lagi diambil dari pekerjaan terbuka atau proses bawaan stasiun, dan aksi
+   serta kartu tidak terbawa ke barcode berikutnya.
 5. **Qty** yang diambil/diselesaikan: numpad, terisi otomatis dengan sisa.
 6. Masuk **daftar belum dikonfirmasi** di stasiun. **Line leader** menekan Konfirmasi di layar
    stasiun (tanpa NIK), bisa ubah qty atau hapus baris. Baru setelah itu data dikirim dan disimpan.
 
 Urutan scan bebas: setiap scan dikenali dari isinya (NIK = 1–6 digit, barcode produk diawali angka,
-MULAI/SELESAI, kartu proses = teks yang terdaftar). Stasiun gudang (ST5) cukup barcode + qty.
+MULAI/SELESAI, kartu proses = teks yang terdaftar). Stasiun gudang (ST5): barcode, kartu SELESAI,
+kartu `GUDANG`, qty.
 
 ## 2. Kartu proses
 
@@ -56,7 +59,7 @@ Aturan per scan (selain format, debounce, barcode/UPC, alur seperti sebelumnya):
 | Kode | Kondisi | Pesan |
 |---|---|---|
 | `UNKNOWN_CARD` | kartu proses tidak terdaftar | Kartu proses X tidak dikenal |
-| `NEED_PROCESS` | MULAI tanpa kartu, atau SELESAI tanpa pekerjaan terbuka dan tanpa kartu | Scan kartu proses dulu |
+| `NEED_PROCESS` | scan tanpa kartu proses (MULAI maupun SELESAI) | Scan kartu proses dulu |
 | `BAD_QTY` | qty < 1 | Qty harus 1 atau lebih |
 | `OVER_QTY` | MULAI: mulai(P)+qty > qty barcode; SELESAI: selesai(P)+qty > qty barcode | Melebihi qty: sudah 6 dari 8, sisa 2 |
 | `NOT_IN_ROUTE` | proses tidak ada di alur tipe produk | (tetap) |
@@ -117,8 +120,8 @@ Halaman `/laporan` + `GET /api/v1/report/st5?from&to&channel&line&season`:
 ## 7. Perubahan data
 
 - `products`: + `account`, `channel`, `kanban_date`, `note` (kolom STOCK?).
-- `stations`: `process_code` jadi opsional (proses bawaan, dipakai bila tidak ada kartu) + 
-  `default_action` (mis. GUDANG = ST5 + SELESAI). Stasiun seed tetap, prosesnya jadi bawaan.
+- `stations`: `process_code` jadi opsional (proses stasiun; sejak 2026-12-08 tidak lagi mengisi
+  proses scan) + `default_action` (mis. ST5 = hanya SELESAI; membatasi, tidak mengisi).
 - Baru: `process_cards`, `process_progress`, `work_lots`, `operator_events` (append-only).
 - `scan_events`: + `part`, `lot_id`, `confirmed_at`; `qty` = qty yang di-scan.
 - `product_status` dihapus (digantikan `process_progress`).
@@ -132,8 +135,8 @@ barcode kanban (tetap di sticker-generator), ekspor Excel laporan.
 
 ## 9. Catatan implementasi
 
-- Aksi (MULAI/SELESAI) dan kartu proses **tetap terpakai** untuk barcode berikutnya sampai diganti,
-  ganti worker, atau PULANG; stasiun dengan aksi tetap (ST5) selalu memakai aksinya.
+- *Sejak 2026-12-08:* setiap scan dimulai kosong; aksi dan kartu proses **tidak** terbawa ke barcode
+  berikutnya. Kartu yang di-scan sebelum barcode tetap milik scan itu (urutan bebas).
 - Scan barcode berikutnya **menambahkan scan sebelumnya ke daftar** bila sudah lengkap; scan yang
   belum lengkap dibuang dengan pesan. Hal yang sama saat scan NIK lain, PULANG, atau Konfirmasi.
 - Kiosk memeriksa sisa qty sendiri (`frontend/src/lib/slot.ts`: progres saat barcode di-scan dikurangi

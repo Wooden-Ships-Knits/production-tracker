@@ -20,10 +20,12 @@ from app.schemas import (
     OutputHourly,
     RecentScans,
     Report,
+    ShipmentBoard,
     StageSummary,
     StationList,
     WipSummary,
 )
+from app.shipment import shipment_board
 from app.summary import (
     collections_summary,
     daily_summary,
@@ -242,3 +244,12 @@ def report(
         raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
     filters = _filters(channel=channel, line=line, season=season, collection=collection)
     return report_st5(session, filters, from_date, to_date)
+
+
+@router.get("/shipment", response_model=ShipmentBoard)
+def shipment(
+    date_: date | None = Query(default=None, alias="date"), session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Shipment board for one shipment date (T, or K when T is empty; default today): order qty,
+    received by the warehouse, WIP and packed per order, line, channel and classification."""
+    return shipment_board(session, date_ or today_local())

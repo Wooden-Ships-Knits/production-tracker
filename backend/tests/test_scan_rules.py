@@ -97,30 +97,34 @@ def test_without_a_card_the_station_default_is_used(
     assert res["qty"] == 8  # default: everything not started yet
 
 
-def test_no_card_and_no_default_needs_a_card(client: TestClient, st: Stations, eight: str) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET process_code = NULL WHERE name = 'LINKING'"))
-    res = scan(client, st["LINKING"], eight, "MULAI", at=t(0))
+def test_every_scan_needs_a_card_even_with_a_station_default(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    # LINKING has a default process, but the worker still has to scan the process card.
+    res = scan(client, st["LINKING"], eight, "MULAI", at=t(0), card=None)
     rejected(res, "NEED_PROCESS", "Scan kartu proses dulu")
     assert res["process"] is None
+    rejected(scan(client, st["ST5"], eight, "SELESAI", at=t(1), card=None), "NEED_PROCESS")
 
 
-def test_selesai_finds_the_workers_open_lot(client: TestClient, st: Stations, eight: str) -> None:
+def test_selesai_needs_the_card_too(client: TestClient, st: Stations, eight: str) -> None:
     ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=5, card="RAJUT-LENGAN"))
-    # Finished at another table, no card: the open lot says which process it was.
-    res = ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(30)))
+    # The open lot no longer fills in the process: SELESAI without a card is rejected.
+    rejected(scan(client, st["LINKING"], eight, "SELESAI", at=t(30), card=None), "NEED_PROCESS")
+    # Finished at another table with the card scanned: the lot closes.
+    res = ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(31), card="RAJUT-LENGAN"))
     assert res["process"] == {"code": "KNIT", "label": "KNIT", "part": "Lengan"}
     assert res["qty"] == 5
     assert progress(eight) == {"KNIT": (5, 5)}
     (lot,) = lots(eight)
     assert lot.open_qty == 0
-    assert lot.finished_at == t(30)
-    assert lot.work_seconds == 30 * 60
+    assert lot.finished_at == t(31)
+    assert lot.work_seconds == 31 * 60
 
 
 def test_warehouse_receives_in_parts(client: TestClient, st: Stations, eight: str) -> None:
     """The double-barcode case: 8 pieces reach ST5 as 2, then 4, then 2."""
-    gudang = st["ST5"]  # fixed purpose: ST5 + SELESAI, so barcode + qty is enough
+    gudang = st["ST5"]  # the scan helper sends the GUDANG card with every scan
     first = ok(scan(client, gudang, eight, "SELESAI", at=t(0), qty=2))
     assert first["process"]["code"] == "ST5"
     assert first["product"]["status_text"] == "ST5 2/8"
@@ -194,8 +198,10 @@ def test_label_depends_on_product_type(client: TestClient, st: Stations) -> None
 
 def test_unknown_barcode_upc_and_format(client: TestClient, st: Stations) -> None:
     make_product("3000000001", upc="8108791480909")
+    make_product("3000000002", upc="8108791480909")
     rejected(scan(client, st["RAJUT"], "9999999999", "SELESAI", at=t(0)), "UNKNOWN_BARCODE")
-    rejected(scan(client, st["RAJUT"], "8108791480909", "SELESAI", at=t(1)), "UPC_NOT_ALLOWED")
+    # A UPC shared by two kanban jobs cannot say which job it is.
+    rejected(scan(client, st["RAJUT"], "8108791480909", "SELESAI", at=t(1)), "UPC_AMBIGUOUS")
     rejected(
         scan(client, st["RAJUT"], "12345678901234567890", "SELESAI", at=t(2)), "INVALID_FORMAT"
     )
@@ -217,7 +223,9 @@ def test_every_scan_is_logged(client: TestClient, st: Stations, eight: str) -> N
 
 def test_unknown_operator_is_only_a_warning(client: TestClient, st: Stations) -> None:
     res = ok(scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), badge="9999"))
-    assert res["warnings"] == [{"code": "UNKNOWN_OPERATOR", "message": "NIK 9999 tidak dikenal"}]
+    assert res["warnings"] == [
+        {"code": "UNKNOWN_OPERATOR", "message": "ID Karyawan 9999 tidak dikenal"}
+    ]
 
 
 def test_station_must_match_its_token(client: TestClient, st: Stations) -> None:

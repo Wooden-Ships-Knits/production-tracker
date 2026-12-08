@@ -1,10 +1,10 @@
-"""ORM models mirroring migration 0001. The migrations are the source of truth for the schema."""
+"""ORM models mirroring the migrations. The migrations are the source of truth for the schema."""
 
 import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import Boolean, Computed, Date, DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -79,6 +79,10 @@ class Product(Base):
     channel: Mapped[str | None] = mapped_column(Text)
     kanban_date: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
+    # SO + style + color + size (migration 0005, make_order_key): the order this job belongs to.
+    order_key: Mapped[str | None] = mapped_column(
+        Text, Computed("make_order_key(so_number, style, color, size)")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -207,3 +211,58 @@ class SettingRow(Base):
 
     key: Mapped[str] = mapped_column(Text, primary_key=True)
     value: Mapped[Any] = mapped_column(JSONB)
+
+
+class Order(Base):
+    """One order of the shipment plan (sheet RAW Master Updated); jobs share it by order_key."""
+
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_key: Mapped[str] = mapped_column(
+        Text, Computed("make_order_key(so_number, style, color, size)"), unique=True
+    )
+    so_number: Mapped[str] = mapped_column(Text)
+    style: Mapped[str] = mapped_column(Text)
+    color: Mapped[str | None] = mapped_column(Text)
+    size: Mapped[str | None] = mapped_column(Text)
+    line_name: Mapped[str | None] = mapped_column(Text)
+    client: Mapped[str | None] = mapped_column(Text)
+    channel: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Text)
+    category_raw: Mapped[str | None] = mapped_column(Text)
+    order_qty: Mapped[int] = mapped_column(Integer)
+    ship_date: Mapped[date | None] = mapped_column(Date)
+    target_date: Mapped[date | None] = mapped_column(Date)
+    plan_date: Mapped[date | None] = mapped_column(
+        Date, Computed("coalesce(ship_date, target_date)")
+    )
+    source_row: Mapped[int | None] = mapped_column(Integer)
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WarehouseEvent(Base):
+    """Append-only: PACK / UNPACK per order, UNRECEIVE takes pieces off a barcode's last step."""
+
+    __tablename__ = "warehouse_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    order_key: Mapped[str | None] = mapped_column(Text, ForeignKey("orders.order_key"))
+    barcode: Mapped[str | None] = mapped_column(Text, ForeignKey("products.barcode"))
+    qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ShipmentClosing(Base):
+    __tablename__ = "shipment_closings"
+
+    plan_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    box_count: Mapped[int] = mapped_column(Integer)
+    actor: Mapped[str] = mapped_column(Text)
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

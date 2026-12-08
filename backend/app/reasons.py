@@ -3,7 +3,7 @@
 REJECT_MESSAGES: dict[str, str] = {
     "INVALID_FORMAT": "Format barcode tidak valid",
     "DEBOUNCED": "Scan ganda diabaikan",
-    "UPC_NOT_ALLOWED": "Ini barcode UPC — scan barcode produksi",
+    "UPC_AMBIGUOUS": "UPC ini dipakai {count} kanban — scan barcode kanban",
     "UNKNOWN_BARCODE": "Barcode tidak terdaftar",
     "UNKNOWN_CARD": "Kartu proses {card} tidak dikenal",
     "NEED_PROCESS": "{why}",
@@ -11,12 +11,14 @@ REJECT_MESSAGES: dict[str, str] = {
     "BAD_QTY": "Qty harus 1 atau lebih",
     "OVER_QTY": "{why}",
     "PREVIOUS_NOT_DONE": "Urutan salah: {label} belum selesai",
+    "ORDER_FULL": "Order sudah penuh: {received}/{total} pcs diterima gudang",
+    "SHIPMENT_CLOSED": "Shipment {date} sudah ditutup",
 }
 
 WARNING_MESSAGES: dict[str, str] = {
     "SKIPPED_STEPS": "Tahap terlewat: {labels}",
     "RESUMED": "Lanjutan dari {since}: waktu dijeda {paused}",
-    "UNKNOWN_OPERATOR": "NIK {badge} tidak dikenal",
+    "UNKNOWN_OPERATOR": "ID Karyawan {badge} tidak dikenal",
 }
 
 

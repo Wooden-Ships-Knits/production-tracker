@@ -67,6 +67,7 @@ def request(
         barcode=barcode,
         station_id=station_id,
         action=action,
+        process_card="KNITTING",
         scanned_at=at,
         operator_badge="1001",
     )

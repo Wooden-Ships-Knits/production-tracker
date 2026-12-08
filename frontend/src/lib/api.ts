@@ -129,6 +129,18 @@ export interface ProductBrief {
   line_code: string | null
   status_text: string
   steps: StepProgress[]
+  /** The order (SO + style + color + size) of this job, when it is in the shipment plan. */
+  order?: OrderBrief | null
+}
+
+export interface OrderBrief {
+  so_number: string
+  order_qty: number
+  received: number
+  /** Order qty still to be received by the warehouse. */
+  remaining: number
+  plan_date: string | null
+  closed: boolean
 }
 
 export interface ProcessLabel {
@@ -411,6 +423,95 @@ export interface PartialItem {
   last_received_at: string | null
 }
 
+// ---- shipment (mirrors Shipment* in app/schemas.py) ---------------------------------------
+
+export interface ShipmentMetrics {
+  orders: number
+  order_qty: number
+  received: number
+  /** Order qty not yet received by the warehouse. */
+  wip: number
+  packed: number
+}
+
+export interface ShipmentGroup extends ShipmentMetrics {
+  key: string
+}
+
+export interface ShipmentJob {
+  barcode: string
+  qty: number
+  received: number
+  line_code: string | null
+  channel: string | null
+}
+
+export interface ShipmentOrder {
+  order_key: string
+  so_number: string
+  style: string
+  color: string | null
+  size: string | null
+  line_name: string | null
+  client: string | null
+  channel: string | null
+  category: string
+  /** T: actual shipment date, K: target complete (used when T is empty). */
+  basis: 'T' | 'K'
+  ship_date: string | null
+  target_date: string | null
+  order_qty: number
+  received: number
+  wip: number
+  packed: number
+  jobs: ShipmentJob[]
+  issues: string[]
+}
+
+export interface ShipmentClosed {
+  box_count: number
+  actor: string
+  closed_at: string
+}
+
+export interface ShipmentDate {
+  date: string
+  orders: number
+  order_qty: number
+  closed: boolean
+}
+
+export interface ShipmentBoard {
+  as_of: string
+  date: string
+  closed: ShipmentClosed | null
+  can_close: boolean
+  totals: ShipmentMetrics
+  by_line: ShipmentGroup[]
+  by_channel: ShipmentGroup[]
+  by_category: ShipmentGroup[]
+  by_basis: ShipmentGroup[]
+  output: { today: number; yesterday: number }
+  orders: ShipmentOrder[]
+  dates: ShipmentDate[]
+}
+
+export interface ShipmentImportReport {
+  rows: number
+  inserted: number
+  updated: number
+  unchanged: number
+  skipped: { row: number; order: string; reason: string }[]
+  skipped_count: number
+  orders: number
+  orders_with_kanban: number
+}
+
+export interface WarehouseResult {
+  ok: boolean
+  order_key: string | null
+}
+
 export interface Report {
   as_of: string
   from: string
@@ -442,6 +543,8 @@ export const readApi = {
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
+  shipment: (date: string | null, apiKey?: string) =>
+    request<ShipmentBoard>(`/api/v1/shipment${query({ date })}`, { apiKey }),
   streamUrl: (line: string | null, apiKey?: string) =>
     `/api/v1/stream${query({ line, api_key: apiKey })}`,
 }
@@ -625,6 +728,16 @@ export const adminApi = {
       body: { name },
     }),
   revokeApiKey: (id: number) => request<void>(`/api/admin/api-keys/${id}`, { method: 'DELETE' }),
+
+  importShipmentPlan: (file: File) => upload<ShipmentImportReport>('/api/admin/shipment/import', file),
+  pack: (body: { event_id: string; order_key: string; qty: number; actor: string }) =>
+    request<WarehouseResult>('/api/admin/shipment/pack', { method: 'POST', body }),
+  unpack: (body: { event_id: string; order_key: string; qty: number; actor: string; reason: string }) =>
+    request<WarehouseResult>('/api/admin/shipment/unpack', { method: 'POST', body }),
+  unreceive: (body: { event_id: string; barcode: string; qty: number; actor: string; reason: string }) =>
+    request<WarehouseResult>('/api/admin/shipment/unreceive', { method: 'POST', body }),
+  closeShipment: (body: { date: string; box_count: number; docs_checked: true; actor: string }) =>
+    request<ShipmentClosed>('/api/admin/shipment/close', { method: 'POST', body }),
 
   settings: () => request<Settings>('/api/admin/settings'),
   saveSettings: (body: Partial<Settings>) => request<Settings>('/api/admin/settings', { method: 'PATCH', body }),

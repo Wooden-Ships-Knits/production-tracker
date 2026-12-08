@@ -16,7 +16,6 @@ from app.models import (
     OperatorEvent,
     Process,
     ProcessCard,
-    Product,
     RouteStepRow,
     Station,
 )
@@ -39,6 +38,7 @@ from app.schemas import (
     StationSettings,
 )
 from app.security import hash_token, new_device_token
+from app.shipment import find_product
 from app.summary import open_lots_view
 
 router = APIRouter(prefix="/api", tags=["station"])
@@ -155,8 +155,10 @@ def station_product(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Product, its progress per process and open lots, shown while the worker scans."""
-    product = session.get(Product, barcode.strip().upper())
+    product, sharing = find_product(session, barcode.strip().upper())
     if product is None:
+        if sharing > 1:
+            raise ApiError(404, "upc_ambiguous", f"UPC ini dipakai {sharing} kanban")
         raise ApiError(404, "product_not_found", "Barcode tidak terdaftar")
     return {
         "product": product_brief(session, product, load_route(session, product.product_type)),
@@ -232,5 +234,5 @@ def operator_by_badge(
         select(Operator).where(Operator.badge_code == badge.strip(), Operator.active.is_(True))
     )
     if op is None:
-        raise ApiError(404, "operator_not_found", "NIK tidak dikenal")
+        raise ApiError(404, "operator_not_found", "ID Karyawan tidak dikenal")
     return OperatorOut(id=op.id, badge_code=op.badge_code, name=op.name, nickname=op.nickname)

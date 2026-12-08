@@ -16,6 +16,7 @@ from app.routers import (
     admin,
     admin_auth,
     admin_import,
+    admin_shipment,
     health,
     read_v1,
     scans,
@@ -117,6 +118,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_auth.router)
     app.include_router(admin.router)
     app.include_router(admin_import.router)
+    app.include_router(admin_shipment.router)
     return app
 
 

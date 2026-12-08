@@ -10,6 +10,7 @@ import {
   type StageSummary,
 } from '../../lib/api.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
+import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import HourlyBoard from './HourlyBoard.tsx'
@@ -121,16 +122,21 @@ export default function DashboardPage() {
   return (
     <div className="min-h-full bg-navy px-6 py-5 text-snow lg:px-10">
       <header className="flex flex-wrap items-start justify-between gap-6">
-        <div>
-          <h1 className="font-display text-5xl font-bold leading-none">{lineName ? `Line ${lineName}` : 'Semua line'}</h1>
-          <p className="mt-2 flex items-center gap-2 text-lg">
-            <span
-              className={`size-3 rounded-full ${stream === 'live' ? 'bg-ok-on-dark' : 'bg-sun'}`}
-              aria-hidden="true"
-            />
-            <span className={stream === 'live' ? 'text-ok-on-dark' : 'text-sun'}>{streamLabel}</span>
-            {problem && <span className="text-sun">{problem}</span>}
-          </p>
+        <div className="flex items-start gap-4">
+          <AppMenu />
+          <div>
+            <h1 className="font-display text-5xl font-bold leading-none">
+              {lineName ? `Line ${lineName}` : 'Semua line'}
+            </h1>
+            <p className="mt-2 flex items-center gap-2 text-lg">
+              <span
+                className={`size-3 rounded-full ${stream === 'live' ? 'bg-ok-on-dark' : 'bg-sun'}`}
+                aria-hidden="true"
+              />
+              <span className={stream === 'live' ? 'text-ok-on-dark' : 'text-sun'}>{streamLabel}</span>
+              {problem && <span className="text-sun">{problem}</span>}
+            </p>
+          </div>
         </div>
         <Clock />
       </header>

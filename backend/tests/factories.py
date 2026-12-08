@@ -12,6 +12,17 @@ from app.db import get_engine
 from app.security import hash_token, key_prefix, new_api_key, new_device_token
 
 STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
+# The process card a worker at each station scans (master data, migration 0003).
+PROCESS_CARD = {
+    "KNIT": "KNITTING",
+    "LINKING": "LINKING",
+    "FIN": "FINISHING",
+    "EMBRO": "EMBRO",
+    "QC": "QC",
+    "QC_FINAL": "QC FINAL",
+    "ST5": "GUDANG",
+}
+STATION_CARD = "<card of the station's process>"
 
 CSRF = {"X-Requested-With": "fetch"}
 
@@ -120,9 +131,18 @@ def scan(
     scan_id: uuid.UUID | None = None,
     badge: str | None = "1001",
     qty: int | None = None,
-    card: str | None = None,
+    card: str | None = STATION_CARD,
 ) -> dict[str, Any]:
+    """Post one confirmed scan. Workers scan a process card every time, so by default this sends
+    the card of the station's own process (KNIT -> KNITTING, ST5 -> GUDANG); card=None sends
+    none."""
     sid, token = station
+    if card == STATION_CARD:
+        with get_engine().connect() as conn:
+            process = conn.scalar(
+                sa.text("SELECT process_code FROM stations WHERE id = :i"), {"i": sid}
+            )
+        card = PROCESS_CARD[process]
     body: dict[str, Any] = {
         "scan_id": str(scan_id or uuid.uuid4()),
         "barcode": barcode,

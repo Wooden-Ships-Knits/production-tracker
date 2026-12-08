@@ -26,7 +26,7 @@ export default function OperatorsPage() {
     <>
       <PageHeader
         title="Operator"
-        intro="Operator masuk di stasiun dengan scan kartu atau mengetik NIK. Biasanya diisi lewat import sheet EMPLOYE."
+        intro="Operator masuk di stasiun dengan scan kartu ID Karyawan. Biasanya diisi lewat import sheet EMPLOYE."
       />
       {message && (
         <div className="mb-4">
@@ -34,7 +34,7 @@ export default function OperatorsPage() {
         </div>
       )}
       <div className="mb-3 max-w-sm">
-        <Field label="Cari nama atau NIK">
+        <Field label="Cari nama atau ID Karyawan">
           <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
         </Field>
       </div>
@@ -44,7 +44,7 @@ export default function OperatorsPage() {
           <table className="w-full max-w-4xl border-collapse">
             <thead>
               <tr>
-                <th className={th}>NIK</th>
+                <th className={th}>ID Karyawan</th>
                 <th className={th}>Nama</th>
                 <th className={th}>Panggilan</th>
                 <th className={th}>Status</th>
@@ -83,7 +83,7 @@ export default function OperatorsPage() {
       )}
       <Section title="Tambah operator">
         <form onSubmit={(e) => void create(e)} className="grid max-w-3xl gap-4 sm:grid-cols-[1fr_2fr_1fr_auto] sm:items-end">
-          <Field label="NIK">
+          <Field label="ID Karyawan">
             <input className={input} value={form.badge_code} inputMode="numeric" pattern="\d{1,6}" required onChange={(e) => setForm({ ...form, badge_code: e.target.value })} />
           </Field>
           <Field label="Nama">

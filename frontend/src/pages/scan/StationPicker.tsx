@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, stationApi, type StationChoice, type StationClaim } from '../../lib/api.ts'
+import AppMenu from '../shared/AppMenu.tsx'
 
 /** First screen of a device: tap the station it stands at. No code needed. */
 export default function StationPicker({
@@ -50,11 +51,14 @@ export default function StationPicker({
   const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
   return (
     <main className="flex min-h-full flex-col gap-8 bg-navy px-6 py-10 text-snow sm:px-10">
-      <header className="max-w-3xl">
-        <h1 className="font-display text-5xl font-bold leading-none">Pilih stasiun perangkat ini</h1>
-        <p className="mt-3 text-xl text-navy-4">
-          Scan dari perangkat ini dicatat untuk stasiun yang dipilih. Bisa diganti lagi dari layar scan.
-        </p>
+      <header className="flex max-w-3xl items-start gap-4">
+        <AppMenu />
+        <div>
+          <h1 className="font-display text-5xl font-bold leading-none">Pilih stasiun perangkat ini</h1>
+          <p className="mt-3 text-xl text-navy-4">
+            Scan dari perangkat ini dicatat untuk stasiun yang dipilih. Bisa diganti lagi dari layar scan.
+          </p>
+        </div>
       </header>
 
       {problem && (

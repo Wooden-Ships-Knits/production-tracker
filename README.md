@@ -4,12 +4,15 @@ Pengganti macro scan Excel (file kerja line, mis. `Parwati 30 november 2026.xlsm
 langsung masuk database, tampil di dashboard line dalam < 1 detik, dan ringkasan rep sample (seperti
 tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 
-- **Stasiun scan** `/scan`: scanner USB mode keyboard. Worker scan NIK, barcode, kartu MULAI/SELESAI,
+- **Stasiun scan** `/scan`: scanner USB mode keyboard. Worker scan ID Karyawan, barcode, kartu MULAI/SELESAI,
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan gudang** `/laporan`: barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
+- **Shipment** `/shipment`: per tanggal shipment (kolom T, atau K kalau T kosong) qty order, sudah
+  diterima gudang, belum diterima (WIP) dan dipacking, per line, SY / Wholesale dan klasifikasi.
+  Import rencana shipment, packing, koreksi penerimaan dan tutup shipment di Admin > Shipment.
 - **Admin** `/admin`: stasiun dan perangkatnya, alur proses, kartu proses, import produk dari Excel,
   target, API key.
 - **API** `/api/v1/*` untuk dashboard lain; dokumentasi di `/api/docs`.
@@ -20,23 +23,30 @@ konfirmasi leader, jeda malam, laporan gudang).
 
 ## Alur di stasiun
 
-1. Worker scan **kartu NIK** (sekali per hari; tetap tersimpan sampai ganti orang atau kartu PULANG).
+1. Worker scan **kartu ID Karyawan** (sekali per hari; tetap tersimpan sampai ganti orang atau kartu PULANG).
    Kalau ada pekerjaannya yang belum selesai dari kemarin, layar menampilkan "Lanjutan dari kemarin"
    dan waktu semalam otomatis dijeda.
 2. Scan **barcode produk**: layar menampilkan produk dan progres per proses (mis. `KNIT 8/8`,
    `FIN 4/8`; kuning = baru sebagian).
-3. Scan kartu **MULAI** atau **SELESAI**, lalu (untuk MULAI) **kartu proses** seperti `RAJUT-BDN DPN`.
-   Untuk SELESAI proses diambil dari pekerjaan worker itu yang masih terbuka. Urutan scan bebas;
-   aksi dan kartu proses tetap dipakai untuk barcode berikutnya sampai diganti.
-4. **Qty** terisi otomatis dengan sisa; ubah dengan angka di layar. Tekan Tambah, atau langsung scan
+3. Scan kartu **MULAI** atau **SELESAI** dan **kartu proses** seperti `RAJUT-BDN DPN`, juga untuk
+   SELESAI. Produk, aksi dan proses selalu di-scan, setiap kali dan di setiap stasiun: tidak ada
+   isian otomatis dari stasiun atau dari scan sebelumnya. Urutan scan bebas.
+4. **Qty** terisi otomatis dengan sisa; ubah dengan tombol − dan + di layar. Tekan Tambah, atau langsung scan
    barcode berikutnya.
-5. **Line leader** menekan Konfirmasi di stasiun (tanpa NIK), memeriksa daftar, mengubah qty atau
+5. **Line leader** menekan Konfirmasi di stasiun (tanpa ID Karyawan), memeriksa daftar, mengubah qty atau
    menghapus yang salah, lalu "Konfirmasi & simpan". Baru saat itu data dikirim ke server.
-6. Gudang (stasiun ST5, selalu SELESAI) cukup scan barcode + qty. Barang yang datang bertahap
+6. Gudang (stasiun ST5, hanya SELESAI) scan barcode, kartu SELESAI dan kartu proses `GUDANG`, lalu
+   qty. Barang yang datang bertahap
    (2, lalu 4, lalu 2 dari 8) tercatat semuanya dan tampil "belum lengkap" sampai 8/8.
 
+Gudang menerima per **order** (SO + style + warna + size), bukan per barcode: semua barcode kanban
+order itu, dari line mana pun, menambah satu saldo yang tidak boleh melebihi qty order (AM) dari rencana
+shipment. UPC boleh di-scan kalau hanya dipakai satu kanban. Setelah diterima: packing (tidak melebihi
+yang diterima), koreksi penerimaan dengan alasan, lalu tutup shipment (jumlah box, cek dokumen) setelah
+semua order dipacking penuh; tanggal yang ditutup terkunci.
+
 Jam pulang fleksibel: kartu PULANG mencatat jam pulang. Jeda = waktu antara aktivitas terakhir
-worker di satu hari dan aktivitas pertamanya di hari berikutnya (biasanya scan NIK); tanpa jadwal shift.
+worker di satu hari dan aktivitas pertamanya di hari berikutnya (biasanya scan ID Karyawan); tanpa jadwal shift.
 
 ## Menjalankan di komputer sendiri
 
@@ -66,7 +76,7 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
    STEAM, QC FINAL, ...). Tambahkan kartu yang belum ada; kartu yang tidak terdaftar ditolak.
 5. **Stasiun**: siapkan perangkat sesuai `deploy/kiosk-setup.md`, buka `/scan` lalu pilih stasiunnya
    (tanpa kode).
-   Proses bawaan stasiun dipakai kalau worker tidak scan kartu proses; ST5 selalu SELESAI.
+   Worker selalu scan kartu proses; ST5 hanya menerima SELESAI.
 6. **Kartu MULAI/SELESAI/PULANG**: kartu yang sudah ada di line terbaca; cetak yang kurang dari
    Admin > Kartu MULAI/SELESAI.
 7. **Target**: Admin > Target dan rencana (target per jam per proses, rencana selesai per hari).
@@ -108,6 +118,7 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/summary/stages` | Per tahap alur: done / not_yet |
 | `/api/v1/summary/daily` | Per tanggal: plan, kumulatif, actual, selisih, sisa |
 | `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk (`status=queue|wip|done|partial`), progres per proses, pekerjaan terbuka, riwayat scan |
+| `/api/v1/shipment?date=` | Papan shipment: order, diterima, WIP, dipacking per order, line, kanal, klasifikasi |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
 | `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |

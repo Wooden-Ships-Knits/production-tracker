@@ -161,6 +161,7 @@ def main() -> int:
                 "barcode": barcode,
                 "station_id": station_id,
                 "action": "SELESAI",
+                "process_card": "KNITTING",
                 "scanned_at": datetime.now(UTC).isoformat(),
                 "operator_badge": None,
             },

@@ -121,6 +121,17 @@ class StepProgress(BaseModel):
     done_qty: int = Field(description="Pieces finished here or seen at a later step")
 
 
+class OrderBrief(BaseModel):
+    """The order (SO + style + color + size) of this job, when it is in the shipment plan."""
+
+    so_number: str
+    order_qty: int
+    received: int
+    remaining: int = Field(description="Order qty still to be received by the warehouse")
+    plan_date: dt.date | None
+    closed: bool
+
+
 class ProductBrief(BaseModel):
     barcode: str
     product_type: str
@@ -134,6 +145,7 @@ class ProductBrief(BaseModel):
     line_code: str | None
     status_text: str
     steps: list[StepProgress]
+    order: OrderBrief | None = None
 
 
 class ScanResponse(BaseModel):
@@ -643,3 +655,134 @@ class InitialStatusSkip(BaseModel):
 class InitialStatusReport(BaseModel):
     applied: int
     skipped: list[InitialStatusSkip]
+
+
+# ---- shipment -------------------------------------------------------------------------------
+
+
+class ShipmentSkip(BaseModel):
+    row: int
+    order: str
+    reason: str
+
+
+class ShipmentImportReport(BaseModel):
+    rows: int
+    inserted: int
+    updated: int
+    unchanged: int
+    skipped: list[ShipmentSkip]
+    skipped_count: int
+    orders: int
+    orders_with_kanban: int
+
+
+class ShipmentMetrics(BaseModel):
+    orders: int
+    order_qty: int
+    received: int
+    wip: int = Field(description="Order qty not yet received by the warehouse")
+    packed: int
+
+
+class ShipmentGroup(ShipmentMetrics):
+    key: str
+
+
+class ShipmentJob(BaseModel):
+    barcode: str
+    qty: int
+    received: int
+    line_code: str | None
+    channel: str | None
+
+
+class ShipmentOrder(BaseModel):
+    order_key: str
+    so_number: str
+    style: str
+    color: str | None
+    size: str | None
+    line_name: str | None
+    client: str | None
+    channel: str | None
+    category: str
+    basis: Literal["T", "K"] = Field(description="T: actual shipment date, K: target complete")
+    ship_date: dt.date | None
+    target_date: dt.date | None
+    order_qty: int
+    received: int
+    wip: int
+    packed: int
+    jobs: list[ShipmentJob]
+    issues: list[str]
+
+
+class ShipmentClosed(BaseModel):
+    box_count: int
+    actor: str
+    closed_at: datetime
+
+
+class ShipmentDate(BaseModel):
+    date: dt.date
+    orders: int
+    order_qty: int
+    closed: bool
+
+
+class ShipmentOutput(BaseModel):
+    today: int = Field(description="Pieces received today, net of corrections")
+    yesterday: int
+
+
+class ShipmentBoard(BaseModel):
+    as_of: datetime
+    date: dt.date
+    closed: ShipmentClosed | None
+    can_close: bool
+    totals: ShipmentMetrics
+    by_line: list[ShipmentGroup]
+    by_channel: list[ShipmentGroup]
+    by_category: list[ShipmentGroup]
+    by_basis: list[ShipmentGroup]
+    output: ShipmentOutput
+    orders: list[ShipmentOrder]
+    dates: list[ShipmentDate]
+
+
+Actor = Field(min_length=1, max_length=60, description="Who did it (name of the warehouse staff)")
+
+
+class PackIn(BaseModel):
+    event_id: uuid.UUID
+    order_key: str = Field(min_length=1, max_length=400)
+    qty: int = Field(ge=1, le=100000)
+    actor: str = Actor
+    reason: str = Field(default="", max_length=200)
+
+
+class UnpackIn(PackIn):
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class UnreceiveIn(BaseModel):
+    event_id: uuid.UUID
+    barcode: str = Field(min_length=1, max_length=64)
+    qty: int = Field(ge=1, le=100000)
+    reason: str = Field(min_length=5, max_length=200)
+    actor: str = Actor
+
+
+class CloseIn(BaseModel):
+    date: dt.date
+    box_count: int = Field(ge=1, le=100000)
+    docs_checked: Literal[True] = Field(
+        description="Shipment list, box contents and documents match"
+    )
+    actor: str = Actor
+
+
+class WarehouseResult(BaseModel):
+    ok: bool
+    order_key: str | None

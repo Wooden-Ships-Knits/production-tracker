@@ -22,12 +22,11 @@ export interface Slot {
   qty: number | null
 }
 
+/** The process of the scanned process card (the only source: no station default, no open work). */
 export interface ProcessChoice {
-  /** null when only the server can tell (offline SELESAI without a card). */
-  code: string | null
+  code: string
   label: string
   part: string | null
-  source: 'card' | 'open-work' | 'station' | 'server'
 }
 
 export type Need = 'operator' | 'barcode' | 'action' | 'card' | null
@@ -45,15 +44,9 @@ export interface SlotStatus {
   ready: boolean
 }
 
-export function emptySlot(station: StationConfig, keep?: Pick<Slot, 'action' | 'card'>): Slot {
-  return {
-    barcode: null,
-    scannedAt: null,
-    lookup: null,
-    action: station.default_action ?? keep?.action ?? null,
-    card: keep?.card ?? null,
-    qty: null,
-  }
+/** A new, blank scan: product, action and process card are all scanned again every time. */
+export function emptySlot(): Slot {
+  return { barcode: null, scannedAt: null, lookup: null, action: null, card: null, qty: null }
 }
 
 function found(slot: Slot): ProductLookup | null {
@@ -67,37 +60,11 @@ function labelFor(station: StationConfig, lookup: ProductLookup | null, code: st
   return fallback
 }
 
-/** Card, then (SELESAI) the worker's open work on this barcode, then the station default. */
-export function resolveProcess(
-  slot: Slot,
-  station: StationConfig,
-  badge: string | null,
-): { process: ProcessChoice } | { why: string } {
-  const lookup = found(slot)
-  if (slot.card) {
-    const { process_code: code, process_name: name, part } = slot.card
-    return { process: { code, label: labelFor(station, lookup, code, name), part, source: 'card' } }
-  }
-  if (slot.action === 'SELESAI') {
-    if (lookup) {
-      const mine = lookup.open_lots.filter((lot) => lot.operator_badge === badge)
-      const codes = [...new Set(mine.map((lot) => lot.process_code))]
-      if (codes.length > 1) return { why: 'Ada beberapa proses terbuka: scan kartu proses' }
-      if (codes.length === 1) {
-        const lot = mine[0]!
-        return { process: { code: lot.process_code, label: lot.process_label, part: lot.part, source: 'open-work' } }
-      }
-    } else if (slot.lookup?.state !== 'missing') {
-      // Offline: the server looks for the worker's open work first, then the station default.
-      const label = station.process ? `${station.process.name} (atau pekerjaan terbuka)` : 'Ditentukan server'
-      return { process: { code: null, label, part: null, source: 'server' } }
-    }
-  }
-  if (station.process) {
-    const { code, name } = station.process
-    return { process: { code, label: labelFor(station, lookup, code, name), part: null, source: 'station' } }
-  }
-  return { why: 'Scan kartu proses dulu' }
+/** Same rule as the server's _resolve_process: the process comes from the scanned card only. */
+export function resolveProcess(slot: Slot, station: StationConfig): { process: ProcessChoice } | { why: string } {
+  if (!slot.card) return { why: 'Scan kartu proses dulu' }
+  const { process_code: code, process_name: name, part } = slot.card
+  return { process: { code, label: labelFor(station, found(slot), code, name), part } }
 }
 
 function draftQty(drafts: ScanItem[], barcode: string, code: string, action: Action, badge?: string | null): number {
@@ -129,7 +96,13 @@ export function remainingQty(
   const own = lookup.open_lots
     .filter((lot) => lot.operator_badge === badge && lot.process_code === code)
     .reduce((sum, lot) => sum + lot.open_qty, 0)
-  const left = total - step.finished_qty - draftQty(drafts, slot.barcode, code, 'SELESAI')
+  let left = total - step.finished_qty - draftQty(drafts, slot.barcode, code, 'SELESAI')
+  const order = lookup.product.order
+  const steps = lookup.product.steps
+  if (order && steps[steps.length - 1]?.process_code === code) {
+    // Receiving at the last step: the order (all its jobs) is capped at its order qty.
+    left = Math.min(left, order.closed ? 0 : order.remaining - draftQty(drafts, slot.barcode, code, 'SELESAI'))
+  }
   if (own > 0) {
     const ownLeft = own - draftQty(drafts, slot.barcode, code, 'SELESAI', badge)
     return { remaining: Math.max(0, Math.min(ownLeft, left)), step }
@@ -148,17 +121,25 @@ export function slotStatus(
   if (!slot.barcode) return { ...base, need: 'barcode' }
   if (slot.lookup?.state === 'missing') return { ...base, problem: 'Barcode tidak terdaftar' }
   if (!slot.action) return { ...base, need: 'action' }
-  const resolved = resolveProcess(slot, station, badge)
+  const resolved = resolveProcess(slot, station)
   if ('why' in resolved) return { ...base, need: 'card', problem: resolved.why }
   const process = resolved.process
   const lookup = found(slot)
-  if (lookup && process.code && !lookup.product.steps.some((s) => s.process_code === process.code)) {
+  if (lookup && !lookup.product.steps.some((s) => s.process_code === process.code)) {
     return { ...base, process, problem: `${process.label} tidak ada di alur produk ini` }
   }
-  const left = process.code ? remainingQty(slot, process.code, badge, drafts) : null
+  const left = remainingQty(slot, process.code, badge, drafts)
   const remaining = left?.remaining ?? null
   const qty = slot.qty ?? remaining
   const status = { ...base, process, step: left?.step ?? null, remaining, qty }
+  const order = lookup?.product.order
+  const last = lookup?.product.steps.at(-1)?.process_code
+  if (remaining === 0 && order && last === process.code && slot.action === 'SELESAI') {
+    return {
+      ...status,
+      problem: order.closed ? 'Shipment order ini sudah ditutup' : `Order sudah penuh: ${order.received}/${order.order_qty} pcs`,
+    }
+  }
   if (remaining === 0) {
     const verb = slot.action === 'MULAI' ? 'dimulai' : 'selesai'
     return { ...status, problem: `Sudah ${verb} semua di ${process.label}` }

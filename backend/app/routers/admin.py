@@ -335,7 +335,7 @@ def list_operators(
 @router.post("/operators", response_model=OperatorAdmin, status_code=201)
 def create_operator(body: OperatorIn, session: Session = Depends(get_session)) -> OperatorAdmin:
     if session.scalar(select(Operator).where(Operator.badge_code == body.badge_code)):
-        raise ApiError(409, "operator_exists", f"NIK {body.badge_code} sudah ada")
+        raise ApiError(409, "operator_exists", f"ID Karyawan {body.badge_code} sudah ada")
     op = Operator(**body.model_dump())
     session.add(op)
     session.commit()

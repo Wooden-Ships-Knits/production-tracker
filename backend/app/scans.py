@@ -34,7 +34,8 @@ from app.models import (
 from app.progress import Counts, Progress, load_progress, status_text, step_values
 from app.reasons import reject_message, warning
 from app.routing import Route, Step, load_route
-from app.schemas import ProductBrief, ScanRequest, ScanResponse
+from app.schemas import OrderBrief, ProductBrief, ScanRequest, ScanResponse
+from app.shipment import find_product, lock_order, order_state
 from app.worktime import pauses, work_time
 
 
@@ -85,10 +86,10 @@ def open_lots(
     return list(session.scalars(query.order_by(WorkLot.started_at)))
 
 
-def _resolve_process(
-    session: Session, station: Station, req: ScanRequest, barcode: str, badge: str | None
-) -> tuple[str, str | None]:
-    """Card first; for SELESAI the worker's open lot; then the station's default process."""
+def _resolve_process(session: Session, req: ScanRequest) -> tuple[str, str | None]:
+    """Every scan names its process: the scanned process card, or an explicit process_code from a
+    machine client. There is no fallback to the worker's open work or the station's default
+    process: the worker scans the card every time."""
     if req.process_card:
         card = session.get(ProcessCard, normalize_card(req.process_card))
         if card is None:
@@ -98,15 +99,6 @@ def _resolve_process(
         if session.get(Process, req.process_code) is None:
             raise Rejected("UNKNOWN_CARD", card=req.process_code)
         return req.process_code, None
-    if req.action == "SELESAI" and badge:
-        lots = open_lots(session, barcode, badge=badge)
-        processes = {lot.process_code for lot in lots}
-        if len(processes) == 1:
-            return lots[0].process_code, lots[0].part
-        if len(processes) > 1:
-            raise Rejected("NEED_PROCESS", why="Ada beberapa proses terbuka: scan kartu proses")
-    if station.process_code:
-        return station.process_code, None
     raise Rejected("NEED_PROCESS", why="Scan kartu proses dulu")
 
 
@@ -174,6 +166,24 @@ def _quantity_rules(
         raise Rejected("PREVIOUS_NOT_DONE", label=skipped[0].label)
     labels = ", ".join(s.label for s in skipped)
     return Decision(accepted=True, warnings=[warning("SKIPPED_STEPS", labels=labels)]), qty
+
+
+def _order_rules(session: Session, req: ScanRequest, product: Product, qty: int) -> int:
+    """Receiving at the last step: the order (SO + style + color + size, all its jobs on any line)
+    never receives more than its order qty, and nothing is received for a closed shipment."""
+    if not product.order_key:
+        return qty
+    lock_order(session, product.order_key)
+    state = order_state(session, product.order_key)
+    if state is None:  # not in the shipment plan: only the job's own qty limits it
+        return qty
+    if state.closed is not None:
+        raise Rejected("SHIPMENT_CLOSED", date=f"{state.closed.plan_date:%d-%m-%Y}")
+    if req.qty is None and 0 < state.remaining < qty:
+        qty = state.remaining
+    if state.received + qty > state.order.order_qty:
+        raise Rejected("ORDER_FULL", received=state.received, total=state.order.order_qty)
+    return qty
 
 
 def _apply(
@@ -254,6 +264,21 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         line_code=line.code if line else None,
         status_text=status,
         steps=steps,
+        order=_order_brief(session, product),
+    )
+
+
+def _order_brief(session: Session, product: Product) -> OrderBrief | None:
+    state = order_state(session, product.order_key) if product.order_key else None
+    if state is None:
+        return None
+    return OrderBrief(
+        so_number=state.order.so_number,
+        order_qty=state.order.order_qty,
+        received=state.received,
+        remaining=state.remaining,
+        plan_date=state.order.plan_date,
+        closed=state.closed is not None,
     )
 
 
@@ -299,18 +324,23 @@ def process_scan(
     part: str | None = None
     qty: int | None = None
     lot_id: uuid.UUID | None = None
+    scanned_code: str | None = None
     try:
         if not re.fullmatch(get_settings().product_code_pattern, barcode):
             raise Rejected("INVALID_FORMAT")
         debounce = int(get_setting(session, "debounce_seconds"))
         if _debounced(session, barcode, station.id, req.action, at, debounce):
             raise Rejected("DEBOUNCED")
-        product = session.get(Product, barcode)
+        product, sharing = find_product(session, barcode)
         if product is None:
-            upc = session.scalar(select(Product.barcode).where(Product.upc == barcode).limit(1))
-            raise Rejected("UPC_NOT_ALLOWED" if upc else "UNKNOWN_BARCODE")
+            if sharing > 1:
+                raise Rejected("UPC_AMBIGUOUS", count=sharing)
+            raise Rejected("UNKNOWN_BARCODE")
+        if product.barcode != barcode:  # a UPC used by exactly one kanban job
+            scanned_code, barcode = barcode, product.barcode
+            session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
         route = load_route(session, product.product_type)
-        process_code, part = _resolve_process(session, station, req, barcode, badge)
+        process_code, part = _resolve_process(session, req)
         step = route.step_for(process_code) if route else None
         if route is None or step is None:
             process = session.get(Process, process_code)
@@ -321,6 +351,8 @@ def process_scan(
             )
         progress = load_progress(session, barcode)
         decision, qty = _quantity_rules(session, req, at, product, route, step, progress, badge)
+        if req.action == "SELESAI" and step.seq == route.final_seq:
+            qty = _order_rules(session, req, product, qty)
         if decision.resume_lot is not None:
             decision.resume_lot.resumed_at = at
             lot_id = decision.resume_lot.lot_id
@@ -367,7 +399,10 @@ def process_scan(
             reject_reason=decision.reason_code,
             warnings=[w["code"] for w in all_warnings] or None,
             lot_id=lot_id,
-            detail={"response": response},
+            detail={
+                "response": response,
+                **({"scanned_code": scanned_code} if scanned_code else {}),
+            },
             source=source,
         )
     )

@@ -20,9 +20,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   each process stays within qty (`OVER_QTY`). `reached`/`done` per step are cumulative (activity at a
   later step counts), see `app/progress.py`; order of arrival does not matter, so late offline scans
   simply add up.
-- **Process resolution** (server `_resolve_process` and kiosk `lib/slot.ts` must agree): process card
-  → explicit `process_code` → for SELESAI the operator's open lots on that barcode → station default
-  process → `NEED_PROCESS`. Cards are matched after `normalize_card` (mirrored by `normalizeCard`).
+- **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
+  barcode + MULAI/SELESAI card + process card, every time, at every station (ST5 too). Process =
+  process card → explicit `process_code` (machine clients) → `NEED_PROCESS`; no fallback to open lots
+  or the station's default process, and the kiosk pre-fills/carries over nothing (`emptySlot()`).
+  `default_action` only restricts (ST5 refuses MULAI). Cards are matched after `normalize_card`
+  (mirrored by `normalizeCard`).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
@@ -37,6 +40,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`importer.channel_of`).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
+- **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
+  color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
+  `so_key` matches `SO-261119-0074124` with the kanban's `74124`). The plan (sheet RAW Master Updated,
+  Admin > Shipment) gives order qty AM and the shipment date T (K when T is empty). Received = finished
+  at the last route step over all the order's jobs, capped at AM on top of each job's qty (`ORDER_FULL`).
+  A UPC used by exactly one job counts as that job. Packing and receipt corrections are append-only
+  `warehouse_events` (corrections need a reason, never below packed); a closed shipment date
+  (`shipment_closings`, only when every order is fully packed) locks receiving, packing and corrections.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`. Editing
   that file does not change an existing database; use the admin pages or a new migration. Tests

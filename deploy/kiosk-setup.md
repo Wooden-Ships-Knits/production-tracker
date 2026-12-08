@@ -38,8 +38,8 @@ Satu stasiun = satu perangkat (PC mini atau tablet) + satu scanner USB/Bluetooth
 1. Buka `/scan` di perangkat stasiun.
 2. Ketuk stasiun tempat perangkat ini dipasang (mis. RAJUT). Tidak perlu kode. Stasiun yang sedang
    dipakai perangkat lain diberi tanda dan minta konfirmasi dulu.
-3. Header menampilkan `LINE PARWATI – RAJUT` (line dan nama stasiun) dan proses bawaannya.
-4. Operator scan kartu NIK (atau ketik NIK lalu **Masuk**).
+3. Header menampilkan `LINE PARWATI – RAJUT` (line dan nama stasiun) dan apa yang harus di-scan.
+4. Operator scan kartu ID Karyawan.
 5. Siapkan kartu di stasiun: MULAI, SELESAI, PULANG (kartu yang sudah ada terbaca; cetak yang
    kurang dari Admin > **Kartu MULAI/SELESAI**) dan kartu proses (Admin > **Kartu proses**).
 
