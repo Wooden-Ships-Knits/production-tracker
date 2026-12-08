@@ -35,12 +35,17 @@ Satu stasiun = satu perangkat (PC mini atau tablet) + satu scanner USB/Bluetooth
 
 ## Pertama kali di stasiun
 
-1. Admin > **Stasiun** > pilih stasiun > **Buat kode pairing**. Kode berlaku 10 menit.
-2. Di perangkat stasiun: ketik 6 angka itu, atau scan barcode kode di layar admin.
+1. Buka `/scan` di perangkat stasiun.
+2. Ketuk stasiun tempat perangkat ini dipasang (mis. RAJUT). Tidak perlu kode. Stasiun yang sedang
+   dipakai perangkat lain diberi tanda dan minta konfirmasi dulu.
 3. Header menampilkan `LINE PARWATI – RAJUT` (line dan nama stasiun) dan proses bawaannya.
 4. Operator scan kartu NIK (atau ketik NIK lalu **Masuk**).
 5. Siapkan kartu di stasiun: MULAI, SELESAI, PULANG (kartu yang sudah ada terbaca; cetak yang
    kurang dari Admin > **Kartu MULAI/SELESAI**) dan kartu proses (Admin > **Kartu proses**).
+
+Salah pilih stasiun: ketuk **Ganti stasiun** di pojok kanan atas (hanya bisa kalau semua scan di
+perangkat sudah dikonfirmasi dan terkirim). Admin > Stasiun > **Cabut perangkat** memaksa perangkat
+memilih stasiun lagi.
 
 ## Konfirmasi line leader
 

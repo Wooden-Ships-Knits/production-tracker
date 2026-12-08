@@ -28,10 +28,6 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def new_pairing_code() -> str:
-    return f"{secrets.randbelow(1_000_000):06d}"
-
-
 def _sign(payload: str) -> str:
     secret = get_settings().session_secret.encode()
     return hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()

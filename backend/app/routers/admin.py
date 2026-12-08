@@ -1,5 +1,5 @@
-"""Admin API (admin cookie): lines, stations and pairing, routes, operators, products, targets,
-daily plans, API keys, settings."""
+"""Admin API (admin cookie): lines, stations and their devices, routes, process cards, operators,
+products, targets, daily plans, API keys, settings."""
 
 import json
 import re
@@ -11,7 +11,6 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.clock import now_utc
-from app.config import get_settings
 from app.db import get_session
 from app.deps import admin_required, get_setting
 from app.errors import ApiError
@@ -45,7 +44,6 @@ from app.schemas import (
     OperatorAdmin,
     OperatorIn,
     OperatorPatch,
-    PairingCode,
     PlanUpsertResult,
     ProcessOut,
     RouteStepIn,
@@ -58,7 +56,7 @@ from app.schemas import (
     TargetIn,
     TargetOut,
 )
-from app.security import hash_token, key_prefix, new_api_key, new_pairing_code
+from app.security import hash_token, key_prefix, new_api_key
 from app.summary import items_list
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_required)])
@@ -124,8 +122,7 @@ def list_stations(session: Session = Depends(get_session)) -> list[dict[str, Any
         text(
             "SELECT s.id, s.name, s.line_id, l.code AS line_code, s.process_code,"
             " pr.name AS process_name, s.default_action, s.active,"
-            " s.device_token_hash IS NOT NULL AS paired, s.last_seen_at,"
-            " (s.pairing_code IS NOT NULL AND s.pairing_expires_at > now()) AS pairing_pending"
+            " s.device_token_hash IS NOT NULL AS paired, s.last_seen_at"
             " FROM stations s JOIN lines l ON l.id = s.line_id"
             " LEFT JOIN processes pr ON pr.code = s.process_code"
             " ORDER BY l.code, coalesce(pr.sort_order, 999), s.id"
@@ -190,29 +187,10 @@ def update_station(
     return _station_out(session, station.id)
 
 
-@router.post("/stations/{station_id}/pairing-code", response_model=PairingCode)
-def create_pairing_code(station_id: int, session: Session = Depends(get_session)) -> PairingCode:
-    """A 6-digit code, valid for PAIRING_MINUTES, to type or scan on the station device."""
-    station = _get_station(session, station_id)
-    for _ in range(20):
-        code = new_pairing_code()
-        if session.scalar(select(Station.id).where(Station.pairing_code == code)) is None:
-            break
-    else:
-        raise ApiError(503, "pairing_busy", "Coba lagi")
-    expires = now_utc() + timedelta(minutes=get_settings().pairing_minutes)
-    station.pairing_code = code
-    station.pairing_expires_at = expires
-    session.commit()
-    return PairingCode(code=code, expires_at=expires)
-
-
 @router.delete("/stations/{station_id}/device", status_code=204)
 def unpair_station(station_id: int, session: Session = Depends(get_session)) -> Response:
     station = _get_station(session, station_id)
     station.device_token_hash = None
-    station.pairing_code = None
-    station.pairing_expires_at = None
     session.commit()
     return Response(status_code=204)
 

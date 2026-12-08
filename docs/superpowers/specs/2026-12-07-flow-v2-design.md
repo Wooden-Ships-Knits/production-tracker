@@ -142,3 +142,9 @@ barcode kanban (tetap di sticker-generator), ekspor Excel laporan.
 - "Lanjutan dari kemarin" memakai jawaban event LOGIN: lot terbuka yang dimulai sebelum hari ini,
   dengan `paused_since` = aktivitas terakhir worker sebelum hari ini.
 - Scanner: semburan tombol < 50 ms dihitung scan berapa pun panjangnya (NIK bisa 2 digit, mis. 16).
+- **Tanpa kode pairing** (permintaan 2026-12-08): `/scan` menampilkan daftar stasiun aktif
+  (`GET /api/stations/choices`), perangkat memilih satu (`POST /api/stations/{id}/claim`) dan
+  mendapat token perangkat seperti sebelumnya. Satu stasiun = satu perangkat; memilih stasiun yang
+  sedang online meminta konfirmasi dan mencabut token perangkat lama. Batas keamanannya jaringan
+  pabrik: siapa pun yang bisa membuka `/scan` bisa memilih stasiun, tetapi setiap scan tetap butuh
+  NIK dan konfirmasi leader. Kolom `pairing_code` dihapus (migrasi 0004).

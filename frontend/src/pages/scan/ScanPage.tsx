@@ -25,11 +25,11 @@ import ConfirmSheet from './ConfirmSheet.tsx'
 import DraftList from './DraftList.tsx'
 import OperatorView from './OperatorView.tsx'
 import OvernightPanel from './OvernightPanel.tsx'
-import PairingView from './PairingView.tsx'
 import RecentScans from './RecentScans.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import ResultsSheet, { type ConfirmedScan } from './ResultsSheet.tsx'
 import SlotPanel from './SlotPanel.tsx'
+import StationPicker from './StationPicker.tsx'
 import StatusBar from './StatusBar.tsx'
 import { useScanner } from './useScanner.ts'
 
@@ -42,10 +42,12 @@ type Sheet = { kind: 'confirm' } | { kind: 'sending' } | { kind: 'results'; resu
 
 export default function ScanPage() {
   const [stored, setStored] = useState<StoredStation | null>(() => stationStore.station())
+  const [previousId, setPreviousId] = useState<number | null>(null)
   if (!stored) {
     return (
-      <PairingView
-        onPaired={({ device_token, station }) => {
+      <StationPicker
+        previousId={previousId}
+        onChosen={({ device_token, station }) => {
           const value = { token: device_token, station }
           stationStore.saveStation(value)
           setStored(value)
@@ -57,7 +59,8 @@ export default function ScanPage() {
     <Kiosk
       key={stored.token}
       stored={stored}
-      onUnpair={() => {
+      onChangeStation={() => {
+        setPreviousId(stored.station.id)
         stationStore.saveStation(null)
         setStored(null)
       }}
@@ -101,7 +104,7 @@ function todaysOperator(): StoredOperator | null {
   return stored && stored.day === localDay() ? stored : null
 }
 
-function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => void }) {
+function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeStation: () => void }) {
   const { token, station } = stored
   const [operator, setOperatorState] = useState<StoredOperator | null>(todaysOperator)
   const [cards, setCards] = useState<CardOut[]>(() => stationStore.cards())
@@ -493,16 +496,36 @@ function Kiosk({ stored, onUnpair }: { stored: StoredStation; onUnpair: () => vo
               : 'Proses dari kartu proses yang di-scan.'}
           </p>
         </div>
-        <StatusBar online={online} pending={pending} />
+        <div className="flex flex-col items-end gap-2">
+          <StatusBar online={online} pending={pending} />
+          <button
+            type="button"
+            className="text-base font-semibold text-navy-4 underline-offset-4 hover:text-snow hover:underline"
+            onClick={() => {
+              // Scans still on this device belong to this station: send or confirm them first.
+              if (drafts.length || pending) {
+                setToast({
+                  tone: 'warn',
+                  text: 'Konfirmasi dan kirim dulu semua scan di perangkat ini sebelum ganti stasiun',
+                })
+              } else if (window.confirm(`Ganti stasiun perangkat ini? Sekarang: ${station.name}`)) {
+                onChangeStation()
+              }
+            }}
+          >
+            Ganti stasiun
+          </button>
+        </div>
       </header>
 
       {authProblem && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-4 bg-sun px-6 py-4 text-navy sm:px-10">
           <p className="text-lg font-semibold">
-            Stasiun ini ditolak server (pairing dicabut). Scan tetap tersimpan di perangkat sampai dipasangkan ulang.
+            {station.name} sekarang dipakai perangkat lain atau dicabut dari Admin. Scan tetap tersimpan di
+            perangkat ini; pilih {station.name} lagi untuk mengirimnya.
           </p>
-          <button type="button" className="rounded-lg bg-navy px-4 py-2 font-semibold text-snow" onClick={onUnpair}>
-            Pasangkan ulang
+          <button type="button" className="rounded-lg bg-navy px-4 py-2 font-semibold text-snow" onClick={onChangeStation}>
+            Pilih stasiun lagi
           </button>
         </div>
       )}

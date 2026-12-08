@@ -52,8 +52,6 @@ class Station(Base):
     default_action: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     device_token_hash: Mapped[str | None] = mapped_column(Text, unique=True)
-    pairing_code: Mapped[str | None] = mapped_column(Text, unique=True)
-    pairing_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_heartbeat: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

@@ -10,7 +10,7 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan gudang** `/laporan`: barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
-- **Admin** `/admin`: stasiun dan pairing, alur proses, kartu proses, import produk dari Excel,
+- **Admin** `/admin`: stasiun dan perangkatnya, alur proses, kartu proses, import produk dari Excel,
   target, API key.
 - **API** `/api/v1/*` untuk dashboard lain; dokumentasi di `/api/docs`.
 
@@ -64,7 +64,8 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
    awal" (qty kosong = semua pcs), supaya tidak terhitung antre.
 4. **Kartu proses**: Admin > Kartu proses berisi nama kartu dari log Excel (RAJUT-BDN DPN, LINKING,
    STEAM, QC FINAL, ...). Tambahkan kartu yang belum ada; kartu yang tidak terdaftar ditolak.
-5. **Stasiun**: siapkan perangkat sesuai `deploy/kiosk-setup.md`, lalu pairing dari Admin > Stasiun.
+5. **Stasiun**: siapkan perangkat sesuai `deploy/kiosk-setup.md`, buka `/scan` lalu pilih stasiunnya
+   (tanpa kode).
    Proses bawaan stasiun dipakai kalau worker tidak scan kartu proses; ST5 selalu SELESAI.
 6. **Kartu MULAI/SELESAI/PULANG**: kartu yang sudah ada di line terbaca; cetak yang kurang dari
    Admin > Kartu MULAI/SELESAI.

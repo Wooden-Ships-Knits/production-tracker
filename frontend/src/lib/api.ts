@@ -67,7 +67,18 @@ export interface StationConfig {
   settings: { debounce_seconds: number; heartbeat_seconds: number }
 }
 
-export interface PairResponse {
+/** A station a device can become, on the /scan start screen. */
+export interface StationChoice {
+  id: number
+  name: string
+  line: { id: number; code: string; name: string }
+  process: { code: string; name: string } | null
+  default_action: Action | null
+  /** Another device is using it right now. */
+  in_use: boolean
+}
+
+export interface StationClaim {
   device_token: string
   station: StationConfig
 }
@@ -191,8 +202,8 @@ export interface OperatorOut {
 }
 
 export const stationApi = {
-  pair: (pairingCode: string) =>
-    request<PairResponse>('/api/stations/pair', { method: 'POST', body: { pairing_code: pairingCode } }),
+  choices: () => request<StationChoice[]>('/api/stations/choices'),
+  claim: (stationId: number) => request<StationClaim>(`/api/stations/${stationId}/claim`, { method: 'POST' }),
   me: (token: string) => request<StationConfig>('/api/station/me', { token }),
   scan: (token: string, body: ScanRequest) =>
     request<ScanResponse>('/api/scans', { method: 'POST', body, token }),
@@ -456,7 +467,6 @@ export interface AdminStation {
   paired: boolean
   online: boolean
   last_seen_at: string | null
-  pairing_pending: boolean
 }
 
 export interface ProcessOut {
@@ -567,8 +577,6 @@ export const adminApi = {
     body: Partial<{ name: string; process_code: string | null; default_action: Action | null; active: boolean }>,
   ) =>
     request<AdminStation>(`/api/admin/stations/${id}`, { method: 'PATCH', body }),
-  pairingCode: (id: number) =>
-    request<{ code: string; expires_at: string }>(`/api/admin/stations/${id}/pairing-code`, { method: 'POST' }),
   unpair: (id: number) => request<void>(`/api/admin/stations/${id}/device`, { method: 'DELETE' }),
 
   processes: () => request<ProcessOut[]>('/api/admin/processes'),

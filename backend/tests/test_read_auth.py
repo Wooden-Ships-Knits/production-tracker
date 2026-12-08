@@ -86,15 +86,11 @@ def test_cors_refuses_other_origins(client: TestClient) -> None:
 
 
 def test_browser_writes_need_the_csrf_header(client: TestClient) -> None:
-    res = client.post("/api/stations/pair", json={"pairing_code": "123456"})
+    res = client.post("/api/stations/9999/claim")
     assert res.status_code == 403
     assert res.json()["error"]["code"] == "csrf_failed"
-    ok = client.post(
-        "/api/stations/pair",
-        json={"pairing_code": "123456"},
-        headers={"X-Requested-With": "fetch"},
-    )
-    assert ok.status_code == 404  # reached the route: the code simply does not exist
+    ok = client.post("/api/stations/9999/claim", headers={"X-Requested-With": "fetch"})
+    assert ok.status_code == 404  # reached the route: the station simply does not exist
 
 
 def test_device_token_requests_skip_the_csrf_header(client: TestClient, st: Stations) -> None:

@@ -194,8 +194,7 @@ def reset_master_data(conn: Connection) -> None:
         conn.execute(
             sa.text(
                 "UPDATE stations s SET process_code = :p, default_action = NULL, active = true,"
-                " device_token_hash = NULL,"
-                " pairing_code = NULL, pairing_expires_at = NULL, last_seen_at = NULL,"
+                " device_token_hash = NULL, last_seen_at = NULL,"
                 " last_heartbeat = NULL FROM lines l"
                 " WHERE l.id = s.line_id AND l.code = :l AND s.name = :n"
             ),

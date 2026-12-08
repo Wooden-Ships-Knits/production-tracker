@@ -41,11 +41,18 @@ class StationConfig(BaseModel):
     settings: StationSettings
 
 
-class PairRequest(BaseModel):
-    pairing_code: str = Field(pattern=r"^\d{6}$")
+class StationChoice(BaseModel):
+    """A station a device can become on the /scan start screen."""
+
+    id: int
+    name: str
+    line: LineRef
+    process: ProcessRef | None
+    default_action: Action | None
+    in_use: bool = Field(description="Another device is using it right now (heartbeat recently)")
 
 
-class PairResponse(BaseModel):
+class StationClaim(BaseModel):
     device_token: str
     station: StationConfig
 
@@ -486,12 +493,6 @@ class AdminStation(BaseModel):
     paired: bool
     online: bool
     last_seen_at: datetime | None
-    pairing_pending: bool
-
-
-class PairingCode(BaseModel):
-    code: str
-    expires_at: datetime
 
 
 class ProcessOut(BaseModel):

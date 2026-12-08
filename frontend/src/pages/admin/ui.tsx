@@ -39,7 +39,7 @@ export function Notice({ tone, children }: { tone: 'ok' | 'error' | 'info'; chil
   )
 }
 
-/** CODE128 barcode the line scanners can read (pairing codes, command cards). */
+/** CODE128 barcode the line scanners can read (action and process cards). */
 export function Barcode({ value, height = 70 }: { value: string; height?: number }) {
   const ref = useRef<SVGSVGElement>(null)
   useEffect(() => {

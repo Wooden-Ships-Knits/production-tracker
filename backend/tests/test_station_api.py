@@ -14,7 +14,6 @@ from tests.factories import (
     make_operator,
     pair,
     scan,
-    set_pairing_code,
     station_id,
     t,
 )
@@ -26,9 +25,24 @@ def local(days_ago: int, hour: int, minute: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute), tzinfo=app_tz())
 
 
-def test_pairing_returns_token_and_station_config(client: TestClient) -> None:
-    set_pairing_code("RAJUT", "123456", now_utc() + timedelta(minutes=10))
-    res = client.post("/api/stations/pair", json={"pairing_code": "123456"}, headers=CSRF)
+def test_station_choices_list_active_stations_without_login(client: TestClient) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
+    res = client.get("/api/stations/choices")
+    assert res.status_code == 200, res.text
+    choices = res.json()
+    names = [c["name"] for c in choices]
+    assert names == ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "QC", "QC FINAL", "ST5"]
+    rajut = choices[0]
+    assert rajut["line"]["code"] == "PARWATI"
+    assert rajut["process"] == {"code": "KNIT", "name": "KNIT"}
+    assert rajut["in_use"] is False
+    assert choices[-1]["default_action"] == "SELESAI"
+
+
+def test_choosing_a_station_gives_the_device_a_token(client: TestClient) -> None:
+    sid = station_id("RAJUT")
+    res = client.post(f"/api/stations/{sid}/claim", headers=CSRF)
     assert res.status_code == 200, res.text
     body = res.json()
     assert len(body["device_token"]) >= 40
@@ -39,37 +53,29 @@ def test_pairing_returns_token_and_station_config(client: TestClient) -> None:
     assert station["default_action"] is None
     assert station["labels"] == {"SWEATER": "KNIT", "SWATCH": "Knit"}
     assert station["settings"] == {"debounce_seconds": 5, "heartbeat_seconds": 30}
-    with get_engine().connect() as conn:
-        code = conn.scalar(sa.text("SELECT pairing_code FROM stations WHERE name = 'RAJUT'"))
-    assert code is None
-
-
-def test_pairing_code_works_once(client: TestClient) -> None:
-    set_pairing_code("RAJUT", "123456", now_utc() + timedelta(minutes=10))
-    assert (
-        client.post("/api/stations/pair", json={"pairing_code": "123456"}, headers=CSRF).status_code
-        == 200
-    )
-    res = client.post("/api/stations/pair", json={"pairing_code": "123456"}, headers=CSRF)
-    assert res.status_code == 404
-    assert res.json()["error"]["code"] == "pairing_invalid"
-
-
-def test_expired_pairing_code_is_refused(client: TestClient) -> None:
-    set_pairing_code("RAJUT", "654321", now_utc() - timedelta(seconds=1))
-    res = client.post("/api/stations/pair", json={"pairing_code": "654321"}, headers=CSRF)
-    assert res.status_code == 404
-
-
-def test_pairing_again_revokes_the_old_token(client: TestClient) -> None:
-    set_pairing_code("RAJUT", "111111", now_utc() + timedelta(minutes=10))
-    old = client.post("/api/stations/pair", json={"pairing_code": "111111"}, headers=CSRF).json()
-    set_pairing_code("RAJUT", "222222", now_utc() + timedelta(minutes=10))
-    new = client.post("/api/stations/pair", json={"pairing_code": "222222"}, headers=CSRF).json()
-    assert client.get("/api/station/me", headers=auth(old["device_token"])).status_code == 401
-    me = client.get("/api/station/me", headers=auth(new["device_token"]))
+    me = client.get("/api/station/me", headers=auth(body["device_token"]))
     assert me.status_code == 200
     assert me.json()["name"] == "RAJUT"
+
+
+def test_station_in_use_is_marked_and_a_new_device_takes_it_over(client: TestClient) -> None:
+    sid = station_id("RAJUT")
+    old = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
+    client.post(f"/api/stations/{sid}/heartbeat", json={}, headers=auth(old))
+    rajut = next(c for c in client.get("/api/stations/choices").json() if c["id"] == sid)
+    assert rajut["in_use"] is True
+    new = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
+    assert client.get("/api/station/me", headers=auth(old)).status_code == 401
+    assert client.get("/api/station/me", headers=auth(new)).status_code == 200
+
+
+def test_inactive_or_unknown_station_cannot_be_chosen(client: TestClient) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
+    for sid in (station_id("EMBRO"), 9999):
+        res = client.post(f"/api/stations/{sid}/claim", headers=CSRF)
+        assert res.status_code == 404
+        assert res.json()["error"]["code"] == "station_not_found"
 
 
 def test_station_me_requires_a_token(client: TestClient) -> None:

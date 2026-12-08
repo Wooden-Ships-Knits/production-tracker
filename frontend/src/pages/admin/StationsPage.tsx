@@ -1,22 +1,20 @@
 import { useState, type FormEvent } from 'react'
 import { adminApi, type Action, type AdminStation } from '../../lib/api.ts'
-import { Barcode, Field, Notice, PageHeader, Section } from './ui.tsx'
+import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad, when } from './helpers.ts'
 
 function status(s: AdminStation): { text: string; className: string } {
   if (!s.active) return { text: 'Nonaktif', className: 'text-muted' }
   if (s.online) return { text: '● Online', className: 'text-kale' }
-  if (s.pairing_pending) return { text: 'Menunggu pairing', className: 'text-blue' }
   if (s.paired) return { text: '● Offline', className: 'text-red' }
-  return { text: 'Belum dipasang', className: 'text-muted' }
+  return { text: 'Belum ada perangkat', className: 'text-muted' }
 }
 
 export default function StationsPage() {
   const { data, error, reload } = useLoad(() =>
     Promise.all([adminApi.stations(), adminApi.lines(), adminApi.processes()]),
   )
-  const [pairing, setPairing] = useState<{ station: AdminStation; code: string; expires_at: string } | null>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [form, setForm] = useState({ name: '', line_id: '', process_code: '', default_action: '' })
 
@@ -54,28 +52,12 @@ export default function StationsPage() {
     <>
       <PageHeader
         title="Stasiun"
-        intro="Setiap perangkat scan dipasangkan ke satu stasiun. Proses diambil dari kartu proses yang di-scan; proses bawaan dipakai kalau worker tidak scan kartu. Aksi tetap untuk stasiun seperti gudang (ST5 selalu SELESAI)."
+        intro="Di perangkat scan, buka /scan lalu pilih stasiunnya (tanpa kode). Satu stasiun dipakai satu perangkat; tombol Cabut perangkat memaksa perangkat itu memilih lagi. Proses diambil dari kartu proses yang di-scan; proses bawaan dipakai kalau worker tidak scan kartu. Aksi tetap untuk stasiun seperti gudang (ST5 selalu SELESAI)."
       />
       {message && (
         <div className="mb-4">
           <Notice tone={message.tone}>{message.text}</Notice>
         </div>
-      )}
-      {pairing && (
-        <section className="mb-8 flex flex-wrap items-center gap-8 rounded-xl border-2 border-navy bg-paper p-6" aria-live="polite">
-          <div>
-            <p className="text-lg text-muted">Kode pairing untuk stasiun {pairing.station.name}</p>
-            <p className="font-display text-7xl font-bold tracking-[0.2em] tabular-nums">{pairing.code}</p>
-            <p className="mt-1 text-muted">
-              Berlaku sampai {new Date(pairing.expires_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}. Di
-              perangkat stasiun, buka /scan lalu ketik atau scan kode ini.
-            </p>
-          </div>
-          <Barcode value={pairing.code} height={80} />
-          <button type="button" className={btn.secondary} onClick={() => setPairing(null)}>
-            Tutup
-          </button>
-        </section>
       )}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
@@ -143,28 +125,12 @@ export default function StationsPage() {
                   <td className={`${td} text-muted`}>{when(s.last_seen_at)}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>
                     <span className="inline-flex gap-2">
-                      <button
-                        type="button"
-                        className={btn.small}
-                        disabled={!s.active}
-                        onClick={() =>
-                          void adminApi
-                            .pairingCode(s.id)
-                            .then((code) => {
-                              setPairing({ station: s, ...code })
-                              reload()
-                            })
-                            .catch((e: unknown) => setMessage({ tone: 'error', text: errorText(e) }))
-                        }
-                      >
-                        Buat kode pairing
-                      </button>
                       {s.paired && (
                         <button
                           type="button"
                           className={btn.small}
                           onClick={() => {
-                            if (window.confirm(`Cabut perangkat dari stasiun ${s.name}? Perangkat itu harus dipasangkan ulang.`))
+                            if (window.confirm(`Cabut perangkat dari stasiun ${s.name}? Perangkat itu harus memilih stasiun lagi.`))
                               void act(() => adminApi.unpair(s.id), `Perangkat dicabut dari ${s.name}`)
                           }}
                         >

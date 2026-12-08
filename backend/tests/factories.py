@@ -39,7 +39,7 @@ def station_id(name: str) -> int:
 
 
 def pair(name: str) -> tuple[int, str]:
-    """Give a seeded station a device token without going through the pairing flow."""
+    """Give a seeded station a device token, as if a device had chosen it on /scan."""
     token = new_device_token()
     with get_engine().begin() as conn:
         sid = conn.scalar(
@@ -52,16 +52,6 @@ def pair(name: str) -> tuple[int, str]:
 
 def pair_all() -> dict[str, tuple[int, str]]:
     return {name: pair(name) for name in STATION_NAMES}
-
-
-def set_pairing_code(name: str, code: str, expires_at: datetime) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(
-            sa.text(
-                "UPDATE stations SET pairing_code = :c, pairing_expires_at = :e WHERE name = :n"
-            ),
-            {"c": code, "e": expires_at, "n": name},
-        )
 
 
 def make_product(

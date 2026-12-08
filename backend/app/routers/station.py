@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -29,11 +30,11 @@ from app.schemas import (
     OperatorEventIn,
     OperatorEventOut,
     OperatorOut,
-    PairRequest,
-    PairResponse,
     ProcessRef,
     ProductLookup,
     ServerTime,
+    StationChoice,
+    StationClaim,
     StationConfig,
     StationSettings,
 )
@@ -81,21 +82,47 @@ def _own(station: Station, station_id: int) -> None:
         raise ApiError(403, "station_mismatch", "Token milik stasiun lain")
 
 
-@router.post("/stations/pair", response_model=PairResponse)
-def pair_station(body: PairRequest, session: Session = Depends(get_session)) -> PairResponse:
-    station = session.scalar(
-        select(Station).where(Station.pairing_code == body.pairing_code).with_for_update()
-    )
-    expires = station.pairing_expires_at if station else None
-    if station is None or not station.active or expires is None or expires <= now_utc():
-        raise ApiError(404, "pairing_invalid", "Kode pairing tidak berlaku")
+@router.get("/stations/choices", response_model=list[StationChoice])
+def station_choices(session: Session = Depends(get_session)) -> list[StationChoice]:
+    """Active stations, for the start screen of /scan. No login: the factory network is the
+    boundary, and every scan still needs a NIK and the line leader's confirmation."""
+    offline_after = timedelta(seconds=int(get_setting(session, "offline_after_seconds")))
+    now = now_utc()
+    rows = session.execute(
+        select(Station, Line, Process)
+        .join(Line, Line.id == Station.line_id)
+        .outerjoin(Process, Process.code == Station.process_code)
+        .where(Station.active.is_(True))
+        .order_by(Line.code, Process.sort_order.nulls_last(), Station.id)
+    ).all()
+    return [
+        StationChoice(
+            id=station.id,
+            name=station.name,
+            line=LineRef(id=line.id, code=line.code, name=line.name),
+            process=ProcessRef(code=process.code, name=process.name) if process else None,
+            default_action=station.default_action,
+            in_use=station.device_token_hash is not None
+            and station.last_seen_at is not None
+            and now - station.last_seen_at < offline_after,
+        )
+        for station, line, process in rows
+    ]
+
+
+@router.post("/stations/{station_id}/claim", response_model=StationClaim)
+def claim_station(station_id: int, session: Session = Depends(get_session)) -> StationClaim:
+    """The device chose this station on /scan: give it the station's device token."""
+    station = session.scalar(select(Station).where(Station.id == station_id).with_for_update())
+    if station is None or not station.active:
+        raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
     token = new_device_token()
-    # A new token replaces the old one: the previously paired device loses access.
+    # One device per station: the new token replaces the old one, so a device that took the
+    # station over by mistake is undone by choosing the station again on the right device.
     station.device_token_hash = hash_token(token)
-    station.pairing_code = None
-    station.pairing_expires_at = None
+    notify_station(session, station.id)
     session.commit()
-    return PairResponse(device_token=token, station=station_config(session, station))
+    return StationClaim(device_token=token, station=station_config(session, station))
 
 
 @router.get("/station/me", response_model=StationConfig)

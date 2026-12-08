@@ -1,13 +1,9 @@
-"""Admin API: login, lines, stations + pairing, routes, process cards, operators, targets,
+"""Admin API: login, lines, stations + devices, routes, process cards, operators, targets,
 plans, API keys, settings."""
-
-import re
-from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.clock import now_utc
 from tests.factories import CSRF, SWEATER, Stations, auth, make_operator, make_product, scan, t
 
 
@@ -53,7 +49,7 @@ def test_lines(admin: TestClient) -> None:
     assert codes == ["PARWATI", "RINCE"]
 
 
-def test_stations_and_pairing(admin: TestClient) -> None:
+def test_stations_and_devices(admin: TestClient) -> None:
     lines = admin.get("/api/admin/lines").json()
     created = admin.post(
         "/api/admin/stations",
@@ -84,18 +80,11 @@ def test_stations_and_pairing(admin: TestClient) -> None:
     ).json()
     assert (cleared["process_code"], cleared["default_action"]) == (None, None)
 
-    code_res = admin.post(f"/api/admin/stations/{sid}/pairing-code", headers=CSRF)
-    assert code_res.status_code == 200
-    code = code_res.json()["code"]
-    assert re.fullmatch(r"\d{6}", code)
-    expires = datetime.fromisoformat(code_res.json()["expires_at"])
-    assert timedelta(minutes=9) < expires - now_utc() <= timedelta(minutes=10)
-    listed = {s["id"]: s for s in admin.get("/api/admin/stations").json()}
-    assert listed[sid]["pairing_pending"] is True
-
-    paired = admin.post("/api/stations/pair", json={"pairing_code": code}, headers=CSRF)
-    token = paired.json()["device_token"]
+    # A device chooses the new station on /scan; the admin can take the device off it again.
+    token = admin.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
     assert admin.get("/api/station/me", headers=auth(token)).status_code == 200
+    listed = {s["id"]: s for s in admin.get("/api/admin/stations").json()}
+    assert listed[sid]["paired"] is True
     assert admin.delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
     assert admin.get("/api/station/me", headers=auth(token)).status_code == 401
 

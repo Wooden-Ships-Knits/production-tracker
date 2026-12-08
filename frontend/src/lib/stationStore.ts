@@ -1,4 +1,4 @@
-// What a kiosk remembers between restarts: its pairing, the operator of the day, the process
+// What a kiosk remembers between restarts: its station and token, the operator of the day, the process
 // cards (to read them offline) and the difference between its clock and the server's.
 // Storage can be unavailable (private mode), so every access is guarded and the page still
 // works, just without memory.
