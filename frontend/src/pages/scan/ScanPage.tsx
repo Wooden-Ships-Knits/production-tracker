@@ -578,7 +578,10 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
           )}
           <SlotPanel
             operator={
-              operator ? { name: operator.nickname ?? operator.name ?? 'Nama belum dicek', badge: operator.badge } : null
+              // Only the name is shown; while it is unknown the badge stands in, so the box still says who.
+              operator
+                ? { name: operator.nickname ?? operator.name ?? `ID Karyawan ${operator.badge}`, badge: operator.badge }
+                : null
             }
             onRescanOperator={rescanOperator}
             slot={slot}

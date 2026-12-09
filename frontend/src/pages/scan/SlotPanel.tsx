@@ -333,10 +333,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           >
             {operator ? (
               <Scanned icon="operator">
-                <div className="grid gap-1">
-                  <p className="font-display text-h2">{operator.name}</p>
-                  <p className="text-body text-muted">ID Karyawan {operator.badge}</p>
-                </div>
+                <p className="font-display text-h2">{operator.name}</p>
               </Scanned>
             ) : (
               <ScanPrompt text="Scan barcode ID Karyawan untuk mulai" need={status.need} wanted="operator" />
