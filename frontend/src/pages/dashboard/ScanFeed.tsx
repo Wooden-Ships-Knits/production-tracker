@@ -3,6 +3,7 @@ import { clock } from './format.ts'
 
 function status(item: FeedItem): { text: string; className: string } {
   if (item.status === 'REJECTED') return { text: `✕ ${item.reason ?? 'Ditolak'}`, className: 'text-red' }
+  if (item.status === 'FLAGGED') return { text: '! Ditahan: perlu dicek di ST5', className: 'text-sun-ink' }
   if (item.warnings.length) return { text: `! ${item.warnings[0]!.message}`, className: 'text-sun-ink' }
   return { text: '✓ OK', className: 'text-kale-ink' }
 }

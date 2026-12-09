@@ -1,0 +1,140 @@
+import type { StationReceipt } from '../../lib/api.ts'
+import { hhmm, num } from '../../lib/format.ts'
+
+const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap'
+const td = 'px-3 py-2'
+
+const ROW_MARK = {
+  repeat: 'bg-sun-soft font-semibold text-sun-ink',
+  over: 'bg-red-soft font-semibold text-red',
+  none: '',
+} as const
+
+const date = (iso: string) =>
+  new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
+
+/** /st5 "Sudah disimpan hari ini": the receipts of this station today, newest first, in the
+ * columns of the OutputFinal sheet Menu (CODE, DATE, TIME, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT,
+ * LINE, STATUS). */
+export default function TodayReceipts({
+  items,
+  title = 'Sudah disimpan hari ini',
+  highlight = new Map(),
+  onEdit,
+}: {
+  items: StationReceipt[]
+  title?: string
+  /** Barcodes with a problem in "Baru di-scan": their saved rows are marked, yellow for a repeat to
+   * decide, red for a tag over the job's kanban qty. */
+  highlight?: ReadonlyMap<string, 'repeat' | 'over'>
+  /** Edit a saved receipt (cancel, qty, other barcode); absent = read only. */
+  onEdit?: (receipt: StationReceipt) => void
+}) {
+  const marks = new Set(items.map((r) => highlight.get(r.barcode)).filter(Boolean))
+  const pieces = items.reduce((sum, i) => sum + i.qty, 0)
+  return (
+    <section
+      aria-labelledby="today-title"
+      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-sm"
+    >
+      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h2 id="today-title" className="font-display text-h2">
+          {title}
+        </h2>
+        <p className="text-body-lg">
+          <strong className="tabular-nums">{num(pieces)} pcs</strong>
+          <span className="text-muted"> · {num(items.length)} scan</span>
+        </p>
+      </header>
+      {marks.has('repeat') && (
+        <p className="text-body font-semibold text-sun-ink">
+          ! Baris kuning: barcode yang sama dengan scan yang perlu diputuskan di Baru di-scan
+        </p>
+      )}
+      {marks.has('over') && (
+        <p className="text-body font-semibold text-red">
+          ✕ Baris merah: barcode yang qty kanbannya sudah terpenuhi, scan di Baru di-scan melebihinya
+        </p>
+      )}
+      {items.length === 0 ? (
+        <p className="text-body-lg text-muted">Belum ada barang disimpan hari ini.</p>
+      ) : (
+        <div className="overflow-x-auto border-t border-line">
+          <table className="w-full min-w-4xl border-collapse text-body">
+            <thead>
+              <tr>
+                <th className={th}>Code</th>
+                <th className={th}>Date</th>
+                <th className={th}>Time</th>
+                <th className={th}>SO</th>
+                <th className={th}>Style</th>
+                <th className={th}>Color</th>
+                <th className={th}>Size</th>
+                <th className={`${th} text-right`}>Qty</th>
+                <th className={th}>Account</th>
+                <th className={th}>Line</th>
+                <th className={th}>Status</th>
+                {onEdit && <th className={th}>Aksi</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr
+                  key={r.scan_id}
+                  className={`border-t border-line ${r.qty === 0 ? 'text-muted' : ROW_MARK[highlight.get(r.barcode) ?? 'none']}`}
+                >
+                  <td className={`${td} font-semibold tabular-nums`}>
+                    {highlight.get(r.barcode) === 'repeat' && <span aria-hidden="true">! </span>}
+                    {highlight.get(r.barcode) === 'over' && <span aria-hidden="true">✕ </span>}
+                    {r.barcode}
+                  </td>
+                  <td className={`${td} tabular-nums whitespace-nowrap`}>{date(r.scanned_at)}</td>
+                  <td className={`${td} tabular-nums`}>{hhmm(r.scanned_at)}</td>
+                  <td className={`${td} whitespace-nowrap`}>{r.so_number ?? '–'}</td>
+                  <td className={td}>{r.style ?? '–'}</td>
+                  <td className={td}>{r.color ?? '–'}</td>
+                  <td className={td}>{r.size ?? '–'}</td>
+                  <td className={`${td} text-right tabular-nums`}>
+                    <span className={`font-semibold ${r.qty === 0 ? 'line-through' : ''}`}>
+                      {num(r.qty === 0 ? r.original_qty : r.qty)}
+                    </span>
+                    {r.qty !== r.original_qty && r.qty > 0 && (
+                      <span className="block text-caption text-muted">dari {num(r.original_qty)}</span>
+                    )}
+                  </td>
+                  <td className={td}>{r.account ?? '–'}</td>
+                  <td className={td}>{r.line ?? '–'}</td>
+                  <td className={`${td} whitespace-nowrap`}>
+                    {r.qty === 0 ? (
+                      <span className="font-semibold text-muted">Dibatalkan</span>
+                    ) : (
+                      <span className="font-semibold text-kale-ink">✓ {r.station}</span>
+                    )}
+                    {r.note && (
+                      <span className="block max-w-56 truncate text-caption text-muted" title={r.note}>
+                        {r.note}
+                      </span>
+                    )}
+                  </td>
+                  {onEdit && (
+                    <td className={td}>
+                      {r.qty > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onEdit(r)}
+                          className="h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft"
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}

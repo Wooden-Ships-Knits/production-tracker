@@ -70,7 +70,8 @@ Aturan per scan (selain format, debounce, barcode/UPC, alur seperti sebelumnya):
 - `ALREADY_STARTED`/`ALREADY_DONE`/`BACKWARD` lama digantikan oleh batas qty (`OVER_QTY`).
 - **Pemenuhan bertahap** (mis. ST5 menerima 2, lalu 4, lalu 2): masing-masing diterima, tampil
   `2/8`, `6/8`, `8/8`. Selama belum penuh ditandai kuning "belum lengkap" di stasiun, dashboard dan
-  laporan.
+  laporan. *Diubah 2026-12-09:* penerimaan kedua dst. di ST5 ditahan sampai operator ST5 menerima
+  atau membuangnya, lihat `2026-12-09-st5-flag-design.md`.
 
 Ringkasan (pcs, per produk dengan qty Q):
 - `reached(S)` = min(Q, maks mulai/selesai di S atau tahap setelahnya)

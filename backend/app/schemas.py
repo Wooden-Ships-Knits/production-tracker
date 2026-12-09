@@ -110,6 +110,11 @@ class ScanRequest(BaseModel):
     )
     operator_badge: str | None = Field(default=None, max_length=32)
     operator_id: int | None = None
+    repeat_ok: bool = Field(
+        default=False,
+        description="Receiving at the last step: the operator already confirmed that this"
+        " barcode, though received before, is another piece (/st5). Counted instead of held.",
+    )
 
 
 class ScanWarning(BaseModel):
@@ -163,7 +168,8 @@ class ProductBrief(BaseModel):
 
 class ScanResponse(BaseModel):
     scan_id: uuid.UUID
-    result: Literal["OK", "REJECTED"]
+    # FLAGGED: recorded but held for the ST5 operator (a barcode the warehouse already received).
+    result: Literal["OK", "REJECTED", "FLAGGED"]
     reason_code: str | None
     reason: str | None
     warnings: list[ScanWarning]
@@ -172,6 +178,86 @@ class ScanResponse(BaseModel):
     process: ProcessLabel | None
     product: ProductBrief | None
     server_time: datetime
+
+
+class ReceiptOut(BaseModel):
+    """An earlier receipt of the barcode at its last step, shown next to a flag."""
+
+    scanned_at: datetime
+    qty: int
+    operator_badge: str | None
+    operator_name: str | None
+
+
+class StationReceipt(BaseModel):
+    """A receipt at a warehouse station, with the columns of the OutputFinal sheet Menu."""
+
+    scan_id: uuid.UUID
+    barcode: str
+    scanned_at: datetime
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int = Field(description="Pieces after the edits linked to this receipt (0 = cancelled)")
+    original_qty: int
+    account: str | None
+    line: str | None
+    station: str
+    status: Literal["ACCEPTED", "FLAGGED"]
+    note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+
+
+class ReceiptCorrectionIn(BaseModel):
+    """An edit of a saved receipt (/st5, report log). Every edit is a new event."""
+
+    correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
+    kind: Literal["CANCEL", "QTY", "BARCODE"]
+    qty: int | None = Field(default=None, ge=1, description="QTY: the receipt's right qty")
+    barcode: str | None = Field(
+        default=None, max_length=64, description="BARCODE: the job it really belongs to"
+    )
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class ReceiptCorrected(BaseModel):
+    scan_id: uuid.UUID
+    qty: int = Field(description="The receipt's pieces after the edit")
+    new_scan_id: uuid.UUID | None = Field(
+        description="The receipt that carries added pieces (higher qty, other barcode)"
+    )
+
+
+class FlagOut(BaseModel):
+    """A held receipt the ST5 operator still has to resolve."""
+
+    scan_id: uuid.UUID
+    barcode: str
+    qty: int
+    scanned_at: datetime
+    operator_badge: str | None
+    operator_name: str | None
+    reason: str | None
+    product: ProductBrief
+    receipts: list[ReceiptOut]
+
+
+class FlagResolveIn(BaseModel):
+    decision: Literal["ACCEPT", "DISCARD"] = Field(
+        description="ACCEPT counts the pieces (within qty and order); DISCARD drops the scan"
+    )
+    qty: int | None = Field(default=None, ge=1, description="ACCEPT only; empty = the held qty")
+    operator_badge: str | None = Field(
+        default=None, max_length=32, description="Who decided; empty on /st5 (no ID card there)"
+    )
+
+
+class FlagResolved(BaseModel):
+    scan_id: uuid.UUID
+    decision: Literal["ACCEPT", "DISCARD"]
+    qty: int
+    accepted_scan_id: uuid.UUID | None
+    product: ProductBrief
 
 
 class CardOut(BaseModel):
@@ -232,7 +318,7 @@ class FeedProduct(BaseModel):
 
 class FeedItem(BaseModel):
     scan_id: str
-    status: Literal["ACCEPTED", "REJECTED"]
+    status: Literal["ACCEPTED", "REJECTED", "FLAGGED"]
     reason_code: str | None
     reason: str | None
     warnings: list[ScanWarning]
@@ -839,3 +925,93 @@ class CloseIn(BaseModel):
 class WarehouseResult(BaseModel):
     ok: bool
     order_key: str | None
+
+
+# ---- output report (/api/v1/report/output*) ------------------------------------------------
+
+
+class OutputCounts(BaseModel):
+    """Pieces received at the last step: SY, WH0 (Wholesale), SAMPLE (other accounts, e.g. rep
+    samples), SWATCH (product type), net of receipt corrections."""
+
+    sy: int
+    wh0: int
+    sample: int
+    swatch: int
+    total: int
+
+
+class OutputDayRow(OutputCounts):
+    date: dt.date
+    line: str
+
+
+class OutputLineRow(OutputCounts):
+    line: str
+
+
+class OutputDaily(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    rows: list[OutputDayRow]
+    by_line: list[OutputLineRow]
+    total: OutputCounts
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class OutputMonthRow(OutputCounts):
+    month: str = Field(description="YYYY-MM")
+    line: str
+
+
+class OutputMonthTotal(OutputCounts):
+    month: str
+
+
+class OutputMonthly(BaseModel):
+    as_of: datetime
+    year: int
+    rows: list[OutputMonthRow]
+    by_month: list[OutputMonthTotal]
+    total: OutputCounts
+
+
+class ReceiptLogRow(BaseModel):
+    scan_id: uuid.UUID | None = Field(description="The receipt (SCAN rows), for an edit")
+    barcode: str
+    at: datetime
+    kind: Literal["SCAN", "KOREKSI"] = Field(description="KOREKSI: a receipt correction (negative)")
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    account: str | None
+    category: Literal["sy", "wh0", "sample", "swatch"]
+    line: str
+    editable_qty: int = Field(description="SCAN rows: pieces left after edits (0: nothing to edit)")
+    note: str | None = Field(
+        description="Reason of a correction, or of the edit that made this row"
+    )
+
+
+class ReceiptPivotRow(BaseModel):
+    so_number: str
+    style: str
+    color: str
+    size: str
+    qty: int
+
+
+class ReceiptLog(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    rows: list[ReceiptLogRow]
+    truncated: bool
+    pivot: list[ReceiptPivotRow]
+    total: int
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}

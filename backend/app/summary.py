@@ -91,6 +91,51 @@ def feed_item(session: Session, scan_id: str) -> dict[str, Any] | None:
     return _feed_row(row) if row else None
 
 
+def station_receipts_today(session: Session, station_id: int) -> list[dict[str, Any]]:
+    """Today's receipts at a warehouse station (/st5), newest first, with the columns of the
+    OutputFinal sheet Menu: counted ones and those still held (a resolved flag shows as its
+    ACCEPTED event, or not at all when discarded)."""
+    start, end = local_day_bounds(today_local())
+    rows = session.execute(
+        text(
+            "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
+            " p.so_number, p.style, p.color, p.size, p.account, l.code AS line,"
+            " e.qty AS original_qty, e.detail ->> 'reason' AS made_by_edit,"
+            " e.qty - coalesce((SELECT sum(w.qty) FROM warehouse_events w"
+            "   WHERE w.scan_id = e.scan_id AND w.kind = 'UNRECEIVE'), 0) AS qty,"
+            " (SELECT w.reason FROM warehouse_events w WHERE w.scan_id = e.scan_id"
+            "   ORDER BY w.created_at DESC LIMIT 1) AS edited"
+            " FROM scan_events e JOIN stations s ON s.id = e.station_id"
+            " LEFT JOIN products p ON p.barcode = e.barcode"
+            " LEFT JOIN lines l ON l.id = p.line_id"
+            " WHERE e.station_id = :s AND e.action = 'SELESAI'"
+            " AND (e.status = 'ACCEPTED' OR (e.status = 'FLAGGED' AND NOT EXISTS"
+            " (SELECT 1 FROM scan_flag_resolutions r WHERE r.scan_id = e.scan_id)))"
+            " AND e.scanned_at >= :start AND e.scanned_at < :end"
+            " ORDER BY e.scanned_at DESC, e.received_at DESC"
+        ),
+        {"s": station_id, "start": start, "end": end},
+    ).all()
+    out = []
+    for r in rows:
+        note = (
+            f"Dikoreksi: {r.edited}"
+            if r.edited
+            else f"Hasil koreksi: {r.made_by_edit}"
+            if r.made_by_edit
+            else None
+        )
+        out.append(
+            {
+                **r._mapping,
+                "qty": int(r.qty or 0),
+                "original_qty": int(r.original_qty or 0),
+                "note": note,
+            }
+        )
+    return out
+
+
 # ---- stations -------------------------------------------------------------------------------
 
 _STATIONS_SQL = """

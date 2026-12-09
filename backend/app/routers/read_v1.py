@@ -10,6 +10,7 @@ from app.clock import now_utc, today_local
 from app.db import get_session
 from app.deps import read_access
 from app.errors import ApiError
+from app.output_report import output_by_day, output_by_month, receipt_log
 from app.schemas import (
     CollectionSummary,
     DailySummary,
@@ -17,7 +18,10 @@ from app.schemas import (
     GroupBy,
     ItemDetail,
     ItemList,
+    OutputDaily,
     OutputHourly,
+    OutputMonthly,
+    ReceiptLog,
     RecentScans,
     Report,
     ShipmentBoard,
@@ -253,3 +257,48 @@ def shipment(
     """Shipment board for one shipment date (T, or K when T is empty; default today): order qty,
     received by the warehouse, WIP and packed per order, line, channel and classification."""
     return shipment_board(session, date_ or today_local())
+
+
+def _period(from_: date | None, to: date | None, days: int = 14) -> tuple[date, date]:
+    to_date = to or today_local()
+    from_date = from_ or to_date - timedelta(days=days - 1)
+    if from_date > to_date or (to_date - from_date).days > 366:
+        raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
+    return from_date, to_date
+
+
+@router.get("/report/output", response_model=OutputDaily)
+def output_daily(
+    line: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Pieces received at ST5 per day and line, split SY / WH0 / SAMPLE / SWATCH (OutputFinal
+    sheet Manpower, without manpower), net of receipt corrections."""
+    from_date, to_date = _period(from_, to)
+    return output_by_day(session, from_date, to_date, line or None)
+
+
+@router.get("/report/output/monthly", response_model=OutputMonthly)
+def output_monthly(
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    line: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """The same per month and line for one year (OutputFinal sheet Monhtly)."""
+    return output_by_month(session, year or today_local().year, line or None)
+
+
+@router.get("/report/output/log", response_model=ReceiptLog)
+def output_log(
+    line: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    limit: int = Query(default=2000, ge=1, le=20000),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Every receipt at ST5 and every correction, newest first (OutputFinal sheet Report Output),
+    plus pieces per SO + style + color + size over the period."""
+    from_date, to_date = _period(from_, to, days=1)
+    return receipt_log(session, from_date, to_date, line or None, limit)

@@ -41,7 +41,15 @@ export interface SlotStatus {
   remaining: number | null
   /** The qty that will be recorded; null = the server works it out. */
   qty: number | null
+  /** The scan can be added, but the server will hold it for the ST5 operator (why, for the worker). */
+  held: string | null
   ready: boolean
+}
+
+/** The warehouse (a station that only records SELESAI, ST5): every piece carries the kanban barcode
+ * on its tag, so one scan is one piece and the same barcode scanned again adds a piece. */
+export function countsPieces(station: StationConfig): boolean {
+  return station.default_action === 'SELESAI'
 }
 
 /** A new, blank scan: product, action and process card are all scanned again every time. */
@@ -127,8 +135,18 @@ export function slotStatus(
   badge: string | null,
   drafts: ScanItem[],
 ): SlotStatus {
-  const base: SlotStatus = { need: null, problem: null, process: null, step: null, remaining: null, qty: null, ready: false }
-  if (!badge) return { ...base, need: 'operator' }
+  const base: SlotStatus = {
+    need: null,
+    problem: null,
+    process: null,
+    step: null,
+    remaining: null,
+    qty: null,
+    held: null,
+    ready: false,
+  }
+  // The warehouse (/st5) scans products straight away, without an ID card.
+  if (!badge && !countsPieces(station)) return { ...base, need: 'operator' }
   if (!slot.barcode) return { ...base, need: 'barcode' }
   if (slot.lookup?.state === 'missing') return { ...base, problem: 'Barcode tidak terdaftar' }
   // Asked in this order: barcode, process card, MULAI/SELESAI (any order is still accepted).
@@ -143,10 +161,22 @@ export function slotStatus(
   if (!slot.action) return { ...base, process, step: routeStep, need: 'action' }
   const left = remainingQty(slot, process.code, badge, drafts)
   const remaining = left?.remaining ?? null
-  const qty = slot.qty ?? remaining
+  const qty = slot.qty ?? (countsPieces(station) ? 1 : remaining)
   const status = { ...base, process, step: left?.step ?? null, remaining, qty }
   const order = lookup?.product.order
-  const last = lookup?.product.steps.at(-1)?.process_code
+  const lastStep = lookup?.product.steps.at(-1)
+  const last = lastStep?.process_code
+  // Same rule as the server's _repeat_receipt: receiving a barcode that was already received (or
+  // is in a draft still to be sent) is held for the ST5 operator instead of counted.
+  if (lookup && lastStep && last === process.code && slot.action === 'SELESAI' && slot.barcode) {
+    const before = lastStep.finished_qty + draftQty(drafts, slot.barcode, process.code, 'SELESAI')
+    if (before > 0) {
+      const heldQty = qty ?? 1
+      if (heldQty < 1) return { ...status, qty: heldQty, problem: 'Qty harus 1 atau lebih' }
+      const held = `Sudah pernah diterima (${before}/${lookup.product.qty}): scan ini ditahan, dicek di Perlu dicek`
+      return { ...status, qty: heldQty, held, ready: true }
+    }
+  }
   if (remaining === 0 && order && last === process.code && slot.action === 'SELESAI') {
     return {
       ...status,

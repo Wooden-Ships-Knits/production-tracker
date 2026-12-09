@@ -19,6 +19,7 @@ from app.routers import (
     auth,
     health,
     read_v1,
+    receipts,
     remote,
     scans,
     station,
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
     app.include_router(station.router)
     app.include_router(remote.router)
     app.include_router(scans.router)
+    app.include_router(receipts.router)
     app.include_router(stream.router)
     app.include_router(read_v1.router)
     app.include_router(auth.router)

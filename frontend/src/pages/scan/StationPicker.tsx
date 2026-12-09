@@ -6,9 +6,14 @@ import AppMenu from '../shared/AppMenu.tsx'
 export default function StationPicker({
   previousId,
   onChosen,
+  only = () => true,
+  title = 'Pilih stasiun perangkat ini',
 }: {
   previousId: number | null
   onChosen: (claim: StationClaim) => void
+  /** Which stations this screen may become (/st5: the warehouse only, /scan: the rest). */
+  only?: (choice: StationChoice) => boolean
+  title?: string
 }) {
   const [choices, setChoices] = useState<StationChoice[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -48,13 +53,14 @@ export default function StationPicker({
     }
   }
 
-  const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
+  const shown = choices?.filter(only) ?? null
+  const lines = [...new Set((shown ?? []).map((c) => c.line.code))]
   return (
     <main className="flex min-h-full flex-col gap-8 bg-snow px-6 py-10 text-ink sm:px-10">
       <header className="flex max-w-3xl items-start gap-4">
         <AppMenu />
         <div>
-          <h1 className="font-display text-h2">Pilih stasiun perangkat ini</h1>
+          <h1 className="font-display text-h2">{title}</h1>
           <p className="mt-2 text-body-lg text-muted">
             Scan dari perangkat ini dicatat untuk stasiun yang dipilih. Bisa diganti lagi dari layar scan.
           </p>
@@ -76,8 +82,8 @@ export default function StationPicker({
           </button>
         </div>
       )}
-      {!choices && !problem && <p className="text-body-lg text-muted">Memuat daftar stasiun…</p>}
-      {choices && choices.length === 0 && (
+      {!shown && !problem && <p className="text-body-lg text-muted">Memuat daftar stasiun…</p>}
+      {shown && shown.length === 0 && (
         <p className="text-body-lg text-muted">Belum ada stasiun aktif. Tambahkan di Admin, menu Stasiun.</p>
       )}
 
@@ -120,7 +126,7 @@ export default function StationPicker({
             Line {code}
           </h2>
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {choices!
+            {shown!
               .filter((c) => c.line.code === code)
               .map((choice) => (
                 <li key={choice.id}>

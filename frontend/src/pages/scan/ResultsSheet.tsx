@@ -9,7 +9,7 @@ export interface ConfirmedScan {
   answer: OutboxItem | null
 }
 
-type Outcome = 'ok' | 'warn' | 'reject' | 'waiting'
+type Outcome = 'ok' | 'warn' | 'held' | 'reject' | 'waiting'
 
 function outcome({ answer }: ConfirmedScan): { kind: Outcome; text: string } {
   if (!answer) return { kind: 'waiting', text: 'Tersimpan di perangkat, dikirim saat jaringan kembali' }
@@ -18,6 +18,7 @@ function outcome({ answer }: ConfirmedScan): { kind: Outcome; text: string } {
   const r = answer.response
   if (!r) return { kind: 'waiting', text: 'Menunggu jawaban server' }
   if (r.result === 'REJECTED') return { kind: 'reject', text: r.reason ?? 'Ditolak' }
+  if (r.result === 'FLAGGED') return { kind: 'held', text: r.reason ?? 'Ditahan, perlu dicek' }
   if (r.warnings.length) return { kind: 'warn', text: r.warnings.map((w) => w.message).join('. ') }
   return { kind: 'ok', text: r.product?.status_text ?? 'Tersimpan' }
 }
@@ -25,6 +26,7 @@ function outcome({ answer }: ConfirmedScan): { kind: Outcome; text: string } {
 const TONE: Record<Outcome, { mark: string; label: string; className: string }> = {
   ok: { mark: '✓', label: 'Tersimpan', className: 'bg-kale-soft text-kale-ink' },
   warn: { mark: '!', label: 'Tersimpan dengan catatan', className: 'bg-sun-soft text-sun-ink' },
+  held: { mark: '!', label: 'Ditahan, perlu dicek', className: 'bg-sun-soft text-sun-ink' },
   reject: { mark: '✕', label: 'Ditolak', className: 'bg-red-soft text-red' },
   waiting: { mark: '↻', label: 'Menunggu terkirim', className: 'bg-blue-soft text-blue' },
 }
@@ -63,7 +65,7 @@ export default function ResultsSheet({ results, onClose }: { results: ConfirmedS
           {allOk ? `${num(rows.length)} scan tersimpan` : 'Hasil konfirmasi'}
         </h2>
         <ul className="mt-3 flex flex-wrap gap-2 text-body font-semibold">
-          {(['ok', 'warn', 'reject', 'waiting'] as const)
+          {(['ok', 'warn', 'held', 'reject', 'waiting'] as const)
             .filter((kind) => counts(kind) > 0)
             .map((kind) => (
               <li key={kind} className={`rounded-sm px-3 py-1 font-medium ${TONE[kind].className}`}>

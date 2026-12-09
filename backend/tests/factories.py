@@ -143,6 +143,7 @@ def make_product(
     upc: str | None = None,
     line: str | None = "PARWATI",
     channel: str | None = None,
+    account: str | None = None,
 ) -> None:
     if product_code is None:
         product_code = "SWATCH59Y2W235" if product_type == "SWATCH" else "K59Y2W235"
@@ -150,9 +151,9 @@ def make_product(
         conn.execute(
             sa.text(
                 "INSERT INTO products (barcode, product_type, so_number, product_code, style,"
-                " color, size, qty, season, collection, rep_name, upc, channel, line_id)"
+                " color, size, qty, season, collection, rep_name, upc, channel, account, line_id)"
                 " VALUES (:barcode, :product_type, :so_number, :product_code, :style, :color,"
-                " :size, :qty, :season, :collection, :rep_name, :upc, :channel,"
+                " :size, :qty, :season, :collection, :rep_name, :upc, :channel, :account,"
                 " (SELECT id FROM lines WHERE code = :line))"
             ),
             {
@@ -169,6 +170,7 @@ def make_product(
                 "rep_name": rep_name,
                 "upc": upc,
                 "channel": channel,
+                "account": account,
                 "line": line,
             },
         )
@@ -194,6 +196,7 @@ def scan(
     badge: str | None = "1001",
     qty: int | None = None,
     card: str | None = STATION_CARD,
+    repeat_ok: bool = False,
 ) -> dict[str, Any]:
     """Post one confirmed scan. Workers scan a process card every time, so by default this sends
     the card of the station's own process (KNIT -> KNITTING, ST5 -> GUDANG); card=None sends
@@ -217,6 +220,8 @@ def scan(
         body["qty"] = qty
     if card is not None:
         body["process_card"] = card
+    if repeat_ok:
+        body["repeat_ok"] = True
     res = client.post("/api/scans", json=body, headers=auth(token))
     assert res.status_code == 200, res.text
     data: dict[str, Any] = res.json()
@@ -265,3 +270,18 @@ def set_progress(
             ),
             {"b": barcode, "p": process_code, "s": started, "f": finished, "at": at},
         )
+
+
+def accept_flag(
+    client: TestClient, station: tuple[int, str], held: dict[str, Any], badge: str = "1001"
+) -> dict[str, Any]:
+    """The ST5 operator accepts a held receipt (a barcode received again): its pieces count."""
+    assert held["result"] == "FLAGGED", held
+    sid, token = station
+    res = client.post(
+        f"/api/stations/{sid}/flags/{held['scan_id']}/resolve",
+        json={"decision": "ACCEPT", "operator_badge": badge},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 200, res.text
+    return dict(res.json())

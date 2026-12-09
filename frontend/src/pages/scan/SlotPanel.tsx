@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { StationConfig } from '../../lib/api.ts'
-import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
+import { countsPieces, type Need, type Slot, type SlotPart, type SlotStatus } from '../../lib/slot.ts'
 import ProgressChips from './ProgressChips.tsx'
 
 interface SlotPanelProps {
@@ -16,21 +16,39 @@ interface SlotPanelProps {
   onCancel: () => void
   /** Clear one box after a wrong scan, so the worker scans it again. */
   onRescan: (part: SlotPart) => void
+  /** The warehouse screen (/st5): only Karyawan and Produk; process and action are fixed. */
+  receiving?: boolean
+  /** /st5: pieces of the product on screen waiting in "Baru di-scan" (not saved yet). */
+  pendingPieces?: number
+  /** /st5: shown next to the Produk box, the same height (the output chart). */
+  aside?: ReactNode
 }
 
 interface Headline {
   text: string
-  tone: 'ask' | 'problem' | 'ready'
+  tone: 'ask' | 'problem' | 'ready' | 'held'
   /** One line under the heading that says what to do or which code to use. */
   hint?: string
 }
 
-function headline(slot: Slot, status: SlotStatus): Headline {
+function headline(slot: Slot, status: SlotStatus, pieces: boolean, receiving: boolean): Headline {
+  if (receiving) {
+    return {
+      text: 'Scan tag barang yang diterima',
+      tone: 'ask',
+      hint: 'Satu scan = 1 qty. Cek di Baru di-scan, lalu Simpan.',
+    }
+  }
+  if (status.ready && status.held) {
+    return { text: '! Barcode ini sudah pernah diterima', tone: 'held', hint: status.held }
+  }
   if (status.ready) {
     return {
       text: 'Cek qty, lalu Tambah',
       tone: 'ready',
-      hint: 'Atau langsung scan barcode berikutnya: scan ini ikut masuk daftar.',
+      hint: pieces
+        ? 'Scan tag berikutnya dengan barcode yang sama untuk menambah qty.'
+        : 'Atau langsung scan barcode berikutnya: scan ini ikut masuk daftar.',
     }
   }
   if (status.need === 'operator') {
@@ -293,8 +311,11 @@ export default function SlotPanel(props: SlotPanelProps) {
     onAdd,
     onCancel,
     onRescan,
+    receiving = false,
+    pendingPieces = 0,
+    aside,
   } = props
-  const title = headline(slot, status)
+  const title = headline(slot, status, countsPieces(station), receiving)
   const lookup = slot.lookup?.state === 'found' ? slot.lookup.data : null
   const product = lookup?.product
   const facts = product ? [product.color, product.size, `${product.qty} pcs`, product.so_number].filter(Boolean) : []
@@ -315,39 +336,51 @@ export default function SlotPanel(props: SlotPanelProps) {
             id="slot-title"
             aria-live="polite"
             className={`font-display text-h1 ${
-              title.tone === 'problem' ? 'text-red' : title.tone === 'ready' ? 'text-kale-ink' : ''
+              { problem: 'text-red', ready: 'text-kale-ink', held: 'text-sun-ink', ask: '' }[title.tone]
             }`}
           >
             {title.text}
           </h2>
           {title.hint && <p className="text-body-lg text-muted">{title.hint}</p>}
         </div>
-        <div className="flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem))] xl:flex-row xl:gap-[15px]">
-          <Field
-            centered
-            className="min-h-28 min-w-0 flex-1"
-            label="Karyawan"
-            need={status.need}
-            wanted="operator"
-            onRescan={operator ? onRescanOperator : undefined}
-          >
-            {operator ? (
-              <Scanned icon="operator">
-                <p className="font-display text-h2">{operator.name}</p>
-              </Scanned>
-            ) : (
-              <ScanPrompt text="Scan barcode ID Karyawan untuk mulai" need={status.need} wanted="operator" />
-            )}
-          </Field>
-          <FlowArrow />
+        <div
+          className={
+            receiving
+              ? 'flex flex-col gap-5 lg:min-h-[max(18rem,calc(50dvh_-_7rem))] lg:flex-row lg:gap-8'
+              : 'flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem))] xl:flex-row xl:gap-[15px]'
+          }
+        >
+          {/* /st5 needs no ID card: the product is scanned straight away. */}
+          {!receiving && (
+            <>
+              <Field
+                centered
+                className="min-h-28 min-w-0 flex-1"
+                label="Karyawan"
+                need={status.need}
+                wanted="operator"
+                onRescan={operator ? onRescanOperator : undefined}
+              >
+                {operator ? (
+                  <Scanned icon="operator">
+                    <p className="font-display text-h2">{operator.name}</p>
+                  </Scanned>
+                ) : (
+                  <ScanPrompt text="Scan barcode ID Karyawan untuk mulai" need={status.need} wanted="operator" />
+                )}
+              </Field>
+              <FlowArrow />
+            </>
+          )}
 
           <Field
             centered
             className="min-h-28 min-w-0 flex-1"
             label="Produk"
-            need={status.need}
+            // /st5: the product box always waits for the next tag; it shows the last one scanned.
+            need={receiving ? 'barcode' : status.need}
             wanted="barcode"
-            onRescan={slot.barcode ? () => onRescan('barcode') : undefined}
+            onRescan={slot.barcode && !receiving ? () => onRescan('barcode') : undefined}
           >
             {!slot.barcode ? (
               <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" />
@@ -369,6 +402,11 @@ export default function SlotPanel(props: SlotPanelProps) {
                       steps={product.steps}
                       qty={product.qty}
                       current={status.process?.code ?? null}
+                      pending={
+                        receiving && product.steps.length
+                          ? { code: product.steps[product.steps.length - 1]!.process_code, qty: pendingPieces }
+                          : undefined
+                      }
                       className="justify-center"
                     />
                   )}
@@ -376,59 +414,65 @@ export default function SlotPanel(props: SlotPanelProps) {
               </Scanned>
             )}
           </Field>
-          <FlowArrow />
+          {/* /st5 receives at ST5 every time: no process card or SELESAI to scan. */}
+          {!receiving && (
+            <>
+              <FlowArrow />
 
-          <Field
-            centered
-            className="min-h-28 min-w-0 flex-1"
-            label="Proses"
-            need={status.need}
-            wanted="card"
-            onRescan={slot.card ? () => onRescan('card') : undefined}
-          >
-            {slot.card ? (
-              <Scanned icon="process">
-                <p className="text-body-lg">
-                  <strong className="block font-display text-h2">
-                    {status.process?.label ?? slot.card.process_name}
-                  </strong>
-                  {slot.card.part && <span className="block font-semibold">{slot.card.part}</span>}
-                  <span className="mt-1 block text-body text-muted">Saat ini akan mengerjakan {processText}</span>
-                  <span className="block text-body-sm text-muted">kartu {slot.card.code}</span>
-                </p>
-              </Scanned>
-            ) : (
-              <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" />
-            )}
-          </Field>
-          <FlowArrow />
+              <Field
+                centered
+                className="min-h-28 min-w-0 flex-1"
+                label="Proses"
+                need={status.need}
+                wanted="card"
+                onRescan={slot.card ? () => onRescan('card') : undefined}
+              >
+                {slot.card ? (
+                  <Scanned icon="process">
+                    <p className="text-body-lg">
+                      <strong className="block font-display text-h2">
+                        {status.process?.label ?? slot.card.process_name}
+                      </strong>
+                      {slot.card.part && <span className="block font-semibold">{slot.card.part}</span>}
+                      <span className="mt-1 block text-body text-muted">Saat ini akan mengerjakan {processText}</span>
+                      <span className="block text-body-sm text-muted">kartu {slot.card.code}</span>
+                    </p>
+                  </Scanned>
+                ) : (
+                  <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" />
+                )}
+              </Field>
+              <FlowArrow />
 
-          <Field
-            centered
-            className="min-h-28 min-w-0 flex-1"
-            label="Aksi"
-            need={status.need}
-            wanted="action"
-            onRescan={slot.action ? () => onRescan('action') : undefined}
-          >
-            {slot.action ? (
-              <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
-                <p className="font-display text-h2">{slot.action}</p>
-                <p className="mt-1 text-body text-muted">
-                  {slot.action === 'SELESAI'
-                    ? `${capitalize(processText)} sudah selesai dikerjakan`
-                    : `${capitalize(processText)} akan segera dikerjakan`}
-                </p>
-              </Scanned>
-            ) : (
-              <ScanPrompt text={`Scan ${actionCode}`} need={status.need} wanted="action" />
-            )}
-          </Field>
+              <Field
+                centered
+                className="min-h-28 min-w-0 flex-1"
+                label="Aksi"
+                need={status.need}
+                wanted="action"
+                onRescan={slot.action ? () => onRescan('action') : undefined}
+              >
+                {slot.action ? (
+                  <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
+                    <p className="font-display text-h2">{slot.action}</p>
+                    <p className="mt-1 text-body text-muted">
+                      {slot.action === 'SELESAI'
+                        ? `${capitalize(processText)} sudah selesai dikerjakan`
+                        : `${capitalize(processText)} akan segera dikerjakan`}
+                    </p>
+                  </Scanned>
+                ) : (
+                  <ScanPrompt text={`Scan ${actionCode}`} need={status.need} wanted="action" />
+                )}
+              </Field>
+            </>
+          )}
+          {aside}
         </div>
 
         {/* Qty and buttons belong to the same centred group, so the gap above them is the same
             54px as between the headline and the boxes, whatever the screen height. */}
-        {slot.barcode && (
+        {slot.barcode && !receiving && (
           <div className="flex flex-col gap-4">
             {status.process && (
               <Field label="Jumlah" need={status.need} wanted={null}>

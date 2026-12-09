@@ -119,7 +119,9 @@ export default function ConfirmSheet({ drafts, onQty, onRemove, onConfirm, onClo
                       {max !== null && <span className="text-muted"> ({max} pcs)</span>}
                     </p>
                     <p className="text-body text-muted">
-                      {item.info?.operator_name ?? 'Nama belum dicek'}, ID Karyawan {item.body.operator_badge}
+                      {item.body.operator_badge
+                        ? `${item.info?.operator_name ?? 'Nama belum dicek'}, ID Karyawan ${item.body.operator_badge}`
+                        : 'Tanpa ID Karyawan'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2" role="group" aria-label={`Qty ${item.body.barcode}`}>

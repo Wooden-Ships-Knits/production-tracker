@@ -122,18 +122,15 @@ def test_selesai_needs_the_card_too(client: TestClient, st: Stations, eight: str
     assert lot.work_seconds == 31 * 60
 
 
-def test_warehouse_receives_in_parts(client: TestClient, st: Stations, eight: str) -> None:
-    """The double-barcode case: 8 pieces reach ST5 as 2, then 4, then 2."""
+def test_warehouse_receives_part_of_a_bundle(client: TestClient, st: Stations, eight: str) -> None:
+    """8 on the kanban, 2 pieces sent: the warehouse receives 2. Receiving the same barcode
+    again is held for the ST5 operator (tests/test_scan_flags.py)."""
     gudang = st["ST5"]  # the scan helper sends the GUDANG card with every scan
-    first = ok(scan(client, gudang, eight, "SELESAI", at=t(0), qty=2))
+    rejected(scan(client, gudang, eight, "SELESAI", at=t(0), qty=9), "OVER_QTY")
+    first = ok(scan(client, gudang, eight, "SELESAI", at=t(5), qty=2))
     assert first["process"]["code"] == "ST5"
     assert first["product"]["status_text"] == "ST5 2/8"
-    ok(scan(client, gudang, eight, "SELESAI", at=t(10), qty=4))
-    last = ok(scan(client, gudang, eight, "SELESAI", at=t(20), qty=2))
-    assert last["product"]["status_text"] == "ST5 8/8"
-    assert progress(eight)["ST5"] == (0, 8)
-    extra = scan(client, gudang, eight, "SELESAI", at=t(30), qty=1)
-    rejected(extra, "OVER_QTY", "Sudah selesai semua di ST5 (8/8)")
+    assert progress(eight)["ST5"] == (0, 2)
 
 
 def test_taking_more_than_is_left_is_rejected(client: TestClient, st: Stations, eight: str) -> None:

@@ -9,6 +9,18 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import DailyColumns from './DailyColumns.tsx'
 import GroupMeters from './GroupMeters.tsx'
 import PartialTable from './PartialTable.tsx'
+import { Card, Kpi } from './Card.tsx'
+import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
+
+/** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
+const TABS = [
+  { key: 'ringkasan', label: 'Ringkasan' },
+  { key: 'output', label: 'Output per line' },
+  { key: 'bulanan', label: 'Rekap bulanan' },
+  { key: 'log', label: 'Log scan ST5' },
+  { key: 'sisa', label: 'Sisa shipment' },
+] as const
+type Tab = (typeof TABS)[number]['key']
 
 const PRESETS = [7, 14, 30] as const
 const EMPTY = '(kosong)'
@@ -71,6 +83,12 @@ export default function ReportPage() {
   const channel = params.get('channel') ?? ''
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
+  const tab: Tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan'
+  const thisYear = Number(daysAgo(0).slice(0, 4))
+  const year = Number(params.get('year')) || thisYear
+  const shipDate = params.get('date') || daysAgo(0)
+  // Moves on every new scan, so the open tab reloads.
+  const [tick, setTick] = useState(0)
   const [report, setReport] = useState<Report | null>(null)
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
@@ -87,6 +105,7 @@ export default function ReportPage() {
   }
 
   async function load() {
+    if (tab !== 'ringkasan') return
     setLoading(true)
     try {
       const data = await readApi.report(
@@ -98,7 +117,10 @@ export default function ReportPage() {
       setProblem(null)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) askForKey()
-      else setProblem(e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi. Angka di layar adalah data terakhir.')
+      else
+        setProblem(
+          e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi. Angka di layar adalah data terakhir.',
+        )
     } finally {
       setLoading(false)
     }
@@ -107,17 +129,27 @@ export default function ReportPage() {
   useEffect(() => {
     const first = setTimeout(() => loadNow(), 0)
     return () => clearTimeout(first)
-  }, [from, to, channel, line, season, apiKey])
+  }, [from, to, channel, line, season, apiKey, tab])
 
   // New warehouse scans arrive over the stream: refresh a moment later.
   const stream = useEventStream(needKey ? null : readApi.streamUrl(line || null, apiKey), {
     scan: () => {
       if (reload.current) clearTimeout(reload.current)
-      reload.current = setTimeout(() => void load(), 1500)
+      reload.current = setTimeout(() => {
+        void load()
+        setTick((n) => n + 1)
+      }, 1500)
     },
   })
 
   if (needKey) return <KeyPrompt title="Laporan gudang" onKey={acceptKey} />
+
+  const addLines = (seen: string[]) =>
+    setLines((current) => {
+      const next = [...new Set([...current, ...seen])].filter((k) => k !== EMPTY).sort()
+      return next.length === current.length ? current : next
+    })
+  const periodProps = { from, to, line, apiKey, tick, onAuth: askForKey, onLines: addLines }
 
   const span = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
   const preset = to === daysAgo(0) ? PRESETS.find((n) => n === span) : undefined
@@ -125,169 +157,210 @@ export default function ReportPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className="border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex items-start gap-4">
+      <header className="border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
             <AppMenu />
             <div>
               <h1 className="font-display text-h2">Laporan gudang</h1>
-              <p className="mt-2 text-body-lg text-muted">
-                Barang yang sudah diterima ST5 dibanding qty kanban, per kanal SY dan Wholesale, line, koleksi dan hari.
-              </p>
+              <p className="text-body text-muted">Penerimaan ST5: kanban, output per line, log scan, sisa shipment</p>
             </div>
           </div>
-          <p className="flex items-center gap-2 text-body">
-            <span
-              className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`}
-              aria-hidden="true"
-            />
+          <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
+            <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
             {stream === 'live' ? 'Update otomatis' : 'Menyambung…'}
           </p>
         </div>
+        <nav aria-label="Jenis laporan" className="mt-4 flex gap-1 overflow-x-auto">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              aria-current={tab === t.key ? 'page' : undefined}
+              onClick={() => set({ tab: t.key === 'ringkasan' ? '' : t.key })}
+              className={`shrink-0 rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold whitespace-nowrap ${
+                tab === t.key
+                  ? 'border-blue bg-blue-soft text-blue'
+                  : 'border-transparent text-muted hover:bg-snow hover:text-ink'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      <main className="grid min-w-0 gap-10 px-4 py-6 sm:px-6 lg:px-10">
-        <div className="flex flex-wrap items-end gap-4" aria-label="Filter laporan">
-          <fieldset className="grid gap-1">
-            <legend className="text-body-sm font-semibold text-muted">Periode diterima</legend>
-            <div className="flex flex-wrap items-center gap-2">
-              {PRESETS.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={preset === n}
-                  onClick={() => set({ from: daysAgo(n - 1), to: '' })}
-                  className={`rounded-lg border px-3 py-2 font-semibold ${
-                    preset === n ? 'border-blue bg-blue text-paper shadow-sm' : 'border-line bg-paper hover:border-blue'
-                  }`}
-                >
-                  {n} hari
-                </button>
-              ))}
-              <label className="sr-only" htmlFor="report-from">
-                Dari tanggal
-              </label>
-              <input
-                id="report-from"
-                type="date"
-                className="rounded-lg border border-line bg-paper px-3 py-2"
-                value={from}
-                max={to}
-                onChange={(e) => e.target.value && set({ from: e.target.value })}
-              />
-              <span className="text-muted">sampai</span>
-              <label className="sr-only" htmlFor="report-to">
-                Sampai tanggal
-              </label>
-              <input
-                id="report-to"
-                type="date"
-                className="rounded-lg border border-line bg-paper px-3 py-2"
-                value={to}
-                min={from}
-                onChange={(e) => e.target.value && set({ to: e.target.value })}
-              />
-            </div>
-          </fieldset>
-          <Select
-            label="Kanal"
-            value={channel}
-            onChange={(v) => set({ channel: v })}
-            options={[
-              { value: '', label: 'SY dan Wholesale' },
-              { value: 'SY', label: 'SY' },
-              { value: 'Wholesale', label: 'Wholesale' },
-            ]}
-          />
-          <Select
-            label="Line"
-            value={line}
-            onChange={(v) => set({ line: v })}
-            options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
-          />
-          <label className="grid gap-1 text-body-sm font-semibold text-muted">
-            Season
-            <input
-              className="w-28 rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
-              defaultValue={season}
-              placeholder="Semua"
-              onBlur={(e) => set({ season: e.target.value.trim().toUpperCase() })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') set({ season: e.currentTarget.value.trim().toUpperCase() })
-              }}
+      <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
+        {/* The filters stay in view while long tables scroll. */}
+        <div
+          className="sticky top-[env(safe-area-inset-top,0px)] z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-sm backdrop-blur"
+          aria-label="Filter laporan"
+        >
+          {tab === 'bulanan' && (
+            <Select
+              label="Tahun"
+              value={String(year)}
+              onChange={(v) => set({ year: v })}
+              options={[0, 1, 2].map((n) => {
+                const y = String(thisYear - n)
+                return { value: y, label: y }
+              })}
             />
-          </label>
+          )}
+          {tab === 'sisa' && (
+            <label className="grid gap-1 text-body-sm font-semibold text-muted">
+              Tanggal shipment
+              <input
+                type="date"
+                className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
+                value={shipDate}
+                onChange={(e) => e.target.value && set({ date: e.target.value })}
+              />
+            </label>
+          )}
+          {(tab === 'ringkasan' || tab === 'output' || tab === 'log') && (
+            <fieldset className="grid gap-1">
+              <legend className="text-body-sm font-semibold text-muted">Periode diterima</legend>
+              <div className="flex flex-wrap items-center gap-2">
+                {PRESETS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={preset === n}
+                    onClick={() => set({ from: daysAgo(n - 1), to: '' })}
+                    className={`rounded-lg border px-3 py-2 font-semibold ${
+                      preset === n
+                        ? 'border-blue bg-blue text-paper shadow-sm'
+                        : 'border-line bg-paper hover:border-blue'
+                    }`}
+                  >
+                    {n} hari
+                  </button>
+                ))}
+                <label className="sr-only" htmlFor="report-from">
+                  Dari tanggal
+                </label>
+                <input
+                  id="report-from"
+                  type="date"
+                  className="rounded-lg border border-line bg-paper px-3 py-2"
+                  value={from}
+                  max={to}
+                  onChange={(e) => e.target.value && set({ from: e.target.value })}
+                />
+                <span className="text-muted">sampai</span>
+                <label className="sr-only" htmlFor="report-to">
+                  Sampai tanggal
+                </label>
+                <input
+                  id="report-to"
+                  type="date"
+                  className="rounded-lg border border-line bg-paper px-3 py-2"
+                  value={to}
+                  min={from}
+                  onChange={(e) => e.target.value && set({ to: e.target.value })}
+                />
+              </div>
+            </fieldset>
+          )}
+          {tab === 'ringkasan' && (
+            <Select
+              label="Kanal"
+              value={channel}
+              onChange={(v) => set({ channel: v })}
+              options={[
+                { value: '', label: 'SY dan Wholesale' },
+                { value: 'SY', label: 'SY' },
+                { value: 'Wholesale', label: 'Wholesale' },
+              ]}
+            />
+          )}
+          {tab !== 'sisa' && (
+            <Select
+              label="Line"
+              value={line}
+              onChange={(v) => set({ line: v })}
+              options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
+            />
+          )}
+          {tab === 'ringkasan' && (
+            <label className="grid gap-1 text-body-sm font-semibold text-muted">
+              Season
+              <input
+                className="w-28 rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
+                defaultValue={season}
+                placeholder="Semua"
+                onBlur={(e) => set({ season: e.target.value.trim().toUpperCase() })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') set({ season: e.currentTarget.value.trim().toUpperCase() })
+                }}
+              />
+            </label>
+          )}
         </div>
 
-        {problem && (
+        {tab === 'output' && <OutputDailyTab {...periodProps} />}
+        {tab === 'bulanan' && <OutputMonthlyTab year={year} {...periodProps} />}
+        {tab === 'log' && <ReceiptLogTab {...periodProps} />}
+        {tab === 'sisa' && <RemainingShipmentTab date={shipDate} apiKey={apiKey} tick={tick} onAuth={askForKey} />}
+
+        {tab === 'ringkasan' && problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
             {problem}
           </p>
         )}
 
-        {!report || !total ? (
+        {tab !== 'ringkasan' ? null : !report || !total ? (
           <p className="text-body-lg text-muted">{loading ? 'Memuat laporan…' : 'Belum ada data.'}</p>
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
-          <div className={`grid min-w-0 gap-10 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-            <section aria-label="Ringkasan" className="grid gap-6 border-b border-line pb-8 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
-              <div>
-                <p className="text-body font-semibold text-muted">Diterima gudang</p>
-                <p className="font-display text-display tabular-nums">
-                  {num(report.received_in_period)} <span className="text-body-lg font-medium text-muted">pcs</span>
-                </p>
-                <p className="mt-1 text-muted">
-                  {longDate(report.from)} sampai {longDate(report.to)}
-                </p>
-              </div>
-              <div>
-                <p className="text-body font-semibold text-muted">Terpenuhi dari kanban</p>
-                <p className="font-display text-h1 tabular-nums">{total.received_pct}%</p>
-                <p className="text-muted tabular-nums">
-                  {num(total.received_qty)} dari {num(total.kanban_qty)} pcs
-                </p>
-              </div>
-              <div>
-                <p className="text-body font-semibold text-muted">Barcode lengkap</p>
-                <p className="font-display text-h1 tabular-nums">{num(total.complete)}</p>
-                <p className="text-muted">semua pcs sudah di gudang</p>
-              </div>
-              <div>
-                <p className="text-body font-semibold text-muted">Barcode belum lengkap</p>
-                <p className="font-display text-h1 tabular-nums">
-                  {total.partial > 0 && (
-                    <span className="mr-2 align-middle text-h3 text-sun-ink" aria-hidden="true">
-                      ◐
-                    </span>
-                  )}
-                  {num(total.partial)}
-                </p>
-                <p className="text-muted">sebagian sudah diterima, mis. 4/8</p>
-              </div>
+          <div className={`grid min-w-0 gap-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+            <section aria-label="Ringkasan" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+              <Kpi
+                label="Diterima gudang"
+                value={num(report.received_in_period)}
+                unit="pcs"
+                hint={`${longDate(report.from)} sampai ${longDate(report.to)}`}
+              />
+              <Kpi
+                label="Terpenuhi dari kanban"
+                value={`${total.received_pct}%`}
+                hint={`${num(total.received_qty)} dari ${num(total.kanban_qty)} pcs`}
+              />
+              <Kpi label="Barcode lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
+              <Kpi
+                label="Barcode belum lengkap"
+                value={total.partial > 0 ? `◐ ${num(total.partial)}` : num(total.partial)}
+                tone={total.partial > 0 ? 'sun' : 'ink'}
+                hint="sebagian sudah diterima, mis. 4/8"
+              />
             </section>
 
-            <div className="grid min-w-0 gap-10 xl:grid-cols-2">
-              <GroupMeters
-                title="SY dan Wholesale"
-                rows={channelOrder(report.by_channel)}
-                nameOf={(k) => (k === EMPTY ? 'Tanpa kanal' : k)}
-              />
-              <section aria-labelledby="daily-title" className="min-w-0">
-                <h2 id="daily-title" className="font-display text-h3">
-                  Diterima per hari (pcs)
-                </h2>
-                <div className="mt-2">
-                  <DailyColumns days={report.by_day} />
-                </div>
-              </section>
-              <GroupMeters title="Per line" rows={report.by_line} nameOf={(k) => (k === EMPTY ? 'Tanpa line' : k)} />
-              <GroupMeters title="Per koleksi" rows={report.by_collection} />
+            <div className="grid min-w-0 gap-6 xl:grid-cols-2">
+              <Card>
+                <GroupMeters
+                  title="SY dan Wholesale"
+                  rows={channelOrder(report.by_channel)}
+                  nameOf={(k) => (k === EMPTY ? 'Tanpa kanal' : k)}
+                />
+              </Card>
+              <Card title="Diterima per hari (pcs)">
+                <DailyColumns days={report.by_day} />
+              </Card>
+              <Card>
+                <GroupMeters title="Per line" rows={report.by_line} nameOf={(k) => (k === EMPTY ? 'Tanpa line' : k)} />
+              </Card>
+              <Card>
+                <GroupMeters title="Per koleksi" rows={report.by_collection} />
+              </Card>
             </div>
 
-            <PartialTable items={report.partial} total={total.partial} />
+            <Card>
+              <PartialTable items={report.partial} total={total.partial} />
+            </Card>
             <p className="text-body-sm text-muted">
-              Angka kanban (terpenuhi, lengkap, belum lengkap) dihitung sampai saat ini; periode hanya mengatur
-              diterima gudang dan grafik per hari. Data per{' '}
+              Angka kanban (terpenuhi, lengkap, belum lengkap) dihitung sampai saat ini; periode hanya mengatur diterima
+              gudang dan grafik per hari. Data per{' '}
               {new Date(report.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}.
             </p>
           </div>

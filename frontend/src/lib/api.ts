@@ -96,6 +96,8 @@ export interface ScanRequest {
   /** When the line leader confirmed it on the station. */
   confirmed_at?: string | null
   operator_badge?: string | null
+  /** /st5: the operator confirmed this barcode, though received before, is another piece. */
+  repeat_ok?: boolean
 }
 
 export interface ScanWarning {
@@ -151,7 +153,8 @@ export interface ProcessLabel {
 
 export interface ScanResponse {
   scan_id: string
-  result: 'OK' | 'REJECTED'
+  /** FLAGGED: recorded but held for the ST5 operator (a barcode the warehouse already received). */
+  result: 'OK' | 'REJECTED' | 'FLAGGED'
   reason_code: string | null
   reason: string | null
   warnings: ScanWarning[]
@@ -160,6 +163,78 @@ export interface ScanResponse {
   process: ProcessLabel | null
   product: ProductBrief | null
   server_time: string
+}
+
+/** A receipt at a warehouse station, with the columns of the OutputFinal sheet Menu. */
+export interface StationReceipt {
+  scan_id: string
+  barcode: string
+  scanned_at: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  /** Pieces after the edits linked to this receipt (0 = cancelled). */
+  qty: number
+  original_qty: number
+  account: string | null
+  line: string | null
+  station: string
+  status: 'ACCEPTED' | 'FLAGGED'
+  /** What an edit changed, e.g. "Dikoreksi: salah scan". */
+  note: string | null
+}
+
+/** An edit of a saved receipt (/st5, report log); every edit is a new event with a reason. */
+export interface ReceiptCorrectionIn {
+  /** Idempotency key: sending the same id again changes nothing. */
+  correction_id: string
+  kind: 'CANCEL' | 'QTY' | 'BARCODE'
+  qty?: number | null
+  barcode?: string | null
+  reason: string
+}
+
+export interface ReceiptCorrected {
+  scan_id: string
+  qty: number
+  new_scan_id: string | null
+}
+
+export const receiptApi = {
+  correct: (scanId: string, body: ReceiptCorrectionIn) =>
+    request<ReceiptCorrected>(`/api/receipts/${scanId}/correct`, { method: 'POST', body }),
+}
+
+/** An earlier receipt of the barcode at its last step, shown next to a flag. */
+export interface ReceiptOut {
+  scanned_at: string
+  qty: number
+  operator_badge: string | null
+  operator_name: string | null
+}
+
+/** A held receipt the ST5 operator still has to resolve. */
+export interface FlagOut {
+  scan_id: string
+  barcode: string
+  qty: number
+  scanned_at: string
+  operator_badge: string | null
+  operator_name: string | null
+  reason: string | null
+  product: ProductBrief
+  receipts: ReceiptOut[]
+}
+
+export type FlagDecision = 'ACCEPT' | 'DISCARD'
+
+export interface FlagResolved {
+  scan_id: string
+  decision: FlagDecision
+  qty: number
+  accepted_scan_id: string | null
+  product: ProductBrief
 }
 
 export interface CardOut {
@@ -255,6 +330,16 @@ export const stationApi = {
     }),
   operatorByBadge: (token: string, badge: string) =>
     request<OperatorOut>(`/api/operators/by-badge/${encodeURIComponent(badge)}`, { token }),
+  flags: (token: string) => request<FlagOut[]>('/api/station/flags', { token }),
+  /** What a warehouse station received today (counted and held), for /st5. */
+  receipts: (token: string) => request<StationReceipt[]>('/api/station/receipts', { token }),
+  resolveFlag: (
+    token: string,
+    stationId: number,
+    scanId: string,
+    body: { decision: FlagDecision; qty?: number | null; operator_badge?: string | null },
+  ) =>
+    request<FlagResolved>(`/api/stations/${stationId}/flags/${scanId}/resolve`, { method: 'POST', body, token }),
   /** From the phone (/hp): no token, like choosing a station. */
   remoteScan: (stationId: number, code: string) =>
     request<RemoteScanOut>(`/api/stations/${stationId}/remote-scan`, { method: 'POST', body: { code } }),
@@ -264,7 +349,7 @@ export const stationApi = {
 
 export interface FeedItem {
   scan_id: string
-  status: 'ACCEPTED' | 'REJECTED'
+  status: 'ACCEPTED' | 'REJECTED' | 'FLAGGED'
   reason_code: string | null
   reason: string | null
   warnings: ScanWarning[]
@@ -548,6 +633,65 @@ function query(params: Record<string, string | number | null | undefined>): stri
   return s ? `?${s}` : ''
 }
 
+// ---- output report (OutputFinal sheets Manpower, Monhtly, Report Output) -----------------------
+
+/** Pieces received at ST5: SY, WH0 (Wholesale), SAMPLE (other accounts), SWATCH; net of corrections. */
+export interface OutputCounts {
+  sy: number
+  wh0: number
+  sample: number
+  swatch: number
+  total: number
+}
+
+export interface OutputDaily {
+  as_of: string
+  from: string
+  to: string
+  rows: (OutputCounts & { date: string; line: string })[]
+  by_line: (OutputCounts & { line: string })[]
+  total: OutputCounts
+}
+
+export interface OutputMonthly {
+  as_of: string
+  year: number
+  rows: (OutputCounts & { month: string; line: string })[]
+  by_month: (OutputCounts & { month: string })[]
+  total: OutputCounts
+}
+
+export interface ReceiptLogRow {
+  /** The receipt (SCAN rows), for an edit. */
+  scan_id: string | null
+  barcode: string
+  at: string
+  /** KOREKSI: a receipt correction (negative qty). */
+  kind: 'SCAN' | 'KOREKSI'
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  account: string | null
+  category: 'sy' | 'wh0' | 'sample' | 'swatch'
+  line: string
+  /** SCAN rows: pieces left after edits (0: nothing left to edit). */
+  editable_qty: number
+  /** Reason of a correction, or of the edit that made this row. */
+  note: string | null
+}
+
+export interface ReceiptLog {
+  as_of: string
+  from: string
+  to: string
+  rows: ReceiptLogRow[]
+  truncated: boolean
+  pivot: { so_number: string; style: string; color: string; size: string; qty: number }[]
+  total: number
+}
+
 export const readApi = {
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
@@ -559,6 +703,12 @@ export const readApi = {
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
+  outputDaily: (params: Record<string, string | null>, apiKey?: string) =>
+    request<OutputDaily>(`/api/v1/report/output${query(params)}`, { apiKey }),
+  outputMonthly: (params: Record<string, string | number | null>, apiKey?: string) =>
+    request<OutputMonthly>(`/api/v1/report/output/monthly${query(params)}`, { apiKey }),
+  outputLog: (params: Record<string, string | null>, apiKey?: string) =>
+    request<ReceiptLog>(`/api/v1/report/output/log${query(params)}`, { apiKey }),
   shipment: (date: string | null, apiKey?: string) =>
     request<ShipmentBoard>(`/api/v1/shipment${query({ date })}`, { apiKey }),
   streamUrl: (line: string | null, apiKey?: string) =>

@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import type { ProductLookup, StepProgress } from '../lib/api.ts'
+import { scanItem, type ScanItem } from '../lib/outbox.ts'
+import { receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
+
+function step(code: string, finished = 0): StepProgress {
+  return {
+    process_code: code,
+    label: code,
+    seq: 1,
+    is_optional: false,
+    started_qty: 0,
+    finished_qty: finished,
+    reached_qty: finished,
+    done_qty: finished,
+  }
+}
+
+function lookup(received: number, qty = 4, order: ProductLookup['product']['order'] = null): ProductLookup {
+  return {
+    product: {
+      barcode: 'A',
+      product_type: 'SWEATER',
+      style: null,
+      color: null,
+      size: null,
+      qty,
+      so_number: null,
+      collection: null,
+      channel: null,
+      line_code: null,
+      status_text: '',
+      steps: [step('QC_FINAL', 4), step('ST5', received)],
+      order,
+    },
+    open_lots: [],
+  }
+}
+
+let n = 0
+function tag(barcode: string, change: { repeat_ok?: boolean } = {}): ScanItem {
+  n += 1
+  const item = scanItem({
+    scan_id: `t${n}`,
+    barcode,
+    station_id: 8,
+    action: 'SELESAI',
+    qty: 1,
+    scanned_at: `2026-12-09T06:00:${String(n).padStart(2, '0')}Z`,
+    ...change,
+  })
+  return { ...(item as ScanItem), state: 'draft', attempts: 0, created_at: 0 }
+}
+
+const kinds = (drafts: ScanItem[], lookups: Map<string, ReceivingLookup>) =>
+  drafts.map((d) => receivingProblems(drafts, lookups).get(d.id)?.problem?.kind ?? null)
+
+describe('receivingProblems (/st5 Baru di-scan)', () => {
+  it('a first tag is fine; the same barcode again in the list must be decided', () => {
+    const list = [tag('A'), tag('A')]
+    expect(kinds(list, new Map([['A', lookup(0)]]))).toEqual([null, 'repeat'])
+  })
+
+  it('a barcode received before must be decided; Terima (repeat_ok) solves it', () => {
+    const lookups = new Map([['A', lookup(2)]])
+    expect(kinds([tag('A')], lookups)).toEqual(['repeat'])
+    expect(kinds([tag('A', { repeat_ok: true })], lookups)).toEqual([null])
+  })
+
+  it('more pieces than the job, an unknown barcode, a full or closed order: only removal helps', () => {
+    expect(kinds([tag('A', { repeat_ok: true })], new Map([['A', lookup(4)]]))).toEqual(['over'])
+    expect(kinds([tag('X')], new Map([['X', 'missing']]))).toEqual(['missing'])
+    const full = { so_number: '1', order_qty: 10, received: 10, remaining: 0, plan_date: null, closed: false }
+    expect(kinds([tag('A')], new Map([['A', lookup(0, 4, full)]]))).toEqual(['limit'])
+    const closed = { ...full, received: 0, remaining: 10, closed: true }
+    expect(kinds([tag('A')], new Map([['A', lookup(0, 4, closed)]]))).toEqual(['limit'])
+  })
+
+  it('offline (product not known yet): nothing to block, the server decides', () => {
+    expect(kinds([tag('A')], new Map([['A', 'offline']]))).toEqual([null])
+  })
+})
+
+describe('receivingProblems counts', () => {
+  it('gives received/total and the pieces earlier in the list, shown big in the row', () => {
+    const list = [tag('A'), tag('A')]
+    const checks = receivingProblems(list, new Map([['A', lookup(2, 8)]]))
+    expect(list.map((d) => checks.get(d.id))).toMatchObject([
+      { received: 2, earlier: 0, total: 8 },
+      { received: 2, earlier: 1, total: 8 },
+    ])
+  })
+})
+

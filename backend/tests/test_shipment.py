@@ -187,7 +187,16 @@ def test_receiving_is_capped_per_order_across_jobs(client: TestClient, jobs: Sta
 def test_without_a_plan_only_the_job_qty_limits(client: TestClient, jobs: Stations) -> None:
     assert receive(client, jobs, "5000000001", 10, 0)["result"] == "OK"
     assert receive(client, jobs, "5000000002", 10, 1)["result"] == "OK"
-    assert receive(client, jobs, "5000000002", 1, 2)["reason_code"] == "OVER_QTY"
+    # Receiving it again is held; accepting it would go over the job's qty.
+    held = receive(client, jobs, "5000000002", 1, 2)
+    assert held["result"] == "FLAGGED"
+    sid, token = jobs["ST5"]
+    res = client.post(
+        f"/api/stations/{sid}/flags/{held['scan_id']}/resolve",
+        json={"decision": "ACCEPT", "operator_badge": "1001"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert (res.status_code, res.json()["error"]["code"]) == (409, "over_qty")
 
 
 def test_a_unique_upc_is_its_job(client: TestClient, jobs: Stations) -> None:

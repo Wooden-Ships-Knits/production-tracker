@@ -5,7 +5,8 @@ dashboard, admin pages, and a read API (`/api/v1`) other internal dashboards pul
 summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
 `docs/superpowers/specs/2026-12-07-production-tracker-design.md` for the base rules and
 `docs/superpowers/specs/2026-12-07-flow-v2-design.md` for the v2 flow (qty per process, process
-cards, leader confirmation, overnight pause), which overrides the base spec where they differ.
+cards, leader confirmation, overnight pause), which overrides the base spec where they differ, and
+`docs/superpowers/specs/2026-12-09-st5-flag-design.md` for ST5 piece counting and held receipts.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -25,19 +26,49 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   process card → explicit `process_code` (machine clients) → `NEED_PROCESS`; no fallback to open lots
   or the station's default process, and the kiosk pre-fills/carries over nothing (`emptySlot()`).
   `default_action` only restricts (ST5 refuses MULAI). Cards are matched after `normalize_card`
-  (mirrored by `normalizeCard`).
+  (mirrored by `normalizeCard`). The one exception is the warehouse screen `/st5` (`ScanPage
+  kind="receiving"`, stations with `default_action = SELESAI`): there SELESAI and the station's own
+  process card (GUDANG) are implied and no ID card is needed: the worker scans only the tags
+  (`operator_badge` stays empty, also when resolving a flag; migration `0008`). `/scan` no longer lists
+  those stations.
+- **ST5 holds repeat receipts**: SELESAI at a route's last step for a barcode already received
+  there (or with an open flag) is stored `status = FLAGGED` and counts nothing until the ST5
+  operator resolves it (`app/flags.py`, `scan_flag_resolutions`, append-only). ACCEPT appends a new
+  ACCEPTED event, so summaries only ever read ACCEPTED. The kiosk mirrors the rule in `lib/slot.ts`
+  and, at a `default_action = SELESAI` station, counts one piece per tag scan (`countsPieces`).
+  A scan with `repeat_ok` (the operator already said "another piece") is counted with warning
+  `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
+  piece; a repeat is held or confirmed, not dropped).
+- **Editing a saved receipt** (`app/corrections.py`, `POST /api/receipts/{scan_id}/correct`, session
+  admin or the line's leader, reason required): CANCEL / QTY / BARCODE are new events, never
+  updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration
+  `0009`); adding pieces is a new ACCEPTED event (source `admin`, `detail.corrects`) through
+  `scans.receive_pieces` (same limits as a scan). Lists show the receipt's qty after its edits;
+  reports count a linked UNRECEIVE on the receipt's day. Edit from `/st5` "Sudah disimpan" or the
+  `/laporan` log (`pages/shared/ReceiptEditDialog.tsx`).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
 - **Leader confirmation happens on the device**: scans are drafts in the kiosk outbox (IndexedDB,
   state `draft`) until "Konfirmasi & simpan" flips them to `pending` in one transaction. The server
-  only ever sees confirmed scans (`confirmed_at`). Operator events skip the drafts.
+  only ever sees confirmed scans (`confirmed_at`). Operator events skip the drafts. On `/st5`
+  the drafts are listed under the scan ("Baru di-scan", its own outbox database) and "Simpan" sends
+  them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
+  order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft). "Sudah
+  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`).
+  "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, also on
+  `/laporan` Output per line; on `/st5` right of the scan box): per line, SY and WH0 side by side
+  (Sample / Swatch only when the data has them), from
+  `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
 - **The JSON contract is hand-mirrored** in `frontend/src/lib/api.ts`. Change a response in
   `app/schemas.py` → change the type there.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
-  (`importer.channel_of`).
+  (`importer.channel_of`). The OutputFinal reports on `/laporan` (output per line per day / month,
+  receipt log + pivot) are in `app/output_report.py`: ST5 receipts by the job's kanban line, split
+  SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
+  manpower, capacity or minutes.
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +

@@ -12,6 +12,10 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan gudang** `/laporan`: barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
+  Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
+  bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
+- **Penerimaan ST5** `/st5`: layar gudang, tanpa ID Karyawan; satu scan tag = 1 qty, barcode
+  yang sudah pernah diterima ditahan di "Perlu dicek".
 - **Shipment** `/shipment`: per tanggal shipment (kolom T, atau K kalau T kosong) qty order, sudah
   diterima gudang, belum diterima (WIP) dan dipacking, per line, SY / Wholesale dan klasifikasi.
   Import rencana shipment, packing, koreksi penerimaan dan tutup shipment di Admin > Shipment.
@@ -122,6 +126,7 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/summary/daily` | Per tanggal: plan, kumulatif, actual, selisih, sisa |
 | `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk (`status=queue|wip|done|partial`), progres per proses, pekerjaan terbuka, riwayat scan |
 | `/api/v1/shipment?date=` | Papan shipment: order, diterima, WIP, dipacking per order, line, kanal, klasifikasi |
+| `/api/v1/report/output`, `/report/output/monthly`, `/report/output/log` | Output ST5 per line per hari / bulan (SY, WH0, Sample, Swatch) dan log scan + pivot |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
 | `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |

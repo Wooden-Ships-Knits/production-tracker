@@ -124,6 +124,27 @@ class ScanEvent(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ScanFlagResolution(Base):
+    """The ST5 operator's decision on a FLAGGED scan (migration 0007). Append-only."""
+
+    __tablename__ = "scan_flag_resolutions"
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id"), primary_key=True
+    )
+    decision: Mapped[str] = mapped_column(Text)
+    qty: Mapped[int] = mapped_column(Integer)
+    operator_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("operators.id"))
+    operator_badge: Mapped[str | None] = mapped_column(Text)  # /st5 works without an ID card
+    station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
+    accepted_scan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
+    )
+    resolved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class ProcessCard(Base):
     __tablename__ = "process_cards"
 
@@ -257,6 +278,10 @@ class WarehouseEvent(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The receipt an UNRECEIVE corrects (an edit on /st5 or the report; migration 0009).
+    scan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
+    )
 
 
 class ShipmentClosing(Base):

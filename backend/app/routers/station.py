@@ -1,4 +1,5 @@
 import json
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -10,6 +11,7 @@ from app.clock import now_utc
 from app.db import get_session
 from app.deps import SessionUser, check_line_access, current_station, current_user, get_setting
 from app.errors import ApiError
+from app.flags import open_flags, resolve_flag
 from app.models import (
     Line,
     Operator,
@@ -23,6 +25,9 @@ from app.routing import load_route
 from app.scans import product_brief
 from app.schemas import (
     CardOut,
+    FlagOut,
+    FlagResolved,
+    FlagResolveIn,
     HeartbeatRequest,
     LineRef,
     OpenLot,
@@ -35,11 +40,12 @@ from app.schemas import (
     StationChoice,
     StationClaim,
     StationConfig,
+    StationReceipt,
     StationSettings,
 )
 from app.security import hash_token, new_device_token
 from app.shipment import find_product
-from app.summary import open_lots_view
+from app.summary import open_lots_view, station_receipts_today
 
 router = APIRouter(prefix="/api", tags=["station"])
 
@@ -233,6 +239,35 @@ def heartbeat(
     notify_station(session, station.id)
     session.commit()
     return ServerTime(server_time=now)
+
+
+@router.get("/station/receipts", response_model=list[StationReceipt])
+def station_receipts(
+    station: Station = Depends(current_station), session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
+    """What this station received today (counted and held), for the /st5 screen."""
+    return station_receipts_today(session, station.id)
+
+
+@router.get("/station/flags", response_model=list[FlagOut])
+def station_flags(
+    station: Station = Depends(current_station), session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
+    """Receipts held at this station (a barcode received again) that wait for the operator."""
+    return open_flags(session, station.id)
+
+
+@router.post("/stations/{station_id}/flags/{scan_id}/resolve", response_model=FlagResolved)
+def station_resolve_flag(
+    station_id: int,
+    scan_id: uuid.UUID,
+    body: FlagResolveIn,
+    station: Station = Depends(current_station),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """The ST5 operator's decision: ACCEPT counts the pieces, DISCARD drops the scan."""
+    _own(station, station_id)
+    return resolve_flag(session, station, scan_id, body)
 
 
 @router.get("/operators/by-badge/{badge}", response_model=OperatorOut)

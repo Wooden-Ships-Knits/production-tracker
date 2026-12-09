@@ -66,6 +66,14 @@ export default function App() {
         }
       />
       <Route
+        path="/st5"
+        element={
+          <RequireRole screen="/st5">
+            <ScanPage kind="receiving" />
+          </RequireRole>
+        }
+      />
+      <Route
         path="/hp"
         element={
           <RequireRole screen="/hp">

@@ -429,11 +429,20 @@ def pack(
 
 
 def unreceive(
-    session: Session, event_id: uuid.UUID, barcode: str, qty: int, reason: str, actor: str
+    session: Session,
+    event_id: uuid.UUID,
+    barcode: str,
+    qty: int,
+    reason: str,
+    actor: str,
+    *,
+    scan_id: uuid.UUID | None = None,
+    commit: bool = True,
 ) -> str | None:
     """Correct a confirmed receipt: take `qty` pieces back off the barcode's last route step.
-    Never below 0, and never below what is already packed for its order. Returns the order key
-    (None when the barcode has no order in the plan). Commits."""
+    Never below 0, and never below what is already packed for its order. `scan_id`: the receipt
+    being corrected (/st5 and report edits). Returns the order key (None when the barcode has no
+    order in the plan). Commits unless `commit` is False (the caller commits)."""
     session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
     product = session.get(Product, barcode)
     if product is None:
@@ -485,9 +494,13 @@ def unreceive(
             reason=reason,
             actor=actor,
             created_at=now_utc(),
+            scan_id=scan_id,
         )
     )
-    session.commit()
+    if commit:
+        session.commit()
+    else:
+        session.flush()
     return state.order.order_key if state else None
 
 
@@ -548,8 +561,11 @@ def net_received_by_day(session: Session, start: datetime, end: datetime) -> dic
             " ON f.product_type = p.product_type AND f.process_code = e.process_code"
             " WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'"
             " AND e.scanned_at >= :start AND e.scanned_at < :end"
-            " UNION ALL SELECT w.created_at, -w.qty FROM warehouse_events w"
-            " WHERE w.kind = 'UNRECEIVE' AND w.created_at >= :start AND w.created_at < :end"
+            " UNION ALL SELECT coalesce(se.scanned_at, w.created_at), -w.qty"
+            " FROM warehouse_events w LEFT JOIN scan_events se ON se.scan_id = w.scan_id"
+            " WHERE w.kind = 'UNRECEIVE'"
+            " AND coalesce(se.scanned_at, w.created_at) >= :start"
+            " AND coalesce(se.scanned_at, w.created_at) < :end"
         ),
         {"start": start, "end": end},
     ).all()

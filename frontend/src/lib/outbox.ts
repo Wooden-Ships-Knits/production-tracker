@@ -206,10 +206,10 @@ export async function createOutbox(options: OutboxOptions) {
     return (await byState('draft')) as ScanItem[]
   }
 
-  async function updateDraft(id: string, change: { qty: number | null }): Promise<void> {
+  async function updateDraft(id: string, change: { qty?: number | null; repeat_ok?: boolean }): Promise<void> {
     const item = await find(id)
     if (!item || item.kind !== 'scan' || item.state !== 'draft') return
-    item.body = { ...item.body, qty: change.qty }
+    item.body = { ...item.body, ...change }
     await db.put(STORE, item)
     emit({ type: 'change' })
   }

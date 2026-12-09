@@ -10,6 +10,7 @@ from app.db import get_engine
 from tests.factories import (
     SWEATER,
     Stations,
+    accept_flag,
     make_product,
     reader,
     scan,
@@ -78,7 +79,11 @@ def test_daily_plan_vs_received(client: TestClient, st: Stations) -> None:
 def test_daily_counts_partial_deliveries_as_pieces(client: TestClient, st: Stations) -> None:
     (code,) = swatches(1, qty=8)
     received(client, st, code, datetime(2026, 11, 24, 2, 0, tzinfo=UTC), qty=2)
-    received(client, st, code, datetime(2026, 11, 25, 2, 0, tzinfo=UTC), qty=4)
+    # The second delivery of the barcode is held; once accepted it counts on the day scanned.
+    again = scan(
+        client, st["ST5"], code, "SELESAI", at=datetime(2026, 11, 25, 2, 0, tzinfo=UTC), qty=4
+    )
+    accept_flag(client, st["ST5"], again)
     rows = daily(client, "product_type=SWATCH&from=2026-11-24&to=2026-11-25")
     assert [(r[0], r[3]) for r in rows] == [("2026-11-24", 2), ("2026-11-25", 4)]
 

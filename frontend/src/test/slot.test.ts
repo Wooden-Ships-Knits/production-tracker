@@ -128,24 +128,39 @@ describe('slotStatus', () => {
     expect([s.ready, s.process?.code, s.qty]).toEqual([true, 'LINKING', 3])
   })
 
-  it('the warehouse receives in parts: 2 then 4 of 8, the rest stays open', () => {
-    const data = lookup([...SWEATER.slice(0, 3), step('ST5', 7, 0, 2)])
-    const first = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI', qty: 4 }, GUDANG, '1001', [])
-    expect([first.ready, first.remaining, first.qty]).toEqual([true, 6, 4])
-    const tooMany = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI', qty: 7 }, GUDANG, '1001', [])
-    expect([tooMany.ready, tooMany.problem]).toEqual([false, 'Melebihi qty: sisa 6'])
+  it('the warehouse counts pieces: one scan is one piece, the worker may type more', () => {
+    const data = lookup([...SWEATER.slice(0, 3), step('ST5', 7)])
+    const one = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI' }, GUDANG, '1001', [])
+    expect([one.ready, one.remaining, one.qty, one.held]).toEqual([true, 8, 1, null])
+    const two = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI', qty: 2 }, GUDANG, '1001', [])
+    expect([two.ready, two.qty]).toEqual([true, 2])
+    const tooMany = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI', qty: 9 }, GUDANG, '1001', [])
+    expect([tooMany.ready, tooMany.problem]).toEqual([false, 'Melebihi qty: sisa 8'])
+  })
+
+  it('a barcode the warehouse already received is held for the ST5 operator, not refused', () => {
+    const data = lookup([...SWEATER.slice(0, 3), step('ST5', 7, 0, 8)])
+    const s = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI' }, GUDANG, '1001', [])
+    expect([s.ready, s.problem, s.qty]).toEqual([true, null, 1])
+    expect(s.held).toBe('Sudah pernah diterima (8/8): scan ini ditahan, dicek di Perlu dicek')
+    // A draft of the same barcode still to be sent counts as received already.
+    const fresh = lookup([...SWEATER.slice(0, 3), step('ST5', 7)])
+    const second = slotStatus({ ...slot({ card: GUDANG_CARD }, fresh), action: 'SELESAI' }, GUDANG, '1001', [
+      draft('SELESAI', 'ST5', 2),
+    ])
+    expect([second.ready, second.held]).toEqual([true, 'Sudah pernah diterima (2/8): scan ini ditahan, dicek di Perlu dicek'])
   })
 
   it('the warehouse never takes more than the order still needs, nor anything for a closed shipment', () => {
-    const data = lookup([...SWEATER.slice(0, 3), step('ST5', 7, 0, 2)])
+    const data = lookup([...SWEATER.slice(0, 3), step('ST5', 7)])
     const order = { so_number: '74124', order_qty: 15, received: 12, remaining: 3, plan_date: '2026-12-20', closed: false }
     const capped = slotStatus(
-      { ...slot({ card: GUDANG_CARD }, { ...data, product: { ...data.product, order } }), action: 'SELESAI' },
+      { ...slot({ card: GUDANG_CARD }, { ...data, product: { ...data.product, order } }), action: 'SELESAI', qty: 4 },
       GUDANG,
       '1001',
       [],
     )
-    expect([capped.ready, capped.remaining, capped.qty]).toEqual([true, 3, 3])
+    expect([capped.ready, capped.remaining, capped.problem]).toEqual([false, 3, 'Melebihi qty: sisa 3'])
     const full = { ...order, received: 15, remaining: 0 }
     const none = slotStatus(
       { ...slot({ card: GUDANG_CARD }, { ...data, product: { ...data.product, order: full } }), action: 'SELESAI' },
@@ -207,5 +222,17 @@ describe('clearPart (Scan ulang)', () => {
     const cleared = clearPart(full(), 'action')
     expect([cleared.action, cleared.card?.code, cleared.qty]).toEqual([null, FRONT_CARD.code, null])
     expect(slotStatus(cleared, RAJUT, '1001', []).need).toBe('action')
+  })
+})
+
+describe('the warehouse screen (/st5)', () => {
+  it('needs no ID card: the product is scanned straight away', () => {
+    const blank = slotStatus(emptySlot(), GUDANG, null, [])
+    expect(blank.need).toBe('barcode')
+    const data = lookup([...SWEATER.slice(0, 3), step('ST5', 7)])
+    const s = slotStatus({ ...slot({ card: GUDANG_CARD }, data), action: 'SELESAI' }, GUDANG, null, [])
+    expect([s.ready, s.qty]).toEqual([true, 1])
+    // Line stations still ask for the ID card first.
+    expect(slotStatus(emptySlot(), RAJUT, null, []).need).toBe('operator')
   })
 })

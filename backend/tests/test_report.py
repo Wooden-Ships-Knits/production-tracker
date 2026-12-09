@@ -6,7 +6,15 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.factories import Stations, make_product, reader, scan, set_progress, t
+from tests.factories import (
+    Stations,
+    accept_flag,
+    make_product,
+    reader,
+    scan,
+    set_progress,
+    t,
+)
 
 DAY = "from=2026-12-06&to=2026-12-07"
 
@@ -19,9 +27,10 @@ def received(client: TestClient, st: Stations) -> None:
     make_product("200000104", "SWATCH", qty=1, channel="SY")
     for barcode in ["200000101", "200000102", "200000104"]:
         set_progress(barcode, "QC_FINAL", finished=8)
-    # The warehouse receives the 8 pieces in parts: 2, then 4 (2 still to come).
+    # The warehouse receives the 8 pieces in parts: 2, then 4 (2 still to come). The second
+    # receipt of the barcode is held until the ST5 operator accepts it.
     scan(client, st["ST5"], "200000101", "SELESAI", at=t(0), qty=2)
-    scan(client, st["ST5"], "200000101", "SELESAI", at=t(60), qty=4)
+    accept_flag(client, st["ST5"], scan(client, st["ST5"], "200000101", "SELESAI", at=t(60), qty=4))
     scan(client, st["ST5"], "200000102", "SELESAI", at=t(120))
     scan(client, st["ST5"], "200000104", "SELESAI", at=t(-24 * 60))
 

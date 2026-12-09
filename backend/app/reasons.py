@@ -19,7 +19,19 @@ WARNING_MESSAGES: dict[str, str] = {
     "SKIPPED_STEPS": "Tahap terlewat: {labels}",
     "RESUMED": "Lanjutan dari {since}: waktu dijeda {paused}",
     "UNKNOWN_OPERATOR": "ID Karyawan {badge} tidak dikenal",
+    "REPEAT_CONFIRMED": "Sudah pernah diterima ({done}/{total}): dikonfirmasi qty lain",
 }
+
+
+# A held scan (status FLAGGED): recorded, not counted until the ST5 operator resolves it.
+FLAG_MESSAGES: dict[str, str] = {
+    "DUPLICATE_RECEIPT": "Barcode ini sudah pernah diterima di {label} ({done}/{total}):"
+    " ditahan sampai dipilih Terima atau Buang",
+}
+
+
+def flag_message(code: str, **values: object) -> str:
+    return FLAG_MESSAGES[code].format(**values)
 
 
 def reject_message(code: str, **values: object) -> str:
