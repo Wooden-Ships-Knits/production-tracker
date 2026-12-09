@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, type AuthUser } from '../lib/api.ts'
 import { canOpen, firstScreen, SCREENS, useAuth } from '../lib/auth.ts'
+import logo from '../assets/pt-in-fashion-logo.png'
 import { btn, input } from './admin/styles.ts'
 
 /** Where to go after login: the page that sent us here when the user may open it, else the
@@ -46,13 +47,15 @@ export default function LoginPage() {
     <main className="flex min-h-full items-center justify-center bg-snow px-6 py-12 text-ink">
       <form
         onSubmit={(e) => void submit(e)}
-        className="w-full max-w-sm rounded-lg border border-line bg-paper px-6 py-7 shadow-sm"
+        // Less padding on top on purpose: the logo's top half is a thin grey swoosh, so the eye
+        // measures from the wordmark; equal padding made the top look twice as tall.
+        className="w-full max-w-sm rounded-lg border border-line bg-paper px-6 pt-4 pb-7 shadow-sm"
         aria-labelledby="login-title"
       >
-        <h1 id="login-title" className="font-display text-h2">
-          Production Tracker
+        <h1 id="login-title">
+          <img src={logo} alt="PT In Fashion" width={960} height={241} className="mx-auto h-auto w-56" />
+          <span className="sr-only">Production Tracker</span>
         </h1>
-        <p className="mt-1 text-body text-muted">Masuk dengan akun leader line atau admin.</p>
 
         <label className="mt-6 block text-body font-semibold" htmlFor="username">
           Username
