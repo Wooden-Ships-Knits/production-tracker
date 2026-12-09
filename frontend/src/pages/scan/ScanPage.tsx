@@ -27,6 +27,7 @@ import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import ResultsSheet, { type ConfirmedScan } from './ResultsSheet.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
+import UserChip from '../shared/UserChip.tsx'
 import StationPicker from './StationPicker.tsx'
 import { useScanner } from './useScanner.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
@@ -535,28 +536,31 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
           <AppMenu />
           <h1 className="font-display text-h2">PRODUKSI</h1>
         </div>
-        {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
-            Always in the same place so the leader can find it; disabled while there is nothing to confirm. */}
-        <button
-          type="button"
-          onClick={() => void openConfirm()}
-          disabled={confirmCount === 0}
-          className="flex h-12 shrink-0 items-center gap-2 rounded-lg px-4 text-body-lg font-semibold text-blue enabled:hover:bg-blue-soft disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Konfirmasi ({confirmCount})
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="size-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <div className="flex shrink-0 items-center gap-6">
+          {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
+              Always in the same place so the leader can find it; disabled while there is nothing to confirm. */}
+          <button
+            type="button"
+            onClick={() => void openConfirm()}
+            disabled={confirmCount === 0}
+            className="flex h-12 shrink-0 items-center gap-2 rounded-lg px-4 text-body-lg font-semibold text-blue enabled:hover:bg-blue-soft disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <path d="M4 12h16M13 5l7 7-7 7" />
-          </svg>
-        </button>
+            Konfirmasi ({confirmCount})
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="size-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 12h16M13 5l7 7-7 7" />
+            </svg>
+          </button>
+          <UserChip />
+        </div>
       </header>
 
       {authProblem && (

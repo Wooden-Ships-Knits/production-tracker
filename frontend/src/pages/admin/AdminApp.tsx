@@ -1,6 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
-import { adminApi } from '../../lib/api.ts'
+import { useAuth, whoText } from '../../lib/auth.ts'
 import ApiKeysPage from './ApiKeysPage.tsx'
 import CardsPage from './CardsPage.tsx'
 import CommandCardsPage from './CommandCardsPage.tsx'
@@ -12,8 +11,7 @@ import SettingsPage from './SettingsPage.tsx'
 import ShipmentAdminPage from './ShipmentAdminPage.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 import StationsPage from './StationsPage.tsx'
-import { errorText } from './helpers.ts'
-import { btn, input } from './styles.ts'
+import UsersPage from './UsersPage.tsx'
 
 // Absolute paths: inside a splat route (/admin/*) relative links resolve against the full URL.
 const NAV = [
@@ -22,6 +20,7 @@ const NAV = [
   { to: 'kartu-proses', label: 'Kartu proses' },
   { to: 'produk', label: 'Produk dan import' },
   { to: 'operator', label: 'Operator' },
+  { to: 'pengguna', label: 'Pengguna dan login' },
   { to: 'rencana', label: 'Target dan rencana' },
   { to: 'shipment', label: 'Shipment' },
   { to: 'api-key', label: 'API key' },
@@ -29,58 +28,9 @@ const NAV = [
   { to: 'kartu', label: 'Kartu MULAI/SELESAI' },
 ]
 
-function LoginPage({ onLogin }: { onLogin: () => void }) {
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    try {
-      await adminApi.login(password)
-      onLogin()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-  return (
-    <main className="flex min-h-full items-center justify-center px-6">
-      <AppMenu floating />
-      <form onSubmit={submit} className="w-full max-w-sm">
-        <h1 className="font-display text-h2">Admin Production Tracker</h1>
-        <label className="mt-6 block font-semibold" htmlFor="password">
-          Password
-        </label>
-        <input
-          id="password"
-          type="password"
-          className={`${input} mt-1`}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-        />
-        {error && (
-          <p role="alert" className="mt-3 font-semibold text-red">
-            {error}
-          </p>
-        )}
-        <button type="submit" className={`${btn.primary} mt-4 w-full`}>
-          Masuk
-        </button>
-      </form>
-    </main>
-  )
-}
-
+/** Admin screens; App's RequireRole lets only admins in (the API refuses everyone else too). */
 export default function AdminApp() {
-  const [session, setSession] = useState<'checking' | 'in' | 'out'>('checking')
-  useEffect(() => {
-    adminApi.me().then(
-      () => setSession('in'),
-      () => setSession('out'),
-    )
-  }, [])
-
-  if (session === 'checking') return <p className="p-8 text-muted">Memeriksa sesi…</p>
-  if (session === 'out') return <LoginPage onLogin={() => setSession('in')} />
+  const { user, logout } = useAuth()
 
   return (
     <div className="flex min-h-full flex-col md:flex-row">
@@ -110,10 +60,11 @@ export default function AdminApp() {
           <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/shipment">
             Buka papan shipment
           </a>
+          {user && <p className="px-3 pt-2 text-muted">{whoText(user)}</p>}
           <button
             type="button"
             className="rounded-lg px-3 py-2 text-left text-muted hover:bg-snow hover:text-ink"
-            onClick={() => void adminApi.logout().then(() => setSession('out'))}
+            onClick={() => void logout()}
           >
             Keluar
           </button>
@@ -127,6 +78,7 @@ export default function AdminApp() {
           <Route path="kartu-proses" element={<CardsPage />} />
           <Route path="produk" element={<ProductsPage />} />
           <Route path="operator" element={<OperatorsPage />} />
+          <Route path="pengguna" element={<UsersPage />} />
           <Route path="rencana" element={<PlansPage />} />
           <Route path="shipment" element={<ShipmentAdminPage />} />
           <Route path="api-key" element={<ApiKeysPage />} />

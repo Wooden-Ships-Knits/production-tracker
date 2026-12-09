@@ -566,7 +566,44 @@ export const readApi = {
 }
 
 
+// ---- login -----------------------------------------------------------------------------------
+
+export type UserRole = 'admin' | 'leader'
+
+/** Who is logged in on this browser. A leader has a line; an admin sees every line. */
+export interface AuthUser {
+  id: number
+  username: string
+  name: string
+  role: UserRole
+  line: { id: number; code: string; name: string } | null
+}
+
+export const authApi = {
+  login: (username: string, password: string) =>
+    request<AuthUser>('/api/auth/login', { method: 'POST', body: { username, password } }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  me: () => request<AuthUser>('/api/auth/me'),
+}
+
 // ---- admin -----------------------------------------------------------------------------------
+
+export interface UserAdmin {
+  id: number
+  username: string
+  name: string
+  role: UserRole
+  line: { id: number; code: string; name: string } | null
+  active: boolean
+}
+
+export interface UserCreate {
+  username: string
+  name: string
+  role: UserRole
+  line_id: number | null
+  password: string
+}
 
 export interface LineOut {
   id: number
@@ -676,9 +713,12 @@ function upload<T>(path: string, file: File, fields: Record<string, string> = {}
 }
 
 export const adminApi = {
-  login: (password: string) => request<void>('/api/admin/login', { method: 'POST', body: { password } }),
-  logout: () => request<void>('/api/admin/logout', { method: 'POST' }),
-  me: () => request<{ ok: boolean }>('/api/admin/me'),
+  users: () => request<UserAdmin[]>('/api/admin/users'),
+  createUser: (body: UserCreate) => request<UserAdmin>('/api/admin/users', { method: 'POST', body }),
+  updateUser: (
+    id: number,
+    body: Partial<{ name: string; role: UserRole; line_id: number | null; active: boolean; password: string }>,
+  ) => request<UserAdmin>(`/api/admin/users/${id}`, { method: 'PATCH', body }),
 
   lines: () => request<LineOut[]>('/api/admin/lines'),
   createLine: (body: { code: string; name: string }) =>

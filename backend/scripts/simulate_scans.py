@@ -123,8 +123,10 @@ def main() -> int:
     args = parser.parse_args()
 
     client = Client(args.base)
-    status, _ = client.call("POST", "/api/admin/login", {"password": args.password})
-    if status != 204:
+    status, _ = client.call(
+        "POST", "/api/auth/login", {"username": "admin", "password": args.password}
+    )
+    if status != 200:
         sys.exit("admin login failed (check --password / ADMIN_PASSWORD)")
 
     station_id = simulator_station(client, args.line)

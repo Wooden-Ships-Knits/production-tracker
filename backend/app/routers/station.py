@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.db import get_session
-from app.deps import current_station, get_setting
+from app.deps import SessionUser, check_line_access, current_station, current_user, get_setting
 from app.errors import ApiError
 from app.models import (
     Line,
@@ -83,18 +83,23 @@ def _own(station: Station, station_id: int) -> None:
 
 
 @router.get("/stations/choices", response_model=list[StationChoice])
-def station_choices(session: Session = Depends(get_session)) -> list[StationChoice]:
-    """Active stations, for the start screen of /scan. No login: the factory network is the
-    boundary, and every scan still needs a NIK and the line leader's confirmation."""
+def station_choices(
+    user: SessionUser = Depends(current_user), session: Session = Depends(get_session)
+) -> list[StationChoice]:
+    """Active stations, for the start screen of /scan and /hp: a line leader sees the stations
+    of their own line, an admin every line."""
     offline_after = timedelta(seconds=int(get_setting(session, "offline_after_seconds")))
     now = now_utc()
-    rows = session.execute(
+    query = (
         select(Station, Line, Process)
         .join(Line, Line.id == Station.line_id)
         .outerjoin(Process, Process.code == Station.process_code)
         .where(Station.active.is_(True))
         .order_by(Line.code, Process.sort_order.nulls_last(), Station.id)
-    ).all()
+    )
+    if not user.is_admin:
+        query = query.where(Station.line_id == user.line_id)
+    rows = session.execute(query).all()
     return [
         StationChoice(
             id=station.id,
@@ -111,11 +116,17 @@ def station_choices(session: Session = Depends(get_session)) -> list[StationChoi
 
 
 @router.post("/stations/{station_id}/claim", response_model=StationClaim)
-def claim_station(station_id: int, session: Session = Depends(get_session)) -> StationClaim:
-    """The device chose this station on /scan: give it the station's device token."""
+def claim_station(
+    station_id: int,
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> StationClaim:
+    """The device chose this station on /scan: give it the station's device token. A line
+    leader may only take a station of their own line."""
     station = session.scalar(select(Station).where(Station.id == station_id).with_for_update())
     if station is None or not station.active:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
+    check_line_access(user, station.line_id)
     token = new_device_token()
     # One device per station: the new token replaces the old one, so a device that took the
     # station over by mistake is undone by choosing the station again on the right device.

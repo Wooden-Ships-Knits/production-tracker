@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.clock import now_utc
 from app.db import get_engine
-from app.security import hash_token, key_prefix, new_api_key, new_device_token
+from app.security import hash_password, hash_token, key_prefix, new_api_key, new_device_token
 
 STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
 # The process card a worker at each station scans (master data, migration 0003).
@@ -36,6 +36,68 @@ Stations = dict[str, tuple[int, str]]
 def t(minutes: float) -> datetime:
     """A fixed scan time, `minutes` after 09:00 WITA on 7 Dec 2026."""
     return BASE + timedelta(minutes=minutes)
+
+
+ADMIN_PASSWORD = "test-admin"  # ADMIN_PASSWORD in conftest
+USER_PASSWORD = "rahasia-123"
+
+
+def login(
+    client: TestClient, username: str = "admin", password: str = ADMIN_PASSWORD
+) -> TestClient:
+    """Log the test client in (the env admin by default), as the browser screens do."""
+    res = client.post(
+        "/api/auth/login", json={"username": username, "password": password}, headers=CSRF
+    )
+    assert res.status_code == 200, res.text
+    return client
+
+
+def make_user(
+    username: str,
+    role: str = "leader",
+    *,
+    line_code: str | None = "PARWATI",
+    name: str | None = None,
+    password: str = USER_PASSWORD,
+    active: bool = True,
+) -> int:
+    with get_engine().begin() as conn:
+        line_id = (
+            conn.scalar(sa.text("SELECT id FROM lines WHERE code = :c"), {"c": line_code})
+            if line_code
+            else None
+        )
+        uid = conn.scalar(
+            sa.text(
+                "INSERT INTO users (username, name, role, line_id, password_hash, active)"
+                " VALUES (:u, :n, :r, :l, :h, :a) RETURNING id"
+            ),
+            {
+                "u": username,
+                "n": name or username.title(),
+                "r": role,
+                "l": line_id,
+                "h": hash_password(password),
+                "a": active,
+            },
+        )
+    return int(uid)
+
+
+def make_line(code: str, name: str, stations: list[tuple[str, str]]) -> int:
+    """A second line with stations (name, process code); removed again by reset_master_data."""
+    with get_engine().begin() as conn:
+        line_id = conn.scalar(
+            sa.text("INSERT INTO lines (code, name) VALUES (:c, :n) RETURNING id"),
+            {"c": code, "n": name},
+        )
+        for station_name, process in stations:
+            conn.execute(
+                sa.text("INSERT INTO stations (line_id, name, process_code) VALUES (:l, :n, :p)"),
+                {"l": line_id, "n": station_name, "p": process},
+            )
+    return int(line_id)
 
 
 def auth(token: str) -> dict[str, str]:

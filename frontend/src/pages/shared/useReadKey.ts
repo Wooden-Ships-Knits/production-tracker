@@ -21,7 +21,13 @@ function saveKey(key: string): void {
   }
 }
 
-/** The key to send (undefined = rely on the admin cookie), and what to do on a 401. */
+/** A TV that was set up with a read key (stored, or ?key= in the address) may show the
+ * dashboard without anyone logged in. */
+export function hasReadKey(search: string): boolean {
+  return Boolean(new URLSearchParams(search).get('key') ?? storedKey())
+}
+
+/** The key to send (undefined = rely on the login cookie), and what to do on a 401. */
 export function useReadKey() {
   const [params, setParams] = useSearchParams()
   const [key, setKey] = useState<string | null>(() => params.get('key') ?? storedKey())

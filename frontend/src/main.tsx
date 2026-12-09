@@ -12,6 +12,7 @@ import '@fontsource/dm-sans/700.css'
 import '@fontsource/fira-code/400.css'
 import './index.css'
 import App from './App.tsx'
+import AuthProvider from './pages/shared/AuthProvider.tsx'
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -22,7 +23,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 )

@@ -1,5 +1,6 @@
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, Header, Request
 from sqlalchemy import select
@@ -9,10 +10,12 @@ from app.clock import now_utc
 from app.db import get_session
 from app.errors import ApiError
 from app.master_data import DEFAULT_SETTINGS
-from app.models import ApiKey, SettingRow, Station
-from app.security import hash_token, verify_admin_session
+from app.models import ApiKey, SettingRow, Station, User
+from app.security import ENV_ADMIN_ID, hash_token, verify_session
 
-ADMIN_COOKIE = "pt_admin"
+SESSION_COOKIE = "pt_session"
+
+Role = Literal["admin", "leader"]
 
 
 def bearer_token(authorization: str | None) -> str | None:
@@ -35,13 +38,55 @@ def current_station(
     return station
 
 
-def is_admin(request: Request) -> bool:
-    return verify_admin_session(request.cookies.get(ADMIN_COOKIE), now_utc())
+@dataclass(frozen=True)
+class SessionUser:
+    """Who is logged in on this browser. id 0 is the env admin (ADMIN_PASSWORD)."""
+
+    id: int
+    username: str
+    name: str
+    role: Role
+    line_id: int | None
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
 
 
-def admin_required(request: Request) -> None:
-    if not is_admin(request):
-        raise ApiError(401, "unauthorized", "Admin login required")
+ENV_ADMIN = SessionUser(id=ENV_ADMIN_ID, username="admin", name="Admin", role="admin", line_id=None)
+
+
+def session_user(session: Session, request: Request) -> SessionUser | None:
+    """The user of a valid session cookie whose account is still active, else None."""
+    user_id = verify_session(request.cookies.get(SESSION_COOKIE), now_utc())
+    if user_id is None:
+        return None
+    if user_id == ENV_ADMIN_ID:
+        return ENV_ADMIN
+    user = session.get(User, user_id)
+    if user is None or not user.active:
+        return None
+    role: Role = "admin" if user.role == "admin" else "leader"
+    return SessionUser(user.id, user.username, user.name, role, user.line_id)
+
+
+def current_user(request: Request, session: Session = Depends(get_session)) -> SessionUser:
+    user = session_user(session, request)
+    if user is None:
+        raise ApiError(401, "unauthorized", "Silakan login dulu")
+    return user
+
+
+def admin_required(user: SessionUser = Depends(current_user)) -> SessionUser:
+    if not user.is_admin:
+        raise ApiError(403, "forbidden", "Hanya admin yang boleh membuka ini")
+    return user
+
+
+def check_line_access(user: SessionUser, line_id: int) -> None:
+    """A line leader works only with the stations of their own line; admins with every line."""
+    if not user.is_admin and user.line_id != line_id:
+        raise ApiError(403, "other_line", "Stasiun ini milik line lain")
 
 
 def get_setting(session: Session, key: str) -> Any:
@@ -50,7 +95,7 @@ def get_setting(session: Session, key: str) -> Any:
 
 
 def check_read_access(session: Session, request: Request, api_key: str | None) -> None:
-    """Read API access: a valid API key (other dashboards) or the admin cookie."""
+    """Read API access: a valid API key (other dashboards) or a logged-in admin or line leader."""
     if api_key:
         row = session.scalar(
             select(ApiKey).where(
@@ -64,7 +109,7 @@ def check_read_access(session: Session, request: Request, api_key: str | None) -
             row.last_used_at = now
             session.commit()
         return
-    if is_admin(request):
+    if session_user(session, request) is not None:
         return
     raise ApiError(401, "unauthorized", "API key required (header X-API-Key)")
 

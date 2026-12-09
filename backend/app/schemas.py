@@ -469,7 +469,47 @@ CODE_PATTERN = r"^[A-Z0-9_]+$"
 
 
 class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=60)
     password: str = Field(min_length=1, max_length=200)
+
+
+UserRole = Literal["admin", "leader"]
+USERNAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,39}$"
+
+
+class AuthUser(BaseModel):
+    """Who is logged in, for the browser screens (which screens and lines they may open)."""
+
+    id: int
+    username: str
+    name: str
+    role: UserRole
+    line: LineRef | None
+
+
+class UserAdmin(BaseModel):
+    id: int
+    username: str
+    name: str
+    role: UserRole
+    line: LineRef | None
+    active: bool
+
+
+class UserCreate(BaseModel):
+    username: str = Field(pattern=USERNAME_PATTERN)
+    name: str = Field(min_length=1, max_length=100)
+    role: UserRole
+    line_id: int | None = None
+    password: str = Field(min_length=6, max_length=200)
+
+
+class UserPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    role: UserRole | None = None
+    line_id: int | None = None
+    active: bool | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=200)
 
 
 class LineIn(BaseModel):

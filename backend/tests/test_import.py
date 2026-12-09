@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.db import get_engine
-from tests.factories import CSRF, make_product, set_progress
+from tests.factories import CSRF, login, make_product, set_progress
 
 DATABARANG_HEADERS = [
     "SKU",
@@ -107,11 +107,7 @@ EMPLOYE = [
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    assert (
-        client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF).status_code
-        == 204
-    )
-    return client
+    return login(client)
 
 
 def upload(client: TestClient, path: str, name: str, data: bytes, **form: str) -> dict[str, Any]:

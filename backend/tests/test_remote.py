@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 
 from app.remote import RemoteRelay, relay
 from app.routers.remote import remote_sse
-from tests.factories import CSRF, Stations, auth, station_id
+from tests.factories import CSRF, Stations, auth, login, station_id
+
+
+@pytest.fixture(autouse=True)
+def _logged_in(client: TestClient) -> None:
+    """The phone on /hp is logged in (admin here; a leader's line: tests/test_auth.py)."""
+    login(client)
 
 
 @pytest.fixture

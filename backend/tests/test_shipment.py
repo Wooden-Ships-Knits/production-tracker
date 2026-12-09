@@ -13,7 +13,16 @@ from openpyxl import Workbook
 
 from app.db import get_engine
 from app.shipment import order_key
-from tests.factories import Stations, make_operator, make_product, pair_all, reader, scan, t
+from tests.factories import (
+    Stations,
+    login,
+    make_operator,
+    make_product,
+    pair_all,
+    reader,
+    scan,
+    t,
+)
 
 CSRF = {"X-Requested-With": "fetch"}
 SO = "SO-261119-0074124"
@@ -23,9 +32,7 @@ SHIP = date(2026, 12, 20)
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    res = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
-    assert res.status_code == 204, res.text
-    return client
+    return login(client)
 
 
 @pytest.fixture

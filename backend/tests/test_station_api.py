@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, time, timedelta
 
+import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
@@ -11,6 +12,7 @@ from tests.factories import (
     SWEATER,
     Stations,
     auth,
+    login,
     make_operator,
     pair,
     scan,
@@ -25,7 +27,13 @@ def local(days_ago: int, hour: int, minute: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute), tzinfo=app_tz())
 
 
-def test_station_choices_list_active_stations_without_login(client: TestClient) -> None:
+@pytest.fixture(autouse=True)
+def _logged_in(client: TestClient) -> None:
+    """Choosing a station needs a login; the admin sees every line (leaders: tests/test_auth.py)."""
+    login(client)
+
+
+def test_station_choices_list_active_stations(client: TestClient) -> None:
     with get_engine().begin() as conn:
         conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
     res = client.get("/api/stations/choices")

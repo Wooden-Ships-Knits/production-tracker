@@ -1,5 +1,5 @@
-"""Admin API (admin cookie): lines, stations and their devices, routes, process cards, operators,
-products, targets, daily plans, API keys, settings."""
+"""Admin API (admin login): lines, stations and their devices, routes, process cards, operators,
+user accounts, products, targets, daily plans, API keys, settings."""
 
 import json
 import re
@@ -26,6 +26,7 @@ from app.models import (
     RouteStepRow,
     SettingRow,
     Station,
+    User,
 )
 from app.schemas import (
     CODE_PATTERN,
@@ -41,6 +42,7 @@ from app.schemas import (
     LineIn,
     LineOut,
     LinePatch,
+    LineRef,
     OperatorAdmin,
     OperatorIn,
     OperatorPatch,
@@ -55,8 +57,11 @@ from app.schemas import (
     StationPatch,
     TargetIn,
     TargetOut,
+    UserAdmin,
+    UserCreate,
+    UserPatch,
 )
-from app.security import hash_token, key_prefix, new_api_key
+from app.security import hash_password, hash_token, key_prefix, new_api_key
 from app.summary import items_list
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_required)])
@@ -353,6 +358,80 @@ def update_operator(
         setattr(op, field, value)
     session.commit()
     return _operator_out(op)
+
+
+# ---- user accounts ----------------------------------------------------------------------------
+
+
+def _user_out(session: Session, user: User) -> UserAdmin:
+    line = session.get(Line, user.line_id) if user.line_id is not None else None
+    return UserAdmin(
+        id=user.id,
+        username=user.username,
+        name=user.name,
+        role="admin" if user.role == "admin" else "leader",
+        line=LineRef(id=line.id, code=line.code, name=line.name) if line else None,
+        active=user.active,
+    )
+
+
+def _check_user_line(session: Session, role: str, line_id: int | None) -> int | None:
+    """A line leader needs an existing line; an admin has none (they see every line)."""
+    if role != "leader":
+        return None
+    if line_id is None:
+        raise ApiError(422, "line_required", "Pilih line untuk leader")
+    if session.get(Line, line_id) is None:
+        raise ApiError(404, "line_not_found", "Line tidak ditemukan")
+    return line_id
+
+
+@router.get("/users", response_model=list[UserAdmin])
+def list_users(session: Session = Depends(get_session)) -> list[UserAdmin]:
+    users = session.scalars(select(User).order_by(User.role, User.name))
+    return [_user_out(session, u) for u in users]
+
+
+@router.post("/users", response_model=UserAdmin, status_code=201)
+def create_user(body: UserCreate, session: Session = Depends(get_session)) -> UserAdmin:
+    if body.username == "admin" or session.scalar(
+        select(User).where(User.username == body.username)
+    ):
+        raise ApiError(409, "user_exists", f"Username {body.username} sudah dipakai")
+    user = User(
+        username=body.username,
+        name=body.name.strip(),
+        role=body.role,
+        line_id=_check_user_line(session, body.role, body.line_id),
+        password_hash=hash_password(body.password),
+        active=True,
+    )
+    session.add(user)
+    session.commit()
+    return _user_out(session, user)
+
+
+@router.patch("/users/{user_id}", response_model=UserAdmin)
+def update_user(
+    user_id: int, body: UserPatch, session: Session = Depends(get_session)
+) -> UserAdmin:
+    user = session.get(User, user_id)
+    if user is None:
+        raise ApiError(404, "user_not_found", "Pengguna tidak ditemukan")
+    changes = body.model_dump(exclude_unset=True)
+    if "name" in changes and body.name is not None:
+        user.name = body.name.strip()
+    if "role" in changes or "line_id" in changes:
+        role = body.role or user.role
+        line_id = body.line_id if "line_id" in changes else user.line_id
+        user.role = role
+        user.line_id = _check_user_line(session, role, line_id)
+    if body.active is not None:
+        user.active = body.active
+    if body.password:
+        user.password_hash = hash_password(body.password)
+    session.commit()
+    return _user_out(session, user)
 
 
 # ---- products ---------------------------------------------------------------------------------

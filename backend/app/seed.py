@@ -3,8 +3,9 @@
 Dummy F27 products (both types, SY and Wholesale), operators 1001-1010, hourly targets, daily
 plans and a few hundred confirmed scans pushed through the real scan engine: process cards,
 quantities, warehouse deliveries in parts (e.g. 6/8) and one worker's unfinished work from
-yesterday (paused overnight). Plus one API key printed once. Real data comes from the admin
-import instead. Running it twice does nothing the second time.
+yesterday (paused overnight). Plus one API key printed once, and a login for the line leader of
+PARWATI (username and password below). Real data comes from the admin import instead. Running it
+twice does nothing the second time.
 """
 
 import random
@@ -28,11 +29,12 @@ from app.models import (
     Order,
     Product,
     Station,
+    User,
 )
 from app.routing import load_route
 from app.scans import process_scan
 from app.schemas import ScanRequest
-from app.security import hash_token, key_prefix, new_api_key
+from app.security import hash_password, hash_token, key_prefix, new_api_key
 from app.shipment import CATEGORIES
 
 COLLECTIONS = ["ESSENTIALS COTTON", "ESSENTIALS GRASSY", "LUXE", "FALL", "GAME DAY"]
@@ -58,11 +60,15 @@ STATION_FOR = {
     "ST5": ("ST5", "GUDANG"),
 }
 OVERNIGHT_BADGE = "1009"
+# Demo login of the PARWATI line leader (local walkthrough only; real accounts: Admin > Pengguna).
+DEMO_LEADER_USERNAME = "parwati"
+DEMO_LEADER_PASSWORD = "parwati-demo"
 
 
 def seed_demo() -> None:
     rng = random.Random(27)
     with session_factory()() as session:
+        _demo_leader(session)
         if session.scalar(select(Product.barcode).where(Product.barcode.like("99%")).limit(1)):
             orders = _demo_orders(session)
             print(
@@ -134,6 +140,26 @@ def seed_demo() -> None:
             f" {scans} scans."
         )
         print(f"Demo API key (shown once): {key}")
+
+
+def _demo_leader(session: Session) -> None:
+    """The line leader of PARWATI can log in (only made once; never overwrites a password)."""
+    if session.scalar(select(User).where(User.username == DEMO_LEADER_USERNAME)) is not None:
+        return
+    line = session.scalar(select(Line).where(Line.code == "PARWATI"))
+    if line is None:
+        return
+    session.add(
+        User(
+            username=DEMO_LEADER_USERNAME,
+            name="Parwati",
+            role="leader",
+            line_id=line.id,
+            password_hash=hash_password(DEMO_LEADER_PASSWORD),
+        )
+    )
+    session.commit()
+    print(f"Demo leader login: {DEMO_LEADER_USERNAME} (password in app/seed.py)")
 
 
 def _demo_orders(session: Session) -> int:

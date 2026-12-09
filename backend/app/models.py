@@ -266,3 +266,18 @@ class ShipmentClosing(Base):
     box_count: Mapped[int] = mapped_column(Integer)
     actor: Mapped[str] = mapped_column(Text)
     closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class User(Base):
+    """An admin or a line leader who logs in on the browser screens (migration 0006)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
+    password_hash: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

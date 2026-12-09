@@ -1,15 +1,8 @@
 import { useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { screensFor, useAuth } from '../../lib/auth.ts'
 
-const SCREENS = [
-  { to: '/', label: 'Beranda', note: 'Semua layar' },
-  { to: '/scan', label: 'Produksi', note: 'Scan worker dan konfirmasi leader' },
-  { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun' },
-  { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV' },
-  { to: '/laporan', label: 'Laporan gudang', note: 'Diterima ST5 per kanal, line, hari' },
-  { to: '/shipment', label: 'Shipment', note: 'Order per tanggal shipment' },
-  { to: '/admin', label: 'Admin', note: 'Stasiun, produk, packing, pengaturan' },
-] as const
+const HOME = { to: '/', label: 'Beranda', note: 'Semua layar' }
 
 function isCurrent(path: string, to: string): boolean {
   return to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`)
@@ -20,7 +13,10 @@ function isCurrent(path: string, to: string): boolean {
 export default function AppMenu({ floating = false }: { floating?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { pathname } = useLocation()
+  const { user } = useAuth()
   const close = () => dialog.current?.close()
+  // Only the screens this user may open; a TV with a read key and no login sees the dashboard.
+  const screens = user ? [HOME, ...screensFor(user)] : []
   return (
     <div className={floating ? 'fixed top-4 left-4 z-40' : 'shrink-0'}>
       <button
@@ -55,7 +51,7 @@ export default function AppMenu({ floating = false }: { floating?: boolean }) {
             </button>
           </div>
           <nav aria-label="Layar" className="flex flex-col gap-1">
-            {SCREENS.map((s) => {
+            {screens.map((s) => {
               const current = isCurrent(pathname, s.to)
               return (
                 <Link

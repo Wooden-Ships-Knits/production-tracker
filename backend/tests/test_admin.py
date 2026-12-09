@@ -4,28 +4,22 @@ plans, API keys, settings."""
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.factories import CSRF, SWEATER, Stations, auth, make_operator, make_product, scan, t
+from tests.factories import (
+    CSRF,
+    SWEATER,
+    Stations,
+    auth,
+    login,
+    make_operator,
+    make_product,
+    scan,
+    t,
+)
 
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    res = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
-    assert res.status_code == 204, res.text
-    return client
-
-
-def test_login_logout(client: TestClient) -> None:
-    bad = client.post("/api/admin/login", json={"password": "nope"}, headers=CSRF)
-    assert bad.status_code == 401
-    assert bad.json()["error"]["code"] == "invalid_password"
-    assert client.get("/api/admin/me").status_code == 401
-    ok = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
-    assert ok.status_code == 204
-    cookie = ok.headers["set-cookie"]
-    assert "pt_admin=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
-    assert client.get("/api/admin/me").json() == {"ok": True}
-    assert client.post("/api/admin/logout", headers=CSRF).status_code == 204
-    assert client.get("/api/admin/me").status_code == 401
+    return login(client)
 
 
 def test_admin_routes_need_login(client: TestClient) -> None:
@@ -256,7 +250,7 @@ def test_api_keys(admin: TestClient) -> None:
     assert "key" not in listed[0]
     admin.cookies.clear()
     assert admin.get("/api/v1/stations", headers={"X-API-Key": key}).status_code == 200
-    admin.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
+    login(admin)
     revoke = admin.delete(f"/api/admin/api-keys/{created.json()['id']}", headers=CSRF)
     assert revoke.status_code == 204
     admin.cookies.clear()

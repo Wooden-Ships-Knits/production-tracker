@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.db import get_session, session_factory
-from app.deps import current_station
+from app.deps import SessionUser, check_line_access, current_station, current_user
 from app.errors import ApiError
 from app.models import Station
 from app.remote import relay
@@ -23,16 +23,20 @@ PING_SECONDS = 15
 
 @router.post("/stations/{station_id}/remote-scan", response_model=RemoteScanOut)
 def remote_scan(
-    station_id: int, body: RemoteScanIn, session: Session = Depends(get_session)
+    station_id: int,
+    body: RemoteScanIn,
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
 ) -> RemoteScanOut:
     """A phone on `/hp` read a code for this station: pass it to the station's computer.
 
-    No login, like choosing a station on /scan: the factory network is the boundary, and the
-    code is only raw scanner input; the computer still needs a NIK and the leader's confirmation.
+    The phone is logged in (an admin, or the leader of the station's line). The code is only raw
+    scanner input; the computer still needs a NIK and the leader's confirmation.
     """
     station = session.get(Station, station_id)
     if station is None or not station.active:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
+    check_line_access(user, station.line_id)
     delivered = relay.publish(
         station.id, {"id": str(uuid.uuid4()), "code": body.code, "sent_at": now_utc().isoformat()}
     )

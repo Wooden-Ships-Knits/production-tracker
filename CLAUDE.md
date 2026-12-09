@@ -54,6 +54,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   reset it with `reset_master_data`.
 - **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
+- **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migration `0006`): users log in with
+  username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
+  account is re-read on every request, so deactivating it logs it out. Role `admin` opens everything;
+  `leader` (has a `line_id`) opens only /scan, /hp, /dashboard, /shipment and only stations of their
+  own line (`check_line_access` on choices, claim, remote-scan). The env admin (username `admin`,
+  `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in `frontend/src/lib/auth.ts`
+  (`SCREENS`); a TV with a read key may show /dashboard without login.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,
