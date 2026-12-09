@@ -531,7 +531,7 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
 
   return (
     <div className="flex min-h-full flex-col bg-snow pb-20 text-ink">
-      <header className="flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper px-[22px] py-[17px] shadow-sm sm:px-[38px]">
+      <header className="flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper px-[22px] py-[12px] shadow-sm sm:px-[38px]">
         <div className="flex items-center gap-4">
           <AppMenu />
           <h1 className="font-display text-h2">PRODUKSI</h1>

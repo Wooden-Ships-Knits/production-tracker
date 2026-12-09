@@ -51,7 +51,7 @@ export function ShipmentGroups({
   const shown = rows.filter((r) => r.orders > 0)
   return (
     <section aria-labelledby={id} className="min-w-0">
-      <h2 id={id} className="font-display text-h2">
+      <h2 id={id} className="font-display text-h3">
         {title}
       </h2>
       {shown.length === 0 ? (

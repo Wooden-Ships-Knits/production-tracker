@@ -10,35 +10,40 @@
   --font-display: 'Red Hat Display', 'DM Sans', system-ui, sans-serif;
   --font-mono: 'Fira Code', ui-monospace, monospace;
 
-  /* Type scale (propertyvue-DESIGN.md). Headings pair with font-display (Red Hat Display), the
-     rest is DM Sans; text-code with font-mono. Buttons: sm 14px / 32px high, md 16px / 40px,
-     lg 18px / 48px (text-body-sm, text-body, text-body-lg). */
-  --text-display: 2.25rem; /* 36px black */
-  --text-display--line-height: 1.2;
-  --text-display--font-weight: 900;
-  --text-h1: 1.875rem; /* 30px bold */
+  /* Type scale: the same sizes as wholesale-dashboard (web/src, 2026-12-09). Page title 22px bold,
+     section title 15px semibold, card title 13px semibold, big figure 28px bold, body 14px,
+     secondary text 13px, footnote 12px. Headings pair with font-display (Red Hat Display), the
+     rest is DM Sans; text-code with font-mono. Buttons: sm 13px / 32px high, md 14px / 40px,
+     lg 15px / 48px (text-body-sm, text-body, text-body-lg). */
+  --text-display: 1.75rem; /* 28px bold: big figures */
+  --text-display--line-height: 1.1;
+  --text-display--font-weight: 700;
+  --text-display--letter-spacing: -0.025em;
+  --text-h1: 1.5rem; /* 24px bold: the kiosk's headline, emphasised figures */
   --text-h1--line-height: 1.25;
   --text-h1--font-weight: 700;
-  --text-h2: 1.5rem; /* 24px bold */
-  --text-h2--line-height: 1.3;
+  --text-h1--letter-spacing: -0.025em;
+  --text-h2: 1.375rem; /* 22px bold: page title */
+  --text-h2--line-height: 1.25;
   --text-h2--font-weight: 700;
-  --text-h3: 1.25rem; /* 20px semibold */
-  --text-h3--line-height: 1.35;
+  --text-h2--letter-spacing: -0.025em;
+  --text-h3: 0.9375rem; /* 15px semibold: section title */
+  --text-h3--line-height: 1.4;
   --text-h3--font-weight: 600;
-  --text-h4: 1rem; /* 16px semibold */
+  --text-h4: 0.8125rem; /* 13px semibold: card title */
   --text-h4--line-height: 1.4;
   --text-h4--font-weight: 600;
-  --text-body-lg: 1.125rem; /* 18px */
-  --text-body-lg--line-height: 1.6;
-  --text-body: 1rem; /* 16px */
-  --text-body--line-height: 1.6;
-  --text-body-sm: 0.875rem; /* 14px */
-  --text-body-sm--line-height: 1.5;
-  --text-caption: 0.75rem; /* 12px medium */
-  --text-caption--line-height: 1.4;
+  --text-body-lg: 0.9375rem; /* 15px */
+  --text-body-lg--line-height: 1.5;
+  --text-body: 0.875rem; /* 14px: body */
+  --text-body--line-height: 1.45;
+  --text-body-sm: 0.8125rem; /* 13px: secondary text, subtitles */
+  --text-body-sm--line-height: 1.45;
+  --text-caption: 0.75rem; /* 12px medium: footnotes */
+  --text-caption--line-height: 1.35;
   --text-caption--font-weight: 500;
-  --text-code: 0.875rem; /* 14px */
-  --text-code--line-height: 1.6;
+  --text-code: 0.8125rem; /* 13px */
+  --text-code--line-height: 1.5;
 
   --color-snow: #f9fafb;
   --color-paper: #ffffff;
@@ -79,6 +84,8 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
+  font-size: var(--text-body); /* 14px, as wholesale-dashboard */
+  line-height: var(--text-body--line-height);
   background: var(--color-snow);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;

@@ -7,7 +7,7 @@ export default function PartialTable({ items, total }: { items: PartialItem[]; t
   const td = 'border-b border-line px-3 py-2'
   return (
     <section aria-labelledby="partial-title" className="min-w-0">
-      <h2 id="partial-title" className="font-display text-h2">
+      <h2 id="partial-title" className="font-display text-h3">
         Belum lengkap di gudang <span className="tabular-nums text-muted">{num(total)} barcode</span>
       </h2>
       {items.length === 0 ? (

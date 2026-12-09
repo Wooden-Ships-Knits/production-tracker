@@ -273,7 +273,7 @@ export default function ReportPage() {
                 nameOf={(k) => (k === EMPTY ? 'Tanpa kanal' : k)}
               />
               <section aria-labelledby="daily-title" className="min-w-0">
-                <h2 id="daily-title" className="font-display text-h2">
+                <h2 id="daily-title" className="font-display text-h3">
                   Diterima per hari (pcs)
                 </h2>
                 <div className="mt-2">

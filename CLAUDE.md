@@ -97,7 +97,7 @@ the first key and looks like a person typing).
 says why. Screen text in Indonesian, sentence case. Look is the PropertyVue design system
 (tokens in `frontend/src/index.css`, old F27 names kept: `snow` page, `paper` card, `blue` the one
 action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Display / DM Sans / Fira
-Code, 8px radius, soft shadows. Font sizes come from the design file's type scale, defined as
+Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section 15px, body 14px, secondary 13px), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.

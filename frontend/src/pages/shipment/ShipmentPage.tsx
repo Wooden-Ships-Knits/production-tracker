@@ -142,7 +142,7 @@ export default function ShipmentPage() {
 function OrderTable({ board }: { board: ShipmentBoard }) {
   return (
     <section aria-labelledby="orders-title" className="min-w-0">
-      <h2 id="orders-title" className="font-display text-h2">
+      <h2 id="orders-title" className="font-display text-h3">
         Order ({num(board.orders.length)})
       </h2>
       <div className="mt-2 overflow-x-auto">

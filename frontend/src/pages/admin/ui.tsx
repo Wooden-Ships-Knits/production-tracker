@@ -5,7 +5,7 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
   return (
     <header className="mb-6">
       <h1 className="font-display text-h2">{title}</h1>
-      {intro && <p className="mt-2 max-w-3xl text-body-lg text-muted">{intro}</p>}
+      {intro && <p className="mt-1 max-w-3xl text-body text-muted">{intro}</p>}
     </header>
   )
 }
@@ -13,8 +13,8 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
 export function Section({ title, children, intro }: { title: string; children: ReactNode; intro?: ReactNode }) {
   return (
     <section className="mb-10">
-      <h2 className="font-display text-h2">{title}</h2>
-      {intro && <p className="mt-1 max-w-3xl text-muted">{intro}</p>}
+      <h2 className="font-display text-h3">{title}</h2>
+      {intro && <p className="mt-0.5 max-w-3xl text-body-sm text-muted">{intro}</p>}
       <div className="mt-3">{children}</div>
     </section>
   )

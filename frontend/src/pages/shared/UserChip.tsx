@@ -15,11 +15,11 @@ export default function UserChip() {
     <div className="flex shrink-0 items-center gap-3">
       <span
         aria-hidden="true"
-        className="grid size-10 place-items-center rounded-full bg-blue-soft text-body-sm font-semibold text-blue"
+        className="grid size-9 place-items-center rounded-full bg-blue-soft text-caption font-bold text-blue"
       >
         {initials(user.name)}
       </span>
-      <span className="text-body-lg font-medium text-ink">{user.username}</span>
+      <span className="text-body-sm font-semibold text-ink">{user.username}</span>
       <button
         type="button"
         aria-label={`Keluar (${user.username})`}

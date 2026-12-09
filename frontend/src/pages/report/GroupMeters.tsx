@@ -14,7 +14,7 @@ export default function GroupMeters({
   const id = `${title.replace(/\W+/g, '-').toLowerCase()}-title`
   return (
     <section aria-labelledby={id} className="min-w-0">
-      <h2 id={id} className="font-display text-h2">
+      <h2 id={id} className="font-display text-h3">
         {title}
       </h2>
       {rows.length === 0 ? (
