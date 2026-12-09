@@ -14,7 +14,7 @@ export default function GroupMeters({
   const id = `${title.replace(/\W+/g, '-').toLowerCase()}-title`
   return (
     <section aria-labelledby={id} className="min-w-0">
-      <h2 id={id} className="font-display text-3xl font-semibold">
+      <h2 id={id} className="font-display text-h2">
         {title}
       </h2>
       {rows.length === 0 ? (
@@ -37,12 +37,12 @@ export default function GroupMeters({
                   {num(row.received_qty)} <span className="text-muted">/ {num(row.kanban_qty)} pcs</span>
                 </span>
                 <span className="text-right font-semibold tabular-nums">{row.received_pct}%</span>
-                <span className="order-last col-span-2 flex flex-wrap items-center gap-x-3 text-sm sm:col-span-4 sm:justify-end">
+                <span className="order-last col-span-2 flex flex-wrap items-center gap-x-3 text-body-sm sm:col-span-4 sm:justify-end">
                   <span className="text-muted tabular-nums sm:hidden">
                     {num(row.received_qty)} dari {num(row.kanban_qty)} pcs
                   </span>
                   {row.partial > 0 && (
-                    <span className="rounded-md bg-sun-soft px-2 py-0.5 font-semibold whitespace-nowrap text-navy">
+                    <span className="rounded-sm bg-sun-soft px-2 py-0.5 font-semibold whitespace-nowrap text-sun-ink">
                       ◐ {num(row.partial)} belum lengkap
                     </span>
                   )}

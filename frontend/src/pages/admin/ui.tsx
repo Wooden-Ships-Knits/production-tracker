@@ -4,8 +4,8 @@ import JsBarcode from 'jsbarcode'
 export function PageHeader({ title, intro }: { title: string; intro?: ReactNode }) {
   return (
     <header className="mb-6">
-      <h1 className="font-display text-4xl font-bold">{title}</h1>
-      {intro && <p className="mt-2 max-w-3xl text-lg text-muted">{intro}</p>}
+      <h1 className="font-display text-h2">{title}</h1>
+      {intro && <p className="mt-2 max-w-3xl text-body-lg text-muted">{intro}</p>}
     </header>
   )
 }
@@ -13,7 +13,7 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
 export function Section({ title, children, intro }: { title: string; children: ReactNode; intro?: ReactNode }) {
   return (
     <section className="mb-10">
-      <h2 className="font-display text-2xl font-semibold">{title}</h2>
+      <h2 className="font-display text-h2">{title}</h2>
       {intro && <p className="mt-1 max-w-3xl text-muted">{intro}</p>}
       <div className="mt-3">{children}</div>
     </section>
@@ -23,15 +23,15 @@ export function Section({ title, children, intro }: { title: string; children: R
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="text-sm font-semibold">{label}</span>
-      <span className="mt-1 block">{children}</span>
-      {hint && <span className="mt-1 block text-sm text-muted">{hint}</span>}
+      <span className="text-body-sm font-medium text-ink">{label}</span>
+      <span className="mt-1.5 block">{children}</span>
+      {hint && <span className="mt-1 block text-caption font-normal text-muted">{hint}</span>}
     </label>
   )
 }
 
 export function Notice({ tone, children }: { tone: 'ok' | 'error' | 'info'; children: ReactNode }) {
-  const style = { ok: 'bg-kale-soft text-kale', error: 'bg-red-soft text-red', info: 'bg-blue-soft text-blue' }[tone]
+  const style = { ok: 'bg-kale-soft text-kale-ink', error: 'bg-red-soft text-red', info: 'bg-blue-soft text-blue' }[tone]
   return (
     <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-lg px-4 py-3 font-semibold ${style}`}>
       {children}
@@ -49,10 +49,10 @@ export function Barcode({ value, height = 70 }: { value: string; height?: number
         height,
         displayValue: true,
         margin: 12,
-        font: 'Barlow',
+        font: 'DM Sans',
         fontSize: 18,
         background: '#ffffff',
-        lineColor: '#1b2440',
+        lineColor: '#111827',
       })
     }
   }, [value, height])

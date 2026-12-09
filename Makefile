@@ -1,7 +1,7 @@
 COMPOSE      := docker compose
 COMPOSE_DEV  := docker compose -f docker-compose.yml -f docker-compose.dev.yml
 
-.PHONY: dev up down seed reset-db test test-backend test-frontend lint lint-backend lint-frontend fmt simulate logs
+.PHONY: dev up down seed reset-db test test-backend test-frontend lint lint-backend lint-frontend fmt simulate logs phone certs
 
 .env:
 	cp .env.example .env
@@ -48,3 +48,14 @@ lint-frontend:
 
 simulate: .env  ## Scan -> SSE latency check against the running stack (make up && make seed first)
 	$(COMPOSE) exec backend python -m scripts.simulate_scans --base http://localhost:8000 $(ARGS)
+
+phone:          ## Android phone on USB (adb): http://localhost:8098/scan on the phone opens this stack, camera allowed
+	adb reverse tcp:8098 tcp:8098
+	adb reverse tcp:5190 tcp:5190
+
+IP ?= $(shell ipconfig getifaddr en0 2>/dev/null)
+certs:          ## Local HTTPS certificate for phones on the Wi-Fi (mkcert): make certs [IP=192.168.x.y]
+	@test -n "$(IP)" || (echo "No IP found; run: make certs IP=<laptop-ip>" && exit 1)
+	mkdir -p data/local/certs
+	mkcert -cert-file data/local/certs/tracker.pem -key-file data/local/certs/tracker-key.pem $(IP) localhost 127.0.0.1
+	@echo "Phone: install $$(mkcert -CAROOT)/rootCA.pem as a CA certificate, then open https://$(IP):8443/hp"

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { ApiError, stationApi, type Action, type CardOut, type OpenLot } from '../../lib/api.ts'
+import { ApiError, stationApi, type Action, type CardOut, type OpenLot, type RemoteCode } from '../../lib/api.ts'
 import { cardIndex, classifyScan } from '../../lib/classify.ts'
 import {
   createOutbox,
@@ -10,7 +10,7 @@ import {
   type ScanItem,
   type SendResult,
 } from '../../lib/outbox.ts'
-import { emptySlot, slotStatus, type Lookup, type Slot, type SlotStatus } from '../../lib/slot.ts'
+import { clearPart, emptySlot, slotStatus, type Lookup, type Slot, type SlotPart, type SlotStatus } from '../../lib/slot.ts'
 import { sounds } from '../../lib/sound.ts'
 import {
   localDay,
@@ -22,16 +22,14 @@ import {
   type StoredStation,
 } from '../../lib/stationStore.ts'
 import ConfirmSheet from './ConfirmSheet.tsx'
-import OperatorView from './OperatorView.tsx'
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import ResultsSheet, { type ConfirmedScan } from './ResultsSheet.tsx'
-import ScanStepper from './ScanStepper.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 import StationPicker from './StationPicker.tsx'
-import StatusBar from './StatusBar.tsx'
 import { useScanner } from './useScanner.ts'
+import { openRemoteStream } from '../../lib/remoteStream.ts'
 
 const APP_VERSION = '0.2.0'
 const WAIT_FOR_ANSWER_MS = 4000
@@ -111,7 +109,8 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
   const [slot, setSlot] = useState<Slot>(() => emptySlot())
   const [drafts, setDrafts] = useState<ScanItem[]>([])
   const [pending, setPending] = useState(0)
-  const [online, setOnline] = useState(() => navigator.onLine)
+  // Connection state is not shown in the header for now; it is still tracked for later.
+  const [, setOnline] = useState(() => navigator.onLine)
   const [toast, setToast] = useState<Toast | null>(null)
   const [overlay, setOverlay] = useState<OverlayContent | null>(null)
   const [authProblem, setAuthProblem] = useState(false)
@@ -121,6 +120,9 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
   const lastProduct = useRef<{ code: string; at: number } | null>(null)
   const cardMap = useMemo(() => cardIndex(cards), [cards])
   const status = slotStatus(slot, station, operator?.badge ?? null, drafts)
+  // What the leader would confirm now: the list, plus the scan on screen when it is ready
+  // (openConfirm adds it to the list first).
+  const confirmCount = drafts.length + (status.ready ? 1 : 0)
 
   // Outbox: open it, keep the lists fresh, retry every 2 s and as soon as the network returns.
   useEffect(() => {
@@ -158,6 +160,20 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
       outbox.current = null
     }
   }, [token, station.id])
+
+  // Phone as scanner: a phone on /hp that chose this station sends what its camera reads; it is
+  // handled exactly like a USB scan, so operator, qty and confirmation all stay on this screen.
+  const onPhoneCode = useEffectEvent((code: RemoteCode) => {
+    handleScan(code.code)
+  })
+  useEffect(
+    () =>
+      openRemoteStream(token, {
+        onCode: (code) => onPhoneCode(code),
+        onAuth: () => setAuthProblem(true),
+      }),
+    [token],
+  )
 
   // Process cards: cached on the device so cards are read offline too.
   useEffect(() => {
@@ -375,11 +391,15 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
       }
       // Offline: accept the badge now, the server checks it when the scans arrive.
     }
-    await settleSlot()
     const at = serverNowIso()
-    if (operator) queueOperatorEvent('LOGOUT', operator.badge, at)
+    if (operator) {
+      // Another worker takes over: the previous one's scan is kept only if it was complete.
+      await settleSlot()
+      queueOperatorEvent('LOGOUT', operator.badge, at)
+      setSlot(emptySlot())
+    }
+    // Nobody logged in (start, or "Scan ulang" on a wrong ID card): the scan in progress is theirs.
     setOperator({ badge, name, nickname, day: localDay() })
-    setSlot(emptySlot())
     setOvernight(null)
     sounds.operator()
     setToast(
@@ -398,7 +418,18 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
     }
   }
 
-  async function endShift(reason: 'pulang' | 'ganti') {
+  /** "Scan ulang" on the operator box (wrong ID card): log them out but keep the scan in progress,
+   * so the right operator's ID card picks it up. */
+  function rescanOperator() {
+    if (!operator) return
+    queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
+    setOperator(null)
+    setOvernight(null)
+    sounds.step()
+    setToast({ tone: 'info', text: 'Scan ulang kartu ID Karyawan' })
+  }
+
+  async function endShift() {
     if (!operator) return
     await settleSlot()
     queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
@@ -407,10 +438,7 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
     setSlot(emptySlot())
     setOvernight(null)
     sounds.operator()
-    setToast({
-      tone: 'info',
-      text: reason === 'pulang' ? `${who} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` : `${who} keluar`,
-    })
+    setToast({ tone: 'info', text: `${who} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` })
   }
 
   function setAction(action: Action) {
@@ -451,7 +479,20 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
     setSheet({ kind: 'results', results })
   }
 
-  useScanner((raw) => {
+  /** "Scan ulang" on a box: clear that part only; the next scan of that kind fills it again. */
+  function rescan(part: SlotPart) {
+    // The same barcode may be scanned again right away (no "Scan ganda diabaikan").
+    if (part === 'barcode') lastProduct.current = null
+    sounds.step()
+    setSlot((s) => clearPart(s, part))
+    setToast({
+      tone: 'info',
+      text: { barcode: 'Scan ulang barcode produk', card: 'Scan ulang kartu proses', action: 'Scan ulang MULAI atau SELESAI' }[part],
+    })
+  }
+
+  /** One handler for every code, from the HID scanner or a phone on /hp. */
+  function handleScan(raw: string) {
     if (sheet) {
       sounds.reject()
       setToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
@@ -465,7 +506,7 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
       return
     }
     if (scanned.kind === 'operator') return void switchOperator(scanned.badge)
-    if (scanned.kind === 'logout') return void endShift('pulang')
+    if (scanned.kind === 'logout') return void endShift()
     if (!current) {
       sounds.reject()
       setToast({ tone: 'error', text: 'Scan kartu ID Karyawan dulu' })
@@ -482,119 +523,85 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
       return setCard(scanned.card)
     }
     void startProduct(scanned.barcode)
-  })
+  }
+  useScanner(handleScan)
 
-  const toastStyle = { info: 'bg-snow text-navy', warn: 'bg-sun text-navy', error: 'bg-red text-snow' }
+  const toastStyle = { info: 'bg-ink text-paper', warn: 'bg-sun text-ink', error: 'bg-red text-paper' }
 
   return (
-    <div className="flex min-h-full flex-col bg-navy pb-20 text-snow">
-      <header className="flex flex-wrap items-start justify-between gap-6 border-b border-navy-3 px-6 py-5 sm:px-10">
-        <div className="flex items-start gap-4">
+    <div className="flex min-h-full flex-col bg-snow pb-20 text-ink">
+      <header className="flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper px-[22px] py-[17px] shadow-sm sm:px-[38px]">
+        <div className="flex items-center gap-4">
           <AppMenu />
-          <div>
-            <h1 className="font-display text-5xl font-bold leading-none sm:text-6xl">
-              LINE {station.line.code} – {station.name}
-            </h1>
-            <p className="mt-2 text-xl text-navy-4">
-              {station.default_action
-                ? `Scan barcode, kartu ${station.default_action} dan kartu proses. Stasiun ini hanya mencatat ${station.default_action}.`
-                : 'Scan barcode, kartu MULAI/SELESAI dan kartu proses.'}
-            </p>
-          </div>
+          <h1 className="font-display text-h2">PRODUKSI</h1>
         </div>
-        <div className="flex flex-col items-end gap-2">
-          <StatusBar online={online} pending={pending} />
-          <button
-            type="button"
-            className="text-base font-semibold text-navy-4 underline-offset-4 hover:text-snow hover:underline"
-            onClick={() => {
-              // Scans still on this device belong to this station: send or confirm them first.
-              if (drafts.length || pending) {
-                setToast({
-                  tone: 'warn',
-                  text: 'Konfirmasi dan kirim dulu semua scan di perangkat ini sebelum ganti stasiun',
-                })
-              } else if (window.confirm(`Ganti stasiun perangkat ini? Sekarang: ${station.name}`)) {
-                onChangeStation()
-              }
-            }}
+        {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
+            Always in the same place so the leader can find it; disabled while there is nothing to confirm. */}
+        <button
+          type="button"
+          onClick={() => void openConfirm()}
+          disabled={confirmCount === 0}
+          className="flex h-12 shrink-0 items-center gap-2 rounded-lg px-4 text-body-lg font-semibold text-blue enabled:hover:bg-blue-soft disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Konfirmasi ({confirmCount})
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="size-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            Ganti stasiun
-          </button>
-        </div>
+            <path d="M4 12h16M13 5l7 7-7 7" />
+          </svg>
+        </button>
       </header>
 
       {authProblem && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-4 bg-sun px-6 py-4 text-navy sm:px-10">
-          <p className="text-lg font-semibold">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-4 border-b border-sun bg-sun-soft px-6 py-4 text-ink sm:px-10">
+          <p className="text-body-lg font-semibold">
             {station.name} sekarang dipakai perangkat lain atau dicabut dari Admin. Scan tetap tersimpan di
             perangkat ini; pilih {station.name} lagi untuk mengirimnya.
           </p>
-          <button type="button" className="rounded-lg bg-navy px-4 py-2 font-semibold text-snow" onClick={onChangeStation}>
+          <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={onChangeStation}>
             Pilih stasiun lagi
           </button>
         </div>
       )}
 
       <main className="flex flex-1 flex-col gap-8 px-6 py-6 sm:px-10">
-        <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-          <ScanStepper
-            operatorName={operator ? (operator.nickname ?? operator.name ?? operator.badge) : null}
+        <section className="flex w-full min-w-0 flex-1 flex-col gap-5" aria-label="Scan">
+          {overnight && (
+            <OvernightPanel lots={overnight.lots} resumedAt={overnight.at} onDismiss={() => setOvernight(null)} />
+          )}
+          <SlotPanel
+            operator={
+              operator ? { name: operator.nickname ?? operator.name ?? 'Nama belum dicek', badge: operator.badge } : null
+            }
+            onRescanOperator={rescanOperator}
             slot={slot}
             status={status}
+            station={station}
+            onQty={(qty) => setSlot((s) => ({ ...s, qty }))}
+            onAdd={() =>
+              void addDraft(slot, status, operator).then((added) => {
+                if (!added) return
+                sounds.ok()
+                setSlot(emptySlot())
+              })
+            }
+            onCancel={() => setSlot(emptySlot())}
+            onRescan={rescan}
           />
-          {/* The line leader confirms here, without an ID card; drafts stay on the device until then. */}
-          <button
-            type="button"
-            onClick={() => void openConfirm()}
-            disabled={drafts.length === 0}
-            className="shrink-0 rounded-xl bg-sun px-6 py-4 font-display text-3xl font-bold text-navy disabled:bg-navy-3 disabled:text-navy-4"
-          >
-            Konfirmasi{drafts.length ? ` (${drafts.length})` : ''}
-          </button>
-        </div>
-        {!operator ? (
-          <OperatorView />
-        ) : (
-          <section className="flex w-full min-w-0 flex-1 flex-col gap-5" aria-label="Scan">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <p className="text-2xl">
-                <strong className="font-semibold">{operator.nickname ?? operator.name ?? 'Nama belum dicek'}</strong>
-                <span className="text-navy-4"> ID Karyawan {operator.badge}</span>
-              </p>
-              <button
-                type="button"
-                className="rounded-lg border-2 border-navy-3 px-4 py-2 text-lg font-semibold hover:border-navy-4"
-                onClick={() => void endShift('ganti')}
-              >
-                Ganti operator
-              </button>
-            </div>
-            {overnight && (
-              <OvernightPanel lots={overnight.lots} resumedAt={overnight.at} onDismiss={() => setOvernight(null)} />
-            )}
-            <SlotPanel
-              slot={slot}
-              status={status}
-              station={station}
-              onQty={(qty) => setSlot((s) => ({ ...s, qty }))}
-              onAdd={() =>
-                void addDraft(slot, status, operator).then((added) => {
-                  if (!added) return
-                  sounds.ok()
-                  setSlot(emptySlot())
-                })
-              }
-              onCancel={() => setSlot(emptySlot())}
-            />
-          </section>
-        )}
+        </section>
       </main>
 
       {toast && (
         <div
           role="status"
-          className={`fixed inset-x-0 bottom-0 z-40 px-6 py-4 text-center text-xl font-semibold ${toastStyle[toast.tone]}`}
+          className={`fixed inset-x-0 bottom-0 z-40 px-6 py-4 text-center text-body-lg font-semibold ${toastStyle[toast.tone]}`}
         >
           {toast.text}
         </div>
@@ -610,8 +617,8 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
         />
       )}
       {sheet?.kind === 'sending' && (
-        <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-snow text-navy">
-          <p className="font-display text-5xl font-bold">Menyimpan…</p>
+        <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-snow/95 text-ink">
+          <p className="font-display text-h1">Menyimpan…</p>
         </div>
       )}
       {sheet?.kind === 'results' && <ResultsSheet results={sheet.results} onClose={() => setSheet(null)} />}

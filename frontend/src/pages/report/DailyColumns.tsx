@@ -80,7 +80,7 @@ export default function DailyColumns({ days }: { days: Day[] }) {
                   {h > 0 && (
                     <path
                       d={column(x, y(d.received_qty), barW, h)}
-                      fill={active === i ? 'var(--color-navy)' : 'var(--color-blue)'}
+                      fill={active === i ? 'var(--color-blue-hover)' : 'var(--color-blue)'}
                     />
                   )}
                   {i === peakIndex && (
@@ -128,15 +128,15 @@ export default function DailyColumns({ days }: { days: Day[] }) {
         {shown && active !== null && (
           <div
             role="tooltip"
-            className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg border border-line bg-paper px-3 py-2 text-sm whitespace-nowrap"
+            className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg border border-line bg-paper px-3 py-2 text-body-sm whitespace-nowrap"
             style={{ left: LEFT + active * slot + slot / 2, top: Math.max(0, y(shown.received_qty) - 64) }}
           >
-            <p className="text-lg font-semibold tabular-nums">{num(shown.received_qty)} pcs</p>
+            <p className="text-body-lg font-semibold tabular-nums">{num(shown.received_qty)} pcs</p>
             <p className="text-muted">{longLabel(shown.date)}</p>
           </div>
         )}
       </div>
-      <details className="mt-2 text-sm">
+      <details className="mt-2 text-body-sm">
         <summary className="cursor-pointer text-muted">Tabel per hari</summary>
         <table className="mt-2 w-full max-w-xs">
           <tbody>

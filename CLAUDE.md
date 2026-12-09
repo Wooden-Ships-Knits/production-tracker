@@ -61,6 +61,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   content alone (`lib/classify.ts`): NIK, product (starts with a digit), MULAI/SELESAI, PULANG,
   process card. Never do slow work inside the keydown handler (creating the AudioContext there
   split real scans in testing; it is deferred).
+- **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
+  `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
+  Bearer, `lib/remoteStream.ts`) and feeds them to the same `handleScan` as the HID scanner. Nothing
+  is stored; the relay is in memory, so it assumes one backend process.
 - **React Router 7**: links inside the `/admin/*` splat route must be absolute (`/admin/...`):
   relative links resolve against the full URL there.
 
@@ -73,6 +77,7 @@ make test-backend ARGS="tests/test_scan_rules.py -x"
 make lint                   # ruff + ruff format --check + mypy strict; oxlint + tsc build
 make fmt                    # ruff format + ruff check --fix
 make seed / make simulate   # demo data / scan → SSE latency check on the running stack
+make phone / make certs     # phone on USB (adb reverse) / local HTTPS cert for phones on Wi-Fi (:8443)
 ```
 
 Browser checks: Playwright from `../to-do-list/frontend/node_modules/playwright-core` drives a real
@@ -82,6 +87,10 @@ the first key and looks like a person typing).
 ## Conventions
 
 `snake_case` Python, `camelCase` TS, `PascalCase` components; Conventional Commits with a body that
-says why. Screen text in Indonesian, sentence case. Colours are the F27 yarn tokens in
-`frontend/src/index.css`; on navy surfaces use the `*-on-dark` status steps, and status is never
-colour alone (always a word or glyph). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.
+says why. Screen text in Indonesian, sentence case. Look is the PropertyVue design system
+(tokens in `frontend/src/index.css`, old F27 names kept: `snow` page, `paper` card, `blue` the one
+action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Display / DM Sans / Fira
+Code, 8px radius, soft shadows. Font sizes come from the design file's type scale, defined as
+`text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
+`index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
+and status is never colour alone (always a word or glyph). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.

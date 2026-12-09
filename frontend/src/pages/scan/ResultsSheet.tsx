@@ -23,8 +23,8 @@ function outcome({ answer }: ConfirmedScan): { kind: Outcome; text: string } {
 }
 
 const TONE: Record<Outcome, { mark: string; label: string; className: string }> = {
-  ok: { mark: '✓', label: 'Tersimpan', className: 'bg-kale-soft text-kale' },
-  warn: { mark: '!', label: 'Tersimpan dengan catatan', className: 'bg-sun-soft text-navy' },
+  ok: { mark: '✓', label: 'Tersimpan', className: 'bg-kale-soft text-kale-ink' },
+  warn: { mark: '!', label: 'Tersimpan dengan catatan', className: 'bg-sun-soft text-sun-ink' },
   reject: { mark: '✕', label: 'Ditolak', className: 'bg-red-soft text-red' },
   waiting: { mark: '↻', label: 'Menunggu terkirim', className: 'bg-blue-soft text-blue' },
 }
@@ -56,17 +56,17 @@ export default function ResultsSheet({ results, onClose }: { results: ConfirmedS
       role="dialog"
       aria-modal="true"
       aria-labelledby="results-title"
-      className="fixed inset-0 z-50 flex flex-col bg-snow text-navy"
+      className="fixed inset-0 z-50 flex flex-col bg-snow text-ink"
     >
       <header className="border-b border-line px-6 py-5 sm:px-10">
-        <h2 id="results-title" className="font-display text-5xl font-bold leading-none">
+        <h2 id="results-title" className="font-display text-h1">
           {allOk ? `${num(rows.length)} scan tersimpan` : 'Hasil konfirmasi'}
         </h2>
-        <ul className="mt-3 flex flex-wrap gap-2 text-lg font-semibold">
+        <ul className="mt-3 flex flex-wrap gap-2 text-body font-semibold">
           {(['ok', 'warn', 'reject', 'waiting'] as const)
             .filter((kind) => counts(kind) > 0)
             .map((kind) => (
-              <li key={kind} className={`rounded-lg px-3 py-1 ${TONE[kind].className}`}>
+              <li key={kind} className={`rounded-sm px-3 py-1 font-medium ${TONE[kind].className}`}>
                 {TONE[kind].mark} {num(counts(kind))} {TONE[kind].label.toLowerCase()}
               </li>
             ))}
@@ -78,14 +78,14 @@ export default function ResultsSheet({ results, onClose }: { results: ConfirmedS
           return (
             <li key={draft.id} className="grid gap-x-6 gap-y-1 py-3 md:grid-cols-[minmax(0,1fr)_auto]">
               <div className="min-w-0">
-                <p className="font-display text-2xl font-semibold">
+                <p className="font-display text-h3">
                   {processText(item)}, {qtyText(item)}
                 </p>
-                <p className="truncate text-lg text-muted">
+                <p className="truncate text-body text-muted">
                   {draft.body.barcode} {productText(item)}
                 </p>
               </div>
-              <p className={`self-start rounded-lg px-3 py-1 text-lg font-semibold ${TONE[result.kind].className}`}>
+              <p className={`self-start rounded-sm px-3 py-1 text-caption font-semibold ${TONE[result.kind].className}`}>
                 {TONE[result.kind].mark} {result.text || TONE[result.kind].label}
               </p>
             </li>
@@ -97,7 +97,7 @@ export default function ResultsSheet({ results, onClose }: { results: ConfirmedS
           ref={closeButton}
           type="button"
           onClick={onClose}
-          className="rounded-xl bg-navy px-8 py-4 font-display text-3xl font-bold text-snow"
+          className="h-12 rounded-lg bg-blue px-7 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           Selesai
         </button>

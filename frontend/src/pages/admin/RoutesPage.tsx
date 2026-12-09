@@ -50,7 +50,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
                 <td className={`${td} tabular-nums text-muted`}>{index + 1}</td>
                 <td className={td}>
                   <select
-                    className="rounded-md border border-line bg-paper px-2 py-1"
+                    className="rounded-lg border border-line bg-paper px-2 py-1"
                     value={step.process_code}
                     aria-label={`Proses tahap ${index + 1}`}
                     onChange={(e) => update(index, { process_code: e.target.value })}
@@ -64,7 +64,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
                 </td>
                 <td className={td}>
                   <input
-                    className="w-full rounded-md border border-line bg-paper px-2 py-1"
+                    className="w-full rounded-lg border border-line bg-paper px-2 py-1"
                     value={step.label}
                     aria-label={`Label tahap ${index + 1}`}
                     onChange={(e) => update(index, { label: e.target.value })}

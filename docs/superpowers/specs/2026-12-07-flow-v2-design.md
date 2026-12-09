@@ -20,7 +20,7 @@ Kanban (sheet DATABARANG: barang turun ke produksi + line) → barcode tercetak 
 6. Masuk **daftar belum dikonfirmasi** di stasiun. **Line leader** menekan Konfirmasi di layar
    stasiun (tanpa NIK), bisa ubah qty atau hapus baris. Baru setelah itu data dikirim dan disimpan.
 
-Urutan scan bebas: setiap scan dikenali dari isinya (NIK = 1–6 digit, barcode produk diawali angka,
+Urutan scan bebas (layar memandu barcode → kartu proses → MULAI/SELESAI): setiap scan dikenali dari isinya (NIK = 1–6 digit, barcode produk diawali angka,
 MULAI/SELESAI, kartu proses = teks yang terdaftar). Stasiun gudang (ST5): barcode, kartu SELESAI,
 kartu `GUDANG`, qty.
 

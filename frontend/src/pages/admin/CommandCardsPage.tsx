@@ -22,8 +22,8 @@ export default function CommandCardsPage() {
       </div>
       <div className="grid gap-6 md:grid-cols-3 print:grid-cols-3">
         {CARDS.map((card) => (
-          <article key={card.code} className="break-inside-avoid rounded-xl border-2 border-navy bg-paper p-6 text-center">
-            <h2 className="font-display text-4xl font-bold">{card.title}</h2>
+          <article key={card.code} className="break-inside-avoid rounded-xl border border-line-strong bg-paper p-6 text-center shadow-sm">
+            <h2 className="font-display text-display">{card.title}</h2>
             <p className="mt-2 text-muted">{card.help}</p>
             <div className="mt-4 flex justify-center">
               <Barcode value={card.code} height={90} />

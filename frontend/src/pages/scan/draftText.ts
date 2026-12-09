@@ -1,11 +1,16 @@
 import type { ScanItem } from '../../lib/outbox.ts'
 
-/** "MULAI KNIT Badan depan" for a draft or a sent scan, from the server's answer when there is one. */
-export function processText(item: ScanItem): string {
+/** "KNIT Badan depan" for a draft or a sent scan, from the server's answer when there is one. */
+export function processName(item: ScanItem): string {
   const process = item.response?.process
   const label = process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
   const part = process?.part ?? item.info?.part
-  return [item.body.action, label, part].filter(Boolean).join(' ')
+  return [label, part].filter(Boolean).join(' ')
+}
+
+/** "MULAI KNIT Badan depan": the action, then the process. */
+export function processText(item: ScanItem): string {
+  return `${item.body.action} ${processName(item)}`
 }
 
 export function productText(item: ScanItem): string {

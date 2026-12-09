@@ -5,34 +5,36 @@ export default function ProgressChips({
   steps,
   qty,
   current,
+  className = '',
 }: {
   steps: StepProgress[]
   qty: number
   current: string | null
+  className?: string
 }) {
   return (
-    <ol className="flex flex-wrap gap-2" aria-label="Progres per proses">
+    <ol className={`flex flex-wrap gap-2 ${className}`} aria-label="Progres per proses">
       {steps.map((step) => {
         const working = Math.max(0, step.started_qty - step.finished_qty)
         const complete = step.done_qty >= qty
         const partial = !complete && (step.done_qty > 0 || working > 0)
         const tone = complete
-          ? 'border-ok-on-dark/40 text-ok-on-dark'
+          ? 'bg-kale-soft text-kale-ink'
           : partial
-            ? 'border-sun bg-sun text-navy'
-            : 'border-navy-3 text-navy-4'
+            ? 'bg-sun-soft text-sun-ink'
+            : 'bg-subtle text-muted'
         const here = step.process_code === current
         return (
           <li
             key={step.process_code}
-            className={`rounded-lg border-2 px-3 py-1 text-lg leading-tight ${tone} ${here ? 'outline-2 outline-offset-2 outline-snow' : ''}`}
+            className={`rounded-sm px-3 py-1 text-caption ${tone} ${here ? 'outline-2 outline-offset-2 outline-blue' : ''}`}
           >
             <span className="font-semibold">{step.label}</span>{' '}
             <span className="tabular-nums">
               {complete ? '✓ ' : ''}
               {step.done_qty}/{qty}
             </span>
-            {working > 0 && <span className="block text-sm font-semibold">{working} dikerjakan</span>}
+            {working > 0 && <span className="block text-caption font-semibold">{working} dikerjakan</span>}
           </li>
         )
       })}

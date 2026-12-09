@@ -50,23 +50,23 @@ export default function StationPicker({
 
   const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
   return (
-    <main className="flex min-h-full flex-col gap-8 bg-navy px-6 py-10 text-snow sm:px-10">
+    <main className="flex min-h-full flex-col gap-8 bg-snow px-6 py-10 text-ink sm:px-10">
       <header className="flex max-w-3xl items-start gap-4">
         <AppMenu />
         <div>
-          <h1 className="font-display text-5xl font-bold leading-none">Pilih stasiun perangkat ini</h1>
-          <p className="mt-3 text-xl text-navy-4">
+          <h1 className="font-display text-h2">Pilih stasiun perangkat ini</h1>
+          <p className="mt-2 text-body-lg text-muted">
             Scan dari perangkat ini dicatat untuk stasiun yang dipilih. Bisa diganti lagi dari layar scan.
           </p>
         </div>
       </header>
 
       {problem && (
-        <div role="alert" className="flex flex-wrap items-center gap-4 text-xl font-semibold text-sun">
+        <div role="alert" className="flex flex-wrap items-center gap-4 text-body-lg font-semibold text-red">
           {problem}
           <button
             type="button"
-            className="rounded-lg border-2 border-navy-3 px-4 py-2 text-lg text-snow hover:border-navy-4"
+            className="h-10 rounded-lg border border-blue bg-paper px-5 text-body font-semibold text-blue hover:bg-blue-soft"
             onClick={() => {
               setProblem(null)
               setAttempt((n) => n + 1)
@@ -76,21 +76,21 @@ export default function StationPicker({
           </button>
         </div>
       )}
-      {!choices && !problem && <p className="text-xl text-navy-4">Memuat daftar stasiun…</p>}
+      {!choices && !problem && <p className="text-body-lg text-muted">Memuat daftar stasiun…</p>}
       {choices && choices.length === 0 && (
-        <p className="text-xl text-navy-4">Belum ada stasiun aktif. Tambahkan di Admin, menu Stasiun.</p>
+        <p className="text-body-lg text-muted">Belum ada stasiun aktif. Tambahkan di Admin, menu Stasiun.</p>
       )}
 
       {confirming && (
         <section
           role="alertdialog"
           aria-labelledby="takeover-title"
-          className="grid max-w-3xl gap-4 rounded-2xl border-2 border-sun bg-navy-2 px-6 py-5"
+          className="grid max-w-3xl gap-4 rounded-xl border border-sun bg-paper px-6 py-5 shadow-lg"
         >
-          <h2 id="takeover-title" className="font-display text-4xl font-bold">
+          <h2 id="takeover-title" className="font-display text-h2">
             {confirming.name} sedang dipakai perangkat lain
           </h2>
-          <p className="text-xl">
+          <p className="text-body-lg">
             Kalau dipilih di sini, perangkat yang lain berhenti mencatat untuk {confirming.name} sampai memilih stasiun
             lagi. Scan yang sudah tersimpan di perangkat itu tidak hilang.
           </p>
@@ -99,14 +99,14 @@ export default function StationPicker({
               type="button"
               disabled={busy}
               onClick={() => void choose(confirming)}
-              className="rounded-xl bg-sun px-6 py-3 font-display text-2xl font-bold text-navy disabled:opacity-50"
+              className="h-12 rounded-lg bg-blue px-7 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               Pakai di perangkat ini
             </button>
             <button
               type="button"
               onClick={() => setConfirming(null)}
-              className="rounded-xl border-2 border-navy-3 px-6 py-3 text-xl font-semibold hover:border-navy-4"
+              className="h-12 rounded-lg border border-blue bg-paper px-7 text-body-lg font-semibold text-blue hover:bg-blue-soft"
             >
               Batal
             </button>
@@ -116,7 +116,7 @@ export default function StationPicker({
 
       {lines.map((code) => (
         <section key={code} aria-labelledby={`line-${code}`}>
-          <h2 id={`line-${code}`} className="font-display text-3xl font-semibold text-navy-4">
+          <h2 id={`line-${code}`} className="font-display text-h3 text-muted">
             Line {code}
           </h2>
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -128,20 +128,20 @@ export default function StationPicker({
                     type="button"
                     disabled={busy}
                     onClick={() => (choice.in_use ? setConfirming(choice) : void choose(choice))}
-                    className={`flex h-full w-full flex-col items-start rounded-2xl border-2 px-5 py-4 text-left hover:border-snow disabled:opacity-50 ${
-                      choice.id === previousId ? 'border-snow' : 'border-navy-3'
+                    className={`flex h-full w-full flex-col items-start rounded-xl border bg-paper px-5 py-4 text-left shadow-sm transition-shadow enabled:hover:border-blue enabled:hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 ${
+                      choice.id === previousId ? 'border-blue shadow-[inset_0_0_0_1px_var(--color-blue)]' : 'border-line'
                     }`}
                   >
-                    <span className="font-display text-4xl font-bold leading-none">{choice.name}</span>
-                    <span className="mt-2 text-lg text-navy-4">
+                    <span className="font-display text-h1">{choice.name}</span>
+                    <span className="mt-1 text-body text-muted">
                       {choice.process ? `Proses bawaan ${choice.process.name}` : 'Proses dari kartu'}
                       {choice.default_action ? `, selalu ${choice.default_action}` : ''}
                     </span>
                     {choice.id === previousId && (
-                      <span className="mt-2 text-base font-semibold">Stasiun perangkat ini sebelumnya</span>
+                      <span className="mt-2 text-body-sm font-semibold">Stasiun perangkat ini sebelumnya</span>
                     )}
                     {choice.in_use && (
-                      <span className="mt-2 flex items-center gap-2 text-base font-semibold text-sun">
+                      <span className="mt-2 flex items-center gap-2 text-body-sm font-semibold text-sun-ink">
                         <span className="size-2.5 rounded-full bg-sun" aria-hidden="true" />
                         Dipakai perangkat lain
                       </span>

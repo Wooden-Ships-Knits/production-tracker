@@ -61,7 +61,7 @@ function Targets({ lines, processes }: { lines: LineOut[]; processes: ProcessOut
               <td className={`${td} font-semibold`}>{p.name}</td>
               <td className={td}>
                 <input
-                  className="w-28 rounded-md border border-line bg-paper px-2 py-1 tabular-nums"
+                  className="w-28 rounded-lg border border-line bg-paper px-2 py-1 tabular-nums"
                   inputMode="numeric"
                   aria-label={`Target per jam ${p.name}`}
                   value={values[p.code] ?? ''}
@@ -156,7 +156,7 @@ function DailyPlans({ defaultSeason }: { defaultSeason: string }) {
               </td>
               <td className={td}>
                 <input
-                  className="w-28 rounded-md border border-line bg-paper px-2 py-1 tabular-nums"
+                  className="w-28 rounded-lg border border-line bg-paper px-2 py-1 tabular-nums"
                   inputMode="numeric"
                   aria-label={`Rencana ${day}`}
                   value={values[day] ?? ''}

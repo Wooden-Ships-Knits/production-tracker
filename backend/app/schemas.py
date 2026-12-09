@@ -69,6 +69,19 @@ class ServerTime(BaseModel):
     server_time: datetime
 
 
+class RemoteScanIn(BaseModel):
+    """A code a phone on /hp read with its camera, raw like a USB scanner's keystrokes."""
+
+    code: str = Field(min_length=1, max_length=128, pattern=r"\S")
+
+
+class RemoteScanOut(BaseModel):
+    delivered: bool = Field(
+        description="A computer had this station open on /scan and got the code"
+    )
+    station_name: str
+
+
 class OperatorOut(BaseModel):
     id: int
     badge_code: str

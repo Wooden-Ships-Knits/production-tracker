@@ -4,7 +4,9 @@ Pengganti macro scan Excel (file kerja line, mis. `Parwati 30 november 2026.xlsm
 langsung masuk database, tampil di dashboard line dalam < 1 detik, dan ringkasan rep sample (seperti
 tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 
-- **Stasiun scan** `/scan`: scanner USB mode keyboard. Worker scan ID Karyawan, barcode, kartu MULAI/SELESAI,
+- **Stasiun scan** `/scan`: scanner USB mode keyboard, atau HP Android lewat `/hp` (`deploy/kiosk-setup.md`).
+- **Scanner HP** `/hp`: kamera HP sebagai scanner untuk komputer stasiun; kode langsung muncul di
+  `/scan` komputer itu, qty dan konfirmasi tetap di komputer. Worker scan ID Karyawan, barcode, kartu MULAI/SELESAI,
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
@@ -28,13 +30,14 @@ konfirmasi leader, jeda malam, laporan gudang).
    dan waktu semalam otomatis dijeda.
 2. Scan **barcode produk**: layar menampilkan produk dan progres per proses (mis. `KNIT 8/8`,
    `FIN 4/8`; kuning = baru sebagian).
-3. Scan kartu **MULAI** atau **SELESAI** dan **kartu proses** seperti `RAJUT-BDN DPN`, juga untuk
-   SELESAI. Produk, aksi dan proses selalu di-scan, setiap kali dan di setiap stasiun: tidak ada
-   isian otomatis dari stasiun atau dari scan sebelumnya. Urutan scan bebas.
+3. Scan **kartu proses** seperti `RAJUT-BDN DPN` (juga untuk SELESAI), lalu kartu **MULAI** atau
+   **SELESAI**. Produk, proses dan aksi selalu di-scan, setiap kali dan di setiap stasiun: tidak ada
+   isian otomatis dari stasiun atau dari scan sebelumnya. Layar meminta urutan barcode → proses →
+   aksi, tapi urutan lain tetap diterima.
 4. **Qty** terisi otomatis dengan sisa; ubah dengan tombol − dan + di layar. Tekan Tambah, atau langsung scan
    barcode berikutnya.
 5. **Line leader** menekan Konfirmasi di stasiun (tanpa ID Karyawan), memeriksa daftar, mengubah qty atau
-   menghapus yang salah, lalu "Konfirmasi & simpan". Baru saat itu data dikirim ke server.
+   menghapus yang salah, lalu "Konfirmasi & Simpan". Baru saat itu data dikirim ke server.
 6. Gudang (stasiun ST5, hanya SELESAI) scan barcode, kartu SELESAI dan kartu proses `GUDANG`, lalu
    qty. Barang yang datang bertahap
    (2, lalu 4, lalu 2 dari 8) tercatat semuanya dan tampil "belum lengkap" sampai 8/8.

@@ -11,8 +11,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/barlow": "^5.3.1",
-    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/dm-sans": "^5.3.1",
+    "@fontsource/fira-code": "^5.3.1",
+    "@fontsource/red-hat-display": "^5.3.1",
     "idb": "^8.0.4",
     "jsbarcode": "^3.12.3",
     "react": "^19.3.1",

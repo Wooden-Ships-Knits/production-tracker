@@ -213,6 +213,19 @@ export interface OperatorOut {
   nickname: string | null
 }
 
+/** A phone on /hp read a code for a station; `delivered`: that station's computer got it. */
+export interface RemoteScanOut {
+  delivered: boolean
+  station_name: string
+}
+
+/** One code from a phone, as the station computer's stream gives it. */
+export interface RemoteCode {
+  id: string
+  code: string
+  sent_at: string
+}
+
 export const stationApi = {
   choices: () => request<StationChoice[]>('/api/stations/choices'),
   claim: (stationId: number) => request<StationClaim>(`/api/stations/${stationId}/claim`, { method: 'POST' }),
@@ -242,6 +255,9 @@ export const stationApi = {
     }),
   operatorByBadge: (token: string, badge: string) =>
     request<OperatorOut>(`/api/operators/by-badge/${encodeURIComponent(badge)}`, { token }),
+  /** From the phone (/hp): no token, like choosing a station. */
+  remoteScan: (stationId: number, code: string) =>
+    request<RemoteScanOut>(`/api/stations/${stationId}/remote-scan`, { method: 'POST', body: { code } }),
 }
 
 // ---- read API v1 -----------------------------------------------------------------------------

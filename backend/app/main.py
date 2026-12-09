@@ -19,6 +19,7 @@ from app.routers import (
     admin_shipment,
     health,
     read_v1,
+    remote,
     scans,
     station,
     stream,
@@ -112,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)  # /health for container healthchecks
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(station.router)
+    app.include_router(remote.router)
     app.include_router(scans.router)
     app.include_router(stream.router)
     app.include_router(read_v1.router)

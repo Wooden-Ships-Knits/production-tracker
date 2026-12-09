@@ -59,20 +59,20 @@ export default function ShipmentPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className="bg-navy px-4 py-6 text-snow sm:px-6 lg:px-10">
+      <header className="border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-start gap-4">
             <AppMenu />
             <div>
-              <h1 className="font-display text-5xl font-bold leading-none">Shipment</h1>
-              <p className="mt-2 text-lg text-navy-4">
+              <h1 className="font-display text-h2">Shipment</h1>
+              <p className="mt-2 text-body-lg text-muted">
                 Order per tanggal shipment: qty order, sudah diterima gudang (ST5), belum diterima, dan dipacking.
               </p>
             </div>
           </div>
-          <p className="flex items-center gap-2 text-base">
+          <p className="flex items-center gap-2 text-body">
             <span
-              className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-ok-on-dark' : 'bg-sun'}`}
+              className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`}
               aria-hidden="true"
             />
             {stream === 'live' ? 'Update otomatis' : 'Menyambung…'}
@@ -94,15 +94,15 @@ export default function ShipmentPage() {
         )}
 
         {!board ? (
-          <p className="text-xl text-muted">{loading ? 'Memuat shipment…' : 'Belum ada data.'}</p>
+          <p className="text-body-lg text-muted">{loading ? 'Memuat shipment…' : 'Belum ada data.'}</p>
         ) : board.orders.length === 0 ? (
-          <p className="text-xl text-muted">
+          <p className="text-body-lg text-muted">
             Tidak ada order dengan tanggal shipment {dateLabel(date)}. Rencana shipment diimpor di Admin &gt; Shipment.
           </p>
         ) : (
           <div className={`grid min-w-0 gap-10 transition-opacity ${loading ? 'opacity-60' : ''}`}>
             {board.closed && (
-              <p role="status" className="rounded-lg bg-kale-soft px-4 py-3 font-semibold text-kale">
+              <p role="status" className="rounded-lg bg-kale-soft px-4 py-3 font-semibold text-kale-ink">
                 ✓ Shipment ditutup{' '}
                 {new Date(board.closed.closed_at).toLocaleString('id-ID', {
                   dateStyle: 'medium',
@@ -123,7 +123,7 @@ export default function ShipmentPage() {
               <ShipmentGroups title="Dasar tanggal" rows={board.by_basis} nameOf={(k) => basisLabel(k as 'T' | 'K')} />
             </div>
             <OrderTable board={board} />
-            <p className="text-sm text-muted">
+            <p className="text-body-sm text-muted">
               Tanggal shipment memakai kolom T (actual shipment); kalau T kosong, kolom K (target selesai). Diterima
               gudang dihitung dari semua barcode kanban order itu, di line mana pun. Data per{' '}
               {new Date(board.as_of).toLocaleString('id-ID', {
@@ -142,13 +142,13 @@ export default function ShipmentPage() {
 function OrderTable({ board }: { board: ShipmentBoard }) {
   return (
     <section aria-labelledby="orders-title" className="min-w-0">
-      <h2 id="orders-title" className="font-display text-3xl font-semibold">
+      <h2 id="orders-title" className="font-display text-h2">
         Order ({num(board.orders.length)})
       </h2>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[56rem] text-left tabular-nums">
           <thead>
-            <tr className="text-sm text-muted">
+            <tr className="text-body-sm text-muted">
               <th className="px-2 py-1 font-semibold">SO</th>
               <th className="px-2 py-1 font-semibold">Style / warna / size</th>
               <th className="px-2 py-1 font-semibold">Line</th>
@@ -166,12 +166,12 @@ function OrderTable({ board }: { board: ShipmentBoard }) {
                 <td className="px-2 py-2 whitespace-nowrap">{o.so_number}</td>
                 <td className="px-2 py-2">
                   <span className="font-semibold">{orderName(o)}</span>
-                  <span className="block text-sm text-muted">
+                  <span className="block text-body-sm text-muted">
                     {o.category}
                     {o.client ? ` · ${o.client}` : ''} · {num(o.jobs.length)} barcode kanban
                   </span>
                   {o.issues.map((issue) => (
-                    <span key={issue} className="block text-sm font-semibold text-red">
+                    <span key={issue} className="block text-body-sm font-semibold text-red">
                       ! {issue}
                     </span>
                   ))}

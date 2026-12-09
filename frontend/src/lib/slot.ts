@@ -1,4 +1,4 @@
-// The scan a worker is building at the station: barcode, MULAI/SELESAI, process card, qty.
+// The scan a worker is building at the station: barcode, process card, MULAI/SELESAI, qty.
 // The order is free; this decides what is still missing and what qty is left, using the same
 // rules as the server (process resolution, limits per process), so most mistakes show up
 // before the line leader confirms. The server still has the last word.
@@ -49,6 +49,17 @@ export function emptySlot(): Slot {
   return { barcode: null, scannedAt: null, lookup: null, action: null, card: null, qty: null }
 }
 
+/** A part of the scan the worker can scan again (the box's "Scan ulang" button). */
+export type SlotPart = 'barcode' | 'card' | 'action'
+
+/** Clear one scanned part after a mistake; the other parts stay. The qty goes back to "what is
+ * left" because it depends on all three. */
+export function clearPart(slot: Slot, part: SlotPart): Slot {
+  if (part === 'barcode') return { ...slot, barcode: null, scannedAt: null, lookup: null, qty: null }
+  if (part === 'card') return { ...slot, card: null, qty: null }
+  return { ...slot, action: null, qty: null }
+}
+
 function found(slot: Slot): ProductLookup | null {
   return slot.lookup?.state === 'found' ? slot.lookup.data : null
 }
@@ -62,7 +73,7 @@ function labelFor(station: StationConfig, lookup: ProductLookup | null, code: st
 
 /** Same rule as the server's _resolve_process: the process comes from the scanned card only. */
 export function resolveProcess(slot: Slot, station: StationConfig): { process: ProcessChoice } | { why: string } {
-  if (!slot.card) return { why: 'Scan kartu proses dulu' }
+  if (!slot.card) return { why: 'Scan barcode proses dulu' }
   const { process_code: code, process_name: name, part } = slot.card
   return { process: { code, label: labelFor(station, found(slot), code, name), part } }
 }
@@ -120,14 +131,16 @@ export function slotStatus(
   if (!badge) return { ...base, need: 'operator' }
   if (!slot.barcode) return { ...base, need: 'barcode' }
   if (slot.lookup?.state === 'missing') return { ...base, problem: 'Barcode tidak terdaftar' }
-  if (!slot.action) return { ...base, need: 'action' }
+  // Asked in this order: barcode, process card, MULAI/SELESAI (any order is still accepted).
   const resolved = resolveProcess(slot, station)
   if ('why' in resolved) return { ...base, need: 'card', problem: resolved.why }
   const process = resolved.process
   const lookup = found(slot)
-  if (lookup && !lookup.product.steps.some((s) => s.process_code === process.code)) {
+  const routeStep = lookup?.product.steps.find((s) => s.process_code === process.code) ?? null
+  if (lookup && !routeStep) {
     return { ...base, process, problem: `${process.label} tidak ada di alur produk ini` }
   }
+  if (!slot.action) return { ...base, process, step: routeStep, need: 'action' }
   const left = remainingQty(slot, process.code, badge, drafts)
   const remaining = left?.remaining ?? null
   const qty = slot.qty ?? remaining

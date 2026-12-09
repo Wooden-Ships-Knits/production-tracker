@@ -142,8 +142,8 @@ export default function CardsPage() {
 
       <div className="hidden gap-4 print:grid print:grid-cols-3">
         {cards.map((card) => (
-          <article key={card.code} className="break-inside-avoid rounded-xl border-2 border-navy p-4 text-center">
-            <h2 className="font-display text-3xl font-bold">{card.code}</h2>
+          <article key={card.code} className="break-inside-avoid rounded-xl border border-line-strong bg-paper p-4 text-center shadow-sm">
+            <h2 className="font-display text-h1">{card.code}</h2>
             <p className="text-muted">
               {card.process_name}
               {card.part ? `, ${card.part}` : ''}

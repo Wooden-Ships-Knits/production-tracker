@@ -30,14 +30,14 @@ export default function ApiKeysPage() {
         intro="Dashboard lain membaca ringkasan lewat /api/v1 dengan header X-API-Key. Satu key per dashboard, supaya bisa dicabut sendiri-sendiri."
       />
       {created && (
-        <section className="mb-8 rounded-xl border-2 border-navy bg-paper p-6" aria-live="polite">
+        <section className="mb-8 rounded-xl border border-blue bg-paper p-6 shadow-md" aria-live="polite">
           <p className="font-semibold">Key untuk {created.name}. Simpan sekarang: key ini hanya ditampilkan sekali.</p>
-          <p className="mt-2 break-all rounded-lg bg-snow px-4 py-3 font-semibold tabular-nums">{created.key}</p>
+          <p className="mt-2 break-all rounded-lg border border-line bg-snow px-4 py-3 font-mono font-medium">{created.key}</p>
           <button type="button" className={`${btn.secondary} mt-3`} onClick={() => void navigator.clipboard?.writeText(created.key)}>
             Salin key
           </button>
           <p className="mt-4 text-muted">Contoh:</p>
-          <pre className="mt-1 overflow-x-auto rounded-lg bg-navy p-4 text-sm text-snow">
+          <pre className="mt-1 overflow-x-auto rounded-lg bg-ink p-4 font-mono text-code text-paper">
             {`curl -H "X-API-Key: ${created.key}" \\
   "${origin}/api/v1/summary/collections?product_type=SWEATER&season=F27"`}
           </pre>

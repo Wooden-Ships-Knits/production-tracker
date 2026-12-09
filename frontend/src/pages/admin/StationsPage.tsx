@@ -6,7 +6,7 @@ import { errorText, useLoad, when } from './helpers.ts'
 
 function status(s: AdminStation): { text: string; className: string } {
   if (!s.active) return { text: 'Nonaktif', className: 'text-muted' }
-  if (s.online) return { text: '● Online', className: 'text-kale' }
+  if (s.online) return { text: '● Online', className: 'text-kale-ink' }
   if (s.paired) return { text: '● Offline', className: 'text-red' }
   return { text: 'Belum ada perangkat', className: 'text-muted' }
 }
@@ -83,7 +83,7 @@ export default function StationsPage() {
                   <td className={td}>{s.line_code}</td>
                   <td className={td}>
                     <select
-                      className="rounded-md border border-line bg-paper px-2 py-1"
+                      className="rounded-lg border border-line bg-paper px-2 py-1"
                       value={s.process_code ?? ''}
                       aria-label={`Proses bawaan stasiun ${s.name}`}
                       onChange={(e) =>
@@ -103,7 +103,7 @@ export default function StationsPage() {
                   </td>
                   <td className={td}>
                     <select
-                      className="rounded-md border border-line bg-paper px-2 py-1"
+                      className="rounded-lg border border-line bg-paper px-2 py-1"
                       value={s.default_action ?? ''}
                       aria-label={`Aksi tetap stasiun ${s.name}`}
                       onChange={(e) =>

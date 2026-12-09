@@ -45,10 +45,10 @@ function Select({
   onChange: (value: string) => void
 }) {
   return (
-    <label className="grid gap-1 text-sm font-semibold text-muted">
+    <label className="grid gap-1 text-body-sm font-semibold text-muted">
       {label}
       <select
-        className="rounded-lg border border-line bg-paper px-3 py-2 text-base font-normal text-ink"
+        className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
@@ -125,20 +125,20 @@ export default function ReportPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className="bg-navy px-4 py-6 text-snow sm:px-6 lg:px-10">
+      <header className="border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-start gap-4">
             <AppMenu />
             <div>
-              <h1 className="font-display text-5xl font-bold leading-none">Laporan gudang</h1>
-              <p className="mt-2 text-lg text-navy-4">
+              <h1 className="font-display text-h2">Laporan gudang</h1>
+              <p className="mt-2 text-body-lg text-muted">
                 Barang yang sudah diterima ST5 dibanding qty kanban, per kanal SY dan Wholesale, line, koleksi dan hari.
               </p>
             </div>
           </div>
-          <p className="flex items-center gap-2 text-base">
+          <p className="flex items-center gap-2 text-body">
             <span
-              className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-ok-on-dark' : 'bg-sun'}`}
+              className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`}
               aria-hidden="true"
             />
             {stream === 'live' ? 'Update otomatis' : 'Menyambung…'}
@@ -149,7 +149,7 @@ export default function ReportPage() {
       <main className="grid min-w-0 gap-10 px-4 py-6 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end gap-4" aria-label="Filter laporan">
           <fieldset className="grid gap-1">
-            <legend className="text-sm font-semibold text-muted">Periode diterima</legend>
+            <legend className="text-body-sm font-semibold text-muted">Periode diterima</legend>
             <div className="flex flex-wrap items-center gap-2">
               {PRESETS.map((n) => (
                 <button
@@ -158,7 +158,7 @@ export default function ReportPage() {
                   aria-pressed={preset === n}
                   onClick={() => set({ from: daysAgo(n - 1), to: '' })}
                   className={`rounded-lg border px-3 py-2 font-semibold ${
-                    preset === n ? 'border-navy bg-navy text-snow' : 'border-line bg-paper hover:border-navy-4'
+                    preset === n ? 'border-blue bg-blue text-paper shadow-sm' : 'border-line bg-paper hover:border-blue'
                   }`}
                 >
                   {n} hari
@@ -205,10 +205,10 @@ export default function ReportPage() {
             onChange={(v) => set({ line: v })}
             options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
           />
-          <label className="grid gap-1 text-sm font-semibold text-muted">
+          <label className="grid gap-1 text-body-sm font-semibold text-muted">
             Season
             <input
-              className="w-28 rounded-lg border border-line bg-paper px-3 py-2 text-base font-normal text-ink"
+              className="w-28 rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
               defaultValue={season}
               placeholder="Semua"
               onBlur={(e) => set({ season: e.target.value.trim().toUpperCase() })}
@@ -226,37 +226,37 @@ export default function ReportPage() {
         )}
 
         {!report || !total ? (
-          <p className="text-xl text-muted">{loading ? 'Memuat laporan…' : 'Belum ada data.'}</p>
+          <p className="text-body-lg text-muted">{loading ? 'Memuat laporan…' : 'Belum ada data.'}</p>
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
           <div className={`grid min-w-0 gap-10 transition-opacity ${loading ? 'opacity-60' : ''}`}>
             <section aria-label="Ringkasan" className="grid gap-6 border-b border-line pb-8 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
               <div>
-                <p className="text-base font-semibold text-muted">Diterima gudang</p>
-                <p className="text-6xl font-semibold leading-none tabular-nums">
-                  {num(report.received_in_period)} <span className="text-2xl font-medium text-muted">pcs</span>
+                <p className="text-body font-semibold text-muted">Diterima gudang</p>
+                <p className="font-display text-display tabular-nums">
+                  {num(report.received_in_period)} <span className="text-body-lg font-medium text-muted">pcs</span>
                 </p>
                 <p className="mt-1 text-muted">
                   {longDate(report.from)} sampai {longDate(report.to)}
                 </p>
               </div>
               <div>
-                <p className="text-base font-semibold text-muted">Terpenuhi dari kanban</p>
-                <p className="text-4xl font-semibold tabular-nums">{total.received_pct}%</p>
+                <p className="text-body font-semibold text-muted">Terpenuhi dari kanban</p>
+                <p className="font-display text-h1 tabular-nums">{total.received_pct}%</p>
                 <p className="text-muted tabular-nums">
                   {num(total.received_qty)} dari {num(total.kanban_qty)} pcs
                 </p>
               </div>
               <div>
-                <p className="text-base font-semibold text-muted">Barcode lengkap</p>
-                <p className="text-4xl font-semibold tabular-nums">{num(total.complete)}</p>
+                <p className="text-body font-semibold text-muted">Barcode lengkap</p>
+                <p className="font-display text-h1 tabular-nums">{num(total.complete)}</p>
                 <p className="text-muted">semua pcs sudah di gudang</p>
               </div>
               <div>
-                <p className="text-base font-semibold text-muted">Barcode belum lengkap</p>
-                <p className="text-4xl font-semibold tabular-nums">
+                <p className="text-body font-semibold text-muted">Barcode belum lengkap</p>
+                <p className="font-display text-h1 tabular-nums">
                   {total.partial > 0 && (
-                    <span className="mr-2 align-middle text-2xl text-sun" aria-hidden="true">
+                    <span className="mr-2 align-middle text-h3 text-sun-ink" aria-hidden="true">
                       ◐
                     </span>
                   )}
@@ -273,7 +273,7 @@ export default function ReportPage() {
                 nameOf={(k) => (k === EMPTY ? 'Tanpa kanal' : k)}
               />
               <section aria-labelledby="daily-title" className="min-w-0">
-                <h2 id="daily-title" className="font-display text-3xl font-semibold">
+                <h2 id="daily-title" className="font-display text-h2">
                   Diterima per hari (pcs)
                 </h2>
                 <div className="mt-2">
@@ -285,7 +285,7 @@ export default function ReportPage() {
             </div>
 
             <PartialTable items={report.partial} total={total.partial} />
-            <p className="text-sm text-muted">
+            <p className="text-body-sm text-muted">
               Angka kanban (terpenuhi, lengkap, belum lengkap) dihitung sampai saat ini; periode hanya mengatur
               diterima gudang dan grafik per hari. Data per{' '}
               {new Date(report.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}.

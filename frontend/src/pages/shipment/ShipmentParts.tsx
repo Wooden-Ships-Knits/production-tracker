@@ -18,17 +18,17 @@ export function ShipmentSummary({ board }: { board: ShipmentBoard }) {
   return (
     <section aria-label="Ringkasan shipment" className="grid gap-6 border-b border-line pb-8 md:grid-cols-[1.4fr_1fr_1fr_1fr_1.2fr]">
       <div>
-        <p className="text-base font-semibold text-muted">Belum diterima gudang (WIP)</p>
-        <p className="text-6xl font-semibold leading-none tabular-nums">
-          {num(t.wip)} <span className="text-2xl font-medium text-muted">pcs</span>
+        <p className="text-body font-semibold text-muted">Belum diterima gudang (WIP)</p>
+        <p className="font-display text-display tabular-nums">
+          {num(t.wip)} <span className="text-body-lg font-medium text-muted">pcs</span>
         </p>
         <p className="mt-1 text-muted">{dateLabel(board.date)}</p>
       </div>
       {tiles.map((tile) => (
         <div key={tile.label}>
-          <p className="text-base font-semibold text-muted">{tile.label}</p>
-          <p className="text-4xl font-semibold tabular-nums">
-            {num(tile.value)} <span className="text-lg font-medium text-muted">pcs</span>
+          <p className="text-body font-semibold text-muted">{tile.label}</p>
+          <p className="font-display text-h1 tabular-nums">
+            {num(tile.value)} <span className="text-body font-medium text-muted">pcs</span>
           </p>
           <p className="text-muted">{tile.note}</p>
         </div>
@@ -51,7 +51,7 @@ export function ShipmentGroups({
   const shown = rows.filter((r) => r.orders > 0)
   return (
     <section aria-labelledby={id} className="min-w-0">
-      <h2 id={id} className="font-display text-3xl font-semibold">
+      <h2 id={id} className="font-display text-h2">
         {title}
       </h2>
       {shown.length === 0 ? (
@@ -59,7 +59,7 @@ export function ShipmentGroups({
       ) : (
         <table className="mt-2 w-full text-left tabular-nums">
           <thead>
-            <tr className="text-sm text-muted">
+            <tr className="text-body-sm text-muted">
               <th className="py-1 font-semibold">Grup</th>
               <th className="py-1 text-right font-semibold">Order</th>
               <th className="py-1 text-right font-semibold">Diterima</th>
@@ -104,11 +104,11 @@ export function DateChooser({
 }) {
   return (
     <div className="flex flex-wrap items-end gap-3" aria-label="Tanggal shipment">
-      <label className="grid gap-1 text-sm font-semibold text-muted">
+      <label className="grid gap-1 text-body-sm font-semibold text-muted">
         Tanggal shipment
         <input
           type="date"
-          className="rounded-lg border border-line bg-paper px-3 py-2 text-base font-normal text-ink"
+          className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
           value={value}
           onChange={(e) => e.target.value && onChange(e.target.value)}
         />
@@ -121,11 +121,11 @@ export function DateChooser({
             aria-pressed={d.date === value}
             onClick={() => onChange(d.date)}
             className={`shrink-0 rounded-lg border px-3 py-2 text-left ${
-              d.date === value ? 'border-navy bg-navy text-snow' : 'border-line bg-paper hover:border-navy-4'
+              d.date === value ? 'border-blue bg-blue text-paper shadow-sm' : 'border-line bg-paper hover:border-blue'
             }`}
           >
             <span className="block font-semibold">{dateLabel(d.date)}</span>
-            <span className="block text-sm tabular-nums opacity-80">
+            <span className="block text-body-sm tabular-nums opacity-80">
               {num(d.order_qty)} pcs{d.closed ? ' · ditutup' : ''}
             </span>
           </button>
@@ -138,13 +138,13 @@ export function DateChooser({
 export function StatusBadge({ order }: { order: ShipmentOrder }) {
   const status = orderStatus(order)
   const style = {
-    ok: 'bg-kale-soft text-kale',
-    part: 'bg-sun-soft text-navy',
+    ok: 'bg-kale-soft text-kale-ink',
+    part: 'bg-sun-soft text-sun-ink',
     none: 'bg-snow text-muted border border-line',
   }[status.tone]
   const glyph = { ok: '✓', part: '◐', none: '○' }[status.tone]
   return (
-    <span className={`inline-block rounded-md px-2 py-0.5 text-sm font-semibold whitespace-nowrap ${style}`}>
+    <span className={`inline-block rounded-sm px-2 py-0.5 text-caption font-semibold whitespace-nowrap ${style}`}>
       {glyph} {status.text}
     </span>
   )

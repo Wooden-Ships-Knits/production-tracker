@@ -59,7 +59,7 @@ export default function OperatorsPage() {
                   <td className={`${td} tabular-nums`}>{op.badge_code}</td>
                   <td className={`${td} font-semibold`}>{op.name}</td>
                   <td className={td}>{op.nickname ?? '–'}</td>
-                  <td className={`${td} ${op.active ? 'text-kale' : 'text-muted'}`}>{op.active ? 'Aktif' : 'Nonaktif'}</td>
+                  <td className={`${td} ${op.active ? 'text-kale-ink' : 'text-muted'}`}>{op.active ? 'Aktif' : 'Nonaktif'}</td>
                   <td className={`${td} text-right`}>
                     <button
                       type="button"

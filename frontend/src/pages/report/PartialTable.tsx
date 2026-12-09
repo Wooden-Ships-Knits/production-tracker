@@ -3,11 +3,11 @@ import { dayTime, num } from '../../lib/format.ts'
 
 /** Barcodes the warehouse received only in part (e.g. 4/8): where the rest is still owed. */
 export default function PartialTable({ items, total }: { items: PartialItem[]; total: number }) {
-  const th = 'border-b border-line px-3 py-2 text-left text-sm font-semibold text-muted'
+  const th = 'border-b border-line px-3 py-2 text-left text-body-sm font-semibold text-muted'
   const td = 'border-b border-line px-3 py-2'
   return (
     <section aria-labelledby="partial-title" className="min-w-0">
-      <h2 id="partial-title" className="font-display text-3xl font-semibold">
+      <h2 id="partial-title" className="font-display text-h2">
         Belum lengkap di gudang <span className="tabular-nums text-muted">{num(total)} barcode</span>
       </h2>
       {items.length === 0 ? (
@@ -31,14 +31,14 @@ export default function PartialTable({ items, total }: { items: PartialItem[]; t
               {items.map((item) => (
                 <tr key={item.barcode}>
                   <td className={td}>
-                    <span className="rounded-md bg-sun px-2 py-0.5 font-semibold whitespace-nowrap tabular-nums text-navy">
+                    <span className="rounded-sm bg-sun-soft px-2 py-0.5 font-semibold whitespace-nowrap tabular-nums text-sun-ink">
                       ◐ {item.received_qty}/{item.qty}
                     </span>
                   </td>
                   <td className={`${td} whitespace-nowrap`}>{item.so_number ?? '–'}</td>
                   <td className={td}>
                     {item.style ?? '–'}
-                    <span className="block text-sm text-muted tabular-nums">{item.barcode}</span>
+                    <span className="block text-body-sm text-muted tabular-nums">{item.barcode}</span>
                   </td>
                   <td className={td}>{item.color ?? '–'}</td>
                   <td className={td}>{item.size ?? '–'}</td>
@@ -52,7 +52,7 @@ export default function PartialTable({ items, total }: { items: PartialItem[]; t
             </tbody>
           </table>
           {total > items.length && (
-            <p className="mt-2 text-sm text-muted">Menampilkan {num(items.length)} terbaru dari {num(total)}.</p>
+            <p className="mt-2 text-body-sm text-muted">Menampilkan {num(items.length)} terbaru dari {num(total)}.</p>
           )}
         </div>
       )}

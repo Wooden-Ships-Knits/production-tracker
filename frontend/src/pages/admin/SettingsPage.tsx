@@ -18,7 +18,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
   return (
     <div className="grid max-w-2xl gap-6">
       <fieldset>
-        <legend className="font-display text-2xl font-semibold">Urutan proses</legend>
+        <legend className="font-display text-h2">Urutan proses</legend>
         <p className="mt-1 text-muted">Apa yang terjadi bila produk di-scan melompati tahap wajib. Scan mundur dan scan ganda selalu ditolak.</p>
         {(
           [

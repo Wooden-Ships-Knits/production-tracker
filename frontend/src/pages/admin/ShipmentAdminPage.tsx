@@ -201,11 +201,11 @@ function OrderRow({
         <td className={`${td} whitespace-nowrap`}>{o.so_number}</td>
         <td className={td}>
           <span className="font-semibold">{orderName(o)}</span>
-          <span className="block text-sm text-muted">
+          <span className="block text-body-sm text-muted">
             {o.category} · {o.channel ?? 'tanpa kanal'} · {num(o.jobs.length)} barcode
           </span>
           {o.issues.map((issue) => (
-            <span key={issue} className="block text-sm font-semibold text-red">
+            <span key={issue} className="block text-body-sm font-semibold text-red">
               ! {issue}
             </span>
           ))}
@@ -266,7 +266,7 @@ function QtyReason({
   }
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-sm font-semibold">
+      <label className="grid gap-1 text-body-sm font-semibold">
         {label}
         <input
           className={`${input} w-24 tabular-nums`}
@@ -276,7 +276,7 @@ function QtyReason({
         />
       </label>
       {needReason && (
-        <label className="grid min-w-64 flex-1 gap-1 text-sm font-semibold">
+        <label className="grid min-w-64 flex-1 gap-1 text-body-sm font-semibold">
           Alasan (min. 5 huruf)
           <input className={input} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
         </label>
@@ -284,7 +284,7 @@ function QtyReason({
       <button type="submit" className={needReason ? btn.secondary : btn.primary} disabled={!valid || busy}>
         {button}
       </button>
-      <span className="pb-2 text-sm text-muted tabular-nums">maks. {num(max)} pcs</span>
+      <span className="pb-2 text-body-sm text-muted tabular-nums">maks. {num(max)} pcs</span>
     </form>
   )
 }
@@ -334,7 +334,7 @@ function OrderActions({ order: o, act }: { order: ShipmentOrder; act: Act }) {
 
       <div className="grid gap-3">
         <h3 className="font-semibold">Barcode kanban dan koreksi penerimaan</h3>
-        <p className="max-w-3xl text-sm text-muted">
+        <p className="max-w-3xl text-body-sm text-muted">
           Koreksi mengurangi barang yang sudah diterima ST5 untuk satu barcode, dicatat sebagai transaksi baru dengan
           alasan. Tidak bisa di bawah yang sudah dipacking: batalkan packing dulu.
         </p>
@@ -392,7 +392,7 @@ function CloseForm({ board, act }: { board: ShipmentBoard; act: Act }) {
     ).then(() => setSure(false))
   return (
     <section aria-labelledby="close-title" className="grid max-w-3xl gap-3 rounded-lg border border-line bg-paper px-5 py-4">
-      <h3 id="close-title" className="font-display text-xl font-semibold">
+      <h3 id="close-title" className="font-display text-h3">
         Tutup shipment {dateLabel(board.date)}
       </h3>
       <p className="text-muted">
@@ -401,7 +401,7 @@ function CloseForm({ board, act }: { board: ShipmentBoard; act: Act }) {
           : 'Semua order sudah dipacking penuh. Setelah ditutup, penerimaan, packing dan koreksi untuk tanggal ini terkunci.'}
       </p>
       <div className="flex flex-wrap items-end gap-4">
-        <label className="grid gap-1 text-sm font-semibold">
+        <label className="grid gap-1 text-body-sm font-semibold">
           Jumlah box
           <input
             className={`${input} w-28 tabular-nums`}

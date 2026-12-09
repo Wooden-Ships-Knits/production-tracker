@@ -153,7 +153,7 @@ function ProductList() {
                     <td className={`${td} whitespace-nowrap font-semibold`}>
                       {p.status_text}
                       {p.received_qty > 0 && p.received_qty < p.qty && (
-                        <span className="ml-2 rounded-md bg-sun-soft px-2 py-0.5 text-sm text-navy">
+                        <span className="ml-2 rounded-sm bg-sun-soft px-2 py-0.5 text-caption text-sun-ink">
                           gudang {p.received_qty}/{p.qty}
                         </span>
                       )}

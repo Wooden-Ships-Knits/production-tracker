@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CardOut, OpenLot, ProductLookup, StationConfig, StepProgress } from '../lib/api.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
-import { emptySlot, slotStatus, type Slot } from '../lib/slot.ts'
+import { clearPart, emptySlot, slotStatus, type Slot } from '../lib/slot.ts'
 
 const RAJUT: StationConfig = {
   id: 1,
@@ -99,14 +99,16 @@ function draft(action: 'MULAI' | 'SELESAI', code: string, qty: number, badge = '
 const SWEATER = [step('KNIT', 1), step('LINKING', 2), step('FIN', 3), step('ST5', 7)]
 
 describe('slotStatus', () => {
-  it('asks for what is missing, in any order', () => {
+  it('asks for barcode, then process card, then action; accepts them in any order', () => {
     expect(slotStatus(emptySlot(), RAJUT, null, []).need).toBe('operator')
     expect(slotStatus(emptySlot(), RAJUT, '1001', []).need).toBe('barcode')
-    expect(slotStatus(slot({ action: null }), RAJUT, '1001', []).need).toBe('action')
+    expect(slotStatus(slot({ action: null }), RAJUT, '1001', []).need).toBe('card')
+    const cardFirst = slotStatus(slot({ action: null, card: FRONT_CARD }), RAJUT, '1001', [])
+    expect([cardFirst.need, cardFirst.process?.part, cardFirst.ready]).toEqual(['action', 'Badan depan', false])
     for (const station of [SHARED, RAJUT, GUDANG]) {
       // No station default: the process card has to be scanned at every station.
       const noCard = slotStatus(slot({ action: 'SELESAI' }), station, '1001', [])
-      expect([noCard.need, noCard.problem]).toEqual(['card', 'Scan kartu proses dulu'])
+      expect([noCard.need, noCard.problem]).toEqual(['card', 'Scan barcode proses dulu'])
     }
   })
 
@@ -182,5 +184,28 @@ describe('slotStatus', () => {
 
   it('every scan starts blank, also at the warehouse: nothing is filled in or carried over', () => {
     expect(emptySlot()).toEqual({ barcode: null, scannedAt: null, lookup: null, action: null, card: null, qty: null })
+  })
+})
+
+describe('clearPart (Scan ulang)', () => {
+  const full = () => slot({ action: 'MULAI', card: FRONT_CARD, qty: 1 })
+
+  it('clears only the wrong barcode; process and action stay for the next barcode', () => {
+    const cleared = clearPart(full(), 'barcode')
+    expect([cleared.barcode, cleared.lookup, cleared.scannedAt, cleared.qty]).toEqual([null, null, null, null])
+    expect([cleared.card?.code, cleared.action]).toEqual([FRONT_CARD.code, 'MULAI'])
+    expect(slotStatus(cleared, RAJUT, '1001', []).need).toBe('barcode')
+  })
+
+  it('clears the process card, then asks for it again', () => {
+    const cleared = clearPart(full(), 'card')
+    expect([cleared.card, cleared.action, cleared.qty]).toEqual([null, 'MULAI', null])
+    expect(slotStatus(cleared, RAJUT, '1001', []).need).toBe('card')
+  })
+
+  it('clears MULAI/SELESAI, then asks for it again', () => {
+    const cleared = clearPart(full(), 'action')
+    expect([cleared.action, cleared.card?.code, cleared.qty]).toEqual([null, FRONT_CARD.code, null])
+    expect(slotStatus(cleared, RAJUT, '1001', []).need).toBe('action')
   })
 })
