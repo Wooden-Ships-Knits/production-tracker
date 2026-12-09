@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, stationApi, type StationChoice } from '../../lib/api.ts'
+import { ApiError, stationApi, type RemoteListener, type StationChoice } from '../../lib/api.ts'
 import { sounds } from '../../lib/sound.ts'
 import CameraScanner from '../scan/CameraScanner.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 
 // /hp: the phone is only the scanner of a station. What its camera reads goes to the computer
 // that has the same station open on /scan; operator, qty and the leader's confirmation all happen
-// on that computer, exactly as with a USB scanner.
+// on that computer, exactly as with a USB scanner. When several computers have the station open,
+// the phone picks one (each shows "Komputer N" on its scan screen) so a code is handled once.
 
 const STORAGE_KEY = 'ptk.hp.station'
 const LOG_SIZE = 8
 
-type Target = Pick<StationChoice, 'id' | 'name' | 'line'>
+/** `device_id`: the computer the codes go to; null = the station's only open computer. */
+type Target = Pick<StationChoice, 'id' | 'name' | 'line'> & { device_id?: number | null }
 type SendState = 'sending' | 'delivered' | 'not-open' | 'failed'
 type Sent = { key: number; code: string; state: SendState }
 
@@ -34,9 +36,9 @@ export default function RemoteScannerPage() {
   if (!target) {
     return (
       <Picker
-        onChosen={(choice) => {
+        onChosen={(choice, deviceId) => {
           sounds.unlock() // the tap is the user gesture that lets the phone beep later
-          const value = { id: choice.id, name: choice.name, line: choice.line }
+          const value = { id: choice.id, name: choice.name, line: choice.line, device_id: deviceId }
           saveTarget(value)
           setTarget(value)
         }}
@@ -47,6 +49,11 @@ export default function RemoteScannerPage() {
     <Scanner
       key={target.id}
       target={target}
+      onDevice={(deviceId) => {
+        const value = { ...target, device_id: deviceId }
+        saveTarget(value)
+        setTarget(value)
+      }}
       onChangeStation={() => {
         saveTarget(null)
         setTarget(null)
@@ -55,8 +62,61 @@ export default function RemoteScannerPage() {
   )
 }
 
-function Picker({ onChosen }: { onChosen: (choice: StationChoice) => void }) {
+/** Several computers have the station open: which one is this phone the scanner of? */
+function DeviceChooser({
+  station,
+  listeners,
+  onPick,
+  onCancel,
+}: {
+  station: string
+  listeners: RemoteListener[]
+  onPick: (deviceId: number) => void
+  onCancel: () => void
+}) {
+  return (
+    <section
+      role="alertdialog"
+      aria-labelledby="hp-device-title"
+      className="grid gap-3 rounded-xl border border-sun bg-paper px-4 py-4 shadow-lg"
+    >
+      <h2 id="hp-device-title" className="font-display text-h3">
+        {station} dibuka di {listeners.length} komputer
+      </h2>
+      <p className="text-body-sm text-muted">
+        Pilih komputer yang dipakai. Nomornya tertulis di bawah judul PRODUKSI di layar komputer itu.
+      </p>
+      <ul className="grid gap-2">
+        {listeners.map((l) => (
+          <li key={l.device_id}>
+            <button
+              type="button"
+              onClick={() => onPick(l.device_id)}
+              className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-paper px-4 py-3 text-left hover:border-blue"
+            >
+              <span className="font-display text-h3">Komputer {l.device_id}</span>
+              <span className="truncate text-body-sm text-muted">{l.operator_name ?? 'Belum ada karyawan'}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onCancel} className="h-10 justify-self-start rounded-lg px-4 text-body font-semibold text-blue">
+        Batal
+      </button>
+    </section>
+  )
+}
+
+function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: number | null) => void }) {
   const [choices, setChoices] = useState<StationChoice[] | null>(null)
+  const [devices, setDevices] = useState<{ choice: StationChoice; listeners: RemoteListener[] } | null>(null)
+
+  /** One open computer (or none yet): codes go to whichever has the station open. Several: ask. */
+  async function pick(choice: StationChoice) {
+    const listeners = await stationApi.listeners(choice.id).catch(() => [])
+    if (listeners.length > 1) setDevices({ choice, listeners })
+    else onChosen(choice, null)
+  }
   const [problem, setProblem] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -98,6 +158,14 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice) => void }) {
         </div>
       )}
       {!choices && !problem && <p className="text-body text-muted">Memuat daftar stasiun…</p>}
+      {devices && (
+        <DeviceChooser
+          station={devices.choice.name}
+          listeners={devices.listeners}
+          onPick={(deviceId) => onChosen(devices.choice, deviceId)}
+          onCancel={() => setDevices(null)}
+        />
+      )}
 
       {lines.map((code) => (
         <section key={code} aria-labelledby={`hp-line-${code}`}>
@@ -111,15 +179,15 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice) => void }) {
                 <li key={choice.id}>
                   <button
                     type="button"
-                    onClick={() => onChosen(choice)}
+                    onClick={() => void pick(choice)}
                     className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-sm hover:border-blue"
                   >
                     <span className="font-display text-h2">{choice.name}</span>
-                    {/* in_use: a computer has this station open (recent heartbeat). */}
-                    {choice.in_use ? (
+                    {/* devices_online: computers that have this station open (recent heartbeat). */}
+                    {choice.devices_online > 0 ? (
                       <span className="flex items-center gap-2 text-body-sm font-semibold text-kale-ink">
                         <span className="size-2.5 rounded-full bg-kale" aria-hidden="true" />
-                        Komputer aktif
+                        {choice.devices_online > 1 ? `${choice.devices_online} komputer aktif` : 'Komputer aktif'}
                       </span>
                     ) : (
                       <span className="text-body-sm text-muted">Komputer belum dibuka</span>
@@ -141,8 +209,17 @@ const SENT_TEXT: Record<SendState, { glyph: string; text: string; className: str
   failed: { glyph: '×', text: 'Gagal kirim, periksa jaringan lalu scan lagi', className: 'text-red' },
 }
 
-function Scanner({ target, onChangeStation }: { target: Target; onChangeStation: () => void }) {
+function Scanner({
+  target,
+  onDevice,
+  onChangeStation,
+}: {
+  target: Target
+  onDevice: (deviceId: number) => void
+  onChangeStation: () => void
+}) {
   const [log, setLog] = useState<Sent[]>([])
+  const [listeners, setListeners] = useState<RemoteListener[] | null>(null)
   const nextKey = useRef(0)
 
   const mark = (key: number, state: SendState) =>
@@ -152,13 +229,19 @@ function Scanner({ target, onChangeStation }: { target: Target; onChangeStation:
     const key = nextKey.current++
     setLog((items) => [{ key, code, state: 'sending' as const }, ...items].slice(0, LOG_SIZE))
     try {
-      const res = await stationApi.remoteScan(target.id, code)
+      const res = await stationApi.remoteScan(target.id, code, target.device_id ?? null)
       mark(key, res.delivered ? 'delivered' : 'not-open')
       ;(res.delivered ? sounds.step : sounds.warn)()
     } catch (e) {
       sounds.reject()
       if (e instanceof ApiError && e.status === 404) {
         onChangeStation() // the station was removed in Admin
+        return
+      }
+      if (e instanceof ApiError && e.status === 409) {
+        // A second computer opened the station: ask which one, then scan again.
+        setLog((items) => items.filter((item) => item.key !== key))
+        setListeners(await stationApi.listeners(target.id).catch(() => []))
         return
       }
       mark(key, 'failed')
@@ -173,11 +256,23 @@ function Scanner({ target, onChangeStation }: { target: Target; onChangeStation:
           <h1 className="font-display text-h2">Scanner HP</h1>
           <p className="truncate text-body-sm font-semibold">
             Line {target.line.code} · Stasiun {target.name}
+            {target.device_id ? ` · Komputer ${target.device_id}` : ''}
           </p>
         </div>
       </header>
       <CameraScanner onScan={(code) => void send(code)} onClose={onChangeStation} paused={false} closeLabel="Ganti stasiun" tall />
       <main className="flex flex-col gap-3 px-4 py-4">
+        {listeners && (
+          <DeviceChooser
+            station={target.name}
+            listeners={listeners}
+            onPick={(deviceId) => {
+              setListeners(null)
+              onDevice(deviceId)
+            }}
+            onCancel={() => setListeners(null)}
+          />
+        )}
         <p className="text-body-sm text-muted">
           Scan ID Karyawan, barcode, kartu proses, lalu MULAI/SELESAI. Hasilnya tampil di komputer stasiun{' '}
           {target.name}; qty dan konfirmasi di sana.

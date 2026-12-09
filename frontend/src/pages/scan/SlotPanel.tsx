@@ -11,11 +11,12 @@ interface SlotPanelProps {
   slot: Slot
   status: SlotStatus
   station: StationConfig
-  onQty: (qty: number | null) => void
-  onAdd: () => void
-  onCancel: () => void
+  /** "Simpan": the complete scan goes into the leader's list. */
+  onSave: () => void
   /** Clear one box after a wrong scan, so the worker scans it again. */
   onRescan: (part: SlotPart) => void
+  /** Shown under the four boxes, 54px apart like the headline above them (the scan list). */
+  children?: ReactNode
 }
 
 interface Headline {
@@ -27,17 +28,13 @@ interface Headline {
 
 function headline(slot: Slot, status: SlotStatus): Headline {
   if (status.ready) {
-    return {
-      text: 'Cek qty, lalu Tambah',
-      tone: 'ready',
-      hint: 'Atau langsung scan barcode berikutnya: scan ini ikut masuk daftar.',
-    }
+    return { text: 'Tekan Simpan', tone: 'ready' }
   }
   if (status.need === 'operator') {
     return {
       text: 'Siapa yang bekerja di stasiun ini?',
       tone: 'ask',
-      hint: 'Scan kartu ID Karyawan untuk mulai.',
+      hint: 'Scan barcode karyawan untuk mulai',
     }
   }
   if (status.need === 'barcode') {
@@ -51,13 +48,6 @@ function headline(slot: Slot, status: SlotStatus): Headline {
   if (status.need === 'card') return { text: status.problem ?? 'Scan barcode proses', tone: 'ask' }
   if (status.need === 'action') return { text: 'Scan barcode MULAI atau SELESAI', tone: 'ask' }
   return { text: status.problem ?? 'Periksa scan ini', tone: 'problem' }
-}
-
-// Buttons, size lg of the design system: 18px text, 48px high, 12px 28px padding.
-const btnLg = {
-  primary:
-    'h-12 rounded-lg bg-blue px-7 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50',
-  ghost: 'h-12 rounded-lg px-7 text-body-lg font-semibold text-ink hover:bg-subtle',
 }
 
 /** What the box that is scanned now is called, for "Dapat di scan setelah … di-scan". */
@@ -186,15 +176,15 @@ function FlowArrow() {
   )
 }
 
-/** One box of the scan; the box the worker should scan next has a blue border. The four scan
- * boxes are centred (title, what to scan, what was scanned) with "Scan ulang" at the bottom;
- * the qty box stays left-aligned. */
+/** One box of the scan; the box the worker should scan next has a blue border. Centred (title,
+ * what to scan, what was scanned) with "Scan ulang" at the bottom, and `save` (the primary
+ * "Simpan" button) above it in the Aksi box. */
 function Field({
   label,
   need,
   wanted,
   onRescan,
-  centered = false,
+  save,
   className = '',
   children,
 }: {
@@ -203,85 +193,54 @@ function Field({
   wanted: Need
   /** Shown when the box is filled: clears it so the worker scans it again. */
   onRescan?: () => void
-  centered?: boolean
+  save?: { onClick: () => void; disabled: boolean }
   className?: string
   children: ReactNode
 }) {
   const active = need === wanted
   const frame = active ? 'border-blue shadow-[inset_0_0_0_2px_var(--color-blue)]' : 'border-line shadow-sm'
-  // The scan boxes' titles are 20px bold (H3 size); the qty box keeps a small label.
-  const size = centered ? 'text-h3 font-bold' : 'text-h4 font-bold'
-  const title = <p className={`font-display ${size} ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
-  const rescan = onRescan && (
-    <button
-      type="button"
-      onClick={onRescan}
-      aria-label={`Scan ulang ${label.toLowerCase()}`}
-      className={`flex h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-paper px-3 text-body-sm font-semibold text-ink shadow-sm hover:border-blue hover:text-blue ${centered ? 'w-full' : ''}`}
-    >
-      <span aria-hidden="true">↺</span> Scan ulang
-    </button>
-  )
-  if (centered) {
-    return (
-      <div
-        className={`flex flex-col items-center gap-1 rounded-xl border bg-paper px-5 py-4 text-center ${className} ${frame}`}
-      >
-        {title}
-        <div className="flex w-full min-w-0 flex-1 flex-col justify-center">{children}</div>
-        {rescan && <div className="mt-auto w-full pt-3">{rescan}</div>}
-      </div>
-    )
-  }
   return (
-    <div
-      className={`grid grid-cols-[minmax(0,1fr)] content-start gap-1 rounded-xl border bg-paper px-5 py-4 ${className} ${frame}`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-        {title}
-        {rescan}
-      </div>
-      <div className="min-w-0">{children}</div>
+    <div className={`flex flex-col items-center gap-1 rounded-xl border bg-paper px-5 py-4 text-center ${className} ${frame}`}>
+      {/* Box titles use the headline's font and size ("Siapa yang bekerja di stasiun ini?": H1). */}
+      <p className={`font-display text-h1 ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
+      <div className="flex w-full min-w-0 flex-1 flex-col justify-center">{children}</div>
+      {(onRescan || save) && (
+        <div className="mt-auto grid w-full gap-2 pt-3">
+          {save && (
+            <button
+              type="button"
+              onClick={save.onClick}
+              disabled={save.disabled}
+              className="h-12 w-full rounded-lg bg-blue px-4 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Simpan
+            </button>
+          )}
+          {onRescan && <button
+            type="button"
+            onClick={onRescan}
+            aria-label={`Scan ulang ${label.toLowerCase()}`}
+            className="flex h-10 w-full shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-paper px-3 text-body-sm font-semibold text-ink shadow-sm hover:border-blue hover:text-blue"
+          >
+            <span aria-hidden="true">↺</span> Scan ulang
+          </button>}
+        </div>
+      )}
     </div>
   )
 }
 
-/** The qty the worker takes or hands over; starts at what is left, − and + change it. */
-function QtyPad({ status, onQty }: { status: SlotStatus; onQty: (qty: number | null) => void }) {
-  const shown = status.qty
-  const step = (delta: number) => onQty(Math.max(1, (shown ?? status.remaining ?? 0) + delta))
-  const key =
-    'size-12 rounded-lg border border-line bg-paper font-display text-h2 text-ink shadow-sm hover:bg-subtle active:bg-line disabled:opacity-50'
-  return (
-    <div className="flex items-center gap-3">
-      <button type="button" className={key} onClick={() => step(-1)} aria-label="Kurangi qty">
-        −
-      </button>
-      <output
-        className="flex h-14 min-w-24 items-center justify-center rounded-lg border border-line bg-snow px-4 font-display text-display tabular-nums text-ink"
-        aria-label="Jumlah"
-      >
-        {shown ?? '–'}
-      </output>
-      <button type="button" className={key} onClick={() => step(1)} aria-label="Tambah qty">
-        +
-      </button>
-      <p className="text-body-lg text-muted">
-        {status.remaining !== null ? (
-          <>
-            pcs, sisa <strong className="text-ink tabular-nums">{status.remaining}</strong>
-          </>
-        ) : (
-          'pcs, sisa dihitung server'
-        )}
-      </p>
-    </div>
-  )
+/** How many pieces are being made in this scan, right under the product name: what is left at
+ * this process once the process and MULAI/SELESAI are known, else the job's qty. The worker changes
+ * nothing here; the leader can change the qty when confirming. */
+function ProductQty({ total, status }: { total: number; status: SlotStatus }) {
+  return <p className="py-[3px] font-display text-h2 tabular-nums">{status.qty ?? total} pcs</p>
 }
 
-/** The scan being built: the operator's ID card, then product, process card and MULAI/SELESAI (in any order),
- * then qty. The boxes only show what was scanned; nothing is picked by tapping, but a wrong scan
- * can be cleared with the box's "Scan ulang" button and scanned again. */
+/** The scan being built: the operator's ID card, then product, process card and MULAI/SELESAI (in any order).
+ * The boxes only show what was scanned; nothing is picked by tapping, but a wrong scan can be
+ * cleared with the box's "Scan ulang" button and scanned again. Once complete, "Simpan" in the Aksi
+ * box puts it in the leader's list (no qty to set: the leader changes it when confirming). */
 export default function SlotPanel(props: SlotPanelProps) {
   const {
     operator,
@@ -289,23 +248,22 @@ export default function SlotPanel(props: SlotPanelProps) {
     slot,
     status,
     station,
-    onQty,
-    onAdd,
-    onCancel,
+    onSave,
     onRescan,
+    children,
   } = props
   const title = headline(slot, status)
   const lookup = slot.lookup?.state === 'found' ? slot.lookup.data : null
   const product = lookup?.product
-  const facts = product ? [product.color, product.size, `${product.qty} pcs`, product.so_number].filter(Boolean) : []
+  const facts = product ? [product.color, product.size, product.so_number].filter(Boolean) : []
   const actionCode = station.default_action ? `barcode ${station.default_action}` : 'barcode MULAI atau SELESAI'
   // The process the worker is on (from the process card), for the sentences in Proses and Aksi.
   const processName = status.process?.label ?? slot.card?.process_name ?? null
   const processText = processName ? `proses ${processName}${slot.card?.part ? ` (${slot.card.part.toLowerCase()})` : ''}` : 'proses ini'
   return (
     <section aria-labelledby="slot-title" className="flex flex-1 flex-col gap-4">
-      {/* The headline (centred) sits right above the four boxes, and together with the qty and
-          buttons under them they sit in the middle of the free height on wide screens, 54px apart. The boxes are in scan order with arrows between
+      {/* The headline (centred) sits right above the four boxes and the scan list (children) right
+          under them; together they sit in the middle of the free height on wide screens, 54px apart. The boxes are in scan order with arrows between
           them; in a row (1280px and up) they take about half of the height under the header
           (50dvh - 7rem) and grow when the content needs it. Stacked on narrow screens, each box as
           tall as its content. */}
@@ -324,7 +282,6 @@ export default function SlotPanel(props: SlotPanelProps) {
         </div>
         <div className="flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem))] xl:flex-row xl:gap-[15px]">
           <Field
-            centered
             className="min-h-28 min-w-0 flex-1"
             label="Karyawan"
             need={status.need}
@@ -342,7 +299,6 @@ export default function SlotPanel(props: SlotPanelProps) {
           <FlowArrow />
 
           <Field
-            centered
             className="min-h-28 min-w-0 flex-1"
             label="Produk"
             need={status.need}
@@ -354,10 +310,13 @@ export default function SlotPanel(props: SlotPanelProps) {
             ) : (
               <Scanned icon="product">
                 <div className="grid gap-2">
-                  <p className="flex flex-wrap items-baseline justify-center gap-x-4">
-                    <span className="font-display text-h2 tabular-nums break-all">{slot.barcode}</span>
-                    {product?.style && <span className="text-body-lg font-semibold">{product.style}</span>}
-                  </p>
+                  {/* The product's name only; the barcode stands in while the product is unknown. */}
+                  {product?.style ? (
+                    <p className="text-body-lg font-semibold">{product.style}</p>
+                  ) : (
+                    <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
+                  )}
+                  {product && <ProductQty total={product.qty} status={status} />}
                   {facts.length > 0 && <p className="text-body text-muted">{facts.join(', ')}</p>}
                   {slot.lookup?.state === 'offline' && (
                     <p className="text-body text-sun-ink">
@@ -379,7 +338,6 @@ export default function SlotPanel(props: SlotPanelProps) {
           <FlowArrow />
 
           <Field
-            centered
             className="min-h-28 min-w-0 flex-1"
             label="Proses"
             need={status.need}
@@ -404,12 +362,16 @@ export default function SlotPanel(props: SlotPanelProps) {
           <FlowArrow />
 
           <Field
-            centered
             className="min-h-28 min-w-0 flex-1"
             label="Aksi"
             need={status.need}
             wanted="action"
             onRescan={slot.action ? () => onRescan('action') : undefined}
+            save={
+              slot.action
+                ? { onClick: onSave, disabled: !status.ready || slot.lookup?.state === 'loading' }
+                : undefined
+            }
           >
             {slot.action ? (
               <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
@@ -425,26 +387,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             )}
           </Field>
         </div>
-
-        {/* Qty and buttons belong to the same centred group, so the gap above them is the same
-            54px as between the headline and the boxes, whatever the screen height. */}
-        {slot.barcode && (
-          <div className="flex flex-col gap-4">
-            {status.process && (
-              <Field label="Jumlah" need={status.need} wanted={null}>
-                <QtyPad key={`${slot.scannedAt}-${slot.action}-${slot.card?.code}`} status={status} onQty={onQty} />
-              </Field>
-            )}
-            <div className="flex flex-wrap gap-3">
-              <button type="button" onClick={onAdd} disabled={!status.ready} className={btnLg.primary}>
-                Tambah ke daftar
-              </button>
-              <button type="button" onClick={onCancel} className={btnLg.ghost}>
-                Batal
-              </button>
-            </div>
-          </div>
-        )}
+        {children}
       </div>
     </section>
   )

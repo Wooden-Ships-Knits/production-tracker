@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { ApiError, stationApi, type StationChoice, type StationClaim } from '../../lib/api.ts'
 import AppMenu from '../shared/AppMenu.tsx'
 
-/** First screen of a device: tap the station it stands at. No code needed. */
+/** First screen of a device: tap the station it stands at. No code needed. Several devices may
+ * have the same station open and scan at the same time. */
 export default function StationPicker({
   previousId,
   onChosen,
@@ -12,7 +13,6 @@ export default function StationPicker({
 }) {
   const [choices, setChoices] = useState<StationChoice[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<StationChoice | null>(null)
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -42,7 +42,6 @@ export default function StationPicker({
           ? `${choice.name}: ${e.message}. Muat ulang daftar.`
           : 'Server tidak bisa dihubungi. Periksa jaringan lalu coba lagi.',
       )
-      setConfirming(null)
     } finally {
       setBusy(false)
     }
@@ -56,7 +55,7 @@ export default function StationPicker({
         <div>
           <h1 className="font-display text-h2">Pilih stasiun perangkat ini</h1>
           <p className="mt-2 text-body-lg text-muted">
-            Scan dari perangkat ini dicatat untuk stasiun yang dipilih. Bisa diganti lagi dari layar scan.
+            Scan dari perangkat ini dicatat untuk stasiun yang dipilih. Satu stasiun boleh dipakai beberapa perangkat sekaligus.
           </p>
         </div>
       </header>
@@ -81,38 +80,6 @@ export default function StationPicker({
         <p className="text-body-lg text-muted">Belum ada stasiun aktif. Tambahkan di Admin, menu Stasiun.</p>
       )}
 
-      {confirming && (
-        <section
-          role="alertdialog"
-          aria-labelledby="takeover-title"
-          className="grid max-w-3xl gap-4 rounded-xl border border-sun bg-paper px-6 py-5 shadow-lg"
-        >
-          <h2 id="takeover-title" className="font-display text-h2">
-            {confirming.name} sedang dipakai perangkat lain
-          </h2>
-          <p className="text-body-lg">
-            Kalau dipilih di sini, perangkat yang lain berhenti mencatat untuk {confirming.name} sampai memilih stasiun
-            lagi. Scan yang sudah tersimpan di perangkat itu tidak hilang.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void choose(confirming)}
-              className="h-12 rounded-lg bg-blue px-7 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Pakai di perangkat ini
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirming(null)}
-              className="h-12 rounded-lg border border-blue bg-paper px-7 text-body-lg font-semibold text-blue hover:bg-blue-soft"
-            >
-              Batal
-            </button>
-          </div>
-        </section>
-      )}
 
       {lines.map((code) => (
         <section key={code} aria-labelledby={`line-${code}`}>
@@ -127,7 +94,7 @@ export default function StationPicker({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => (choice.in_use ? setConfirming(choice) : void choose(choice))}
+                    onClick={() => void choose(choice)}
                     className={`flex h-full w-full flex-col items-start rounded-xl border bg-paper px-5 py-4 text-left shadow-sm transition-shadow enabled:hover:border-blue enabled:hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 ${
                       choice.id === previousId ? 'border-blue shadow-[inset_0_0_0_1px_var(--color-blue)]' : 'border-line'
                     }`}
@@ -140,10 +107,10 @@ export default function StationPicker({
                     {choice.id === previousId && (
                       <span className="mt-2 text-body-sm font-semibold">Stasiun perangkat ini sebelumnya</span>
                     )}
-                    {choice.in_use && (
-                      <span className="mt-2 flex items-center gap-2 text-body-sm font-semibold text-sun-ink">
-                        <span className="size-2.5 rounded-full bg-sun" aria-hidden="true" />
-                        Dipakai perangkat lain
+                    {choice.devices_online > 0 && (
+                      <span className="mt-2 flex items-center gap-2 text-body-sm font-semibold text-kale-ink">
+                        <span className="size-2.5 rounded-full bg-kale" aria-hidden="true" />
+                        {choice.devices_online} perangkat aktif, bisa dipakai bersama
                       </span>
                     )}
                   </button>

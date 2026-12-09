@@ -98,8 +98,11 @@ Jam pulang fleksibel, jadi jeda tidak diambil dari jadwal tetapi dari **aktivita
 ## 5. Konfirmasi leader
 
 Scan worker disimpan dulu di perangkat stasiun sebagai **draft** (IndexedDB), seperti sheet MENU di
-Excel. Tombol **Konfirmasi (N)** membuka daftar draft: leader cek, ubah qty, hapus, lalu
-"Konfirmasi & simpan". Draft terkonfirmasi masuk outbox yang sama (offline-first, idempoten) lalu ke
+Excel. Draft tampil di **Daftar Produksi** di bawah kotak scan: leader cek, ubah qty, hapus, lalu
+menekan **Konfirmasi (N)** di daftar itu; satu pop-up bertanya sekali lagi ("Ya, konfirmasi" /
+Batal), lalu semua draft dikonfirmasi sekaligus.
+Baris terkonfirmasi tetap tampil hari itu dengan tandanya; scan berikutnya untuk job yang sama
+(misalnya SELESAI setelah MULAI) adalah draft baru yang dikonfirmasi lagi. Draft terkonfirmasi masuk outbox yang sama (offline-first, idempoten) lalu ke
 `POST /api/scans`. Jadi `scan_events` hanya berisi data yang sudah dikonfirmasi; `confirmed_at`
 dicatat. Jumlah draft per stasiun dikirim lewat heartbeat dan tampil di dashboard sebagai
 "N belum dikonfirmasi".
@@ -142,12 +145,17 @@ barcode kanban (tetap di sticker-generator), ekspor Excel laporan.
 - Kiosk memeriksa sisa qty sendiri (`frontend/src/lib/slot.ts`: progres saat barcode di-scan dikurangi
   draft yang belum dikonfirmasi), jadi `OVER_QTY` biasanya sudah terlihat sebelum leader menyimpan.
   Saat offline qty boleh kosong: server memakai sisa.
-- "Lanjutan dari kemarin" memakai jawaban event LOGIN: lot terbuka yang dimulai sebelum hari ini,
+- Pop-up "Informasi" (pekerjaan lanjutan dari kemarin) memakai jawaban event LOGIN: lot terbuka yang dimulai sebelum hari ini,
   dengan `paused_since` = aktivitas terakhir worker sebelum hari ini.
 - Scanner: semburan tombol < 50 ms dihitung scan berapa pun panjangnya (NIK bisa 2 digit, mis. 16).
 - **Tanpa kode pairing** (permintaan 2026-12-08): `/scan` menampilkan daftar stasiun aktif
   (`GET /api/stations/choices`), perangkat memilih satu (`POST /api/stations/{id}/claim`) dan
-  mendapat token perangkat seperti sebelumnya. Satu stasiun = satu perangkat; memilih stasiun yang
-  sedang online meminta konfirmasi dan mencabut token perangkat lama. Batas keamanannya jaringan
+  mendapat token perangkat seperti sebelumnya. **Banyak perangkat per stasiun** (permintaan
+  2026-12-09, migrasi 0007 `station_devices`): setiap perangkat yang memilih stasiun mendapat token
+  sendiri, tidak ada yang mencabut perangkat lain, dan semuanya bisa scan bersamaan (scan tetap
+  dikunci per barcode). Ganti stasiun melepas token perangkat itu (`POST /api/station/release`);
+  Admin "Cabut perangkat" mencabut semua perangkat stasiun. Dashboard menggabungkan perangkat
+  online (karyawan dan antrean dijumlah). HP di `/hp` memilih komputer ("Komputer N" di layar scan)
+  bila stasiun dibuka di beberapa komputer, supaya satu kode tidak diproses dua kali. Batas keamanannya jaringan
   pabrik: siapa pun yang bisa membuka `/scan` bisa memilih stasiun, tetapi setiap scan tetap butuh
   NIK dan konfirmasi leader. Kolom `pairing_code` dihapus (migrasi 0004).

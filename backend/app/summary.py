@@ -93,17 +93,36 @@ def feed_item(session: Session, scan_id: str) -> dict[str, Any] | None:
 
 # ---- stations -------------------------------------------------------------------------------
 
+# A station may have several devices (station_devices): it is online when one of them is; the
+# workers and modes of the online devices are listed together, and the queues of all devices add
+# up (a device that went offline with scans still queued keeps showing them).
 _STATIONS_SQL = """
 SELECT s.id, s.name, l.code AS line_code, s.process_code, pr.name AS process_name, s.active,
-       s.device_token_hash IS NOT NULL AS paired, s.last_seen_at, s.last_heartbeat,
-       o.name AS operator_name,
+       dv.paired, dv.last_seen_at, dv.queue_length, dv.draft_count,
+       coalesce(onl.device_count, 0) AS device_count, onl.operator_badge, onl.operator_name,
+       onl.mode,
        (SELECT count(*) FROM scan_events e
          WHERE e.station_id = s.id AND e.status = 'ACCEPTED'
            AND e.scanned_at >= :day_start AND e.scanned_at < :day_end) AS scans_today
 FROM stations s
 JOIN lines l ON l.id = s.line_id
 LEFT JOIN processes pr ON pr.code = s.process_code
-LEFT JOIN operators o ON o.badge_code = s.last_heartbeat ->> 'operator_badge'
+CROSS JOIN LATERAL (
+    SELECT count(*) > 0 AS paired, max(d.last_seen_at) AS last_seen_at,
+           sum((d.last_heartbeat ->> 'queue_length')::int) AS queue_length,
+           sum((d.last_heartbeat ->> 'draft_count')::int) AS draft_count
+    FROM station_devices d WHERE d.station_id = s.id
+) dv
+LEFT JOIN LATERAL (
+    SELECT count(*) AS device_count,
+           string_agg(DISTINCT d.last_heartbeat ->> 'operator_badge', ', ') AS operator_badge,
+           string_agg(DISTINCT coalesce(o.name, d.last_heartbeat ->> 'operator_badge'), ', ')
+               AS operator_name,
+           string_agg(DISTINCT d.last_heartbeat ->> 'mode', ', ') AS mode
+    FROM station_devices d
+    LEFT JOIN operators o ON o.badge_code = d.last_heartbeat ->> 'operator_badge'
+    WHERE d.station_id = s.id AND d.last_seen_at >= :online_since
+) onl ON true
 WHERE (CAST(:line AS text) IS NULL OR l.code = :line)
   AND (CAST(:id AS int) IS NULL OR s.id = :id)
 ORDER BY l.code, coalesce(pr.sort_order, 999), s.id
@@ -118,11 +137,16 @@ def station_statuses(
     now = now_utc()
     rows = session.execute(
         text(_STATIONS_SQL),
-        {"line": line, "id": station_id, "day_start": day_start, "day_end": day_end},
+        {
+            "line": line,
+            "id": station_id,
+            "day_start": day_start,
+            "day_end": day_end,
+            "online_since": now - offline_after,
+        },
     ).all()
     result = []
     for r in rows:
-        beat = r.last_heartbeat or {}
         result.append(
             {
                 "id": r.id,
@@ -134,11 +158,12 @@ def station_statuses(
                 "paired": r.paired,
                 "online": r.last_seen_at is not None and now - r.last_seen_at < offline_after,
                 "last_seen_at": r.last_seen_at,
-                "queue_length": beat.get("queue_length"),
-                "draft_count": beat.get("draft_count"),
-                "operator_badge": beat.get("operator_badge"),
+                "device_count": int(r.device_count),
+                "queue_length": r.queue_length,
+                "draft_count": r.draft_count,
+                "operator_badge": r.operator_badge,
                 "operator_name": r.operator_name,
-                "mode": beat.get("mode"),
+                "mode": r.mode,
                 "scans_today": int(r.scans_today),
             }
         )

@@ -1,11 +1,18 @@
 import type { ScanItem } from '../../lib/outbox.ts'
 
+/** "KNIT": the process of a draft or a sent scan, from the server's answer when there is one. */
+export function processLabel(item: ScanItem): string {
+  return item.response?.process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
+}
+
+/** "Badan depan": the sweater part of the process card, if the card has one. */
+export function processPart(item: ScanItem): string | null {
+  return item.response?.process?.part ?? item.info?.part ?? null
+}
+
 /** "KNIT Badan depan" for a draft or a sent scan, from the server's answer when there is one. */
 export function processName(item: ScanItem): string {
-  const process = item.response?.process
-  const label = process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
-  const part = process?.part ?? item.info?.part
-  return [label, part].filter(Boolean).join(' ')
+  return [processLabel(item), processPart(item)].filter(Boolean).join(' ')
 }
 
 /** "MULAI KNIT Badan depan": the action, then the process. */

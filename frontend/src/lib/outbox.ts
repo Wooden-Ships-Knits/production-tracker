@@ -19,6 +19,13 @@ export interface DraftInfo {
   product_qty: number | null
   process_label: string | null
   part: string | null
+  /** For the scan list on the kiosk; missing in drafts saved before they existed. */
+  so_number?: string | null
+  account?: string | null
+  line_code?: string | null
+  /** SELESAI: when the work it closes was started (the worker's oldest open MULAI, FIFO like the
+   * server), from the product lookup; so the start shows even when MULAI was on another day or computer. */
+  started_at?: string | null
 }
 
 interface Delivery {

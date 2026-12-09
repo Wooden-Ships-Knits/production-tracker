@@ -21,7 +21,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   later step counts), see `app/progress.py`; order of arrival does not matter, so late offline scans
   simply add up.
 - **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
-  barcode + MULAI/SELESAI card + process card, every time, at every station (ST5 too). Process =
+  ID card + barcode + MULAI/SELESAI card + process card, every time, at every station (ST5 too): a
+  finished scan (added to the list) clears the worker too (`finishScan` in `ScanPage.tsx`; no LOGOUT
+  unless another ID card or PULANG follows, and the same worker's card sends no new LOGIN). Process =
   process card → explicit `process_code` (machine clients) → `NEED_PROCESS`; no fallback to open lots
   or the station's default process, and the kiosk pre-fills/carries over nothing (`emptySlot()`).
   `default_action` only restricts (ST5 refuses MULAI). Cards are matched after `normalize_card`
@@ -30,8 +32,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
 - **Leader confirmation happens on the device**: scans are drafts in the kiosk outbox (IndexedDB,
-  state `draft`) until "Konfirmasi & simpan" flips them to `pending` in one transaction. The server
-  only ever sees confirmed scans (`confirmed_at`). Operator events skip the drafts.
+  state `draft`) until Konfirmasi in the Daftar Produksi list (`DraftList.tsx`, then a yes/no
+  pop-up, `ConfirmSheet.tsx`) flips all of them to `pending` in one transaction. Confirmed rows
+  stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
+  a new draft. The server only ever sees confirmed scans (`confirmed_at`). Operator events skip the drafts.
 - **The JSON contract is hand-mirrored** in `frontend/src/lib/api.ts`. Change a response in
   `app/schemas.py` → change the type there.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
@@ -68,10 +72,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   content alone (`lib/classify.ts`): NIK, product (starts with a digit), MULAI/SELESAI, PULANG,
   process card. Never do slow work inside the keydown handler (creating the AudioContext there
   split real scans in testing; it is deferred).
+- **Several devices per station** (migration `0007`, `station_devices`): choosing a station on /scan
+  adds a device with its own token, heartbeat and number (`device_id`, "Komputer N" on the kiosk);
+  nothing takes a station over. Device auth is `current_device` / `current_station`
+  (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
-  Bearer, `lib/remoteStream.ts`) and feeds them to the same `handleScan` as the HID scanner. Nothing
-  is stored; the relay is in memory, so it assumes one backend process.
+  Bearer, `lib/remoteStream.ts`) and feeds them to the same `handleScan` as the HID scanner. With
+  several computers on a station the phone must send `device_id` (`409 choose_device` otherwise;
+  `/api/stations/{id}/listeners` lists them), so a code is handled once. Nothing is stored; the
+  relay is in memory, so it assumes one backend process.
 - **React Router 7**: links inside the `/admin/*` splat route must be absolute (`/admin/...`):
   relative links resolve against the full URL there.
 
@@ -101,3 +111,6 @@ Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page ti
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.
+Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
+shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
+after 8 s.

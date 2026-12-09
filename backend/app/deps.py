@@ -10,7 +10,7 @@ from app.clock import now_utc
 from app.db import get_session
 from app.errors import ApiError
 from app.master_data import DEFAULT_SETTINGS
-from app.models import ApiKey, SettingRow, Station, User
+from app.models import ApiKey, SettingRow, Station, StationDevice, User
 from app.security import ENV_ADMIN_ID, hash_token, verify_session
 
 SESSION_COOKIE = "pt_session"
@@ -24,18 +24,34 @@ def bearer_token(authorization: str | None) -> str | None:
     return None
 
 
+def device_for_token(session: Session, authorization: str | None) -> tuple[StationDevice, Station]:
+    """The device a Bearer token belongs to and its station. A station may have several devices
+    (each chose it on /scan); a device the admin removed, or of an inactive station, is refused."""
+    token = bearer_token(authorization)
+    if token is None:
+        raise ApiError(401, "unauthorized", "Device token required")
+    device = session.scalar(
+        select(StationDevice).where(StationDevice.token_hash == hash_token(token))
+    )
+    station = session.get(Station, device.station_id) if device is not None else None
+    if device is None or station is None or not station.active:
+        raise ApiError(401, "unauthorized", "Unknown or inactive station")
+    return device, station
+
+
+def current_device(
+    authorization: str | None = Header(default=None),
+    session: Session = Depends(get_session),
+) -> StationDevice:
+    return device_for_token(session, authorization)[0]
+
+
 def current_station(
     authorization: str | None = Header(default=None),
     session: Session = Depends(get_session),
 ) -> Station:
-    """The station a device token belongs to. Stations are paired once from the admin page."""
-    token = bearer_token(authorization)
-    if token is None:
-        raise ApiError(401, "unauthorized", "Device token required")
-    station = session.scalar(select(Station).where(Station.device_token_hash == hash_token(token)))
-    if station is None or not station.active:
-        raise ApiError(401, "unauthorized", "Unknown or inactive station")
-    return station
+    """The station of the device token."""
+    return device_for_token(session, authorization)[1]
 
 
 @dataclass(frozen=True)

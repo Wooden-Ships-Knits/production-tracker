@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@fontsource/dm-sans": "^5.3.1",
     "@fontsource/fira-code": "^5.3.1",
     "@fontsource/red-hat-display": "^5.3.1",

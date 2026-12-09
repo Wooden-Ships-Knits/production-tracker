@@ -261,6 +261,7 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         so_number=product.so_number,
         collection=product.collection,
         channel=product.channel,
+        account=product.account,
         line_code=line.code if line else None,
         status_text=status,
         steps=steps,
