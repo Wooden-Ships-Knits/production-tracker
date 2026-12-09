@@ -295,3 +295,41 @@ def test_without_pulang_card_the_pause_starts_at_the_last_scan(
     ok(scan(client, rajut, eight, "SELESAI", at=wita(7, 8, 0)))
     (lot,) = lots(eight)
     assert lot.work_seconds == 60 * 60
+
+
+def test_leader_typed_start_counts_as_work_when_no_mulai_was_scanned(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    # SELESAI of 3 pieces nobody scanned MULAI for; the leader typed Jam Mulai 09.10 and the SO.
+    extra = {"started_at": t(10).isoformat(), "so_number": " SO-261119-0074999 "}
+    res = ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(40), qty=3, extra=extra))
+    (lot,) = lots(eight)
+    assert (lot.qty, lot.open_qty, lot.started_at, lot.finished_at) == (3, 0, t(10), t(40))
+    assert lot.work_seconds == 30 * 60
+    with get_engine().connect() as conn:
+        detail = conn.scalar(
+            sa.text("SELECT detail FROM scan_events WHERE scan_id = :s"), {"s": res["scan_id"]}
+        )
+    assert detail["so_number"] == "SO-261119-0074999"
+    assert detail["started_at"] == t(10).isoformat()
+
+
+def test_typed_start_only_covers_pieces_no_mulai_covers(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=2))
+    extra = {"started_at": t(20).isoformat()}
+    ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(30), qty=5, extra=extra))
+    first, typed = lots(eight)
+    assert (first.qty, first.open_qty, first.work_seconds) == (2, 0, 30 * 60)
+    assert (typed.qty, typed.started_at, typed.work_seconds) == (3, t(20), 10 * 60)
+
+
+def test_typed_start_must_be_before_the_finish(
+    client: TestClient, st: Stations, eight: str
+) -> None:
+    extra = {"started_at": t(50).isoformat()}
+    res = scan(client, st["RAJUT"], eight, "SELESAI", at=t(40), qty=1, extra=extra)
+    reason = "Jam Mulai 07 Dec 09.50 harus sebelum Jam Selesai 07 Dec 09.40"
+    rejected(res, "START_AFTER_FINISH", reason)
+    assert lots(eight) == []

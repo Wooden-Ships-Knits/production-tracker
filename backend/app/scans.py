@@ -242,7 +242,31 @@ def _apply(
         if lot.open_qty == 0:
             lot.finished_at = at
             lot.work_seconds, lot.paused_seconds = work_time(session, badge, lot.started_at, at)
+    start = _aware(req.started_at) if req.started_at else None
+    if remaining > 0 and start is not None:
+        # No MULAI covers these pieces, but the leader typed when the work started: record it as
+        # worked from then to this SELESAI, so it counts in the worker's time.
+        lot = WorkLot(
+            lot_id=uuid.uuid4(),
+            barcode=product.barcode,
+            process_code=step.process_code,
+            part=part,
+            operator_id=operator.id if operator else None,
+            operator_badge=badge,
+            station_id=station.id,
+            qty=remaining,
+            open_qty=0,
+            started_at=start,
+            finished_at=at,
+        )
+        lot.work_seconds, lot.paused_seconds = work_time(session, badge, start, at)
+        session.add(lot)
+        first = first or lot.lot_id
     return first
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def product_brief(session: Session, product: Product, route: Route | None) -> ProductBrief:
@@ -340,6 +364,12 @@ def process_scan(
         if product.barcode != barcode:  # a UPC used by exactly one kanban job
             scanned_code, barcode = barcode, product.barcode
             session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
+        if req.action == "SELESAI" and req.started_at and _aware(req.started_at) >= at:
+            raise Rejected(
+                "START_AFTER_FINISH",
+                start=_local(_aware(req.started_at)),
+                finish=_local(at),
+            )
         route = load_route(session, product.product_type)
         process_code, part = _resolve_process(session, req)
         step = route.step_for(process_code) if route else None
@@ -403,6 +433,13 @@ def process_scan(
             detail={
                 "response": response,
                 **({"scanned_code": scanned_code} if scanned_code else {}),
+                # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
+                **({"so_number": req.so_number.strip()} if req.so_number else {}),
+                **(
+                    {"started_at": _aware(req.started_at).isoformat()}
+                    if req.started_at and req.action == "SELESAI"
+                    else {}
+                ),
             },
             source=source,
         )

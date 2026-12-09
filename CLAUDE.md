@@ -35,7 +35,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   state `draft`) until Konfirmasi in the Daftar Produksi list (`DraftList.tsx`, then a yes/no
   pop-up, `ConfirmSheet.tsx`) flips all of them to `pending` in one transaction. Confirmed rows
   stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
-  a new draft. The server only ever sees confirmed scans (`confirmed_at`). Operator events skip the drafts.
+  a new draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
+  leader fills them in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`); they travel
+  on that scan only (`so_number`, `started_at` in `detail`, the product is unchanged), and a typed
+  `started_at` records the pieces no open lot covers as a closed lot, so they count as work time.
+  Keys typed into a field are never read as a scan (`useScanner`). The kiosk refuses SELESAI for
+  work nobody started (`finishWithoutStart` in `lib/slot.ts`: no MULAI at that process on the server
+  nor in this computer's drafts, e.g. a new SO), except at SELESAI-only stations (ST5); the server
+  still accepts it, because late offline scans and ST5 arrive in any order. The server only ever sees
+  confirmed scans (`confirmed_at`). Operator events skip the drafts.
 - **The JSON contract is hand-mirrored** in `frontend/src/lib/api.ts`. Change a response in
   `app/schemas.py` → change the type there.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
@@ -73,7 +81,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   process card. Never do slow work inside the keydown handler (creating the AudioContext there
   split real scans in testing; it is deferred).
 - **Several devices per station** (migration `0007`, `station_devices`): choosing a station on /scan
-  adds a device with its own token, heartbeat and number (`device_id`, "Komputer N" on the kiosk);
+  adds a device with its own token, heartbeat and number (`device_id`, "Komputer N" on `/hp`; the kiosk header no longer shows it);
   nothing takes a station over. Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to

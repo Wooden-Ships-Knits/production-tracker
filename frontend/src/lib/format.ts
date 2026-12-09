@@ -10,6 +10,12 @@ export const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'numeric', year: '2-digit' })
 
 /** "16.40" today, "6 Des 16.40" on another day. */
+/** "Sweater" / "Hanging swatch": what a product is, by its kanban type (as on the admin pages). */
+export function productTypeLabel(type: string | null | undefined): string | null {
+  if (!type) return null
+  return type === 'SWATCH' ? 'Hanging swatch' : type === 'SWEATER' ? 'Sweater' : type
+}
+
 export function dayTime(iso: string): string {
   const at = new Date(iso)
   if (at.toDateString() === new Date().toDateString()) return hhmm(iso)

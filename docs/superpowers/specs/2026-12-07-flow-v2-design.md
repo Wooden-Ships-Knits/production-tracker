@@ -102,7 +102,11 @@ Excel. Draft tampil di **Daftar Produksi** di bawah kotak scan: leader cek, ubah
 menekan **Konfirmasi (N)** di daftar itu; satu pop-up bertanya sekali lagi ("Ya, konfirmasi" /
 Batal), lalu semua draft dikonfirmasi sekaligus.
 Baris terkonfirmasi tetap tampil hari itu dengan tandanya; scan berikutnya untuk job yang sama
-(misalnya SELESAI setelah MULAI) adalah draft baru yang dikonfirmasi lagi. Draft terkonfirmasi masuk outbox yang sama (offline-first, idempoten) lalu ke
+(misalnya SELESAI setelah MULAI) adalah draft baru yang dikonfirmasi lagi. Draft tanpa SO, atau
+SELESAI tanpa Jam Mulai, ditahan: leader mengisi SO / Jam Mulai dulu ("Lengkapi data dulu"). Nilai
+itu dikirim bersama scan (`so_number`, `started_at`), disimpan di `detail` scan itu saja (data
+produk tidak berubah); `started_at` membuat lot tertutup untuk pcs yang tidak tertutup MULAI, jadi
+waktu kerjanya terhitung. `started_at` setelah Jam Selesai ditolak (`START_AFTER_FINISH`). Draft terkonfirmasi masuk outbox yang sama (offline-first, idempoten) lalu ke
 `POST /api/scans`. Jadi `scan_events` hanya berisi data yang sudah dikonfirmasi; `confirmed_at`
 dicatat. Jumlah draft per stasiun dikirim lewat heartbeat dan tampil di dashboard sebagai
 "N belum dikonfirmasi".
@@ -155,7 +159,7 @@ barcode kanban (tetap di sticker-generator), ekspor Excel laporan.
   sendiri, tidak ada yang mencabut perangkat lain, dan semuanya bisa scan bersamaan (scan tetap
   dikunci per barcode). Ganti stasiun melepas token perangkat itu (`POST /api/station/release`);
   Admin "Cabut perangkat" mencabut semua perangkat stasiun. Dashboard menggabungkan perangkat
-  online (karyawan dan antrean dijumlah). HP di `/hp` memilih komputer ("Komputer N" di layar scan)
+  online (karyawan dan antrean dijumlah). HP di `/hp` memilih komputer ("Komputer N"; nomor ini tidak lagi tampil di header layar scan)
   bila stasiun dibuka di beberapa komputer, supaya satu kode tidak diproses dua kali. Batas keamanannya jaringan
   pabrik: siapa pun yang bisa membuka `/scan` bisa memilih stasiun, tetapi setiap scan tetap butuh
   NIK dan konfirmasi leader. Kolom `pairing_code` dihapus (migrasi 0004).

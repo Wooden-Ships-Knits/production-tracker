@@ -106,6 +106,10 @@ export interface ScanRequest {
   /** When the line leader confirmed it on the station. */
   confirmed_at?: string | null
   operator_badge?: string | null
+  /** SO typed by the leader when the kanban has none; kept on this scan only. */
+  so_number?: string | null
+  /** SELESAI only: when the work started, typed by the leader when no MULAI was scanned. */
+  started_at?: string | null
 }
 
 export interface ScanWarning {

@@ -198,6 +198,7 @@ def scan(
     badge: str | None = "1001",
     qty: int | None = None,
     card: str | None = STATION_CARD,
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Post one confirmed scan. Workers scan a process card every time, so by default this sends
     the card of the station's own process (KNIT -> KNITTING, ST5 -> GUDANG); card=None sends
@@ -221,6 +222,7 @@ def scan(
         body["qty"] = qty
     if card is not None:
         body["process_card"] = card
+    body.update(extra or {})
     res = client.post("/api/scans", json=body, headers=auth(token))
     assert res.status_code == 200, res.text
     data: dict[str, Any] = res.json()

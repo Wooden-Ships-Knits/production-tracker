@@ -23,6 +23,8 @@ export interface DraftInfo {
   so_number?: string | null
   account?: string | null
   line_code?: string | null
+  /** SWEATER or SWATCH (the kanban's product type). */
+  product_type?: string | null
   /** SELESAI: when the work it closes was started (the worker's oldest open MULAI, FIFO like the
    * server), from the product lookup; so the start shows even when MULAI was on another day or computer. */
   started_at?: string | null
@@ -213,10 +215,14 @@ export async function createOutbox(options: OutboxOptions) {
     return (await byState('draft')) as ScanItem[]
   }
 
-  async function updateDraft(id: string, change: { qty: number | null }): Promise<void> {
+  /** The leader's changes before confirming: qty, and a missing SO or Jam Mulai. */
+  async function updateDraft(
+    id: string,
+    change: Partial<Pick<ScanRequest, 'qty' | 'so_number' | 'started_at'>>,
+  ): Promise<void> {
     const item = await find(id)
     if (!item || item.kind !== 'scan' || item.state !== 'draft') return
-    item.body = { ...item.body, qty: change.qty }
+    item.body = { ...item.body, ...change }
     await db.put(STORE, item)
     emit({ type: 'change' })
   }

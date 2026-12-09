@@ -121,6 +121,20 @@ export function remainingQty(
   return { remaining: Math.max(0, left), step }
 }
 
+/** SELESAI for work nobody started: the product has no MULAI at this process, neither on the
+ * server nor waiting on this computer (e.g. a new SO whose first scan is SELESAI). Refused on the
+ * kiosk; a SELESAI-only station (ST5 receiving) never has a MULAI, so it is never refused there.
+ * Unknown while the product is still loading or offline (then the server decides). */
+export function finishWithoutStart(slot: Slot, station: StationConfig, drafts: ScanItem[]): string | null {
+  if (slot.action !== 'SELESAI' || station.default_action === 'SELESAI' || !slot.barcode) return null
+  const lookup = found(slot)
+  const resolved = resolveProcess(slot, station)
+  if (!lookup || 'why' in resolved) return null
+  const step = lookup.product.steps.find((s) => s.process_code === resolved.process.code)
+  if (!step || step.started_qty > 0 || draftQty(drafts, slot.barcode, step.process_code, 'MULAI') > 0) return null
+  return `${resolved.process.label} untuk produk ini belum pernah di-scan MULAI. Scan MULAI dulu.`
+}
+
 export function slotStatus(
   slot: Slot,
   station: StationConfig,
@@ -141,6 +155,8 @@ export function slotStatus(
     return { ...base, process, problem: `${process.label} tidak ada di alur produk ini` }
   }
   if (!slot.action) return { ...base, process, step: routeStep, need: 'action' }
+  const unstarted = finishWithoutStart(slot, station, drafts)
+  if (unstarted) return { ...base, process, step: routeStep, problem: `Belum MULAI: ${unstarted}` }
   const left = remainingQty(slot, process.code, badge, drafts)
   const remaining = left?.remaining ?? null
   const qty = slot.qty ?? remaining

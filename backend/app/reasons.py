@@ -13,6 +13,7 @@ REJECT_MESSAGES: dict[str, str] = {
     "PREVIOUS_NOT_DONE": "Urutan salah: {label} belum selesai",
     "ORDER_FULL": "Order sudah penuh: {received}/{total} pcs diterima gudang",
     "SHIPMENT_CLOSED": "Shipment {date} sudah ditutup",
+    "START_AFTER_FINISH": "Jam Mulai {start} harus sebelum Jam Selesai {finish}",
 }
 
 WARNING_MESSAGES: dict[str, str] = {

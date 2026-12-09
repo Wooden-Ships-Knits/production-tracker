@@ -129,6 +129,18 @@ class ScanRequest(BaseModel):
     )
     operator_badge: str | None = Field(default=None, max_length=32)
     operator_id: int | None = None
+    so_number: str | None = Field(
+        default=None,
+        max_length=64,
+        description="SO typed by the leader when the kanban has none; kept on this scan only",
+    )
+    started_at: datetime | None = Field(
+        default=None,
+        description=(
+            "SELESAI only: when the work started, typed by the leader when no MULAI was"
+            " scanned; the pieces no open lot covers are recorded as worked from then"
+        ),
+    )
 
 
 class ScanWarning(BaseModel):

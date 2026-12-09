@@ -43,7 +43,12 @@ konfirmasi leader, jeda malam, laporan gudang).
    atau menghapus yang salah, lalu menekan **Konfirmasi (N)** di daftar itu dan menjawab pop-up
    konfirmasi ("Ya, konfirmasi"): semua scan yang belum dikonfirmasi dikirim ke server. Baris yang sudah dikonfirmasi tetap tampil
    hari itu (tanda "Terkonfirmasi"); scan berikutnya untuk barang yang sama (misalnya SELESAI) masuk
-   sebagai baris baru yang dikonfirmasi lagi.
+   sebagai baris baru yang dikonfirmasi lagi. Scan tanpa SO, atau SELESAI tanpa Jam Mulai (tidak ada
+   MULAI yang di-scan), belum bisa dikonfirmasi: leader mengisinya dulu di pop-up "Lengkapi data
+   dulu". Isian itu hanya disimpan di scan tersebut; Jam Mulai yang diisi ikut dihitung sebagai waktu
+   kerja. Kiosk menolak SELESAI untuk produk yang prosesnya belum pernah di-MULAI (misalnya SO baru),
+   dengan pesan error; worker scan MULAI dulu. Stasiun yang hanya mencatat SELESAI (ST5) tidak kena
+   aturan ini.
 6. Gudang (stasiun ST5, hanya SELESAI) scan barcode, kartu SELESAI dan kartu proses `GUDANG`, lalu
    qty. Barang yang datang bertahap
    (2, lalu 4, lalu 2 dari 8) tercatat semuanya dan tampil "belum lengkap" sampai 8/8.

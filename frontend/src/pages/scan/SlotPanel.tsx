@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { StationConfig } from '../../lib/api.ts'
 import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
-import ProgressChips from './ProgressChips.tsx'
+import { productTypeLabel } from '../../lib/format.ts'
 
 interface SlotPanelProps {
   /** Who is logged in at the station (from their ID card), or null. */
@@ -45,9 +45,23 @@ function headline(slot: Slot, status: SlotStatus): Headline {
     }
   }
   if (slot.lookup?.state === 'loading') return { text: 'Memuat produk…', tone: 'ask' }
-  if (status.need === 'card') return { text: status.problem ?? 'Scan barcode proses', tone: 'ask' }
+  if (status.need === 'card') {
+    // "Pilih" is done by scanning: the hint says which card, the box only shows the scanner.
+    return {
+      text: 'Pilih proses',
+      tone: 'ask',
+      hint: 'Scan barcode proses sesuai pekerjaan yang sedang dikerjakan.',
+    }
+  }
   if (status.need === 'action') return { text: 'Scan barcode MULAI atau SELESAI', tone: 'ask' }
   return { text: status.problem ?? 'Periksa scan ini', tone: 'problem' }
+}
+
+/** Where the scan is, left to right like the boxes: Karyawan, Produk, Proses, Aksi, then Simpan
+ * (or a problem with the finished scan). The headline slides by the direction of a change. */
+const STEP: Record<Exclude<Need, null>, number> = { operator: 0, barcode: 1, card: 2, action: 3 }
+function stepOf(status: SlotStatus): number {
+  return status.need ? STEP[status.need] : 4
 }
 
 /** What the box that is scanned now is called, for "Dapat di scan setelah … di-scan". */
@@ -234,7 +248,7 @@ function Field({
  * this process once the process and MULAI/SELESAI are known, else the job's qty. The worker changes
  * nothing here; the leader can change the qty when confirming. */
 function ProductQty({ total, status }: { total: number; status: SlotStatus }) {
-  return <p className="py-[3px] font-display text-h2 tabular-nums">{status.qty ?? total} pcs</p>
+  return <p className="text-body-lg font-semibold tabular-nums">{status.qty ?? total} pcs</p>
 }
 
 /** The scan being built: the operator's ID card, then product, process card and MULAI/SELESAI (in any order).
@@ -253,9 +267,22 @@ export default function SlotPanel(props: SlotPanelProps) {
     children,
   } = props
   const title = headline(slot, status)
+  // The headline slides in towards the right on the next step and towards the left going back
+  // (a box scanned again, a reset after Simpan); the same step keeps it still. Kept from the
+  // previous render the way React recommends (state set while rendering, no effect).
+  const step = stepOf(status)
+  const [shown, setShown] = useState({ step, move: null as 'next' | 'back' | null })
+  if (shown.step !== step) setShown({ step, move: step > shown.step ? 'next' : 'back' })
+  const slide =
+    shown.move === 'next'
+      ? 'animate-[slide-from-left_260ms_cubic-bezier(0.2,0.8,0.3,1)]'
+      : shown.move === 'back'
+        ? 'animate-[slide-from-right_260ms_cubic-bezier(0.2,0.8,0.3,1)]'
+        : ''
+
   const lookup = slot.lookup?.state === 'found' ? slot.lookup.data : null
   const product = lookup?.product
-  const facts = product ? [product.color, product.size, product.so_number].filter(Boolean) : []
+  const facts = product ? [product.color, product.size].filter(Boolean) : []
   const actionCode = station.default_action ? `barcode ${station.default_action}` : 'barcode MULAI atau SELESAI'
   // The process the worker is on (from the process card), for the sentences in Proses and Aksi.
   const processName = status.process?.label ?? slot.card?.process_name ?? null
@@ -268,17 +295,19 @@ export default function SlotPanel(props: SlotPanelProps) {
           (50dvh - 7rem) and grow when the content needs it. Stacked on narrow screens, each box as
           tall as its content. */}
       <div className="flex flex-col gap-[54px] xl:flex-1 xl:justify-center xl:pt-5">
-        <div className="grid gap-1 text-center">
-          <h2
-            id="slot-title"
-            aria-live="polite"
-            className={`font-display text-h1 ${
-              title.tone === 'problem' ? 'text-red' : title.tone === 'ready' ? 'text-kale-ink' : ''
-            }`}
-          >
-            {title.text}
-          </h2>
-          {title.hint && <p className="text-body-lg text-muted">{title.hint}</p>}
+        {/* The live region stays; the inner block is new on every step, so its slide plays again. */}
+        <div aria-live="polite">
+          <div key={shown.step} className={`grid gap-1 text-center ${slide}`}>
+            <h2
+              id="slot-title"
+              className={`font-display text-h1 ${
+                title.tone === 'problem' ? 'text-red' : title.tone === 'ready' ? 'text-kale-ink' : ''
+              }`}
+            >
+              {title.text}
+            </h2>
+            {title.hint && <p className="text-body-lg text-muted">{title.hint}</p>}
+          </div>
         </div>
         <div className="flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem))] xl:flex-row xl:gap-[15px]">
           <Field
@@ -310,9 +339,15 @@ export default function SlotPanel(props: SlotPanelProps) {
             ) : (
               <Scanned icon="product">
                 <div className="grid gap-2">
+                  {/* Sweater or hanging swatch, as a word above the name (the same in Daftar Produksi). */}
+                  {product && (
+                    <p className="justify-self-center rounded-full border border-line bg-subtle px-3 py-0.5 text-body-sm font-semibold text-ink">
+                      {productTypeLabel(product.product_type)}
+                    </p>
+                  )}
                   {/* The product's name only; the barcode stands in while the product is unknown. */}
                   {product?.style ? (
-                    <p className="text-body-lg font-semibold">{product.style}</p>
+                    <p className="py-[3px] font-display text-h2">{product.style}</p>
                   ) : (
                     <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
                   )}
@@ -322,14 +357,6 @@ export default function SlotPanel(props: SlotPanelProps) {
                     <p className="text-body text-sun-ink">
                       Detail produk tidak bisa dimuat (offline). Scan tetap bisa dicatat.
                     </p>
-                  )}
-                  {product && (
-                    <ProgressChips
-                      steps={product.steps}
-                      qty={product.qty}
-                      current={status.process?.code ?? null}
-                      className="justify-center"
-                    />
                   )}
                 </div>
               </Scanned>

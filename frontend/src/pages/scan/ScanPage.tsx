@@ -10,7 +10,16 @@ import {
   type ScanItem,
   type SendResult,
 } from '../../lib/outbox.ts'
-import { clearPart, emptySlot, slotStatus, type Lookup, type Slot, type SlotPart, type SlotStatus } from '../../lib/slot.ts'
+import {
+  clearPart,
+  emptySlot,
+  finishWithoutStart,
+  slotStatus,
+  type Lookup,
+  type Slot,
+  type SlotPart,
+  type SlotStatus,
+} from '../../lib/slot.ts'
 import { sounds } from '../../lib/sound.ts'
 import {
   localDay,
@@ -22,9 +31,10 @@ import {
   type StoredStation,
 } from '../../lib/stationStore.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
+import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
 import DraftList from './DraftList.tsx'
-import { processName } from './draftText.ts'
+import { missing, processName, workTimes } from './draftText.ts'
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
@@ -144,21 +154,14 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
   const [, setOnline] = useState(() => navigator.onLine)
   const [overlay, setOverlay] = useState<OverlayContent | null>(null)
   const [authProblem, setAuthProblem] = useState(false)
-  // This device's number at the station; a station chosen before it existed asks once.
-  const [deviceId, setDeviceId] = useState<number | null>(station.device_id ?? null)
-  useEffect(() => {
-    if (deviceId !== null) return
-    stationApi.me(token).then(
-      (config) => setDeviceId(config.device_id ?? null),
-      () => undefined,
-    )
-  }, [token, deviceId])
   const [overnight, setOvernight] = useState<{ lots: OpenLot[]; at: string } | null>(null)
   // Today's confirmed scans of this device, kept in the list under the drafts (read-only).
   const [confirmed, setConfirmed] = useState<ScanItem[]>([])
   const [confirming, setConfirming] = useState(false)
   // The "are you sure" pop-up after Konfirmasi is pressed.
   const [asking, setAsking] = useState(false)
+  // Scans that lack an SO or a Jam Mulai: the leader fills them in before confirming.
+  const [completing, setCompleting] = useState<Gap[] | null>(null)
   const outbox = useRef<Outbox | null>(null)
   const lastProduct = useRef<{ code: string; at: number } | null>(null)
   // The worker whose last scan was finished (added to the list): the kiosk asks for the ID card
@@ -358,6 +361,7 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
           so_number: product?.so_number ?? null,
           account: product?.account ?? null,
           line_code: product?.line_code ?? null,
+          product_type: product?.product_type ?? null,
           product_qty: product?.qty ?? null,
           process_label: st.process.label,
           part: st.process.part,
@@ -552,13 +556,55 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
       showToast({ tone: 'error', text: `Stasiun ini hanya mencatat ${station.default_action}` })
       return
     }
+    if (refuseUnstarted({ ...slot, action, qty: null })) return
     sounds.step()
     setSlot((s) => ({ ...s, action, qty: null }))
   }
 
   function setCard(card: CardOut | null) {
+    if (card && refuseUnstarted({ ...slot, card, qty: null })) return
     if (card) sounds.step()
     setSlot((s) => ({ ...s, card, qty: null }))
+  }
+
+  /** SELESAI for a product nobody has started at this process (no MULAI yet, e.g. a new SO): the
+   * scan that would make it so (the SELESAI card, or the process card after it) is refused. */
+  function refuseUnstarted(next: Slot): boolean {
+    const why = finishWithoutStart(next, station, drafts)
+    if (!why) return false
+    sounds.reject()
+    const product = next.lookup?.state === 'found' ? next.lookup.data.product : null
+    const name = [product?.style, product?.size].filter(Boolean).join(', ') || next.barcode
+    showToast({ tone: 'error', text: `SELESAI ditolak: ${name}`, detail: why })
+    return true
+  }
+
+  /** Konfirmasi pressed: a ready scan on screen joins the list first. A scan without an SO, or a
+   * SELESAI without Jam Mulai, cannot be confirmed: the leader fills those in (CompleteSheet),
+   * then the yes/no pop-up asks as usual. */
+  async function startConfirm() {
+    const box = outbox.current
+    if (!box || confirming) return
+    if (slot.barcode && status.ready && (await addDraft(slot, status, operator))) finishScan()
+    const current = await box.drafts()
+    const all = [...confirmed, ...current]
+    const gaps = current
+      .map((item) => ({ item, need: missing(item, all), start: workTimes(item, all).start }))
+      .filter((gap) => gap.need.length > 0)
+    if (gaps.length > 0) {
+      sounds.warn()
+      setCompleting(gaps)
+    } else {
+      setAsking(true)
+    }
+  }
+
+  async function saveCompleted(values: Record<string, Filled>) {
+    const box = outbox.current
+    if (!box) return
+    for (const [id, change] of Object.entries(values)) await box.updateDraft(id, change)
+    setCompleting(null)
+    setAsking(true)
   }
 
   /** Konfirmasi in Daftar Produksi: the leader confirms every draft at once (a ready scan on
@@ -619,7 +665,7 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
 
   /** One handler for every code, from the HID scanner or a phone on /hp. */
   function handleScan(raw: string) {
-    if (asking) {
+    if (asking || completing) {
       sounds.reject()
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
@@ -659,11 +705,6 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
         <div className="flex items-center gap-4">
           <AppMenu />
           <h1 className="font-display text-h2">PRODUKSI</h1>
-          {/* Several computers may have the station open; the number tells a phone on /hp which. */}
-          <p className="text-body-sm text-muted">
-            {station.name}
-            {deviceId !== null && ` · Komputer ${deviceId}`}
-          </p>
         </div>
         <div className="flex shrink-0 items-center gap-6">
           <UserChip />
@@ -703,7 +744,7 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
               items={[...confirmed, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))}
               confirmCount={confirmCount}
               confirming={confirming}
-              onConfirm={() => setAsking(true)}
+              onConfirm={() => void startConfirm()}
               onQty={(id, qty) => void outbox.current?.updateDraft(id, { qty })}
               onRemove={(id) => void outbox.current?.removeDraft(id)}
             />
@@ -715,6 +756,9 @@ function Kiosk({ stored, onChangeStation }: { stored: StoredStation; onChangeSta
       {/* Work left open on an earlier day, after the ID card: a pop-up; the next scan closes it. */}
       {overnight && (
         <OvernightPanel lots={overnight.lots} resumedAt={overnight.at} onDismiss={() => setOvernight(null)} />
+      )}
+      {completing && (
+        <CompleteSheet gaps={completing} onSave={(v) => void saveCompleted(v)} onClose={() => setCompleting(null)} />
       )}
       {asking && (
         <ConfirmSheet

@@ -12,6 +12,9 @@ export function useScanner(onScan: (code: string) => void): void {
     let audioUnlocked = false
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
+      // Typing in a field (the leader filling in SO or Jam Mulai before confirming) is not a scan.
+      const target = event.target
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return
       if (detector.handleKey(event.key, event.timeStamp)) event.preventDefault()
       if (!audioUnlocked) {
         // Creating the AudioContext is slow; never do it in the middle of a scan burst.

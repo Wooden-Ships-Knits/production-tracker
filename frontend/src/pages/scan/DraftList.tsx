@@ -1,25 +1,22 @@
+import type { ReactNode } from 'react'
 import type { Action } from '../../lib/api.ts'
-import { dayTime, num, shortDate } from '../../lib/format.ts'
+import { dayTime, num, productTypeLabel, shortDate } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
-import { processLabel, processPart } from './draftText.ts'
+import {
+  confirmation,
+  missing,
+  processLabel,
+  processPart,
+  productType,
+  soNumber,
+  workTimes,
+  type Confirmation,
+} from './draftText.ts'
 
 /** MULAI is work still open (warning tone), SELESAI is work done (success tone); the word carries it too. */
 const ACTION_CHIP: Record<Action, string> = {
   MULAI: 'bg-sun-soft text-sun-ink',
   SELESAI: 'bg-kale-soft text-kale-ink',
-}
-
-type Confirmation = 'draft' | 'waiting' | 'ok' | 'warn' | 'reject'
-
-/** Where a scan is: not yet confirmed (draft), confirmed and on its way, or the server's answer. */
-function confirmation(item: ScanItem): { kind: Confirmation; text: string } {
-  if (item.state === 'draft') return { kind: 'draft', text: 'Belum dikonfirmasi' }
-  if (item.state === 'failed') return { kind: 'reject', text: item.error ?? 'Tidak terkirim' }
-  const r = item.response
-  if (item.state === 'pending' || !r) return { kind: 'waiting', text: 'Terkonfirmasi, menunggu terkirim' }
-  if (r.result === 'REJECTED') return { kind: 'reject', text: `Ditolak: ${r.reason ?? 'tanpa alasan'}` }
-  if (r.warnings.length) return { kind: 'warn', text: `Terkonfirmasi: ${r.warnings.map((w) => w.message).join('. ')}` }
-  return { kind: 'ok', text: 'Terkonfirmasi' }
 }
 
 /** Status is never colour alone: each state has a glyph and a word. */
@@ -42,37 +39,156 @@ interface DraftListProps {
   onRemove: (id: string) => void
 }
 
-/** The same piece of work: same job, process and sweater part (rejected scans never count). */
-function sameWork(a: ScanItem, b: ScanItem): boolean {
+/** A field the leader has to fill in before Konfirmasi (glyph and word, not colour alone). */
+function Lacking() {
   return (
-    a.body.barcode === b.body.barcode &&
-    (a.body.process_code ?? processLabel(a)) === (b.body.process_code ?? processLabel(b)) &&
-    processPart(a) === processPart(b) &&
-    confirmation(b).kind !== 'reject'
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-sun-soft px-2 py-0.5 text-body-sm font-medium text-sun-ink">
+      <span aria-hidden="true">!</span> Belum diisi
+    </span>
   )
 }
 
-/** Jam Mulai and Jam Selesai of a row. A MULAI row starts at its own time and finishes at the
- * worker's first SELESAI of the same work after it in the list. A SELESAI row finishes at its own
- * time and starts when the lot it closes was opened (kept on the draft, so a MULAI of another day
- * or computer counts too), else at the last MULAI of the same work before it in the list. The
- * same worker is preferred; times of another day show the date ("8 Des 16.40"). */
-function workTimes(item: ScanItem, items: ScanItem[]): { start: string | null; finish: string | null } {
-  const at = item.body.scanned_at
-  const badge = item.body.operator_badge
-  const prefer = (list: ScanItem[]) => list.find((x) => x.body.operator_badge === badge) ?? list[0]
-  if (item.body.action === 'MULAI') {
-    const after = items.filter((x) => x.body.action === 'SELESAI' && x.body.scanned_at >= at && sameWork(item, x))
-    return { start: at, finish: prefer(after)?.body.scanned_at ?? null }
-  }
-  const before = items
-    .filter((x) => x.body.action === 'MULAI' && x.body.scanned_at <= at && sameWork(item, x))
-    .reverse()
-  return { start: item.info?.started_at ?? prefer(before)?.body.scanned_at ?? null, finish: at }
+const th = 'px-2.5 py-2 text-left align-bottom text-body-sm font-semibold text-muted'
+const td = 'px-2.5 py-2.5 align-middle break-words'
+/** Columns of their own only from 1680px; below that their value sits in a neighbour's cell. */
+const wide = 'hidden min-[1680px]:table-cell'
+/** That value in the neighbour's cell (1280–1679px), on its own line. */
+const compact = 'block min-[1680px]:hidden'
+
+interface Row {
+  item: ScanItem
+  draft: boolean
+  qty: number | null
+  max: number | null
+  state: ReturnType<typeof confirmation>
+  start: ReactNode
+  finish: string
+  so: ReactNode
+  kind: string | null
+  part: string | null
+  /** "Hanging swatch · KALE GREEN · S/M": what the table shows in columns of its own when wide. */
+  details: string
 }
 
-const th = 'whitespace-nowrap px-3 py-2 text-left text-body-sm font-semibold text-muted'
-const td = 'whitespace-nowrap px-3 py-2.5 align-middle'
+function rowOf(item: ScanItem, items: ScanItem[]): Row {
+  const info = item.info
+  const draft = item.state === 'draft'
+  const times = workTimes(item, items)
+  const lacks = missing(item, items)
+  const kind = productTypeLabel(productType(item))
+  return {
+    item,
+    draft,
+    qty: draft ? (item.body.qty ?? null) : (item.response?.qty ?? item.body.qty ?? null),
+    max: info?.product_qty ?? null,
+    state: confirmation(item),
+    start: times.start ? dayTime(times.start) : lacks.includes('start') ? <Lacking /> : '–',
+    finish: times.finish ? dayTime(times.finish) : '–',
+    so: soNumber(item) ?? (lacks.includes('so') ? <Lacking /> : '–'),
+    kind,
+    part: processPart(item),
+    details: [kind, info?.color, info?.size].filter(Boolean).join(' · '),
+  }
+}
+
+const stepper =
+  'grid size-8 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
+
+/** Drafts: − qty + (the leader corrects it before Konfirmasi); confirmed scans: the number, as wide. */
+function Qty({ row, onQty }: { row: Row; onQty: (id: string, qty: number | null) => void }) {
+  const { item, qty, max } = row
+  if (!row.draft) {
+    return <span className="block w-[6.75rem] text-center font-display text-h3 tabular-nums">{qty ?? 'sisa'}</span>
+  }
+  return (
+    <div className="flex items-center gap-1.5" role="group" aria-label={`Qty ${item.body.barcode}`}>
+      <button
+        type="button"
+        className={stepper}
+        aria-label="Kurangi qty"
+        disabled={qty === null || qty <= 1}
+        onClick={() => onQty(item.id, Math.max(1, (qty ?? 1) - 1))}
+      >
+        −
+      </button>
+      <output className="w-8 text-center font-display text-h3 tabular-nums">{qty ?? 'sisa'}</output>
+      <button
+        type="button"
+        className={stepper}
+        aria-label="Tambah qty"
+        disabled={qty !== null && max !== null && qty >= max}
+        onClick={() => onQty(item.id, (qty ?? 0) + 1)}
+      >
+        +
+      </button>
+    </div>
+  )
+}
+
+function ActionChip({ action }: { action: Action }) {
+  return (
+    <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${ACTION_CHIP[action]}`}>
+      {action}
+    </span>
+  )
+}
+
+function Worker({ item, inline = false }: { item: ScanItem; inline?: boolean }) {
+  const name = item.info?.operator_name ?? 'Nama belum dicek'
+  if (inline) return <>{`${name} (ID ${item.body.operator_badge})`}</>
+  return (
+    <>
+      <span className="whitespace-nowrap">{name}</span>
+      <span className="block text-body-sm text-muted">ID {item.body.operator_badge}</span>
+    </>
+  )
+}
+
+/** Label, then why it was rejected (or the warning) in full: next to the label when it fits, else
+ * on a new line, wrapping (never cut off). */
+function Status({ row }: { row: Row }) {
+  const { state } = row
+  const tone = CONFIRM_TONE[state.kind]
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <span
+        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
+      >
+        <span aria-hidden="true">{tone.mark}</span>
+        {state.text}
+      </span>
+      {state.reason && (
+        <span
+          className={`min-w-0 text-body-sm text-pretty break-words ${state.kind === 'reject' ? 'text-red' : 'text-sun-ink'}`}
+        >
+          {state.reason}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function RemoveButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="h-9 rounded-lg px-3 text-body font-semibold text-red hover:bg-red-soft"
+    >
+      Hapus
+    </button>
+  )
+}
+
+/** One label and value of a card (narrow screens). */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
+  )
+}
 
 /** The station's scans of today, under the scan boxes. The columns follow the line's scan sheet
  * (DATE, TIME as Jam Mulai and Jam Selesai, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT, LINE, STATUS, MINUTE PRODUCE, TOTAL
@@ -84,8 +200,6 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
     if (confirmation(item).kind === 'reject') return sum
     return sum + (item.response?.qty ?? item.body.qty ?? 0)
   }, 0)
-  const stepper =
-    'grid size-9 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
   return (
     // overflow-hidden keeps the grey header row and footer inside the rounded corners; the shadow is
     // drawn outside the box, so it is not cut.
@@ -115,128 +229,137 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
       {items.length === 0 ? (
         <p className="px-5 py-6 text-body text-muted">Scan yang disimpan hari ini muncul di sini.</p>
       ) : (
-        <div className="relative overflow-x-auto">
-          <table className="w-full border-collapse text-body">
-            <thead className="border-b border-line bg-snow">
-              <tr>
-                <th className={th}>Tanggal</th>
-                <th className={th}>Jam Mulai</th>
-                <th className={th}>Jam Selesai</th>
-                <th className={th}>SO</th>
-                <th className={th}>Style</th>
-                <th className={th}>Warna</th>
-                <th className={th}>Size</th>
-                <th className={th}>Qty</th>
-                <th className={th}>Account</th>
-                <th className={th}>Line</th>
-                {/* MULAI/SELESAI, called Aksi like its box on the scan screen; "Status" is the confirmation. */}
-                <th className={th}>Aksi</th>
-                <th className={th}>Proses</th>
-                <th className={th}>Bagian</th>
-                <th className={th}>Karyawan</th>
-                <th className={`${th} text-right`}>Menit/pcs</th>
-                <th className={`${th} text-right`}>Total menit</th>
-                <th className={th}>Status</th>
-                <th className={th}>
-                  <span className="sr-only">Hapus</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {items.map((item) => {
-                const info = item.info
-                const draft = item.state === 'draft'
-                const max = info?.product_qty ?? null
-                const qty = draft ? (item.body.qty ?? null) : (item.response?.qty ?? item.body.qty ?? null)
-                const state = confirmation(item)
-                const tone = CONFIRM_TONE[state.kind]
-                const times = workTimes(item, items)
-                return (
-                  <tr key={item.id}>
-                    <td className={`${td} tabular-nums`}>{shortDate(item.body.scanned_at)}</td>
-                    <td className={`${td} tabular-nums`}>{times.start ? dayTime(times.start) : '–'}</td>
-                    <td className={`${td} tabular-nums`}>{times.finish ? dayTime(times.finish) : '–'}</td>
-                    <td className={td}>{info?.so_number ?? '–'}</td>
-                    <td className={`${td} font-semibold`}>{info?.style ?? '–'}</td>
-                    <td className={td}>{info?.color ?? '–'}</td>
-                    <td className={td}>{info?.size ?? '–'}</td>
-                    <td className={td}>
-                      {draft ? (
-                        <div className="flex items-center gap-1.5" role="group" aria-label={`Qty ${item.body.barcode}`}>
-                          <button
-                            type="button"
-                            className={stepper}
-                            aria-label="Kurangi qty"
-                            disabled={qty === null || qty <= 1}
-                            onClick={() => onQty(item.id, Math.max(1, (qty ?? 1) - 1))}
-                          >
-                            −
-                          </button>
-                          <output className="w-10 text-center font-display text-h3 tabular-nums">{qty ?? 'sisa'}</output>
-                          <button
-                            type="button"
-                            className={stepper}
-                            aria-label="Tambah qty"
-                            disabled={qty !== null && max !== null && qty >= max}
-                            onClick={() => onQty(item.id, (qty ?? 0) + 1)}
-                          >
-                            +
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="block w-[7.75rem] text-center font-display text-h3 tabular-nums">
-                          {qty ?? 'sisa'}
-                        </span>
-                      )}
-                    </td>
-                    <td className={td}>{info?.account ?? '–'}</td>
-                    <td className={td}>{info?.line_code ?? '–'}</td>
-                    <td className={td}>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-body-sm font-medium ${ACTION_CHIP[item.body.action]}`}
-                      >
-                        {item.body.action}
-                      </span>
-                    </td>
-                    <td className={`${td} font-semibold`}>{processLabel(item)}</td>
-                    <td className={td}>{processPart(item) ?? '–'}</td>
-                    <td className={td}>
-                      {info?.operator_name ?? 'Nama belum dicek'}
-                      <span className="block text-body-sm text-muted">ID {item.body.operator_badge}</span>
-                    </td>
-                    {/* No minutes-per-piece data in the system yet (the sheet's MINUTE PRODUCE). */}
-                    <td className={`${td} text-right text-muted`} title="Belum ada data menit per style">
-                      –
-                    </td>
-                    <td className={`${td} text-right text-muted`} title="Belum ada data menit per style">
-                      –
-                    </td>
-                    <td className={td}>
-                      <span
-                        className={`inline-flex max-w-72 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
-                        title={state.text}
-                      >
-                        <span aria-hidden="true">{tone.mark}</span>
-                        <span className="truncate">{state.text}</span>
-                      </span>
-                    </td>
-                    <td className={`${td} text-right`}>
-                      {draft && (
-                        <button
-                          type="button"
-                          onClick={() => onRemove(item.id)}
-                          className="h-9 rounded-lg px-4 text-body font-semibold text-red hover:bg-red-soft"
-                        >
-                          Hapus
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* Never scrolls sideways; the layout follows the screen width instead. From 1680px every
+              field has its own column. From 1280px (the scan boxes in a row) related fields share a
+              cell: Jenis, Warna and Size under the style, Line under the account, Bagian under the
+              process, Total menit under Menit/pcs. Below 1280px each scan is a card. Nothing is left out. */}
+          <div className="relative hidden xl:block">
+            <table className="w-full border-collapse text-body">
+              <thead className="border-b border-line bg-snow">
+                <tr>
+                  <th className={th}>Tanggal</th>
+                  <th className={th}>Jam Mulai</th>
+                  <th className={th}>Jam Selesai</th>
+                  <th className={th}>SO</th>
+                  <th className={`${th} ${wide}`}>Jenis</th>
+                  <th className={th}>Style</th>
+                  <th className={`${th} ${wide}`}>Warna</th>
+                  <th className={`${th} ${wide}`}>Size</th>
+                  <th className={th}>Qty</th>
+                  <th className={th}>
+                    Account<span className={compact}> / Line</span>
+                  </th>
+                  <th className={`${th} ${wide}`}>Line</th>
+                  {/* MULAI/SELESAI, called Aksi like its box on the scan screen; "Status" is the confirmation. */}
+                  <th className={th}>Aksi</th>
+                  <th className={th}>
+                    Proses<span className={compact}> / Bagian</span>
+                  </th>
+                  <th className={`${th} ${wide}`}>Bagian</th>
+                  <th className={th}>Karyawan</th>
+                  <th className={`${th} text-right`}>Menit/pcs</th>
+                  <th className={`${th} ${wide} text-right`}>Total menit</th>
+                  <th className={th}>Status</th>
+                  <th className={th}>
+                    <span className="sr-only">Hapus</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {items.map((item) => {
+                  const row = rowOf(item, items)
+                  const info = item.info
+                  return (
+                    <tr key={item.id}>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{shortDate(item.body.scanned_at)}</td>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{row.start}</td>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{row.finish}</td>
+                      <td className={`${td} whitespace-nowrap`}>{row.so}</td>
+                      <td className={`${td} ${wide}`}>{row.kind ?? '–'}</td>
+                      <td className={td}>
+                        <span className="font-semibold">{info?.style ?? '–'}</span>
+                        {row.details && <span className={`${compact} text-body-sm text-muted`}>{row.details}</span>}
+                      </td>
+                      <td className={`${td} ${wide}`}>{info?.color ?? '–'}</td>
+                      <td className={`${td} ${wide}`}>{info?.size ?? '–'}</td>
+                      <td className={td}>
+                        <Qty row={row} onQty={onQty} />
+                      </td>
+                      <td className={td}>
+                        {info?.account ?? '–'}
+                        {info?.line_code && <span className={`${compact} text-body-sm text-muted`}>{info.line_code}</span>}
+                      </td>
+                      <td className={`${td} ${wide}`}>{info?.line_code ?? '–'}</td>
+                      <td className={td}>
+                        <ActionChip action={item.body.action} />
+                      </td>
+                      <td className={td}>
+                        <span className="font-semibold">{processLabel(item)}</span>
+                        {row.part && <span className={`${compact} text-body-sm text-muted`}>{row.part}</span>}
+                      </td>
+                      <td className={`${td} ${wide}`}>{row.part ?? '–'}</td>
+                      <td className={td}>
+                        <Worker item={item} />
+                      </td>
+                      {/* No minutes-per-piece data in the system yet (the sheet's MINUTE PRODUCE). */}
+                      <td className={`${td} text-right text-muted`} title="Belum ada data menit per style">
+                        –<span className={`${compact} text-body-sm`}>Total –</span>
+                      </td>
+                      <td className={`${td} ${wide} text-right text-muted`} title="Belum ada data menit per style">
+                        –
+                      </td>
+                      <td className={td}>
+                        <Status row={row} />
+                      </td>
+                      <td className={`${td} text-right`}>
+                        {row.draft && <RemoveButton onClick={() => onRemove(item.id)} />}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ul className="divide-y divide-line xl:hidden">
+            {items.map((item) => {
+              const row = rowOf(item, items)
+              const info = item.info
+              return (
+                <li key={item.id} className="grid gap-3 px-5 py-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold break-words">{info?.style ?? item.body.barcode}</p>
+                      {row.details && <p className="text-body-sm text-muted">{row.details}</p>}
+                    </div>
+                    <Qty row={row} onQty={onQty} />
+                  </div>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm sm:grid-cols-[auto_1fr_auto_1fr]">
+                    <Fact label="Tanggal">{shortDate(item.body.scanned_at)}</Fact>
+                    <Fact label="SO">{row.so}</Fact>
+                    <Fact label="Jam Mulai">{row.start}</Fact>
+                    <Fact label="Jam Selesai">{row.finish}</Fact>
+                    <Fact label="Proses">{[processLabel(item), row.part].filter(Boolean).join(', ')}</Fact>
+                    <Fact label="Karyawan">
+                      <Worker item={item} inline />
+                    </Fact>
+                    <Fact label="Account">{info?.account ?? '–'}</Fact>
+                    <Fact label="Line">{info?.line_code ?? '–'}</Fact>
+                    <Fact label="Menit/pcs">–</Fact>
+                    <Fact label="Total menit">–</Fact>
+                  </dl>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <ActionChip action={item.body.action} />
+                      <Status row={row} />
+                    </div>
+                    {row.draft && <RemoveButton onClick={() => onRemove(item.id)} />}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
       {/* The totals sit under the rows, like the sum line of the scan sheet (rejected scans not counted). */}
       {pieces > 0 && (
