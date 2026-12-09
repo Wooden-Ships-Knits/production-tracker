@@ -196,6 +196,7 @@ class ProductBrief(BaseModel):
     status_text: str
     steps: list[StepProgress]
     order: OrderBrief | None = None
+    image_url: str | None = Field(default=None, description="Product photo, when there is one")
 
 
 class ScanResponse(BaseModel):

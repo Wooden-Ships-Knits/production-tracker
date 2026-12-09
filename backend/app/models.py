@@ -90,6 +90,8 @@ class Product(Base):
     channel: Mapped[str | None] = mapped_column(Text)
     kanban_date: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
+    # Product photo shown on /st5 (migration 0011); nothing fills it yet.
+    image_url: Mapped[str | None] = mapped_column(Text)
     # SO + style + color + size (migration 0005, make_order_key): the order this job belongs to.
     order_key: Mapped[str | None] = mapped_column(
         Text, Computed("make_order_key(so_number, style, color, size)")

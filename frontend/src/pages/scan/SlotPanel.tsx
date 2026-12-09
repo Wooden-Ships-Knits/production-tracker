@@ -160,11 +160,55 @@ const ICON_PATHS: Record<'operator' | 'product' | 'process' | 'start' | 'finish'
   ),
 }
 
-/** What was scanned in a box: its icon in a soft blue circle, the item under it, both centred. */
-function Scanned({ icon, children }: { icon: keyof typeof ICON_PATHS; children: ReactNode }) {
+/** /st5, above the product's name: its photo, or a box saying there is none (also when the
+ * picture fails to load). Keyed by the URL where it is used, so a new product tries again. */
+function ProductPhoto({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false)
+  if (url && !failed) {
+    return (
+      <img
+        src={url}
+        alt="Foto produk"
+        onError={() => setFailed(true)}
+        className="size-40 rounded-lg border border-line bg-subtle object-contain"
+      />
+    )
+  }
+  return (
+    <div className="grid size-40 content-center justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-subtle px-3">
+      {/* image-off, lucide (ISC) */}
+      <svg
+        viewBox="0 0 24 24"
+        className="size-8 text-muted"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M2 2l20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l-6 6" />
+        <path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.05-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9" />
+      </svg>
+      <p className="text-body-sm text-muted">Tidak ada gambar produk tersedia</p>
+    </div>
+  )
+}
+
+/** What was scanned in a box: its icon in a soft blue circle (or `media`, e.g. the product photo
+ * on /st5, in its place), the item under it, both centred. */
+function Scanned({
+  icon,
+  media,
+  children,
+}: {
+  icon: keyof typeof ICON_PATHS
+  media?: ReactNode
+  children: ReactNode
+}) {
   return (
     <div className="flex flex-col items-center gap-3">
-      <span className="grid size-14 place-items-center rounded-full bg-blue-soft text-blue" aria-hidden="true">
+      {media ?? <span className="grid size-14 place-items-center rounded-full bg-blue-soft text-blue" aria-hidden="true">
         <svg
           viewBox="0 0 24 24"
           className="size-7"
@@ -176,7 +220,7 @@ function Scanned({ icon, children }: { icon: keyof typeof ICON_PATHS; children: 
         >
           {ICON_PATHS[icon]}
         </svg>
-      </span>
+      </span>}
       <div className="w-full min-w-0">{children}</div>
     </div>
   )
@@ -325,11 +369,11 @@ export default function SlotPanel(props: SlotPanelProps) {
   return (
     <section aria-labelledby="slot-title" className="flex flex-1 flex-col gap-4">
       {/* The headline (centred) sits right above the four boxes and the scan list (children) right
-          under them; together they sit in the middle of the free height on wide screens, 54px apart. The boxes are in scan order with arrows between
+          under them; together they sit in the middle of the free height on wide screens, 49px apart. The boxes are in scan order with arrows between
           them; in a row (1280px and up) they take about half of the height under the header
-          (50dvh - 7rem) and grow when the content needs it. Stacked on narrow screens, each box as
+          (50dvh - 7rem - 5px) and grow when the content needs it. Stacked on narrow screens, each box as
           tall as its content. */}
-      <div className="flex flex-col gap-[54px] xl:flex-1 xl:justify-center xl:pt-5">
+      <div className="flex flex-col gap-[49px] xl:flex-1 xl:justify-center xl:pt-5">
         {/* The live region stays; the inner block is new on every step, so its slide plays again. */}
         <div aria-live="polite">
           <div key={shown.step} className={`grid gap-1 text-center ${slide}`}>
@@ -347,8 +391,8 @@ export default function SlotPanel(props: SlotPanelProps) {
         <div
           className={
             receiving
-              ? 'flex flex-col gap-5 lg:min-h-[max(18rem,calc(50dvh_-_7rem))] lg:flex-row lg:gap-8'
-              : 'flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem))] xl:flex-row xl:gap-[15px]'
+              ? 'flex flex-col gap-5 lg:min-h-[max(18rem,calc(50dvh_-_7rem_-_5px))] lg:flex-row lg:gap-8'
+              : 'flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem_-_5px))] xl:flex-row xl:gap-[15px]'
           }
         >
           {/* /st5 needs no ID card: the product is scanned straight away. */}
@@ -384,7 +428,15 @@ export default function SlotPanel(props: SlotPanelProps) {
             {!slot.barcode ? (
               <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" />
             ) : (
-              <Scanned icon="product">
+              <Scanned
+                icon="product"
+                // /st5: the product's photo in place of the icon, once the barcode is a known product.
+                media={
+                  receiving && product ? (
+                    <ProductPhoto key={product.image_url ?? ''} url={product.image_url} />
+                  ) : undefined
+                }
+              >
                 <div className="grid gap-2">
                   {/* Sweater or hanging swatch, as a word above the name (the same in Daftar Produksi). */}
                   {product && (

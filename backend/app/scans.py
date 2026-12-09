@@ -324,6 +324,7 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         status_text=status,
         steps=steps,
         order=_order_brief(session, product),
+        image_url=product.image_url,
     )
 
 

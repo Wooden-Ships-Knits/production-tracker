@@ -149,6 +149,8 @@ export interface ProductBrief {
   steps: StepProgress[]
   /** The order (SO + style + color + size) of this job, when it is in the shipment plan. */
   order?: OrderBrief | null
+  /** Product photo, when there is one (nothing fills it yet: the kiosk shows "no image"). */
+  image_url?: string | null
 }
 
 export interface OrderBrief {
