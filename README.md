@@ -29,19 +29,30 @@ konfirmasi leader, jeda malam, laporan gudang).
 
 ## Alur di stasiun
 
-1. Worker scan **kartu ID Karyawan** (sekali per hari; tetap tersimpan sampai ganti orang atau kartu PULANG).
-   Kalau ada pekerjaannya yang belum selesai dari kemarin, layar menampilkan "Lanjutan dari kemarin"
-   dan waktu semalam otomatis dijeda.
+1. Worker scan **kartu ID Karyawan**, di awal **setiap** scan: begitu satu scan selesai masuk daftar
+   (tombol Simpan, lihat langkah 4), layar kosong lagi dan scan berikutnya mulai
+   dari kartu ID Karyawan.
+   Kalau ada pekerjaannya yang belum selesai dari kemarin, layar menampilkan pop-up "Informasi"
+   berisi pekerjaan itu, dan waktu semalam otomatis dijeda.
 2. Scan **barcode produk**: layar menampilkan produk dan progres per proses (mis. `KNIT 8/8`,
    `FIN 4/8`; kuning = baru sebagian).
 3. Scan **kartu proses** seperti `RAJUT-BDN DPN` (juga untuk SELESAI), lalu kartu **MULAI** atau
    **SELESAI**. Produk, proses dan aksi selalu di-scan, setiap kali dan di setiap stasiun: tidak ada
    isian otomatis dari stasiun atau dari scan sebelumnya. Layar meminta urutan barcode → proses →
    aksi, tapi urutan lain tetap diterima.
-4. **Qty** terisi otomatis dengan sisa; ubah dengan tombol − dan + di layar. Tekan Tambah, atau langsung scan
-   barcode berikutnya.
-5. **Line leader** menekan Konfirmasi di stasiun (tanpa ID Karyawan), memeriksa daftar, mengubah qty atau
-   menghapus yang salah, lalu "Konfirmasi & Simpan". Baru saat itu data dikirim ke server.
+4. **Satu klik**: jumlah produk tampil di bawah nama produk. Begitu keempat scan lengkap, worker
+   menekan **Simpan** di kotak Aksi dan scan masuk daftar leader dengan qty = sisa. Worker tidak
+   mengisi qty; qty diubah leader saat konfirmasi (langkah 5).
+5. **Line leader** memeriksa **Daftar Produksi** di bawah kotak scan (tanpa ID Karyawan), mengubah qty
+   atau menghapus yang salah, lalu menekan **Konfirmasi (N)** di daftar itu dan menjawab pop-up
+   konfirmasi ("Ya, konfirmasi"): semua scan yang belum dikonfirmasi dikirim ke server. Baris yang sudah dikonfirmasi tetap tampil
+   hari itu (tanda "Terkonfirmasi"); scan berikutnya untuk barang yang sama (misalnya SELESAI) masuk
+   sebagai baris baru yang dikonfirmasi lagi. Scan tanpa SO, atau SELESAI tanpa Jam Mulai (tidak ada
+   MULAI yang di-scan), belum bisa dikonfirmasi: leader mengisinya dulu di pop-up "Lengkapi data
+   dulu". Isian itu hanya disimpan di scan tersebut; Jam Mulai yang diisi ikut dihitung sebagai waktu
+   kerja. Kiosk menolak SELESAI untuk produk yang prosesnya belum pernah di-MULAI (misalnya SO baru),
+   dengan pesan error; worker scan MULAI dulu. Stasiun yang hanya mencatat SELESAI (ST5) tidak kena
+   aturan ini.
 6. Gudang (stasiun ST5, hanya SELESAI) scan barcode, kartu SELESAI dan kartu proses `GUDANG`, lalu
    qty. Barang yang datang bertahap
    (2, lalu 4, lalu 2 dari 8) tercatat semuanya dan tampil "belum lengkap" sampai 8/8.

@@ -65,6 +65,8 @@ export interface StationConfig {
   default_action: Action | null
   labels: Record<string, string>
   settings: { debounce_seconds: number; heartbeat_seconds: number }
+  /** This device's number (a station may have several at once); missing in configs stored before. */
+  device_id?: number | null
 }
 
 /** A station a device can become, on the /scan start screen. */
@@ -74,8 +76,16 @@ export interface StationChoice {
   line: { id: number; code: string; name: string }
   process: { code: string; name: string } | null
   default_action: Action | null
-  /** Another device is using it right now. */
+  /** A device has it open right now. */
   in_use: boolean
+  /** Devices that have it open right now: several may scan at the same time. */
+  devices_online: number
+}
+
+/** A computer that has a station open on /scan, for a phone on /hp to send its codes to. */
+export interface RemoteListener {
+  device_id: number
+  operator_name: string | null
 }
 
 export interface StationClaim {
@@ -98,6 +108,10 @@ export interface ScanRequest {
   operator_badge?: string | null
   /** /st5: the operator confirmed this barcode, though received before, is another piece. */
   repeat_ok?: boolean
+  /** SO typed by the leader when the kanban has none; kept on this scan only. */
+  so_number?: string | null
+  /** SELESAI only: when the work started, typed by the leader when no MULAI was scanned. */
+  started_at?: string | null
 }
 
 export interface ScanWarning {
@@ -128,6 +142,8 @@ export interface ProductBrief {
   so_number: string | null
   collection: string | null
   channel: string | null
+  /** The kanban ACCOUNT column (WH0, SY, …). */
+  account?: string | null
   line_code: string | null
   status_text: string
   steps: StepProgress[]
@@ -340,9 +356,16 @@ export const stationApi = {
     body: { decision: FlagDecision; qty?: number | null; operator_badge?: string | null },
   ) =>
     request<FlagResolved>(`/api/stations/${stationId}/flags/${scanId}/resolve`, { method: 'POST', body, token }),
-  /** From the phone (/hp): no token, like choosing a station. */
-  remoteScan: (stationId: number, code: string) =>
-    request<RemoteScanOut>(`/api/stations/${stationId}/remote-scan`, { method: 'POST', body: { code } }),
+  /** The device chose another station: its token stops working, the station's other devices go on. */
+  release: (token: string) => request<void>('/api/station/release', { method: 'POST', token }),
+  /** From the phone (/hp): no token, like choosing a station. `deviceId` picks the computer when
+   * several have the station open. */
+  remoteScan: (stationId: number, code: string, deviceId: number | null = null) =>
+    request<RemoteScanOut>(`/api/stations/${stationId}/remote-scan`, {
+      method: 'POST',
+      body: { code, device_id: deviceId },
+    }),
+  listeners: (stationId: number) => request<RemoteListener[]>(`/api/stations/${stationId}/listeners`),
 }
 
 // ---- read API v1 -----------------------------------------------------------------------------
@@ -379,6 +402,8 @@ export interface StationStatus {
   paired: boolean
   online: boolean
   last_seen_at: string | null
+  /** Devices that have the station open right now. */
+  device_count: number
   queue_length: number | null
   operator_badge: string | null
   operator_name: string | null
@@ -773,6 +798,8 @@ export interface AdminStation {
   paired: boolean
   online: boolean
   last_seen_at: string | null
+  /** Devices that have the station open right now. */
+  device_count: number
 }
 
 export interface ProcessOut {

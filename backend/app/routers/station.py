@@ -3,13 +3,20 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select, text
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.db import get_session
-from app.deps import SessionUser, check_line_access, current_station, current_user, get_setting
+from app.deps import (
+    SessionUser,
+    check_line_access,
+    current_device,
+    current_station,
+    current_user,
+    get_setting,
+)
 from app.errors import ApiError
 from app.flags import open_flags, resolve_flag
 from app.models import (
@@ -20,6 +27,7 @@ from app.models import (
     ProcessCard,
     RouteStepRow,
     Station,
+    StationDevice,
 )
 from app.routing import load_route
 from app.scans import product_brief
@@ -50,7 +58,13 @@ from app.summary import open_lots_view, station_receipts_today
 router = APIRouter(prefix="/api", tags=["station"])
 
 
-def station_config(session: Session, station: Station) -> StationConfig:
+# A device not seen for this long is forgotten when a station is chosen (keeps the table small).
+FORGET_DEVICE_AFTER = timedelta(days=30)
+
+
+def station_config(
+    session: Session, station: Station, device: StationDevice | None = None
+) -> StationConfig:
     line = session.get(Line, station.line_id)
     assert line is not None
     process = session.get(Process, station.process_code) if station.process_code else None
@@ -73,6 +87,7 @@ def station_config(session: Session, station: Station) -> StationConfig:
         default_action=station.default_action,
         labels=labels,
         settings=StationSettings(debounce_seconds=int(get_setting(session, "debounce_seconds"))),
+        device_id=device.id if device is not None else None,
     )
 
 
@@ -106,6 +121,15 @@ def station_choices(
     if not user.is_admin:
         query = query.where(Station.line_id == user.line_id)
     rows = session.execute(query).all()
+    online = dict(
+        session.execute(
+            select(StationDevice.station_id, func.count())
+            .where(StationDevice.last_seen_at >= now - offline_after)
+            .group_by(StationDevice.station_id)
+        )
+        .tuples()
+        .all()
+    )
     return [
         StationChoice(
             id=station.id,
@@ -113,9 +137,8 @@ def station_choices(
             line=LineRef(id=line.id, code=line.code, name=line.name),
             process=ProcessRef(code=process.code, name=process.name) if process else None,
             default_action=station.default_action,
-            in_use=station.device_token_hash is not None
-            and station.last_seen_at is not None
-            and now - station.last_seen_at < offline_after,
+            in_use=online.get(station.id, 0) > 0,
+            devices_online=online.get(station.id, 0),
         )
         for station, line, process in rows
     ]
@@ -127,26 +150,52 @@ def claim_station(
     user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> StationClaim:
-    """The device chose this station on /scan: give it the station's device token. A line
-    leader may only take a station of their own line."""
-    station = session.scalar(select(Station).where(Station.id == station_id).with_for_update())
+    """The device chose this station on /scan: give it its own device token. Several devices may
+    have the same station open and scan at the same time; none logs another out. A line leader
+    may only take a station of their own line."""
+    station = session.get(Station, station_id)
     if station is None or not station.active:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
     check_line_access(user, station.line_id)
+    cutoff = now_utc() - FORGET_DEVICE_AFTER
+    session.execute(
+        delete(StationDevice).where(
+            or_(
+                StationDevice.last_seen_at < cutoff,
+                StationDevice.last_seen_at.is_(None) & (StationDevice.created_at < cutoff),
+            )
+        )
+    )
     token = new_device_token()
-    # One device per station: the new token replaces the old one, so a device that took the
-    # station over by mistake is undone by choosing the station again on the right device.
-    station.device_token_hash = hash_token(token)
+    device = StationDevice(station_id=station.id, token_hash=hash_token(token))
+    session.add(device)
+    session.flush()
     notify_station(session, station.id)
     session.commit()
-    return StationClaim(device_token=token, station=station_config(session, station))
+    return StationClaim(device_token=token, station=station_config(session, station, device))
+
+
+@router.post("/station/release", status_code=204)
+def release_station(
+    device: StationDevice = Depends(current_device),
+    session: Session = Depends(get_session),
+) -> Response:
+    """The device chose another station (or left): its token stops working. Other devices of the
+    station carry on."""
+    station_id = device.station_id
+    session.delete(device)
+    notify_station(session, station_id)
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.get("/station/me", response_model=StationConfig)
 def station_me(
-    station: Station = Depends(current_station), session: Session = Depends(get_session)
+    device: StationDevice = Depends(current_device), session: Session = Depends(get_session)
 ) -> StationConfig:
-    return station_config(session, station)
+    station = session.get(Station, device.station_id)
+    assert station is not None
+    return station_config(session, station, device)
 
 
 @router.get("/station/cards", response_model=list[CardOut])
@@ -229,14 +278,15 @@ def operator_event(
 def heartbeat(
     station_id: int,
     body: HeartbeatRequest,
-    station: Station = Depends(current_station),
+    device: StationDevice = Depends(current_device),
     session: Session = Depends(get_session),
 ) -> ServerTime:
-    _own(station, station_id)
+    if device.station_id != station_id:
+        raise ApiError(403, "station_mismatch", "Token milik stasiun lain")
     now = now_utc()
-    station.last_seen_at = now
-    station.last_heartbeat = body.model_dump()
-    notify_station(session, station.id)
+    device.last_seen_at = now
+    device.last_heartbeat = body.model_dump()
+    notify_station(session, station_id)
     session.commit()
     return ServerTime(server_time=now)
 

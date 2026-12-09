@@ -55,7 +55,7 @@ operator yang sedang login (NIK):
 (`/scan`). Hanya stasiun dengan `default_action = SELESAI` yang bisa dipilih di sini, dan stasiun itu
 tidak lagi muncul di `/scan`. Masing-masing layar menyimpan stasiunnya sendiri di perangkat.
 Di `/st5` tidak perlu scan ID Karyawan: operator langsung scan tag barang (scan dicatat tanpa
-`operator_badge`; keputusan flag dicatat atas stasiun, migrasi `0008`). SELESAI dan kartu GUDANG terisi sendiri
+`operator_badge`; keputusan flag dicatat atas stasiun, migrasi `0009`). SELESAI dan kartu GUDANG terisi sendiri
 (scan kartu proses atau SELESAI di sini hanya diberi tahu "cukup scan tag barang"). Di bawah
 kotak scan ada dua section:
 
@@ -91,7 +91,7 @@ koreksi pada hari scan aslinya.
 
 ## 3. Data
 
-Migrasi `0007`:
+Migrasi `0008`:
 
 - `scan_events.status` boleh `FLAGGED` (`reject_reason` tetap kosong; kode ada di `warnings`).
 - `scan_flag_resolutions` (append-only, satu baris per flag): `scan_id`, `decision`

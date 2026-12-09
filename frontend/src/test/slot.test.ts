@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CardOut, OpenLot, ProductLookup, StationConfig, StepProgress } from '../lib/api.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
-import { clearPart, emptySlot, slotStatus, type Slot } from '../lib/slot.ts'
+import { clearPart, emptySlot, finishWithoutStart, slotStatus, type Slot } from '../lib/slot.ts'
 
 const RAJUT: StationConfig = {
   id: 1,
@@ -234,5 +234,30 @@ describe('the warehouse screen (/st5)', () => {
     expect([s.ready, s.qty]).toEqual([true, 1])
     // Line stations still ask for the ID card first.
     expect(slotStatus(emptySlot(), RAJUT, null, []).need).toBe('operator')
+  })
+})
+
+describe('SELESAI without a MULAI', () => {
+  const KNIT_CARD: CardOut = { code: 'KNITTING', process_code: 'KNIT', process_name: 'KNIT', part: null }
+
+  it('is refused when nobody started the process (a new SO), with the reason', () => {
+    const fresh = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup(SWEATER))
+    expect(finishWithoutStart(fresh, RAJUT, [])).toBe('KNIT untuk produk ini belum pernah di-scan MULAI. Scan MULAI dulu.')
+    const status = slotStatus(fresh, RAJUT, '1001', [])
+    expect([status.ready, status.problem]).toEqual([false, 'Belum MULAI: KNIT untuk produk ini belum pernah di-scan MULAI. Scan MULAI dulu.'])
+  })
+
+  it('is allowed once a MULAI exists, on the server or waiting on this computer', () => {
+    const started = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup([step('KNIT', 1, 2), ...SWEATER.slice(1)]))
+    expect(finishWithoutStart(started, RAJUT, [])).toBeNull()
+    const fresh = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup(SWEATER))
+    expect(finishWithoutStart(fresh, RAJUT, [draft('MULAI', 'KNIT', 2)])).toBeNull()
+    expect(slotStatus(fresh, RAJUT, '1001', [draft('MULAI', 'KNIT', 2)]).ready).toBe(true)
+  })
+
+  it('never blocks MULAI, a SELESAI-only station (ST5), or a product still unknown (offline)', () => {
+    expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'MULAI' }, lookup(SWEATER)), RAJUT, [])).toBeNull()
+    expect(finishWithoutStart(slot({ card: GUDANG_CARD, action: 'SELESAI' }, lookup(SWEATER)), GUDANG, [])).toBeNull()
+    expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'SELESAI' }), RAJUT, [])).toBeNull()
   })
 })

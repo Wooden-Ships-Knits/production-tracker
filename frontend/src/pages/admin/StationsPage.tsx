@@ -6,7 +6,8 @@ import { errorText, useLoad, when } from './helpers.ts'
 
 function status(s: AdminStation): { text: string; className: string } {
   if (!s.active) return { text: 'Nonaktif', className: 'text-muted' }
-  if (s.online) return { text: '● Online', className: 'text-kale-ink' }
+  if (s.online)
+    return { text: s.device_count > 1 ? `● Online, ${s.device_count} perangkat` : '● Online', className: 'text-kale-ink' }
   if (s.paired) return { text: '● Offline', className: 'text-red' }
   return { text: 'Belum ada perangkat', className: 'text-muted' }
 }
@@ -130,8 +131,8 @@ export default function StationsPage() {
                           type="button"
                           className={btn.small}
                           onClick={() => {
-                            if (window.confirm(`Cabut perangkat dari stasiun ${s.name}? Perangkat itu harus memilih stasiun lagi.`))
-                              void act(() => adminApi.unpair(s.id), `Perangkat dicabut dari ${s.name}`)
+                            if (window.confirm(`Cabut semua perangkat dari stasiun ${s.name}? Setiap perangkat itu harus memilih stasiun lagi.`))
+                              void act(() => adminApi.unpair(s.id), `Semua perangkat dicabut dari ${s.name}`)
                           }}
                         >
                           Cabut perangkat

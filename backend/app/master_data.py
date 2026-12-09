@@ -186,6 +186,7 @@ def reset_master_data(conn: Connection) -> None:
     extra = [r.id for r in rows if (r.code, r.name) not in seeded]
     if extra:
         conn.execute(sa.text("DELETE FROM stations WHERE id = ANY(:ids)"), {"ids": extra})
+    conn.execute(sa.text("DELETE FROM station_devices"))
     conn.execute(
         sa.text("DELETE FROM lines WHERE code <> ALL(:codes)"),
         {"codes": [code for code, _ in LINES]},
@@ -193,9 +194,8 @@ def reset_master_data(conn: Connection) -> None:
     for line_code, name, process_code in STATIONS:
         conn.execute(
             sa.text(
-                "UPDATE stations s SET process_code = :p, default_action = NULL, active = true,"
-                " device_token_hash = NULL, last_seen_at = NULL,"
-                " last_heartbeat = NULL FROM lines l"
+                "UPDATE stations s SET process_code = :p, default_action = NULL, active = true"
+                " FROM lines l"
                 " WHERE l.id = s.line_id AND l.code = :l AND s.name = :n"
             ),
             {"l": line_code, "n": name, "p": process_code},

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.remote import RemoteRelay, relay
 from app.routers.remote import remote_sse
-from tests.factories import CSRF, Stations, auth, login, station_id
+from tests.factories import CSRF, Stations, auth, login, make_operator, pair, station_id
 
 
 @pytest.fixture(autouse=True)
@@ -31,9 +31,11 @@ def loop() -> Iterator[asyncio.AbstractEventLoop]:
     loop.close()
 
 
-def listen(r: RemoteRelay, loop: asyncio.AbstractEventLoop, sid: int) -> "asyncio.Queue[Any]":
+def listen(
+    r: RemoteRelay, loop: asyncio.AbstractEventLoop, sid: int, device: int | None = None
+) -> "asyncio.Queue[Any]":
     async def _subscribe() -> "asyncio.Queue[Any]":
-        return r.subscribe(sid)
+        return r.subscribe(sid, device if device is not None else sid * 1000)
 
     return asyncio.run_coroutine_threadsafe(_subscribe(), loop).result(1)
 
@@ -61,6 +63,43 @@ def test_code_reaches_the_computer_of_that_station_only(
     finally:
         relay.unsubscribe(rajut, at_rajut)
         relay.unsubscribe(linking, at_linking)
+
+
+def test_with_several_computers_the_phone_picks_one(
+    client: TestClient, loop: asyncio.AbstractEventLoop
+) -> None:
+    make_operator("1001", "Operator Satu")
+    sid, one = pair("RAJUT")
+    _, two = pair("RAJUT")
+    first = client.get("/api/station/me", headers=auth(one)).json()["device_id"]
+    second = client.get("/api/station/me", headers=auth(two)).json()["device_id"]
+    client.post(
+        f"/api/stations/{sid}/heartbeat", json={"operator_badge": "1001"}, headers=auth(two)
+    )
+    at_first = listen(relay, loop, sid, first)
+    at_second = listen(relay, loop, sid, second)
+    try:
+        listeners = client.get(f"/api/stations/{sid}/listeners").json()
+        assert listeners == [
+            {"device_id": first, "operator_name": None},
+            {"device_id": second, "operator_name": "Operator Satu"},
+        ]
+        unsure = client.post(
+            f"/api/stations/{sid}/remote-scan", json={"code": "MULAI"}, headers=CSRF
+        )
+        assert unsure.status_code == 409
+        assert unsure.json()["error"]["code"] == "choose_device"
+        res = client.post(
+            f"/api/stations/{sid}/remote-scan",
+            json={"code": "MULAI", "device_id": second},
+            headers=CSRF,
+        )
+        assert res.json()["delivered"] is True
+        assert received(loop, at_second)["code"] == "MULAI"
+        assert at_first.empty()  # never handled twice
+    finally:
+        relay.unsubscribe(sid, at_first)
+        relay.unsubscribe(sid, at_second)
 
 
 def test_phone_is_told_when_no_computer_has_the_station_open(client: TestClient) -> None:

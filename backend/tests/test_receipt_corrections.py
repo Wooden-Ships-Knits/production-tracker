@@ -155,7 +155,7 @@ def test_lists_and_reports_show_the_edit(client: TestClient, st: Stations) -> No
     scan_row = next(r for r in log["rows"] if r["kind"] == "SCAN")
     assert scan_row["scan_id"] == sid
     # A receipt edited today on /st5 shows its qty after the edit and why.
-    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=2, at=now_utc(), repeat_ok=True)
+    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=2, at=now_utc(), extra={"repeat_ok": True})
     today = str(res["scan_id"])
     correct(client, today, kind="QTY", qty=1, reason="Satu tag ter-scan dua kali")
     rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()

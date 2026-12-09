@@ -112,11 +112,15 @@ def station_id(name: str) -> int:
 
 
 def pair(name: str) -> tuple[int, str]:
-    """Give a seeded station a device token, as if a device had chosen it on /scan."""
+    """Give a seeded station a device (token), as if a device had chosen it on /scan. Called again
+    for the same station it adds another device; both keep working."""
     token = new_device_token()
     with get_engine().begin() as conn:
         sid = conn.scalar(
-            sa.text("UPDATE stations SET device_token_hash = :h WHERE name = :n RETURNING id"),
+            sa.text(
+                "INSERT INTO station_devices (station_id, token_hash)"
+                " SELECT id, :h FROM stations WHERE name = :n RETURNING station_id"
+            ),
             {"h": hash_token(token), "n": name},
         )
     assert sid is not None, name
@@ -196,7 +200,7 @@ def scan(
     badge: str | None = "1001",
     qty: int | None = None,
     card: str | None = STATION_CARD,
-    repeat_ok: bool = False,
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Post one confirmed scan. Workers scan a process card every time, so by default this sends
     the card of the station's own process (KNIT -> KNITTING, ST5 -> GUDANG); card=None sends
@@ -220,8 +224,7 @@ def scan(
         body["qty"] = qty
     if card is not None:
         body["process_card"] = card
-    if repeat_ok:
-        body["repeat_ok"] = True
+    body.update(extra or {})
     res = client.post("/api/scans", json=body, headers=auth(token))
     assert res.status_code == 200, res.text
     data: dict[str, Any] = res.json()

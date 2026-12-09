@@ -5,15 +5,15 @@ warehouse_events, now linked to the receipt it corrects, so the screens show the
 after the edit and the reports count it on the receipt's day. Pieces added (higher qty, the right
 barcode) are a new ACCEPTED scan event with source 'admin' and detail.corrects.
 
-Revision ID: 0009
-Revises: 0008
+Revision ID: 0010
+Revises: 0009
 Create Date: 2026-12-09
 """
 
 from alembic import op
 
-revision = "0009"
-down_revision = "0008"
+revision = "0010"
+down_revision = "0009"
 branch_labels = None
 depends_on = None
 

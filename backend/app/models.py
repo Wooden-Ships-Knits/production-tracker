@@ -51,11 +51,22 @@ class Station(Base):
     process_code: Mapped[str | None] = mapped_column(Text, ForeignKey("processes.code"))
     default_action: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
-    device_token_hash: Mapped[str | None] = mapped_column(Text, unique=True)
-    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_heartbeat: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StationDevice(Base):
+    """A device (computer or tablet) that chose a station on /scan (migration 0007). A station may
+    have several at once; each keeps its own token and heartbeat."""
+
+    __tablename__ = "station_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    station_id: Mapped[int] = mapped_column(Integer, ForeignKey("stations.id"))
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_heartbeat: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Product(Base):
@@ -125,7 +136,7 @@ class ScanEvent(Base):
 
 
 class ScanFlagResolution(Base):
-    """The ST5 operator's decision on a FLAGGED scan (migration 0007). Append-only."""
+    """The ST5 operator's decision on a FLAGGED scan (migration 0008). Append-only."""
 
     __tablename__ = "scan_flag_resolutions"
 
@@ -278,7 +289,7 @@ class WarehouseEvent(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # The receipt an UNRECEIVE corrects (an edit on /st5 or the report; migration 0009).
+    # The receipt an UNRECEIVE corrects (an edit on /st5 or the report; migration 0010).
     scan_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
     )

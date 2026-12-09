@@ -1,4 +1,4 @@
-"""Flagged receipts at the warehouse (migration 0007): list them for the ST5 operator and record
+"""Flagged receipts at the warehouse (migration 0008): list them for the ST5 operator and record
 the decision.
 
 A FLAGGED scan (a barcode the warehouse had already received, see scans._repeat_receipt) counts

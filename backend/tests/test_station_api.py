@@ -15,6 +15,7 @@ from tests.factories import (
     login,
     make_operator,
     pair,
+    reader,
     scan,
     station_id,
     t,
@@ -44,7 +45,7 @@ def test_station_choices_list_active_stations(client: TestClient) -> None:
     rajut = choices[0]
     assert rajut["line"]["code"] == "PARWATI"
     assert rajut["process"] == {"code": "KNIT", "name": "KNIT"}
-    assert rajut["in_use"] is False
+    assert rajut["in_use"] is False and rajut["devices_online"] == 0
     assert choices[-1]["default_action"] == "SELESAI"
 
 
@@ -64,17 +65,50 @@ def test_choosing_a_station_gives_the_device_a_token(client: TestClient) -> None
     me = client.get("/api/station/me", headers=auth(body["device_token"]))
     assert me.status_code == 200
     assert me.json()["name"] == "RAJUT"
+    assert me.json()["device_id"] == station["device_id"] is not None
 
 
-def test_station_in_use_is_marked_and_a_new_device_takes_it_over(client: TestClient) -> None:
+def test_several_devices_share_a_station_and_scan_at_the_same_time(client: TestClient) -> None:
     sid = station_id("RAJUT")
-    old = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
-    client.post(f"/api/stations/{sid}/heartbeat", json={}, headers=auth(old))
+    first = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()
+    second = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()
+    assert first["station"]["device_id"] != second["station"]["device_id"]
+    for claim, badge in ((first, "1001"), (second, "1002")):
+        beat = client.post(
+            f"/api/stations/{sid}/heartbeat",
+            json={"operator_badge": badge, "draft_count": 1},
+            headers=auth(claim["device_token"]),
+        )
+        assert beat.status_code == 200
+    # Choosing the station on a second device no longer logs the first one out.
+    for claim in (first, second):
+        assert client.get("/api/station/me", headers=auth(claim["device_token"])).status_code == 200
     rajut = next(c for c in client.get("/api/stations/choices").json() if c["id"] == sid)
-    assert rajut["in_use"] is True
-    new = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
-    assert client.get("/api/station/me", headers=auth(old)).status_code == 401
-    assert client.get("/api/station/me", headers=auth(new)).status_code == 200
+    assert rajut["in_use"] is True and rajut["devices_online"] == 2
+    status = next(
+        s
+        for s in client.get("/api/v1/stations", headers=reader()).json()["stations"]
+        if s["id"] == sid
+    )
+    assert status["online"] is True and status["device_count"] == 2
+    assert status["draft_count"] == 2
+    assert status["operator_badge"] == "1001, 1002"
+
+    # A device that chooses another station lets go of this one; the other carries on.
+    out = client.post("/api/station/release", headers=auth(first["device_token"]))
+    assert out.status_code == 204
+    assert client.get("/api/station/me", headers=auth(first["device_token"])).status_code == 401
+    assert client.get("/api/station/me", headers=auth(second["device_token"])).status_code == 200
+
+
+def test_admin_removes_every_device_of_a_station(client: TestClient) -> None:
+    sid, one = pair("QC")
+    _, two = pair("QC")
+    assert (
+        login(client).delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
+    )
+    for token in (one, two):
+        assert client.get("/api/station/me", headers=auth(token)).status_code == 401
 
 
 def test_inactive_or_unknown_station_cannot_be_chosen(client: TestClient) -> None:
@@ -111,7 +145,10 @@ def test_heartbeat_marks_station_seen(client: TestClient) -> None:
     assert "server_time" in res.json()
     with get_engine().connect() as conn:
         row = conn.execute(
-            sa.text("SELECT last_seen_at, last_heartbeat FROM stations WHERE id = :i"), {"i": sid}
+            sa.text(
+                "SELECT last_seen_at, last_heartbeat FROM station_devices WHERE station_id = :i"
+            ),
+            {"i": sid},
         ).one()
     assert row.last_seen_at is not None
     assert row.last_heartbeat["queue_length"] == 3
@@ -154,10 +191,15 @@ def test_station_cards_for_offline_matching(client: TestClient) -> None:
 
 def test_product_lookup_shows_progress_and_open_work(client: TestClient, st: Stations) -> None:
     scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), card="RAJUT-BDN DPN")
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET account = 'WH0' WHERE barcode = :b"), {"b": SWEATER}
+        )
     res = client.get(f"/api/station/products/{SWEATER}", headers=auth(st["RAJUT"][1]))
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["product"]["status_text"] == "KNIT 0/1, 1 dikerjakan"
+    assert body["product"]["account"] == "WH0"  # the kanban ACCOUNT, for the kiosk's scan list
     knit = body["product"]["steps"][0]
     assert (knit["process_code"], knit["started_qty"], knit["finished_qty"]) == ("KNIT", 1, 0)
     [lot] = body["open_lots"]

@@ -104,7 +104,10 @@ def test_station_online_offline(client: TestClient, st: Stations) -> None:
     client.post(f"/api/stations/{fin_id}/heartbeat", json={}, headers=auth(fin_token))
     with get_engine().begin() as conn:
         conn.execute(
-            sa.text("UPDATE stations SET last_seen_at = :t WHERE name = 'QC'"),
+            sa.text(
+                "UPDATE station_devices d SET last_seen_at = :t FROM stations s"
+                " WHERE s.id = d.station_id AND s.name = 'QC'"
+            ),
             {"t": now_utc() - timedelta(minutes=3)},
         )
     make_product("SON-0001")

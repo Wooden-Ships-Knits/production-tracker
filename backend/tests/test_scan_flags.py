@@ -228,11 +228,11 @@ def test_a_repeat_the_operator_already_confirmed_is_counted(
 ) -> None:
     """/st5 asks before saving: a repeat sent with repeat_ok counts at once, noted."""
     receive(client, st, 2, 0)
-    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=1, at=t(10), repeat_ok=True)
+    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=1, at=t(10), extra={"repeat_ok": True})
     assert res["result"] == "OK"
     assert res["warnings"][0]["code"] == "REPEAT_CONFIRMED"  # then SKIPPED_STEPS (no QC here)
     assert received() == 3
     assert flags(client, st) == []
     # The job's qty still holds.
-    over = scan(client, st["ST5"], EIGHT, "SELESAI", qty=6, at=t(20), repeat_ok=True)
+    over = scan(client, st["ST5"], EIGHT, "SELESAI", qty=6, at=t(20), extra={"repeat_ok": True})
     assert (over["result"], over["reason_code"]) == ("REJECTED", "OVER_QTY")

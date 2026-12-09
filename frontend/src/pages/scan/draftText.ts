@@ -1,11 +1,18 @@
 import type { ScanItem } from '../../lib/outbox.ts'
 
+/** "KNIT": the process of a draft or a sent scan, from the server's answer when there is one. */
+export function processLabel(item: ScanItem): string {
+  return item.response?.process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
+}
+
+/** "Badan depan": the sweater part of the process card, if the card has one. */
+export function processPart(item: ScanItem): string | null {
+  return item.response?.process?.part ?? item.info?.part ?? null
+}
+
 /** "KNIT Badan depan" for a draft or a sent scan, from the server's answer when there is one. */
 export function processName(item: ScanItem): string {
-  const process = item.response?.process
-  const label = process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
-  const part = process?.part ?? item.info?.part
-  return [label, part].filter(Boolean).join(' ')
+  return [processLabel(item), processPart(item)].filter(Boolean).join(' ')
 }
 
 /** "MULAI KNIT Badan depan": the action, then the process. */
@@ -23,4 +30,73 @@ export function productText(item: ScanItem): string {
 export function qtyText(item: ScanItem): string {
   const qty = item.response?.qty ?? item.body.qty
   return qty === null || qty === undefined ? 'sisa' : `${qty} pcs`
+}
+
+export type Confirmation = 'draft' | 'waiting' | 'ok' | 'warn' | 'reject'
+
+/** Where a scan is: not yet confirmed (draft), confirmed and on its way, or the server's answer. */
+/** A row's status: a short word for the chip, and the reason (rejection, warning, send error)
+ * shown in full under it. */
+export function confirmation(item: ScanItem): { kind: Confirmation; text: string; reason?: string } {
+  if (item.state === 'draft') return { kind: 'draft', text: 'Belum dikonfirmasi' }
+  if (item.state === 'failed') return { kind: 'reject', text: 'Tidak terkirim', reason: item.error ?? undefined }
+  const r = item.response
+  if (item.state === 'pending' || !r) return { kind: 'waiting', text: 'Terkonfirmasi, menunggu terkirim' }
+  if (r.result === 'REJECTED') return { kind: 'reject', text: 'Ditolak', reason: r.reason ?? 'Tanpa alasan' }
+  if (r.warnings.length) {
+    return { kind: 'warn', text: 'Terkonfirmasi', reason: r.warnings.map((w) => w.message).join('. ') }
+  }
+  return { kind: 'ok', text: 'Terkonfirmasi' }
+}
+
+/** The same piece of work: same job, process and sweater part (rejected scans never count). */
+function sameWork(a: ScanItem, b: ScanItem): boolean {
+  return (
+    a.body.barcode === b.body.barcode &&
+    (a.body.process_code ?? processLabel(a)) === (b.body.process_code ?? processLabel(b)) &&
+    processPart(a) === processPart(b) &&
+    confirmation(b).kind !== 'reject'
+  )
+}
+
+/** Jam Mulai and Jam Selesai of a row. A MULAI row starts at its own time and finishes at the
+ * worker's first SELESAI of the same work after it in the list. A SELESAI row finishes at its own
+ * time and starts at the Jam Mulai the leader typed, else when the lot it closes was opened (kept on the draft, so a MULAI of another day
+ * or computer counts too), else at the last MULAI of the same work before it in the list. The
+ * same worker is preferred; times of another day show the date ("8 Des 16.40"). */
+export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | null; finish: string | null } {
+  const at = item.body.scanned_at
+  const badge = item.body.operator_badge
+  const prefer = (list: ScanItem[]) => list.find((x) => x.body.operator_badge === badge) ?? list[0]
+  if (item.body.action === 'MULAI') {
+    const after = items.filter((x) => x.body.action === 'SELESAI' && x.body.scanned_at >= at && sameWork(item, x))
+    return { start: at, finish: prefer(after)?.body.scanned_at ?? null }
+  }
+  const before = items
+    .filter((x) => x.body.action === 'MULAI' && x.body.scanned_at <= at && sameWork(item, x))
+    .reverse()
+  const typed = item.body.started_at ?? item.info?.started_at
+  return { start: typed ?? prefer(before)?.body.scanned_at ?? null, finish: at }
+}
+
+/** SWEATER / SWATCH of a scan: from the server's answer, else what the kiosk knew when saving. */
+export function productType(item: ScanItem): string | null {
+  return item.response?.product?.product_type ?? item.info?.product_type ?? null
+}
+
+/** The SO of a scan: typed by the leader, else from the kanban. */
+export function soNumber(item: ScanItem): string | null {
+  return item.body.so_number?.trim() || item.info?.so_number?.trim() || null
+}
+
+export type Missing = 'so' | 'start'
+
+/** What a draft still lacks before the leader may confirm it: an SO (every scan), and for SELESAI
+ * a Jam Mulai (a MULAI row's start is its own time; its finish comes with a later SELESAI row). */
+export function missing(item: ScanItem, items: ScanItem[]): Missing[] {
+  if (item.state !== 'draft') return []
+  const out: Missing[] = []
+  if (!soNumber(item)) out.push('so')
+  if (item.body.action === 'SELESAI' && !workTimes(item, items).start) out.push('start')
+  return out
 }

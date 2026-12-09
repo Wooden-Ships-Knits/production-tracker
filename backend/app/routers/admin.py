@@ -26,6 +26,7 @@ from app.models import (
     RouteStepRow,
     SettingRow,
     Station,
+    StationDevice,
     User,
 )
 from app.schemas import (
@@ -127,19 +128,18 @@ def list_stations(session: Session = Depends(get_session)) -> list[dict[str, Any
         text(
             "SELECT s.id, s.name, s.line_id, l.code AS line_code, s.process_code,"
             " pr.name AS process_name, s.default_action, s.active,"
-            " s.device_token_hash IS NOT NULL AS paired, s.last_seen_at"
+            " dv.paired, dv.last_seen_at, dv.device_count"
             " FROM stations s JOIN lines l ON l.id = s.line_id"
             " LEFT JOIN processes pr ON pr.code = s.process_code"
+            " CROSS JOIN LATERAL (SELECT count(*) > 0 AS paired,"
+            "   max(d.last_seen_at) AS last_seen_at,"
+            "   count(*) FILTER (WHERE d.last_seen_at >= :online_since) AS device_count"
+            "   FROM station_devices d WHERE d.station_id = s.id) dv"
             " ORDER BY l.code, coalesce(pr.sort_order, 999), s.id"
-        )
+        ),
+        {"online_since": now - offline_after},
     ).all()
-    return [
-        {
-            **r._asdict(),
-            "online": r.last_seen_at is not None and now - r.last_seen_at < offline_after,
-        }
-        for r in rows
-    ]
+    return [{**r._asdict(), "online": r.device_count > 0} for r in rows]
 
 
 def _station_out(session: Session, station_id: int) -> dict[str, Any]:
@@ -194,8 +194,9 @@ def update_station(
 
 @router.delete("/stations/{station_id}/device", status_code=204)
 def unpair_station(station_id: int, session: Session = Depends(get_session)) -> Response:
+    """Remove every device of the station: each has to choose a station again on /scan."""
     station = _get_station(session, station_id)
-    station.device_token_hash = None
+    session.execute(delete(StationDevice).where(StationDevice.station_id == station.id))
     session.commit()
     return Response(status_code=204)
 

@@ -12,7 +12,7 @@ export default function StationList({ stations }: { stations: StationStatus[] })
       <ul className="mt-2 grid grid-cols-2 gap-x-5">
         {active.map((s) => {
           const state = s.online
-            ? { text: 'Online', tone: 'text-kale-ink', dot: 'bg-kale' }
+            ? { text: s.device_count > 1 ? `Online, ${s.device_count} perangkat` : 'Online', tone: 'text-kale-ink', dot: 'bg-kale' }
             : s.paired
               ? { text: 'Offline', tone: 'text-red', dot: 'bg-red' }
               : { text: 'Belum dipasang', tone: 'text-muted', dot: 'bg-line-strong' }

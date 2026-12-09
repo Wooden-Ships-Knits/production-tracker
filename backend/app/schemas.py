@@ -39,6 +39,11 @@ class StationConfig(BaseModel):
     # Label of the default process per product type (STATUS Persection value).
     labels: dict[str, str]
     settings: StationSettings
+    device_id: int | None = Field(
+        default=None,
+        description="This device's number (a station may have several), shown on the kiosk so a"
+        " phone on /hp can pick it",
+    )
 
 
 class StationChoice(BaseModel):
@@ -49,7 +54,10 @@ class StationChoice(BaseModel):
     line: LineRef
     process: ProcessRef | None
     default_action: Action | None
-    in_use: bool = Field(description="Another device is using it right now (heartbeat recently)")
+    in_use: bool = Field(description="A device has it open right now (heartbeat recently)")
+    devices_online: int = Field(
+        default=0, description="Devices that have it open right now; several may scan at once"
+    )
 
 
 class StationClaim(BaseModel):
@@ -73,6 +81,17 @@ class RemoteScanIn(BaseModel):
     """A code a phone on /hp read with its camera, raw like a USB scanner's keystrokes."""
 
     code: str = Field(min_length=1, max_length=128, pattern=r"\S")
+    device_id: int | None = Field(
+        default=None,
+        description="The station computer to send it to; needed when several have it open",
+    )
+
+
+class RemoteListener(BaseModel):
+    """A computer that has the station open on /scan and takes codes from a phone."""
+
+    device_id: int
+    operator_name: str | None
 
 
 class RemoteScanOut(BaseModel):
@@ -114,6 +133,18 @@ class ScanRequest(BaseModel):
         default=False,
         description="Receiving at the last step: the operator already confirmed that this"
         " barcode, though received before, is another piece (/st5). Counted instead of held.",
+    )
+    so_number: str | None = Field(
+        default=None,
+        max_length=64,
+        description="SO typed by the leader when the kanban has none; kept on this scan only",
+    )
+    started_at: datetime | None = Field(
+        default=None,
+        description=(
+            "SELESAI only: when the work started, typed by the leader when no MULAI was"
+            " scanned; the pieces no open lot covers are recorded as worked from then"
+        ),
     )
 
 
@@ -160,6 +191,7 @@ class ProductBrief(BaseModel):
     so_number: str | None
     collection: str | None
     channel: str | None
+    account: str | None = Field(default=None, description="The kanban ACCOUNT column (WH0, SY, …)")
     line_code: str | None
     status_text: str
     steps: list[StepProgress]
@@ -353,6 +385,7 @@ class StationStatus(BaseModel):
     paired: bool
     online: bool
     last_seen_at: datetime | None
+    device_count: int = Field(default=0, description="Devices that have it open right now")
     queue_length: int | None
     operator_badge: str | None
     operator_name: str | None
@@ -644,6 +677,7 @@ class AdminStation(BaseModel):
     paired: bool
     online: bool
     last_seen_at: datetime | None
+    device_count: int = Field(default=0, description="Devices that have it open right now")
 
 
 class ProcessOut(BaseModel):

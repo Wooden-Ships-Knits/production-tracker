@@ -12,6 +12,7 @@ import '@fontsource/dm-sans/700.css'
 import '@fontsource/fira-code/400.css'
 import './index.css'
 import App from './App.tsx'
+import { Toaster } from './components/ui/toast.tsx'
 import AuthProvider from './pages/shared/AuthProvider.tsx'
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
@@ -25,6 +26,8 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <AuthProvider>
         <App />
+        {/* Shared toasts (shadcn Toast on Base UI): toast.add() from any screen. */}
+        <Toaster />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
