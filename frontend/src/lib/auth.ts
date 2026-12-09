@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { AuthUser, UserRole } from './api.ts'
 
-/** Every screen, who may open it, and how it is listed on the home page and in the menu.
+/** Every screen, who may open it, and how it is listed in the menu (the first one is where "/" and login lead).
  * The backend enforces the same split (admin API: admin only; stations: the leader's own line). */
 export const SCREENS = [
   { to: '/scan', label: 'Produksi', note: 'Scan worker dan konfirmasi leader', roles: ['admin', 'leader'] },
@@ -19,8 +19,20 @@ export function screensFor(user: AuthUser) {
   return SCREENS.filter((s) => (s.roles as readonly UserRole[]).includes(user.role))
 }
 
+/** Where "/" and a login without a destination lead: the user's first screen (Produksi). */
+export function firstScreen(user: AuthUser): string {
+  return screensFor(user)[0]?.to ?? '/scan'
+}
+
 export function canOpen(user: AuthUser, path: ScreenPath): boolean {
   return screensFor(user).some((s) => s.to === path)
+}
+
+/** "PA" for Parwati, "BS" for Budi Santoso. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  const letters = words.length > 1 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? '?').slice(0, 2)
+  return letters.toUpperCase()
 }
 
 export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'Leader line' }

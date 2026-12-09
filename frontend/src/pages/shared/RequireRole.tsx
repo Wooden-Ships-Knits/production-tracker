@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { canOpen, useAuth, whoText, type ScreenPath } from '../../lib/auth.ts'
+import { canOpen, firstScreen, screensFor, useAuth, whoText, type ScreenPath } from '../../lib/auth.ts'
 import AppMenu from './AppMenu.tsx'
 import { hasReadKey } from './useReadKey.ts'
 
@@ -25,11 +25,15 @@ export default function RequireRole({
     const next = `${location.pathname}${location.search}`
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />
   }
-  if (screen && !canOpen(user, screen)) return <NoAccess who={whoText(user)} />
+  if (screen && !canOpen(user, screen)) {
+    const first = firstScreen(user)
+    const label = screensFor(user).find((s) => s.to === first)?.label ?? 'Produksi'
+    return <NoAccess who={whoText(user)} to={first} label={label} />
+  }
   return children
 }
 
-function NoAccess({ who }: { who: string }) {
+function NoAccess({ who, to, label }: { who: string; to: string; label: string }) {
   return (
     <main className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-4 px-6 py-12">
       <AppMenu floating />
@@ -38,8 +42,8 @@ function NoAccess({ who }: { who: string }) {
         Anda masuk sebagai {who}. Layar ini hanya untuk admin. Pilih layar lain dari menu, atau masuk dengan akun
         admin.
       </p>
-      <Link className="w-fit rounded-lg bg-blue px-5 py-3 font-semibold text-paper shadow-sm hover:bg-blue-hover" to="/">
-        Ke beranda
+      <Link className="w-fit rounded-lg bg-blue px-5 py-3 font-semibold text-paper shadow-sm hover:bg-blue-hover" to={to}>
+        Ke {label}
       </Link>
     </main>
   )

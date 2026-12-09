@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type Report, type ReportGroup } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
@@ -93,6 +93,15 @@ export default function ReportPage() {
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
   const [lines, setLines] = useState<string[]>([])
+  // The title bar (title + tabs) is pinned to the top; the filter bar sticks just under it, so it
+  // needs the bar's real height (it wraps onto more lines on narrow screens).
+  const [headerHeight, setHeaderHeight] = useState(0)
+  const measureHeader = useCallback((el: HTMLElement | null) => {
+    if (!el) return
+    const observer = new ResizeObserver(() => setHeaderHeight(el.offsetHeight))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const set = (changes: Record<string, string>) => {
@@ -157,7 +166,10 @@ export default function ReportPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className="border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10">
+      <header
+        ref={measureHeader}
+        className="sticky top-0 z-30 border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <AppMenu />
@@ -191,9 +203,10 @@ export default function ReportPage() {
       </header>
 
       <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
-        {/* The filters stay in view while long tables scroll. */}
+        {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. */}
         <div
-          className="sticky top-[env(safe-area-inset-top,0px)] z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-sm backdrop-blur"
+          style={{ top: headerHeight + 12 }}
+          className="sticky z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-sm backdrop-blur"
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (

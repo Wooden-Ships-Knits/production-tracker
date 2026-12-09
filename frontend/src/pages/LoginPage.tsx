@@ -1,17 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, type AuthUser } from '../lib/api.ts'
-import { canOpen, SCREENS, useAuth } from '../lib/auth.ts'
+import { canOpen, firstScreen, SCREENS, useAuth } from '../lib/auth.ts'
 import { btn, input } from './admin/styles.ts'
 
 /** Where to go after login: the page that sent us here when the user may open it, else the
- * leader's Produksi screen or the admin's home page. Only paths inside this app. */
+ * user's first screen (Produksi). Only paths inside this app. */
 function landing(user: AuthUser, next: string | null): string {
   if (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login')) {
     const screen = `/${next.split(/[/?#]/)[1] ?? ''}`
     if (screen === '/' || SCREENS.some((s) => s.to === screen && canOpen(user, s.to))) return next
   }
-  return user.role === 'leader' ? '/scan' : '/'
+  return firstScreen(user)
 }
 
 export default function LoginPage() {

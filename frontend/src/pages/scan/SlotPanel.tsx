@@ -15,7 +15,7 @@ interface SlotPanelProps {
   onSave: () => void
   /** Clear one box after a wrong scan, so the worker scans it again. */
   onRescan: (part: SlotPart) => void
-  /** Shown under the four boxes, 54px apart like the headline above them (the scan list). */
+  /** Shown under the four boxes, 49px apart like the headline above them (the scan list). */
   children?: ReactNode
   /** The warehouse screen (/st5): only the Produk box; no ID card, process card or MULAI/SELESAI. */
   receiving?: boolean

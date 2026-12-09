@@ -1117,10 +1117,12 @@ function Kiosk({
 
   return (
     <div className="flex min-h-full flex-col bg-snow pb-20 text-ink">
-      <header className="flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper px-[22px] py-[12px] shadow-sm sm:px-[38px]">
+      {/* Pinned to the top of the window: the menu, the screen name and the user stay in view while
+          the page scrolls down to Daftar Produksi. Above the page (z-30), under pop-ups and toasts. */}
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper px-[22px] py-[12px] shadow-sm sm:px-[38px]">
         <div className="flex items-center gap-4">
           <AppMenu />
-          <h1 className="font-display text-h2">{receiving ? 'PENERIMAAN ST5' : 'PRODUKSI'}</h1>
+          <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-6">
           <UserChip />
@@ -1169,43 +1171,44 @@ function Kiosk({
                 onRemove={(id) => void outbox.current?.removeDraft(id)}
               />
             )}
+            {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
+                under the boxes, 49px apart like Daftar Produksi on the line stations. */}
+            {receiving && (
+              <RecentScans
+                rows={receivingRows}
+                saving={storing}
+                onAccept={acceptRow}
+                onDiscard={discardRow}
+                onSave={() => void saveReceiving()}
+              />
+            )}
+            {receiving && (
+              <TodayReceipts
+                items={receipts.filter((r) => r.status === 'ACCEPTED')}
+                highlight={decideBarcodes}
+                onEdit={(r) => {
+                  sheetHistory.open()
+                  setEditing({
+                    scanned: null,
+                    receipt: {
+                      scan_id: r.scan_id,
+                      barcode: r.barcode,
+                      qty: r.qty,
+                      at: r.scanned_at,
+                      product: [r.style, r.color, r.size].filter(Boolean).join(', '),
+                    },
+                  })
+                }}
+              />
+            )}
           </SlotPanel>
         </section>
-        {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved. */}
-        {receiving && (
-          <RecentScans
-            rows={receivingRows}
-            saving={storing}
-            onAccept={acceptRow}
-            onDiscard={discardRow}
-            onSave={() => void saveReceiving()}
-          />
-        )}
         {/* Line stations: receipts held there (a barcode received again) get their own section. */}
         {!receiving && flags.length > 0 && (
           <FlagsSection
             flags={flags}
             decidedBy={operator ? (operator.nickname ?? operator.name ?? `ID Karyawan ${operator.badge}`) : null}
             onResolve={resolveFlag}
-          />
-        )}
-        {receiving && (
-          <TodayReceipts
-            items={receipts.filter((r) => r.status === 'ACCEPTED')}
-            highlight={decideBarcodes}
-            onEdit={(r) => {
-              sheetHistory.open()
-              setEditing({
-                scanned: null,
-                receipt: {
-                  scan_id: r.scan_id,
-                  barcode: r.barcode,
-                  qty: r.qty,
-                  at: r.scanned_at,
-                  product: [r.style, r.color, r.size].filter(Boolean).join(', '),
-                },
-              })
-            }}
           />
         )}
       </main>
