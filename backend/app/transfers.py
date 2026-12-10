@@ -1,0 +1,154 @@
+"""Kirim ke ST5: the line leader marks finished goods as sent to the warehouse (migration 0013).
+
+Only a SELESAI at the last production step (the route step before ST5) can be sent, from Daftar
+Produksi, one row per scan with that scan's qty; sending the same scan again changes nothing.
+ST5 still scans every tag to receive it: a receipt beyond what the line sent is counted, with
+warning NOT_SENT (`not_sent_warning`, called by the scan engine).
+"""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from app import changes
+from app.clock import today_local
+from app.deps import SessionUser, check_line_access
+from app.errors import ApiError
+from app.models import Product, ScanEvent, St5Transfer, Station
+from app.reasons import warning
+from app.routing import Route, Step, load_route
+from app.summary import local_day_bounds
+
+
+def send_step(route: Route) -> Step | None:
+    """The last production step: the one before the warehouse (QC FINAL)."""
+    return route.steps[-2] if len(route.steps) >= 2 else None
+
+
+def _out(t: St5Transfer) -> dict[str, Any]:
+    return {"scan_id": t.scan_id, "barcode": t.barcode, "qty": t.qty, "sent_at": t.sent_at}
+
+
+def send_to_st5(
+    session: Session, station: Station, user: SessionUser, scan_ids: list[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """Send the chosen scans, all or none: every one must be an accepted SELESAI at the last
+    production step of this station's line. Scans already sent are returned as they are."""
+    check_line_access(user, station.line_id)
+    out: list[dict[str, Any]] = []
+    for scan_id in dict.fromkeys(scan_ids):  # same order, no duplicates
+        sent = session.scalar(select(St5Transfer).where(St5Transfer.scan_id == scan_id))
+        if sent is not None:
+            out.append(_out(sent))
+            continue
+        event = session.get(ScanEvent, scan_id)
+        if event is None or event.status != "ACCEPTED":
+            raise ApiError(404, "scan_not_found", "Scan ini belum tersimpan di server")
+        if event.line_id != station.line_id:
+            raise ApiError(403, "other_line", "Scan ini milik line lain")
+        product = session.get(Product, event.barcode)
+        route = load_route(session, product.product_type) if product else None
+        step = send_step(route) if route else None
+        if event.action != "SELESAI" or step is None or event.process_code != step.process_code:
+            label = step.label if step else "tahap terakhir"
+            raise ApiError(
+                422, "not_finished", f"Hanya SELESAI di {label} yang bisa dikirim ke ST5"
+            )
+        transfer = St5Transfer(
+            transfer_id=uuid.uuid4(),
+            scan_id=event.scan_id,
+            barcode=event.barcode,
+            line_id=event.line_id,
+            station_id=station.id,
+            qty=event.qty or 0,
+            sent_by=user.username,
+        )
+        session.add(transfer)
+        session.flush()
+        changes.record(
+            session,
+            "transfer",
+            line_id=event.line_id,
+            scan_id=event.scan_id,
+            barcode=event.barcode,
+            qty=transfer.qty,
+        )
+        session.refresh(transfer)
+        out.append(_out(transfer))
+    session.commit()
+    return out
+
+
+def line_transfers_today(session: Session, line_id: int) -> list[dict[str, Any]]:
+    """What the line sent to ST5 today: Daftar Produksi marks those rows "Dikirim ke ST5"."""
+    start, end = local_day_bounds(today_local())
+    rows = session.scalars(
+        select(St5Transfer)
+        .where(St5Transfer.line_id == line_id)
+        .where(St5Transfer.sent_at >= start, St5Transfer.sent_at < end)
+        .order_by(St5Transfer.sent_at)
+    )
+    return [_out(t) for t in rows]
+
+
+def sent_qty(session: Session, barcode: str) -> int:
+    value = session.scalar(
+        select(func.coalesce(func.sum(St5Transfer.qty), 0)).where(St5Transfer.barcode == barcode)
+    )
+    return int(value or 0)
+
+
+def not_sent_warning(
+    session: Session, barcode: str, received_before: int, qty: int
+) -> dict[str, str] | None:
+    """A receipt at ST5 beyond the pieces the line sent: counted anyway, with a warning."""
+    sent = sent_qty(session, barcode)
+    if received_before + qty <= sent:
+        return None
+    return warning("NOT_SENT", sent=sent, received=received_before + qty)
+
+
+def incoming(session: Session) -> list[dict[str, Any]]:
+    """/st5 "Dikirim dari line": per job, pieces the line sent that ST5 has not received yet."""
+    rows = session.execute(
+        text(
+            "WITH sent AS ("
+            " SELECT barcode, sum(qty) AS sent, max(sent_at) AS last_sent_at"
+            " FROM st5_transfers GROUP BY barcode)"
+            " SELECT s.barcode, s.sent, s.last_sent_at, p.so_number, p.style, p.color, p.size,"
+            " p.qty AS total, l.code AS line,"
+            " coalesce((SELECT pp.finished_qty FROM process_progress pp"
+            "   JOIN route_steps rs ON rs.process_code = pp.process_code"
+            "    AND rs.product_type = p.product_type"
+            "   WHERE pp.barcode = s.barcode AND rs.seq = (SELECT max(r2.seq) FROM route_steps r2"
+            "     WHERE r2.product_type = p.product_type)), 0) AS received"
+            " FROM sent s JOIN products p ON p.barcode = s.barcode"
+            " LEFT JOIN lines l ON l.id = p.line_id"
+            " ORDER BY s.last_sent_at DESC"
+        )
+    ).all()
+    out = []
+    for r in rows:
+        waiting = int(r.sent) - int(r.received)
+        if waiting <= 0:
+            continue
+        last: datetime = r.last_sent_at
+        out.append(
+            {
+                "barcode": r.barcode,
+                "so_number": r.so_number,
+                "style": r.style,
+                "color": r.color,
+                "size": r.size,
+                "line": r.line,
+                "total": int(r.total),
+                "sent": int(r.sent),
+                "received": int(r.received),
+                "waiting": waiting,
+                "last_sent_at": last,
+            }
+        )
+    return out

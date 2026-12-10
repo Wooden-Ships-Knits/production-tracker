@@ -1,7 +1,7 @@
 import sqlalchemy as sa
 
 from app.db import get_engine
-from app.master_data import normalize_card
+from app.master_data import PROCESS_CARDS, normalize_card
 
 
 def _route(product_type: str) -> list[tuple[str, str, bool]]:
@@ -104,7 +104,7 @@ def test_swatch_cards_are_for_swatches_only() -> None:
         "SWATCH-ATTACH HEADER": ("ATTACH_HEADER", "SWATCH"),
         "SWATCH-QC FINAL": ("QC_FINAL", "SWATCH"),
     }
-    assert untyped == 24  # the shared cards still read for every product type
+    assert untyped == len(PROCESS_CARDS)  # the shared cards still read for every product type
 
 
 def test_default_settings() -> None:

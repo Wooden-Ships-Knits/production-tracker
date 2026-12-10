@@ -86,7 +86,7 @@ async def stream(
     last_event_id: str | None = Header(default=None),
 ) -> StreamingResponse:
     """Server-Sent Events (spec 2026-12-10). Every stored change has `id: <seq>`: `scan`
-    (FeedItem), `flag`, `warehouse`, `shipment`, `import`, `master` (Change); `station`
+    (FeedItem), `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master` (Change); `station`
     (StationStatus) is live only. First `ready`; after a reconnect (Last-Event-ID, or `?after=`)
     the missed changes come first, or `reset` (fetch everything again). `: ping` every 15 s.
 

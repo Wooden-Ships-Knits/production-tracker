@@ -6,13 +6,13 @@ export type StreamState = 'connecting' | 'live' | 'down'
 interface Handlers {
   scan?: (item: FeedItem) => void
   station?: (station: StationStatus) => void
-  /** A change other than a scan: flag, warehouse, shipment, import, master (spec 2026-12-10). */
+  /** A change other than a scan: flag, warehouse, transfer, shipment, import, master (spec 2026-12-10). */
   change?: (change: Change) => void
   /** Called after every (re)connect, and on `reset`: events may have been missed. */
   reconnect?: () => void
 }
 
-const CHANGE_TYPES = ['flag', 'warehouse', 'shipment', 'import', 'master'] as const
+const CHANGE_TYPES = ['flag', 'warehouse', 'transfer', 'shipment', 'import', 'master'] as const
 
 const parsed = <T>(event: Event): T => JSON.parse((event as MessageEvent<string>).data) as T
 

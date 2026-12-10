@@ -26,6 +26,10 @@ export interface TagCheck {
   earlier: number
   /** The job's kanban qty; null while the product is not known. */
   total: number | null
+  /** Pieces the line sent to ST5 (Kirim ke ST5); null while not known. */
+  sent: number | null
+  /** This tag goes beyond what the line sent: still saved, with a warning (server NOT_SENT). */
+  unsent: boolean
 }
 
 export function receivingProblems(
@@ -41,7 +45,7 @@ export function receivingProblems(
     const earlier = earlierOf.get(code) ?? 0
     earlierOf.set(code, earlier + qty)
     const lookup = lookups.get(code)
-    const unknown = { received: null, earlier, total: null }
+    const unknown = { received: null, earlier, total: null, sent: null, unsent: false }
     if (lookup === 'missing') {
       out.set(draft.id, { ...unknown, problem: { kind: 'missing', text: 'Barcode tidak terdaftar' } })
       continue
@@ -52,7 +56,9 @@ export function receivingProblems(
     }
     const product = lookup.product
     const received = product.steps.at(-1)?.finished_qty ?? 0
-    const check = (problem: Problem | null): TagCheck => ({ problem, received, earlier, total: product.qty })
+    const sent = product.sent_to_st5 ?? null
+    const unsent = sent !== null && received + earlier + qty > sent
+    const check = (problem: Problem | null): TagCheck => ({ problem, received, earlier, total: product.qty, sent, unsent })
     if (received + earlier + qty > product.qty) {
       out.set(draft.id, check({ kind: 'over', text: 'Melebihi qty kanban' }))
       continue
