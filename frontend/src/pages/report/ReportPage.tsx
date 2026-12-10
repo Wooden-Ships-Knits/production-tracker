@@ -210,7 +210,7 @@ export default function ReportPage() {
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. */}
         <div
           style={{ top: headerHeight + 12 }}
-          className="sticky z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-sm backdrop-blur"
+          className="sticky z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (

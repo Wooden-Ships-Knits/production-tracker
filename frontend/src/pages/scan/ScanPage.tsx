@@ -1162,7 +1162,7 @@ function Kiosk({
   const outputAside = receiving ? (
     <section
       aria-labelledby="output-title"
-      className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-sm"
+      className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 id="output-title" className="font-display text-h2">
@@ -1240,7 +1240,7 @@ function Kiosk({
               />
             )}
             {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
-                under the boxes, 25px apart. */}
+                under the boxes, 32px apart. */}
             {receiving && (
               <RecentScans
                 rows={receivingRows}

@@ -33,7 +33,7 @@ export default function FlagsSection({ flags, decidedBy, onResolve }: FlagsSecti
   return (
     <section
       aria-labelledby="flags-title"
-      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-sm ${open ? 'border-sun' : 'border-line'}`}
+      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-md ${open ? 'border-sun' : 'border-line'}`}
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 id="flags-title" className="font-display text-h2">

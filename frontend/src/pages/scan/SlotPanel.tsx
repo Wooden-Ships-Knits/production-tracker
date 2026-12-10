@@ -265,7 +265,7 @@ function Field({
   children: ReactNode
 }) {
   const active = need === wanted
-  const frame = active ? 'border-blue shadow-[inset_0_0_0_2px_var(--color-blue)]' : 'border-line shadow-sm'
+  const frame = active ? 'border-blue shadow-[inset_0_0_0_2px_var(--color-blue),var(--shadow-md)]' : 'border-line shadow-md'
   return (
     <div className={`flex flex-col items-center gap-1 rounded-xl border bg-paper px-5 py-4 text-center ${className} ${frame}`}>
       {/* Box titles use the headline's font and size ("Siapa yang bekerja di stasiun ini?": H1). */}
@@ -359,8 +359,8 @@ export default function SlotPanel(props: SlotPanelProps) {
   return (
     <section aria-label="Scan" className="flex flex-1 flex-col gap-4">
       {/* No headline on screen: the boxes say what to scan next and a problem shows above Simpan.
-          Screen readers still hear each step. The scan list (children) is 20px under the boxes;
-          on /st5 the lists are 25px under them and 25px apart. The boxes are in scan order with arrows between them; in a
+          Screen readers still hear each step. The scan list (children) is 32px under the boxes
+          and the /st5 lists 32px apart, so the md shadow (about 30px deep) fades out before the next card. The boxes are in scan order with arrows between them; in a
           row (1280px and up) they take about half of the height under the header (50dvh - 7rem -
           5px) and grow when the content needs it. Stacked on narrow screens, each box as tall as
           its content. */}
@@ -503,7 +503,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           )}
           {aside}
         </div>
-        <div className={`flex min-w-0 flex-col gap-[25px] empty:hidden ${receiving ? 'mt-[25px]' : 'mt-5'}`}>
+        <div className="mt-8 flex min-w-0 flex-col gap-8 empty:hidden">
           {children}
         </div>
       </div>

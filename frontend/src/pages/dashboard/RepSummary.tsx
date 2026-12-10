@@ -42,7 +42,7 @@ export default function RepSummary({
   swatches: StageSummary | null
 }) {
   return (
-    <section aria-labelledby="rep-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
+    <section aria-labelledby="rep-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
       <h2 id="rep-title" className="font-display text-3xl font-bold">
         Rep sample {season}
       </h2>

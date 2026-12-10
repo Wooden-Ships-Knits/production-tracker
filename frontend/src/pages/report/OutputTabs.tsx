@@ -86,7 +86,7 @@ function State({
         </p>
       )}
       {empty ? (
-        <p className="rounded-xl border border-line bg-paper px-6 py-10 text-center text-body-lg text-muted shadow-sm">
+        <p className="rounded-xl border border-line bg-paper px-6 py-10 text-center text-body-lg text-muted shadow-md">
           {loading ? 'Memuat laporan…' : emptyText}
         </p>
       ) : (

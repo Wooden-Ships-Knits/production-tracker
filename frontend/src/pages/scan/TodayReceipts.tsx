@@ -52,7 +52,7 @@ export default function TodayReceipts({
   return (
     <section
       aria-labelledby="today-title"
-      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-sm"
+      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

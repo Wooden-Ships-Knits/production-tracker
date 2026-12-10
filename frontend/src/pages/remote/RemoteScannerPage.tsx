@@ -178,7 +178,7 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
                   <button
                     type="button"
                     onClick={() => void pick(choice)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-sm hover:border-blue"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-md hover:border-blue"
                   >
                     <span className="font-display text-h2">{choice.name}</span>
                     {/* devices_online: computers that have this station open (recent heartbeat). */}

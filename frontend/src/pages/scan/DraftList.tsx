@@ -314,7 +314,7 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
     // drawn outside the box, so it is not cut.
     <section
       aria-labelledby="drafts-title"
-      className="min-w-0 overflow-hidden rounded-xl border border-line bg-paper shadow-sm"
+      className="min-w-0 overflow-hidden rounded-xl border border-line bg-paper shadow-md"
     >
       {/* min-h keeps the header the same height when the button is hidden. */}
       <header className="flex min-h-17 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">

@@ -100,7 +100,7 @@ export default function RecentScans({
   return (
     <section
       aria-labelledby="recent-title"
-      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-sm ${blocking ? 'border-sun' : 'border-line'}`}
+      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-md ${blocking ? 'border-sun' : 'border-line'}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
