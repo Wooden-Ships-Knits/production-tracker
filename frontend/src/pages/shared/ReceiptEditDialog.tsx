@@ -10,7 +10,7 @@ export interface EditableReceipt {
   /** Pieces now (after earlier edits). */
   qty: number
   at: string
-  /** Style, color, size: what the operator recognises. */
+  /** Style color size, space separated ("DEMO CREW CHUNKY RED GINGER S/M"): what the operator recognises. */
   product: string
 }
 
@@ -188,33 +188,34 @@ export default function ReceiptEditDialog({
             ))}
           </fieldset>
 
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-body font-semibold">Alasan</legend>
-            <div className="flex flex-wrap gap-2">
+          <div className="grid gap-2">
+            <label htmlFor="receipt-reason" className="mb-1 text-body font-semibold">
+              Alasan
+            </label>
+            <select
+              id="receipt-reason"
+              className={`${field} text-ink focus:border-blue focus:outline-none`}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            >
               {[...REASONS, 'Lainnya'].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  aria-pressed={reason === r}
-                  onClick={() => setReason(r)}
-                  className={`h-10 rounded-full border px-4 text-body font-semibold ${
-                    reason === r ? 'border-blue bg-blue text-paper' : 'border-line bg-paper hover:border-blue'
-                  }`}
-                >
+                <option key={r} value={r}>
                   {r}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
+            {/* "Lainnya": the reason is typed; Simpan koreksi stays off until it is filled in. */}
             {reason === 'Lainnya' && (
               <input
                 aria-label="Alasan lain"
                 className={field}
                 placeholder="Tulis alasannya"
+                autoFocus
                 value={other}
                 onChange={(e) => setOther(e.target.value)}
               />
             )}
-          </fieldset>
+          </div>
 
           {error && (
             <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">

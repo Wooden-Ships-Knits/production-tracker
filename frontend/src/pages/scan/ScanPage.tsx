@@ -1172,7 +1172,7 @@ function Kiosk({
                       barcode: r.barcode,
                       qty: r.qty,
                       at: r.scanned_at,
-                      product: [r.style, r.color, r.size].filter(Boolean).join(', '),
+                      product: [r.style, r.color, r.size].filter(Boolean).join(' '),
                     },
                   })
                 }}

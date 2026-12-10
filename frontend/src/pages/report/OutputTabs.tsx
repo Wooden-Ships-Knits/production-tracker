@@ -470,7 +470,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                                 barcode: r.barcode,
                                 qty: r.editable_qty,
                                 at: r.at,
-                                product: [r.style, r.color, r.size].filter(Boolean).join(', '),
+                                product: [r.style, r.color, r.size].filter(Boolean).join(' '),
                               })
                             }
                             className="h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft"
