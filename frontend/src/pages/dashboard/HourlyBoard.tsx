@@ -31,7 +31,7 @@ export default function HourlyBoard({ output, currentHour }: { output: OutputHou
   const active = output.processes.flatMap((p) => Object.keys(p.by_hour).map(Number))
   const firstActiveHour = active.length ? Math.min(...active) : currentHour
   return (
-    <section aria-labelledby="hourly-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
+    <section aria-labelledby="hourly-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 id="hourly-title" className="font-display text-3xl font-bold">
           Output per jam hari ini

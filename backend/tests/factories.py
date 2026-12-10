@@ -148,17 +148,20 @@ def make_product(
     line: str | None = "PARWATI",
     channel: str | None = None,
     account: str | None = None,
+    kanban_line: str | None = None,
 ) -> None:
+    """A kanban job; `kanban_line` is its LINE text when that line has no stations here (IMA)."""
     if product_code is None:
         product_code = "SWATCH59Y2W235" if product_type == "SWATCH" else "K59Y2W235"
     with get_engine().begin() as conn:
         conn.execute(
             sa.text(
                 "INSERT INTO products (barcode, product_type, so_number, product_code, style,"
-                " color, size, qty, season, collection, rep_name, upc, channel, account, line_id)"
+                " color, size, qty, season, collection, rep_name, upc, channel, account, line_id,"
+                " kanban_line)"
                 " VALUES (:barcode, :product_type, :so_number, :product_code, :style, :color,"
                 " :size, :qty, :season, :collection, :rep_name, :upc, :channel, :account,"
-                " (SELECT id FROM lines WHERE code = :line))"
+                " (SELECT id FROM lines WHERE code = :line), :kanban_line)"
             ),
             {
                 "barcode": barcode,
@@ -176,6 +179,7 @@ def make_product(
                 "channel": channel,
                 "account": account,
                 "line": line,
+                "kanban_line": kanban_line or line,
             },
         )
 

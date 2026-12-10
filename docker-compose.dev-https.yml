@@ -1,0 +1,14 @@
+# HTTPS on :8443 for `make dev` (added by the Makefile when data/local/certs/tracker.pem exists):
+# phones (/hp camera) and other computers on the Wi-Fi open https://<laptop-ip>:8443 and get the
+# hot-reloading dev server. The production-style equivalent is docker-compose.https.yml.
+services:
+  https:
+    image: nginx:1.27-alpine
+    depends_on:
+      - frontend
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./data/local/certs:/etc/nginx/certs:ro
+      - ./deploy/https-dev.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped

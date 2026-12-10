@@ -5,7 +5,7 @@ import { num } from './format.ts'
 export default function PartialList({ items, total }: { items: PartialItem[]; total: number }) {
   if (items.length === 0) return null
   return (
-    <section aria-labelledby="partial-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
+    <section aria-labelledby="partial-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
       <h2 id="partial-title" className="font-display text-3xl font-bold">
         Belum lengkap di gudang <span className="text-sun-ink tabular-nums">{num(total)}</span>
       </h2>

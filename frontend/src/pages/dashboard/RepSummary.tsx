@@ -85,7 +85,7 @@ export default function RepSummary({
   // The summaries echo their filters, so the file names the line the TV shows.
   const line = sweaters?.filters.line ?? swatches?.filters.line
   return (
-    <section aria-labelledby="rep-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
+    <section aria-labelledby="rep-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 id="rep-title" className="font-display text-3xl font-bold">
           Rep sample {season}

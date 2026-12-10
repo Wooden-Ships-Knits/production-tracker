@@ -3,10 +3,16 @@ import JsBarcode from 'jsbarcode'
 
 export function PageHeader({ title, intro }: { title: string; intro?: ReactNode }) {
   return (
-    <header className="mb-6">
-      <h1 className="font-display text-h2">{title}</h1>
-      {intro && <p className="mt-1 max-w-3xl text-body text-muted">{intro}</p>}
-    </header>
+    <>
+      {/* The title stays pinned while the page scrolls (it spans the main area's padding, so the
+          content passes under it); the intro scrolls away with the page. Neither is printed (the
+          card pages print only the cards). Keep PageHeader a direct child of the page: a sticky
+          element only stays pinned inside its own parent. */}
+      <header className="sticky top-0 z-20 -mx-6 -mt-8 border-b border-line bg-snow px-6 pt-8 pb-3 lg:-mx-10 lg:px-10 print:hidden">
+        <h1 className="font-display text-h2">{title}</h1>
+      </header>
+      <div className="mb-6 print:hidden">{intro && <p className="mt-3 max-w-3xl text-body text-muted">{intro}</p>}</div>
+    </>
   )
 }
 

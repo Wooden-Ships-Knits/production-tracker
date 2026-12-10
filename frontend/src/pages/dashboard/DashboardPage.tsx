@@ -19,6 +19,7 @@ import ProcessStrip from './ProcessStrip.tsx'
 import RepSummary from './RepSummary.tsx'
 import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const FEED_SIZE = 5
 
@@ -123,7 +124,8 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-full bg-snow px-6 py-5 text-ink lg:px-10">
-      <header className="flex flex-wrap items-start justify-between gap-6">
+      {/* Pinned while the page scrolls: the line, Live and the clock stay in view. */}
+      <header className="sticky top-0 z-30 -mx-6 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow px-6 pt-5 pb-4 lg:-mx-10 lg:px-10">
         <div className="flex items-start gap-4">
           <AppMenu />
           <div>
@@ -144,7 +146,7 @@ export default function DashboardPage() {
       </header>
 
       {!data ? (
-        <p className="mt-16 text-2xl text-muted">Memuat data line…</p>
+        <Loading text="Memuat data line…" className="mt-16" />
       ) : (
         // One 1080p screen at TV width: flow on top, then board, rep summary, feed and stations.
         <div className="mt-6 grid gap-8">

@@ -70,6 +70,14 @@ Sekali di HP:
 Setelah itu:
 5. Buka `https://<ip-laptop>:8443/hp` di Chrome HP, izinkan kamera. Tidak ada peringatan keamanan.
 
+Dengan hot reload (`make dev`, atau `make dev-bg` di latar belakang): kalau sertifikat ada, `make dev`
+juga menyalakan `https://<ip-laptop>:8443` di depan Vite (`docker-compose.dev-https.yml`), jadi HP dan
+komputer lain di Wi-Fi ikut ter-update sendiri setiap kode diubah. Root CA bisa diunduh langsung di
+`https://<ip-laptop>:8443/rootCA.crt` setelah `cp "$(mkcert -CAROOT)/rootCA.pem" data/local/certs/`
+(hanya bagian publik; jangan pernah menyalin `rootCA-key.pem`). Komputer lain: pasang file yang sama
+sebagai root CA tepercaya (macOS: Keychain Access > System; Windows: Trusted Root Certification
+Authorities), lalu buka `https://<ip-laptop>:8443/scan`.
+
 Kalau IP laptop berubah (Wi-Fi lain), jalankan `make certs` lagi dan `make up`. Root CA di HP tetap
 berlaku. Kalau HP tidak bisa membuka halaman: cek firewall macOS (System Settings > Network >
 Firewall) mengizinkan Docker.

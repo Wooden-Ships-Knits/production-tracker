@@ -31,6 +31,10 @@ export interface ReceivingRow {
   earlier: number
   /** The most pieces this tag may carry (a draft's − qty +); null when unknown or not a draft. */
   max: number | null
+  /** Beyond what the line sent (Kirim ke ST5): a warning only, Simpan stays open. */
+  unsent?: boolean
+  /** Pieces the line sent to ST5. */
+  sent?: number | null
 }
 
 type Act = (row: ReceivingRow) => Promise<string | null>
@@ -133,7 +137,7 @@ export default function RecentScans({
   return (
     <section
       aria-labelledby="recent-title"
-      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-sm ${blocking ? 'border-sun' : 'border-line'}`}
+      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-md ${blocking ? 'border-sun' : 'border-line'}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
@@ -198,6 +202,11 @@ export default function RecentScans({
                       }`}
                     >
                       {solve && (row.kind === 'held' || row.problem?.kind === 'repeat') ? `! ${note}` : note}
+                    </p>
+                  )}
+                  {row.kind === 'draft' && !row.problem && row.unsent && (
+                    <p className="text-body font-semibold text-sun-ink">
+                      ! Belum dikirim dari line (dikirim {num(row.sent ?? 0)} pcs), tetap bisa disimpan
                     </p>
                   )}
                   {row.kind === 'held' && (

@@ -16,7 +16,12 @@ function step(code: string, finished = 0): StepProgress {
   }
 }
 
-function lookup(received: number, qty = 4, order: ProductLookup['product']['order'] = null): ProductLookup {
+function lookup(
+  received: number,
+  qty = 4,
+  order: ProductLookup['product']['order'] = null,
+  sent?: number,
+): ProductLookup {
   return {
     product: {
       barcode: 'A',
@@ -32,6 +37,7 @@ function lookup(received: number, qty = 4, order: ProductLookup['product']['orde
       status_text: '',
       steps: [step('QC_FINAL', 4), step('ST5', received)],
       order,
+      sent_to_st5: sent,
     },
     open_lots: [],
   }
@@ -89,6 +95,18 @@ describe('receivingProblems counts', () => {
       { received: 2, earlier: 0, total: 8 },
       { received: 2, earlier: 1, total: 8 },
     ])
+  })
+
+  it('a tag beyond what the line sent (Kirim ke ST5) is only a warning, not a problem', () => {
+    const list = [tag('A'), tag('A', { repeat_ok: true })]
+    const checks = receivingProblems(list, new Map([['A', lookup(0, 4, null, 1)]]))
+    expect(list.map((d) => [checks.get(d.id)?.problem, checks.get(d.id)?.unsent])).toEqual([
+      [null, false],
+      [null, true],
+    ])
+    // A server that does not tell (no sent_to_st5) never warns.
+    const old = receivingProblems([tag('A')], new Map([['A', lookup(0)]]))
+    expect([...old.values()][0]?.unsent).toBe(false)
   })
 })
 

@@ -34,7 +34,7 @@ export default function AdminApp() {
 
   return (
     <div className="flex min-h-full flex-col md:flex-row">
-      <nav className="flex shrink-0 flex-col gap-1 border-b border-line bg-paper px-4 py-6 text-ink md:w-60 md:border-r md:border-b-0 print:hidden" aria-label="Menu admin">
+      <nav className="flex shrink-0 flex-col gap-1 border-b border-line bg-paper px-4 py-6 text-ink md:sticky md:top-0 md:h-dvh md:w-60 md:overflow-y-auto md:border-r md:border-b-0 print:hidden" aria-label="Menu admin">
         <div className="mb-4 flex items-center gap-3 px-1">
           <AppMenu />
           <p className="font-display text-h3">Production Tracker</p>

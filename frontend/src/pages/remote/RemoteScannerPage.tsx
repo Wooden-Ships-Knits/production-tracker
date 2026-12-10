@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, stationApi, type RemoteListener, type StationChoice } from '../../lib/api.ts'
 import CameraScanner from '../scan/CameraScanner.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 // /hp: the phone is only the scanner of a station. What its camera reads goes to the computer
 // that has the same station open on /scan; operator, qty and the leader's confirmation all happen
@@ -132,7 +133,7 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
   const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
   return (
     <main className="flex min-h-full flex-col gap-6 bg-snow px-5 py-6 text-ink">
-      <header className="flex items-start gap-3">
+      <header className="sticky top-0 z-30 -mx-5 -mt-6 flex items-start gap-3 border-b border-line bg-snow px-5 pt-6 pb-3">
         <AppMenu />
         <div>
           <h1 className="font-display text-h2">Scanner HP</h1>
@@ -155,7 +156,7 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
           </button>
         </div>
       )}
-      {!choices && !problem && <p className="text-body text-muted">Memuat daftar stasiun…</p>}
+      {!choices && !problem && <Loading text="Memuat daftar stasiun…" size="sm" />}
       {devices && (
         <DeviceChooser
           station={devices.choice.name}
@@ -178,7 +179,7 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
                   <button
                     type="button"
                     onClick={() => void pick(choice)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-sm hover:border-blue"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-md hover:border-blue"
                   >
                     <span className="font-display text-h2">{choice.name}</span>
                     {/* devices_online: computers that have this station open (recent heartbeat). */}
@@ -246,7 +247,7 @@ function Scanner({
 
   return (
     <div className="flex min-h-full flex-col bg-snow text-ink">
-      <header className="flex items-center gap-3 px-4 py-3">
+      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-snow px-4 py-3">
         <AppMenu />
         <div className="min-w-0">
           <h1 className="font-display text-h2">Scanner HP</h1>

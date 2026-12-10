@@ -6,6 +6,7 @@ import { cardGroups, catalogRows, typeName, type CatalogRow } from './cardCatalo
 import { Barcode, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, td, th } from './styles.ts'
 import { useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const COLUMNS: { header: string; value: (row: CatalogRow) => string }[] = [
   { header: 'Kode kartu', value: (r) => r.code },
@@ -23,23 +24,24 @@ export default function CardCatalogPage() {
   const list = params.get('tampilan') === 'daftar'
 
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const groups = cardGroups(...data)
   const rows = catalogRows(groups)
 
   return (
     <>
+      {/* a direct child of the page, so its title stays pinned (PageHeader hides itself in print) */}
+      <PageHeader
+        title="Semua kartu"
+        intro={
+          <>
+            Kartu yang di-scan worker: kartu perintah dan kartu proses. Cetak, laminasi dan tempel di tiap stasiun.
+            Kartu MULAI/SELESAI yang sudah ada di line tetap terbaca (juga CMD-MULAI, CMD-SELESAI, CMD-LOGOUT). Kartu
+            proses ditambah dan diubah di <Link className="font-semibold text-blue hover:underline" to="/admin/kartu-proses">Kartu proses</Link>.
+          </>
+        }
+      />
       <div className="print:hidden">
-        <PageHeader
-          title="Semua kartu"
-          intro={
-            <>
-              Kartu yang di-scan worker: kartu perintah dan kartu proses. Cetak, laminasi dan tempel di tiap stasiun.
-              Kartu MULAI/SELESAI yang sudah ada di line tetap terbaca (juga CMD-MULAI, CMD-SELESAI, CMD-LOGOUT). Kartu
-              proses ditambah dan diubah di <Link className="font-semibold text-blue hover:underline" to="/admin/kartu-proses">Kartu proses</Link>.
-            </>
-          }
-        />
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <div className="flex gap-1 rounded-lg bg-subtle p-1" role="group" aria-label="Tampilan">
             {[
@@ -105,7 +107,7 @@ export default function CardCatalogPage() {
               {group.cards.map((card) => (
                 <article
                   key={card.code}
-                  className="min-w-0 break-inside-avoid rounded-xl border border-line-strong bg-paper p-4 text-center shadow-sm"
+                  className="min-w-0 break-inside-avoid rounded-xl border border-line-strong bg-paper p-4 text-center shadow-md"
                 >
                   <h3 className="font-display text-h1 break-words">{card.code}</h3>
                   <p className="mt-1 text-body-sm text-muted">

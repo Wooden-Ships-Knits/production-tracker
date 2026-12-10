@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CardOut, OpenLot, ProductLookup, StationConfig, StepProgress } from '../lib/api.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
-import { clearPart, emptySlot, finishWithoutStart, slotStatus, type Slot } from '../lib/slot.ts'
+import { clearPart, emptySlot, finishWithoutStart, otherLine, slotStatus, type Slot } from '../lib/slot.ts'
 
 const RAJUT: StationConfig = {
   id: 1,
@@ -284,5 +284,20 @@ describe('a card for one product type (SWATCH-QC)', () => {
     expect(slotStatus(slot({ action: 'MULAI', card: SWATCH_QC }), SHARED, '1001', []).problem).toBeNull()
     const cached = { code: 'QC', process_code: 'QC', process_name: 'QC', part: null } as CardOut
     expect(slotStatus(slot({ action: 'MULAI', card: cached }, swatch()), SHARED, '1001', []).problem).toBeNull()
+  })
+})
+
+describe('a job planned for another line', () => {
+  const product = (planned: string | null, line: string | null = null) => ({
+    ...lookup(SWEATER).product,
+    line_code: line,
+    planned_line: planned,
+  })
+
+  it('names the planned line when it is not this station’s line (any case)', () => {
+    expect(otherLine(product('IMA'), 'PARWATI')).toBe('IMA')
+    expect(otherLine(product('parwati', 'PARWATI'), 'PARWATI')).toBeNull()
+    expect(otherLine(product(null, 'PARWATI'), 'PARWATI')).toBeNull() // older server: line_code
+    expect(otherLine(product(null), 'PARWATI')).toBeNull() // no line on the kanban: not asked
   })
 })

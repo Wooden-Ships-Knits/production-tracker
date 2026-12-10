@@ -20,7 +20,7 @@ menambah dan mengubah proses tanpa migrasi.
 - Setiap perubahan dicatat di change feed (`master`, `what = process`).
 - `sort_order` < 10 = tahap PPIC (tidak tampil di WIP andon), seperti header.
 
-## 3. Alur swatch baru (migrasi `0013`)
+## 3. Alur swatch baru (migrasi `0016`)
 
 Proses baru `STAMP` (urutan 52) dan `ATTACH_HEADER` "ATTACH HEADER" (55). Alur SWATCH:
 
@@ -58,7 +58,8 @@ cek alur) dan di kiosk (`lib/slot.ts` `resolveProcess`), yang harus sama. Kartu 
 FINISHING, ...) tetap untuk semua tipe. Admin > Kartu proses memilih tipe produk per kartu; cetak kartu
 menulis tipenya.
 
-`master_data.TYPED_CARDS` diisi oleh `0013` (kolomnya baru ada di sana), bukan oleh `0003`.
+`master_data.TYPED_CARDS` diisi oleh `0016` (kolomnya baru ada di sana), bukan oleh `0003`. Nomornya 0016
+karena implement-workflow sudah memakai 0013 sampai 0015.
 
 ## 5. Tidak berubah
 

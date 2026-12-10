@@ -20,7 +20,7 @@ PROCESSES: list[tuple[str, str, int]] = [
     ("FIN", "FINISHING", 30),
     ("EMBRO", "EMBRO", 40),
     ("QC", "QC", 50),
-    ("STAMP", "STAMP", 52),  # swatch (migration 0013)
+    ("STAMP", "STAMP", 52),  # swatch (migration 0016)
     ("ATTACH_HEADER", "ATTACH HEADER", 55),  # swatch: the knitted swatch onto its header
     ("QC_FINAL", "QC FINAL", 60),
     ("ST5", "ST5", 70),
@@ -37,7 +37,7 @@ ROUTES: dict[str, list[tuple[str, str, bool]]] = {
         ("QC_FINAL", "QC FINAL", False),
         ("ST5", "ST5", False),
     ],
-    # Spec 2026-12-10-swatch-processes-design.md (migration 0013): its own processes since then.
+    # Spec 2026-12-10-swatch-processes-design.md (migration 0016): its own processes since then.
     "SWATCH": [
         # Header steps happen at PPIC; optional so the line can start at Knit.
         ("HDR_CREATE", "Created Header", True),
@@ -84,6 +84,13 @@ PROCESS_CARDS: list[tuple[str, str, str | None]] = [
     ("RAJUT-RIBS BDN DPN", "KNIT", "Ribs badan depan"),
     ("RAJUT-RIBS BDN BLKNG", "KNIT", "Ribs badan belakang"),
     ("RAJUT-KANTONG", "KNIT", "Kantong"),
+    ("RAJUT-HODIE", "KNIT", "Hoodie"),
+    ("RAJUT-RIBS LENGAN", "KNIT", "Ribs lengan"),
+    ("PLAKET", "KNIT", "Plaket"),
+    ("PLAKET BADAN", "KNIT", "Plaket badan"),
+    ("REPAIR RAJUT-LENGAN", "KNIT", "Repair lengan"),
+    ("REPAIR RAJUT-BDN BLKNG", "KNIT", "Repair badan belakang"),
+    ("REPAIR RAJUT-BDN DPN", "KNIT", "Repair badan depan"),
     ("KNITTING", "KNIT", None),
     ("SWOTCH", "KNIT", "Swatch"),
     ("SWATCH", "KNIT", "Swatch"),
@@ -92,16 +99,22 @@ PROCESS_CARDS: list[tuple[str, str, str | None]] = [
     ("STEAM", "FIN", "Steam"),
     ("REPAIR", "FIN", "Repair"),
     ("REPAIR/SERVICE", "FIN", "Repair"),
+    ("REPAIR FINISHING", "FIN", "Repair"),
+    ("CUCI", "FIN", "Cuci"),
+    ("STAMP", "FIN", "Stamp"),
+    ("ATT. HEADER", "FIN", "Att. header"),
     ("EMBRO", "EMBRO", None),
     ("EMBRO SWOOT", "EMBRO", "Swatch"),
     ("QC", "QC", None),
+    ("QC CC", "QC", "CC"),
+    ("QC PREE", "QC", "Pre"),
     ("QC FINAL", "QC_FINAL", None),
     ("ST5", "ST5", None),
     ("GUDANG", "ST5", None),
 ]
 
 
-# Cards for one product type only (process_cards.product_type, migration 0013, which inserts them:
+# Cards for one product type only (process_cards.product_type, migration 0016, which inserts them:
 # the column does not exist yet when 0003 inserts PROCESS_CARDS). A card scanned for a product of
 # another type is refused (CARD_WRONG_TYPE).
 TYPED_CARDS: list[tuple[str, str, str]] = [
@@ -164,7 +177,7 @@ def insert_processes(conn: Connection) -> None:
 
 
 def replace_route(conn: Connection, product_type: str) -> None:
-    """Put one product type's route back to ROUTES (migration 0013 for SWATCH)."""
+    """Put one product type's route back to ROUTES (migration 0016 for SWATCH)."""
     conn.execute(sa.text("DELETE FROM route_steps WHERE product_type = :t"), {"t": product_type})
     for seq, (process_code, label, optional) in enumerate(ROUTES[product_type], start=1):
         conn.execute(

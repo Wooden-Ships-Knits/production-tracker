@@ -7,10 +7,12 @@ import {
   type CardOut,
   type FlagDecision,
   type FlagOut,
+  type IncomingOut,
   type OpenLot,
   type RemoteCode,
   type StationClaim,
   type StationReceipt,
+  type TransferOut,
 } from '../../lib/api.ts'
 import { cardIndex, classifyScan } from '../../lib/classify.ts'
 import {
@@ -25,6 +27,7 @@ import {
 import {
   clearPart,
   emptySlot,
+  otherLine,
   finishWithoutStart,
   slotStatus,
   type Lookup,
@@ -49,12 +52,15 @@ import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
+import IncomingList from './IncomingList.tsx'
+import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
+import SendSheet from './SendSheet.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
-import { missing, processName, workTimes } from './draftText.ts'
+import { missing, processName, sendable, workTimes } from './draftText.ts'
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
@@ -250,7 +256,19 @@ function Kiosk({
     setAsking(false)
     setCompleting(null)
     setEditing(null)
+    setSendList(null)
+    // Back on the "line lain" question is the same as Batal: the product is not taken.
+    if (otherLineAsk) answerOtherLine(false)
   })
+  // Produksi: a job the kanban planned for another line; the leader confirms before it is worked
+  // on here. Jobs already confirmed today on this device are not asked again (MULAI, then SELESAI).
+  const [otherLineAsk, setOtherLineAsk] = useState<OtherLineAsk | null>(null)
+  const otherLineOk = useRef(new Set<string>())
+  // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
+  const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
+  const [sendList, setSendList] = useState<ScanItem[] | null>(null)
+  // /st5: what the lines sent that is not received yet.
+  const [incoming, setIncoming] = useState<IncomingOut[]>([])
   // Receipts held at a station (a barcode received again) until the ST5 operator decides.
   const [flags, setFlags] = useState<FlagOut[]>([])
   const [receipts, setReceipts] = useState<StationReceipt[]>([])
@@ -261,6 +279,10 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
+  // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
+  // list (outbox) and what comes from the server (receipts, output chart).
+  const [outboxLoaded, setOutboxLoaded] = useState(false)
+  const [serverLoaded, setServerLoaded] = useState(false)
   const outbox = useRef<Outbox | null>(null)
   const lastProduct = useRef<{ code: string; at: number } | null>(null)
   // The worker whose last scan was finished (added to the list): the kiosk asks for the ID card
@@ -295,6 +317,7 @@ function Kiosk({
       setDrafts(d)
       const today = localDay()
       setConfirmed(r.filter((item) => dayOf(item.body.scanned_at) === today))
+      setOutboxLoaded(true)
     }
     void createOutbox({
       send: (item) => deliver(token, station.id, item, setOnline),
@@ -370,17 +393,24 @@ function Kiosk({
   async function loadFlags() {
     try {
       const day = localDay()
-      const [held, today, output] = await Promise.all([
+      const [held, today, output, sent, coming] = await Promise.all([
         stationApi.flags(token),
         receiving ? stationApi.receipts(token) : Promise.resolve(null),
         receiving ? readApi.outputDaily({ from: day, to: day }).catch(() => null) : Promise.resolve(null),
+        receiving ? Promise.resolve(null) : stationApi.transfers(token).catch(() => null),
+        receiving ? stationApi.incoming(token).catch(() => null) : Promise.resolve(null),
       ])
       setFlags(held)
       if (today) setReceipts(today)
       if (output) setTodayOutput(output.by_line)
+      if (sent) setSentToSt5(new Map(sent.map((t) => [t.scan_id, t])))
+      if (coming) setIncoming(coming)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
       // offline: keep the list we have
+    } finally {
+      // Offline the first time too: stop the loading ring and show what there is.
+      setServerLoaded(true)
     }
   }
   const refreshFlags = useEffectEvent(() => void loadFlags())
@@ -403,10 +433,35 @@ function Kiosk({
   const outputStream = useEventStream(receiving ? readApi.streamUrl(null) : null, {
     scan: scheduleFlags,
     change: (change) => {
-      if (change.type === 'flag' || change.type === 'warehouse') scheduleFlags()
+      // transfer: a line sent goods (Kirim ke ST5), so "Dikirim dari line" shows them right away.
+      if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
     },
     reconnect: () => void loadFlags(),
   })
+
+  /** Kirim ke ST5 (Daftar Produksi footer): the pop-up lists every finished row not sent yet, all ticked. */
+  function openSend() {
+    const ready = confirmed
+      .filter((item) => sendable(item) && !sentToSt5.has(item.id))
+      .sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))
+    if (ready.length === 0) return
+    sheetHistory.open()
+    setSendList(ready)
+  }
+
+  async function sendToSt5(scanIds: string[]) {
+    try {
+      const sent = await stationApi.sendToSt5(token, scanIds)
+      // No toast: each sent row now shows "Dikirim ke ST5" in Daftar Produksi.
+      setSentToSt5((now) => new Map([...now, ...sent.map((t) => [t.scan_id, t] as const)]))
+    } catch (e) {
+      showToast({
+        tone: 'error',
+        text: 'Gagal kirim ke ST5',
+        detail: e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi',
+      })
+    }
+  }
 
   async function resolveFlag(
     flag: Pick<FlagOut, 'scan_id' | 'barcode' | 'qty'>,
@@ -529,9 +584,13 @@ function Kiosk({
     const box = outbox.current
     if (!box || !op || !st.ready || !st.process || !current.barcode || !current.action) return false
     const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
+    // A job of another line the leader said Ya to: the scan carries it, so the server logs it.
+    const planned = product ? otherLine(product, station.line.code) : null
+    const otherOk = planned !== null && otherLineOk.current.has(`${localDay()}|${current.barcode}`)
     await box.add(
       scanItem(
         {
+          ...(otherOk ? { other_line_ok: true } : {}),
           scan_id: newScanId(),
           barcode: current.barcode,
           station_id: station.id,
@@ -555,6 +614,7 @@ function Kiosk({
           process_label: st.process.label,
           part: st.process.part,
           started_at: current.action === 'SELESAI' ? openedAt(current, st.process.code, st.process.part, op.badge) : null,
+          ...(otherOk ? { planned_line: planned, worked_line: station.line.code } : {}),
         },
       ),
       { draft: true },
@@ -621,6 +681,34 @@ function Kiosk({
     setSlot((current) => (current.barcode === barcode ? { ...current, barcode: kanban, lookup } : current))
     const known: ReceivingLookup = lookup.state === 'found' ? lookup.data : lookup.state === 'missing' ? 'missing' : 'offline'
     setLookups((m) => new Map(m).set(barcode, known))
+    if (!receiving && lookup.state === 'found') {
+      const product = lookup.data.product
+      const planned = otherLine(product, station.line.code)
+      if (planned && !otherLineOk.current.has(`${localDay()}|${kanban}`)) {
+        sheetHistory.open()
+        setOtherLineAsk({
+          barcode: kanban,
+          planned,
+          line: station.line.code,
+          product: [product.style, product.color, product.size].filter(Boolean).join(' '),
+          so: product.so_number,
+        })
+      }
+    }
+  }
+
+  /** The leader's answer on a job of another line: Ya keeps the product, Batal clears it. */
+  function answerOtherLine(yes: boolean) {
+    const ask = otherLineAsk
+    setOtherLineAsk(null)
+    if (!ask) return
+    if (yes) {
+      otherLineOk.current.add(`${localDay()}|${ask.barcode}`)
+      return
+    }
+    setSlot((s) => (s.barcode === ask.barcode ? clearPart(s, 'barcode') : s))
+    lastProduct.current = null
+    showToast({ tone: 'info', text: 'Produk tidak dikerjakan', detail: `Produk line ${ask.planned} dibatalkan dari scan ini` })
   }
 
   /** /st5: one tag is one piece. It goes into "Baru di-scan" (a draft on this device) with its
@@ -734,10 +822,9 @@ function Kiosk({
   }
 
   async function switchOperator(badge: string) {
-    if (operator?.badge === badge) {
-      showToast({ tone: 'info', text: `${operator.nickname ?? operator.name ?? `ID Karyawan ${badge}`} sudah masuk` })
-      return
-    }
+    // Same worker's card again: nothing changes. No toast for a worker's card (the Karyawan box
+    // shows who is in); only problems are told.
+    if (operator?.badge === badge) return
     let name: string | null = null
     let nickname: string | null = null
     try {
@@ -772,11 +859,7 @@ function Kiosk({
     // Nobody logged in (start, or "Scan ulang" on a wrong ID card): the scan in progress is theirs.
     setOperator({ badge, name, nickname, day: localDay() })
     setOvernight(null)
-    showToast(
-      name
-        ? { tone: 'info', text: `Halo, ${nickname ?? name}` }
-        : { tone: 'warn', text: `ID Karyawan ${badge} dipakai. Nama dicek saat online.` },
-    )
+    if (!name) showToast({ tone: 'warn', text: `ID Karyawan ${badge} dipakai. Nama dicek saat online.` })
     if (resumed) return
     const eventId = queueOperatorEvent('LOGIN', badge, at)
     const answer = await outbox.current?.waitFor(eventId, WAIT_FOR_ANSWER_MS)
@@ -886,7 +969,9 @@ function Kiosk({
       const answers = await Promise.all(ids.map((id) => box.waitFor(id, WAIT_FOR_ANSWER_MS)))
       const scans = answers.filter((a): a is ScanItem => a?.kind === 'scan')
       const rejected = scans.filter((a) => a.state === 'failed' || a.response?.result === 'REJECTED')
-      const warned = scans.filter((a) => a.response?.warnings.length)
+      // The leader already said Ya to another line's job: no toast for that note.
+      const notes = (a: ScanItem) => (a.response?.warnings ?? []).filter((w) => w.code !== 'OTHER_LINE')
+      const warned = scans.filter((a) => notes(a).length)
       const waiting = ids.length - scans.length
       // One error toast per rejected scan, with the server's reason (e.g. OVER_QTY's text).
       for (const item of rejected) {
@@ -901,7 +986,7 @@ function Kiosk({
         showToast({
           tone: 'warn',
           text: `Catatan: ${item.body.barcode}`,
-          detail: item.response?.warnings.map((w) => w.message).join('. '),
+          detail: notes(item).map((w) => w.message).join('. '),
         })
       }
       const accepted = ids.length - rejected.length - waiting
@@ -935,7 +1020,7 @@ function Kiosk({
       }
       return
     }
-    if (asking || completing) {
+    if (asking || completing || otherLineAsk) {
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
     }
@@ -1001,6 +1086,8 @@ function Kiosk({
         total: check?.total ?? null,
         earlier: check?.earlier ?? 0,
         max: check?.max ?? null,
+        unsent: check?.unsent ?? false,
+        sent: check?.sent ?? null,
       }
     })
     const issueRows: ReceivingRow[] = issues.map((i) => ({
@@ -1081,7 +1168,7 @@ function Kiosk({
   const outputAside = receiving ? (
     <section
       aria-labelledby="output-title"
-      className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-sm"
+      className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 id="output-title" className="font-display text-h2">
@@ -1095,7 +1182,7 @@ function Kiosk({
           {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
         </p>
       </header>
-      <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill />
+      <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill loading={!serverLoaded} />
     </section>
   ) : null
 
@@ -1149,15 +1236,18 @@ function Kiosk({
             {!receiving && (
               <DraftList
                 items={[...confirmed, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))}
+                loading={!outboxLoaded}
                 confirmCount={confirmCount}
                 confirming={confirming}
                 onConfirm={() => void startConfirm()}
                 onQty={(id, qty) => void outbox.current?.updateDraft(id, { qty })}
                 onRemove={(id) => void outbox.current?.removeDraft(id)}
+                sent={sentToSt5}
+                onSend={openSend}
               />
             )}
             {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
-                under the boxes, 49px apart like Daftar Produksi on the line stations. */}
+                under the boxes, 32px apart. */}
             {receiving && (
               <RecentScans
                 rows={receivingRows}
@@ -1168,9 +1258,11 @@ function Kiosk({
                 onSave={() => void saveReceiving()}
               />
             )}
+            {receiving && incoming.length > 0 && <IncomingList items={incoming} />}
             {receiving && (
               <TodayReceipts
                 items={receipts.filter((r) => r.status === 'ACCEPTED')}
+                loading={!serverLoaded}
                 highlight={decideBarcodes}
                 onEdit={(r) => {
                   sheetHistory.open()
@@ -1211,6 +1303,29 @@ function Kiosk({
           onClose={() => {
             sheetHistory.close()
             setCompleting(null)
+          }}
+        />
+      )}
+      {otherLineAsk && (
+        <OtherLineSheet
+          ask={otherLineAsk}
+          onAnswer={(yes) => {
+            sheetHistory.close()
+            answerOtherLine(yes)
+          }}
+        />
+      )}
+      {sendList && (
+        <SendSheet
+          items={sendList}
+          onSend={(ids) => {
+            sheetHistory.close()
+            setSendList(null)
+            void sendToSt5(ids)
+          }}
+          onClose={() => {
+            sheetHistory.close()
+            setSendList(null)
           }}
         />
       )}
