@@ -209,6 +209,8 @@ export interface ScanResponse {
   qty: number | null
   process: ProcessLabel | null
   product: ProductBrief | null
+  /** SELESAI that closed a lot (MULAI to SELESAI): its work time, for Menit/pcs and Total menit. */
+  work?: { seconds: number; pieces: number } | null
   server_time: string
 }
 

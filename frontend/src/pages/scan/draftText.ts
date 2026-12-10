@@ -110,3 +110,23 @@ export function missing(item: ScanItem, items: ScanItem[]): Missing[] {
   if (item.body.action === 'SELESAI' && !workTimes(item, items).start) out.push('start')
   return out
 }
+
+const minutesFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+
+/** The work time of a SELESAI: the MULAI-to-SELESAI lots it closed, overnight pauses left out
+ * (the server's `work`). A MULAI, a draft, or a SELESAI that finished only part of a lot has none. */
+export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: string; noMinutes: string | null } {
+  const none = (why: string) => ({ perPiece: '–', totalMinutes: '–', noMinutes: why })
+  if (item.body.action !== 'SELESAI') return none('Menit dihitung di baris SELESAI')
+  if (!item.response) return none('Dihitung setelah Konfirmasi')
+  const work = item.response.work
+  // Answers from before the server sent the time have no `work` at all.
+  if (work === undefined) return none('Dikonfirmasi sebelum menit dihitung')
+  if (!work || work.pieces < 1) return none('Dihitung saat semua pcs dari MULAI-nya selesai')
+  const total = work.seconds / 60
+  return {
+    perPiece: minutesFormat.format(total / work.pieces),
+    totalMinutes: minutesFormat.format(total),
+    noMinutes: null,
+  }
+}

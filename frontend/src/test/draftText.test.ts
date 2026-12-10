@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Action } from '../lib/api.ts'
+import type { Action, ScanResponse } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
-import { missing, sendable, workTimes } from '../pages/scan/draftText.ts'
+import { minutesOf, missing, sendable, workTimes } from '../pages/scan/draftText.ts'
 
 function item(
   id: string,
@@ -121,5 +121,33 @@ describe('Kirim ke ST5', () => {
     expect(sendable(answered('SELESAI', 'KNIT'))).toBe(false)
     expect(sendable(answered('SELESAI', 'QC_FINAL', 'REJECTED'))).toBe(false)
     expect(sendable(item('d1', 'SELESAI', '2026-12-10T02:00:00Z'))).toBe(false) // a draft
+  })
+})
+
+describe('Menit/pcs and Total menit', () => {
+  const answered = (work: { seconds: number; pieces: number } | null): ScanResponse => ({
+    scan_id: 'b',
+    result: 'OK',
+    reason_code: null,
+    reason: null,
+    warnings: [],
+    action: 'SELESAI',
+    qty: 4,
+    process: null,
+    product: null,
+    work,
+    server_time: '',
+  })
+
+  it('divides the work time of the lots a SELESAI closed by their pieces', () => {
+    const done = { ...item('b', 'SELESAI', '2026-12-09T07:30:00Z', { state: 'done' }), response: answered({ seconds: 90 * 60, pieces: 4 }) }
+    expect(minutesOf(done)).toEqual({ perPiece: '22,5', totalMinutes: '90', noMinutes: null })
+  })
+
+  it('has none for a MULAI, a draft, or part of a lot', () => {
+    expect(minutesOf(item('a', 'MULAI', '2026-12-09T06:00:00Z')).noMinutes).toBe('Menit dihitung di baris SELESAI')
+    expect(minutesOf(item('b', 'SELESAI', '2026-12-09T07:00:00Z')).noMinutes).toBe('Dihitung setelah Konfirmasi')
+    const part = { ...item('b', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done' }), response: answered(null) }
+    expect(minutesOf(part)).toEqual({ perPiece: '–', totalMinutes: '–', noMinutes: 'Dihitung saat semua pcs dari MULAI-nya selesai' })
   })
 })

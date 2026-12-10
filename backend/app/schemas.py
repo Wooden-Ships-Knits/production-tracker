@@ -209,6 +209,13 @@ class ProductBrief(BaseModel):
     sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
 
 
+class WorkDone(BaseModel):
+    """The worker's time on the work a SELESAI finished: the lots (MULAI to SELESAI) it closed."""
+
+    seconds: int = Field(description="Work time of those lots, overnight pauses left out")
+    pieces: int = Field(description="Pieces of those lots")
+
+
 class ScanResponse(BaseModel):
     scan_id: uuid.UUID
     # FLAGGED: recorded but held for the ST5 operator (a barcode the warehouse already received).
@@ -220,6 +227,10 @@ class ScanResponse(BaseModel):
     qty: int | None
     process: ProcessLabel | None
     product: ProductBrief | None
+    work: WorkDone | None = Field(
+        default=None,
+        description="SELESAI that closed a lot: Menit/pcs and Total menit in Daftar Produksi",
+    )
     server_time: datetime
 
 
