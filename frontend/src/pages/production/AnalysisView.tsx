@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   ApiError,
   readApi,
+  type AnalysisGroup,
   type AnalysisOptions,
   type AnalysisOutput,
   type AnalysisProcess,
@@ -10,9 +11,7 @@ import {
   type AnalysisWorkers,
 } from '../../lib/api.ts'
 import { Card } from '../report/Card.tsx'
-import { period } from './chartData.ts'
-import { CumulativeLines, Heatmap, HBars, StackedBars } from './charts.tsx'
-import { agoText, typeName } from './format.ts'
+import { agoText, period, share, signed, typeName } from './format.ts'
 
 const PANELS = [
   { key: 'tren', label: 'Tren output' },
@@ -73,16 +72,102 @@ function Select({ label, value, options, onChange, all = 'Semua' }: { label: str
 
 const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
 
+/** A plain table: the header, then one row per item; numbers right-aligned. */
+function Table<T>({
+  columns,
+  rows,
+  rowKey,
+  empty = 'Tidak ada data.',
+  foot,
+}: {
+  columns: { header: string; numeric?: boolean; cell: (row: T) => ReactNode }[]
+  rows: T[]
+  rowKey: (row: T) => string
+  empty?: string
+  foot?: ReactNode[]
+}) {
+  if (rows.length === 0) return <p className="text-muted">{empty}</p>
+  return (
+    <div className="max-h-[36rem] overflow-auto">
+      <table className="w-full border-collapse text-body-sm">
+        <thead className="sticky top-0 bg-paper">
+          <tr className="text-left text-muted">
+            {columns.map((c) => (
+              <th key={c.header} className={`border-b border-line px-2 py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : ''}`}>
+                {c.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={rowKey(row)} className="hover:bg-snow">
+              {columns.map((c, i) => (
+                <td key={c.header} className={`border-b border-line px-2 py-2 ${c.numeric ? 'text-right tabular-nums' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''}`}>
+                  {c.cell(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {foot && (
+          <tfoot>
+            <tr className="font-semibold">
+              {foot.map((cell, i) => (
+                <td key={columns[i]?.header ?? i} className={`px-2 py-2 ${columns[i]?.numeric ? 'text-right tabular-nums' : ''}`}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  )
+}
+
+const num = (n: number) => (n ? pcs(n) : <span className="text-muted">0</span>)
+const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : n.toLocaleString('id-ID'))
+
 function TrenPanel({ data }: { data: AnalysisOutput }) {
-  const columns = data.days.map((d) => ({ key: d, label: dayLabel(d) }))
+  const totals = data.days.map((_, i) => data.rows.reduce((n, r) => n + (r.per_day[i] ?? 0), 0))
   return (
     <div className="grid gap-6">
-      <Card title="Pcs selesai per proses per hari" aside={<p className="text-body-sm text-muted">Makin gelap makin banyak · ST5 sudah dikurangi koreksi</p>}>
-        <Heatmap caption="Pcs selesai per proses per hari" columns={columns} rows={data.rows.map((r) => ({ key: r.process_code, label: r.label, values: r.per_day, total: r.total }))} />
+      <Card title="Pcs selesai per proses per hari" aside={<p className="text-body-sm text-muted">ST5 sudah dikurangi koreksi</p>}>
+        <Table
+          columns={[
+            { header: 'Proses', cell: (r: AnalysisOutput['rows'][number]) => r.label },
+            ...data.days.map((d, i) => ({ header: dayLabel(d), numeric: true, cell: (r: AnalysisOutput['rows'][number]) => num(r.per_day[i] ?? 0) })),
+            { header: 'Total', numeric: true, cell: (r: AnalysisOutput['rows'][number]) => <strong>{pcs(r.total)}</strong> },
+          ]}
+          rows={data.rows}
+          rowKey={(r) => r.process_code}
+          foot={['Total', ...totals.map((n) => pcs(n)), pcs(totals.reduce((a, b) => a + b, 0))]}
+        />
       </Card>
       <Card title="Diterima ST5 vs rencana harian">
         {data.plan ? (
-          <CumulativeLines days={data.days} actual={data.plan.map((p) => p.cum_actual)} plan={data.plan.map((p) => p.cum_plan)} />
+          <Table
+            columns={[
+              { header: 'Tanggal', cell: (p: NonNullable<AnalysisOutput['plan']>[number]) => dayLabel(p.date) },
+              { header: 'Rencana', numeric: true, cell: (p) => num(p.plan) },
+              { header: 'Diterima', numeric: true, cell: (p) => num(p.actual) },
+              { header: 'Rencana kumulatif', numeric: true, cell: (p) => pcs(p.cum_plan) },
+              { header: 'Diterima kumulatif', numeric: true, cell: (p) => pcs(p.cum_actual) },
+              {
+                header: 'Selisih kumulatif',
+                numeric: true,
+                cell: (p) => (
+                  <span className={p.cum_actual >= p.cum_plan ? 'text-kale-ink' : 'font-semibold text-sun-ink'}>
+                    {p.cum_actual >= p.cum_plan ? '' : '! '}
+                    {signed(p.cum_actual - p.cum_plan)}
+                  </span>
+                ),
+              },
+            ]}
+            rows={data.plan}
+            rowKey={(p) => p.date}
+          />
         ) : (
           <p className="text-muted">Rencana harian dibuat per tipe produk: pilih Sweater atau Swatch di filter.</p>
         )}
@@ -93,51 +178,38 @@ function TrenPanel({ data }: { data: AnalysisOutput }) {
 
 function ProsesPanel({ processes }: { processes: AnalysisProcess[] }) {
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card title="Menit kerja per pcs" aside={<p className="text-body-sm text-muted">Dari lot yang selesai dalam periode</p>}>
-          <HBars
-            items={processes.map((p) => ({ key: p.process_code, label: p.label, value: p.work_minutes_per_pcs, note: `${p.lots} lot` }))}
-            format={(v) => `${v.toLocaleString('id-ID')} mnt`}
-            empty="belum ada lot selesai"
-          />
-        </Card>
-        <Card title="Waktu tunggu sebelum proses (median)" aside={<p className="text-body-sm text-muted">Dari pcs pertama selesai di tahap sebelumnya</p>}>
-          <HBars
-            items={processes.map((p) => ({ key: p.process_code, label: p.label, value: p.wait_hours_median, note: `${p.wait_jobs} job` }))}
-            format={(v) => `${v.toLocaleString('id-ID')} jam`}
-            empty="tidak ada / tahap pertama"
-          />
-        </Card>
-      </div>
-      <Card title="Per proses">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-body-sm">
-            <thead>
-              <tr className="text-left text-muted">
-                {['Proses', 'Pcs selesai', 'Lot selesai', 'Menit / pcs', 'Median tunggu (jam)', 'Job'].map((h, i) => (
-                  <th key={h} className={`border-b border-line px-2 py-2 font-semibold ${i ? 'text-right' : ''}`}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {processes.map((p) => (
-                <tr key={p.process_code}>
-                  <td className="border-b border-line px-2 py-2 font-semibold">{p.label}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(p.pcs)}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(p.lots)}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{p.work_minutes_per_pcs ?? '–'}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{p.wait_hours_median ?? '–'}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(p.wait_jobs)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </div>
+    <Card title="Per proses" aside={<p className="text-body-sm text-muted">Menit kerja dari lot yang selesai dalam periode; tunggu dari pcs pertama selesai di tahap sebelumnya</p>}>
+      <Table
+        columns={[
+          { header: 'Proses', cell: (p: AnalysisProcess) => p.label },
+          { header: 'Pcs selesai', numeric: true, cell: (p) => num(p.pcs) },
+          { header: 'Lot selesai', numeric: true, cell: (p) => num(p.lots) },
+          { header: 'Menit kerja / pcs', numeric: true, cell: (p) => orDash(p.work_minutes_per_pcs) },
+          { header: 'Median tunggu (jam)', numeric: true, cell: (p) => orDash(p.wait_hours_median) },
+          { header: 'Job (tunggu)', numeric: true, cell: (p) => num(p.wait_jobs) },
+        ]}
+        rows={processes}
+        rowKey={(p) => p.process_code}
+      />
+    </Card>
+  )
+}
+
+/** Not started / in the line / received per group, and the share received. */
+function GroupTable({ groups, label }: { groups: AnalysisGroup[]; label: string }) {
+  return (
+    <Table
+      columns={[
+        { header: label, cell: (g: AnalysisGroup) => g.key },
+        { header: 'Target', numeric: true, cell: (g) => pcs(g.target) },
+        { header: 'Belum mulai', numeric: true, cell: (g) => num(g.not_started) },
+        { header: 'Di line', numeric: true, cell: (g) => num(g.in_line) },
+        { header: 'Diterima', numeric: true, cell: (g) => num(g.received) },
+        { header: '% diterima', numeric: true, cell: (g) => share(g.received, g.target) },
+      ]}
+      rows={groups}
+      rowKey={(g) => g.key}
+    />
   )
 }
 
@@ -145,135 +217,96 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
   return (
     <div className="grid gap-6">
       <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
-      <Card
-        title="Per style: belum mulai / di line / diterima"
-        aside={<p className="text-body-sm text-muted">{data.by_style.length} dari {data.styles_total} style, pcs belum diterima terbanyak</p>}
-      >
-        <StackedBars groups={data.by_style} />
+      <Card title="Per style" aside={<p className="text-body-sm text-muted">{data.by_style.length} dari {data.styles_total} style, pcs belum diterima terbanyak</p>}>
+        <GroupTable groups={data.by_style} label="Style" />
       </Card>
       <div className="grid gap-6 xl:grid-cols-2">
         <Card title="Per tipe produk">
-          <StackedBars groups={data.by_type.map((g) => ({ ...g, key: typeName(g.key) }))} percent />
+          <GroupTable groups={data.by_type.map((g) => ({ ...g, key: typeName(g.key) }))} label="Tipe" />
         </Card>
         <Card title="Per ACCOUNT (kanban)">
-          <StackedBars groups={data.by_account} percent />
+          <GroupTable groups={data.by_account} label="Account" />
         </Card>
       </div>
       <Card title="SO dengan pcs belum diterima terbanyak">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-body-sm">
-            <thead>
-              <tr className="text-left text-muted">
-                {['SO', 'Target', 'Diterima', 'Belum diterima', 'Mulai dikerjakan'].map((h, i) => (
-                  <th key={h} className={`border-b border-line px-2 py-2 font-semibold ${i && i < 4 ? 'text-right' : ''}`}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.top_sos.map((so) => (
-                <tr key={so.so_number}>
-                  <td className="border-b border-line px-2 py-2 font-semibold whitespace-nowrap">{so.so_number}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(so.target)}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(so.received)}</td>
-                  <td className="border-b border-line px-2 py-2 text-right font-semibold tabular-nums">{pcs(so.left)}</td>
-                  <td className="border-b border-line px-2 py-2 text-muted">{agoText(so.first_at, now) ?? 'belum mulai'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          columns={[
+            { header: 'SO', cell: (so: AnalysisProducts['top_sos'][number]) => so.so_number },
+            { header: 'Target', numeric: true, cell: (so) => pcs(so.target) },
+            { header: 'Diterima', numeric: true, cell: (so) => num(so.received) },
+            { header: 'Belum diterima', numeric: true, cell: (so) => <strong>{pcs(so.left)}</strong> },
+            { header: '% diterima', numeric: true, cell: (so) => share(so.received, so.target) },
+            { header: 'Mulai dikerjakan', cell: (so) => <span className="text-muted">{agoText(so.first_at, now) ?? 'belum mulai'}</span> },
+          ]}
+          rows={data.top_sos}
+          rowKey={(so) => so.so_number}
+          empty="Semua SO sudah diterima penuh."
+        />
       </Card>
     </div>
   )
 }
 
 function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
+  type Worker = AnalysisWorkers['workers'][number]
+  type Lot = AnalysisWorkers['open_lots'][number]
   return (
     <div className="grid gap-6">
       <Card title="Sedang dikerjakan sekarang" aside={<p className="text-body-sm text-muted">Lot MULAI yang belum SELESAI, live</p>}>
-        {data.open_lots.length === 0 ? (
-          <p className="text-muted">Tidak ada pekerjaan terbuka.</p>
-        ) : (
-          <div className="max-h-[28rem] overflow-auto">
-            <table className="w-full border-collapse text-body-sm">
-              <thead className="sticky top-0 bg-paper">
-                <tr className="text-left text-muted">
-                  {['Worker', 'Proses', 'SO', 'Produk', 'Pcs terbuka', 'Sejak'].map((h) => (
-                    <th key={h} className="border-b border-line px-2 py-2 font-semibold">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.open_lots.map((lot) => (
-                  <tr key={`${lot.barcode}-${lot.process_code}-${lot.operator_badge}-${lot.started_at}`}>
-                    <td className="border-b border-line px-2 py-2 font-semibold">{lot.operator_name ?? lot.operator_badge ?? '–'}</td>
-                    <td className="border-b border-line px-2 py-2">{lot.process_label}</td>
-                    <td className="border-b border-line px-2 py-2 whitespace-nowrap">{lot.so_number ?? '–'}</td>
-                    <td className="border-b border-line px-2 py-2 text-muted">{lot.product || lot.barcode}</td>
-                    <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(lot.open_qty)}</td>
-                    <td className="border-b border-line px-2 py-2 whitespace-nowrap">
-                      {agoText(lot.started_at, now)}
-                      {lot.paused && <span className="ml-2 font-semibold text-sun-ink">· tertunda semalam</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <Table
+          columns={[
+            { header: 'Worker', cell: (lot: Lot) => lot.operator_name ?? lot.operator_badge ?? '–' },
+            { header: 'Proses', cell: (lot) => lot.process_label },
+            { header: 'SO', cell: (lot) => lot.so_number ?? '–' },
+            { header: 'Produk', cell: (lot) => <span className="text-muted">{lot.product || lot.barcode}</span> },
+            { header: 'Pcs terbuka', numeric: true, cell: (lot) => pcs(lot.open_qty) },
+            {
+              header: 'Sejak',
+              cell: (lot) => (
+                <span className="whitespace-nowrap">
+                  {agoText(lot.started_at, now)}
+                  {lot.paused && <span className="ml-2 font-semibold text-sun-ink">· tertunda semalam</span>}
+                </span>
+              ),
+            },
+          ]}
+          rows={data.open_lots}
+          rowKey={(lot) => `${lot.barcode}-${lot.process_code}-${lot.operator_badge}-${lot.started_at}`}
+          empty="Tidak ada pekerjaan terbuka."
+        />
       </Card>
-      <Card title="Pcs selesai: worker × proses" aside={<p className="text-body-sm text-muted">Dalam periode · makin gelap makin banyak</p>}>
-        {data.workers.length === 0 ? (
-          <p className="text-muted">Belum ada pcs selesai dalam periode ini.</p>
-        ) : (
-          <Heatmap
-            caption="Pcs selesai per worker per proses"
-            columns={data.processes.map((p) => ({ key: p.process_code, label: p.label }))}
-            rows={data.workers.map((w) => ({
-              key: w.badge,
-              label: w.name,
-              values: data.processes.map((p) => w.by_process[p.process_code] ?? 0),
-              total: w.pcs,
-            }))}
-          />
-        )}
+      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode</p>}>
+        <Table
+          columns={[
+            { header: 'Worker', cell: (w: Worker) => w.name },
+            ...data.processes.map((p) => ({ header: p.label, numeric: true, cell: (w: Worker) => num(w.by_process[p.process_code] ?? 0) })),
+            { header: 'Total', numeric: true, cell: (w: Worker) => <strong>{pcs(w.pcs)}</strong> },
+          ]}
+          rows={data.workers}
+          rowKey={(w) => w.badge}
+          empty="Belum ada pcs selesai dalam periode ini."
+        />
       </Card>
       <Card title="Per worker">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-body-sm">
-            <thead>
-              <tr className="text-left text-muted">
-                {['Worker', 'ID', 'Pcs selesai', 'Lot selesai', 'Jam kerja', 'Menit / pcs'].map((h, i) => (
-                  <th key={h} className={`border-b border-line px-2 py-2 font-semibold ${i > 1 ? 'text-right' : ''}`}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.workers.map((w) => (
-                <tr key={w.badge}>
-                  <td className="border-b border-line px-2 py-2 font-semibold">{w.name}</td>
-                  <td className="border-b border-line px-2 py-2 font-mono text-muted">{w.badge}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(w.pcs)}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(w.lots)}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{w.work_hours}</td>
-                  <td className="border-b border-line px-2 py-2 text-right tabular-nums">{w.minutes_per_pcs ?? '–'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          columns={[
+            { header: 'Worker', cell: (w: Worker) => w.name },
+            { header: 'ID', cell: (w) => <span className="font-mono text-muted">{w.badge}</span> },
+            { header: 'Pcs selesai', numeric: true, cell: (w) => num(w.pcs) },
+            { header: 'Lot selesai', numeric: true, cell: (w) => num(w.lots) },
+            { header: 'Jam kerja', numeric: true, cell: (w) => w.work_hours.toLocaleString('id-ID') },
+            { header: 'Menit / pcs', numeric: true, cell: (w) => orDash(w.minutes_per_pcs) },
+          ]}
+          rows={data.workers}
+          rowKey={(w) => w.badge}
+          empty="Belum ada pcs selesai dalam periode ini."
+        />
       </Card>
     </div>
   )
 }
 
-/** Dashboard laporan, tab Analisis: four panels, each loading its own data; `tick` moves on every
+/** Dashboard laporan, tab Analisis: four panels of plain tables (the user, 2026-12-10), each loading its own data; `tick` moves on every
  * change of the stream, so the open panel reloads (spec 2026-12-10-production-analysis-design.md). */
 export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string; tick: number; onAuth: () => void }) {
   const [params, setParams] = useSearchParams()

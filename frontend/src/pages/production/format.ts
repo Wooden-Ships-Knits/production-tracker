@@ -21,3 +21,16 @@ export const PROBLEM_LABEL: Record<ProblemKind, string> = {
   stalled: 'Macet',
   qty_mismatch: 'Qty tidak cocok',
 }
+
+/** The last `days` days up to `today` (both included), as ISO dates. */
+export function period(days: number, today: string): { from: string; to: string } {
+  const end = new Date(`${today}T00:00:00Z`)
+  const start = new Date(end.getTime() - (days - 1) * 86_400_000)
+  return { from: start.toISOString().slice(0, 10), to: today }
+}
+
+/** A difference with its sign: "+5", "0", "-3". */
+export const signed = (n: number) => (n > 0 ? `+${n.toLocaleString('id-ID')}` : n.toLocaleString('id-ID'))
+
+/** `part` as a whole percent of `whole`; "–" when there is no whole. */
+export const share = (part: number, whole: number) => (whole ? `${Math.round((part * 100) / whole)}%` : '–')

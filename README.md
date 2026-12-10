@@ -18,7 +18,7 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
   (pcs belum sampai ST5, penerimaan ditahan, job macet, qty kanban beda dengan order). Filter line,
   season, ACCOUNT kanban. Data dari `/api/v1/report/production`. Tab **Analisis** (periode 7/14/30
-  hari atau tanggal sendiri): Tren output (heatmap proses × hari, diterima ST5 vs rencana harian),
+  hari atau tanggal sendiri), semuanya tabel: Tren output (pcs per proses × hari, diterima ST5 vs rencana harian),
   Kinerja proses (menit kerja per pcs, median waktu tunggu), Barang, SO & tipe (belum mulai / di line /
   diterima per style, tipe, ACCOUNT; SO paling tertinggal) dan Worker (sedang dikerjakan sekarang, pcs
   per worker × proses, jam kerja, menit per pcs). Data dari `/api/v1/analysis/*`.
