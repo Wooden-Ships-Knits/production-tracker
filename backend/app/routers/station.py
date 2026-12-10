@@ -209,7 +209,13 @@ def station_cards(
         .order_by(ProcessCard.code)
     ).all()
     return [
-        CardOut(code=c.code, process_code=c.process_code, process_name=name, part=c.part)
+        CardOut(
+            code=c.code,
+            process_code=c.process_code,
+            process_name=name,
+            part=c.part,
+            product_type=c.product_type,
+        )
         for c, name in rows
     ]
 

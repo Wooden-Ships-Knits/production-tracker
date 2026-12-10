@@ -261,3 +261,28 @@ describe('SELESAI without a MULAI', () => {
     expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'SELESAI' }), RAJUT, [])).toBeNull()
   })
 })
+
+describe('a card for one product type (SWATCH-QC)', () => {
+  // Same rule as the server's _resolve_process (CARD_WRONG_TYPE), checked before the route.
+  const SWATCH_QC: CardOut = { code: 'SWATCH-QC', process_code: 'QC', process_name: 'QC', part: null, product_type: 'SWATCH' }
+  const swatch = (): ProductLookup => {
+    const data = lookup([step('KNIT', 1, 1, 1), step('QC', 2), step('ST5', 3)], [], 1)
+    return { ...data, product: { ...data.product, product_type: 'SWATCH' } }
+  }
+
+  it('is refused for a sweater, before the route is checked', () => {
+    const s = slotStatus(slot({ action: 'MULAI', card: SWATCH_QC }, lookup(SWEATER)), SHARED, '1001', [])
+    expect([s.need, s.problem, s.ready]).toEqual(['card', 'Kartu SWATCH-QC khusus swatch', false])
+  })
+
+  it('reads for a swatch', () => {
+    const s = slotStatus(slot({ action: 'MULAI', card: SWATCH_QC }, swatch()), SHARED, '1001', [])
+    expect([s.problem, s.process?.code, s.ready]).toEqual([null, 'QC', true])
+  })
+
+  it('waits for the product before judging, and a card cached before types existed is for every type', () => {
+    expect(slotStatus(slot({ action: 'MULAI', card: SWATCH_QC }), SHARED, '1001', []).problem).toBeNull()
+    const cached = { code: 'QC', process_code: 'QC', process_name: 'QC', part: null } as CardOut
+    expect(slotStatus(slot({ action: 'MULAI', card: cached }, swatch()), SHARED, '1001', []).problem).toBeNull()
+  })
+})

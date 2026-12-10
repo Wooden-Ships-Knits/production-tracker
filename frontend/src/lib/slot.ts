@@ -79,10 +79,13 @@ function labelFor(station: StationConfig, lookup: ProductLookup | null, code: st
   return fallback
 }
 
-/** Same rule as the server's _resolve_process: the process comes from the scanned card only. */
+/** Same rule as the server's _resolve_process: the process comes from the scanned card only, and a
+ * card for one product type (SWATCH-QC) is refused for another, before the route is checked. */
 export function resolveProcess(slot: Slot, station: StationConfig): { process: ProcessChoice } | { why: string } {
   if (!slot.card) return { why: 'Scan barcode proses dulu' }
-  const { process_code: code, process_name: name, part } = slot.card
+  const { process_code: code, process_name: name, part, product_type: only } = slot.card
+  const product = found(slot)?.product
+  if (only && product && product.product_type !== only) return { why: `Kartu ${slot.card.code} khusus ${only.toLowerCase()}` }
   return { process: { code, label: labelFor(station, found(slot), code, name), part } }
 }
 

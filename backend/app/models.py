@@ -164,6 +164,8 @@ class ProcessCard(Base):
     code: Mapped[str] = mapped_column(Text, primary_key=True)
     process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
     part: Mapped[str | None] = mapped_column(Text)
+    # Only for this product type (migration 0013); None = every type.
+    product_type: Mapped[str | None] = mapped_column(Text)
 
 
 class ProcessProgress(Base):

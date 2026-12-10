@@ -260,6 +260,8 @@ export interface CardOut {
   process_code: string
   process_name: string
   part: string | null
+  /** Only for this product type (SWATCH-QC); null = every type. Absent on cards cached before it existed. */
+  product_type?: string | null
 }
 
 export interface OpenLot {
@@ -962,8 +964,13 @@ export const adminApi = {
       })),
     }),
 
+  createProcess: (body: { code: string; name: string; sort_order?: number | null }) =>
+    request<ProcessOut>('/api/admin/processes', { method: 'POST', body }),
+  updateProcess: (code: string, body: { name?: string; sort_order?: number }) =>
+    request<ProcessOut>(`/api/admin/processes/${encodeURIComponent(code)}`, { method: 'PATCH', body }),
+
   cards: () => request<CardOut[]>('/api/admin/cards'),
-  saveCard: (body: { code: string; process_code: string; part: string | null }) =>
+  saveCard: (body: { code: string; process_code: string; part: string | null; product_type: string | null }) =>
     request<CardOut>('/api/admin/cards', { method: 'PUT', body }),
   deleteCard: (code: string) => request<void>(`/api/admin/cards/${encodeURIComponent(code)}`, { method: 'DELETE' }),
 

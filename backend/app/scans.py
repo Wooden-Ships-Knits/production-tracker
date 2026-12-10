@@ -89,14 +89,21 @@ def open_lots(
     return list(session.scalars(query.order_by(WorkLot.started_at)))
 
 
-def _resolve_process(session: Session, req: ScanRequest) -> tuple[str, str | None]:
+def _resolve_process(
+    session: Session, req: ScanRequest, product_type: str
+) -> tuple[str, str | None]:
     """Every scan names its process: the scanned process card, or an explicit process_code from a
     machine client. There is no fallback to the worker's open work or the station's default
-    process: the worker scans the card every time."""
+    process: the worker scans the card every time. A card for one product type (SWATCH-QC) is
+    refused for another, before the route is checked: the card is the mistake."""
     if req.process_card:
         card = session.get(ProcessCard, normalize_card(req.process_card))
         if card is None:
             raise Rejected("UNKNOWN_CARD", card=req.process_card.strip())
+        if card.product_type and card.product_type != product_type:
+            raise Rejected(
+                "CARD_WRONG_TYPE", card=card.code, product_type=card.product_type.lower()
+            )
         return card.process_code, card.part
     if req.process_code:
         if session.get(Process, req.process_code) is None:
@@ -417,7 +424,7 @@ def process_scan(
                 finish=_local(at),
             )
         route = load_route(session, product.product_type)
-        process_code, part = _resolve_process(session, req)
+        process_code, part = _resolve_process(session, req, product.product_type)
         step = route.step_for(process_code) if route else None
         if route is None or step is None:
             process = session.get(Process, process_code)
