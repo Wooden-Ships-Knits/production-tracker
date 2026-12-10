@@ -1240,7 +1240,7 @@ function Kiosk({
               />
             )}
             {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
-                under the boxes, 49px apart like Daftar Produksi on the line stations. */}
+                under the boxes, 25px apart. */}
             {receiving && (
               <RecentScans
                 rows={receivingRows}

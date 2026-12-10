@@ -5,13 +5,15 @@ import type { ScanItem } from '../../lib/outbox.ts'
 import {
   confirmation,
   missing,
-  processLabel,
-  processPart,
+  processName,
   productType,
   sendable,
   soNumber,
   type Confirmation,
+  minutesOf,
 } from './draftText.ts'
+import { FilterSummary } from './ColumnFilter.tsx'
+import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 
 /** MULAI is work still open (warning tone), SELESAI is work done (success tone); the word carries it too. */
 const ACTION_CHIP: Record<Action, string> = {
@@ -69,10 +71,16 @@ interface Row {
   time: ReactNode
   so: ReactNode
   kind: string | null
-  part: string | null
+  /** Proses as the card says it, part included: "KNIT Lengan" (RAJUT-LENGAN), "LINKING". */
+  process: string
   /** "Hanging swatch · KALE GREEN · S/M": what the table shows in columns of its own when wide. */
   details: string
+  /** Menit/pcs and Total menit as shown ("–" when there is none yet), and why there is none. */
+  perPiece: string
+  totalMinutes: string
+  noMinutes: string | null
 }
+
 
 function rowOf(item: ScanItem, items: ScanItem[]): Row {
   const info = item.info
@@ -96,8 +104,9 @@ function rowOf(item: ScanItem, items: ScanItem[]): Row {
     ),
     so: soNumber(item) ?? (lacks.includes('so') ? <Lacking /> : '–'),
     kind,
-    part: processPart(item),
+    process: processName(item),
     details: [kind, info?.color, info?.size].filter(Boolean).join(' · '),
+    ...minutesOf(item),
   }
 }
 
@@ -155,8 +164,21 @@ function SentToSt5({
   if (!at) return null
   return (
     <span className="mt-1.5 flex items-center gap-1 whitespace-nowrap text-body-sm font-medium text-kale-ink">
-      <span aria-hidden="true">✓</span> Dikirim ke ST5 {dayTime(at)}
+      <span aria-hidden="true">✓</span> Dikirim ke ST5 pada {dayTime(at)}
     </span>
+  )
+}
+
+/** The line that works the job; a job the kanban planned for another line (the leader said Ya)
+ * shows the move under it. */
+function LineCell({ item }: { item: ScanItem }) {
+  const moved = Boolean(item.body.other_line_ok && item.info?.planned_line)
+  const line = (moved ? item.info?.worked_line : null) ?? item.info?.line_code
+  return (
+    <>
+      {line ?? '–'}
+      <OtherLineNote item={item} />
+    </>
   )
 }
 
@@ -166,7 +188,7 @@ function OtherLineNote({ item }: { item: ScanItem }) {
   if (!item.body.other_line_ok || !planned) return null
   return (
     <span
-      className="mt-1.5 block text-body-sm font-medium text-sun-ink"
+      className="mt-0.5 block whitespace-nowrap text-body-sm font-medium text-sun-ink"
       title={`Awalnya line ${planned}, dikerjakan di line ${item.info?.worked_line ?? ''}`}
     >
       {planned} → {item.info?.worked_line}
@@ -235,16 +257,50 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+/** Text of the Line column: the working line, or "IMA → PARWATI" for a job of another line. */
+function lineText(item: ScanItem): string {
+  const planned = item.info?.planned_line
+  if (item.body.other_line_ok && planned) return `${planned} → ${item.info?.worked_line ?? ''}`
+  return item.info?.line_code ?? '–'
+}
+
+/** One filter per column (the sheet-style menu in ColumnFilter.tsx: sort, condition, values).
+ * Menit/pcs and Total menit come from the work time of a SELESAI (minutesOf). */
+const FILTERS: FilterColumn<Row>[] = [
+  { key: 'tanggal', label: 'Tanggal', value: (r) => shortDate(r.item.body.scanned_at), sortBy: (r) => r.item.body.scanned_at },
+  { key: 'jam', label: 'Jam', value: (r) => dayTime(r.item.body.scanned_at), sortBy: (r) => r.item.body.scanned_at },
+  { key: 'so', label: 'SO', value: (r) => soNumber(r.item) ?? '–' },
+  { key: 'jenis', label: 'Jenis', value: (r) => r.kind ?? '–' },
+  { key: 'style', label: 'Style', value: (r) => r.item.info?.style ?? '–' },
+  { key: 'warna', label: 'Warna', value: (r) => r.item.info?.color ?? '–' },
+  { key: 'size', label: 'Size', value: (r) => r.item.info?.size ?? '–' },
+  { key: 'qty', label: 'Qty', value: (r) => (r.qty === null ? 'sisa' : String(r.qty)) },
+  { key: 'account', label: 'Account', value: (r) => r.item.info?.account ?? '–' },
+  { key: 'line', label: 'Line', value: (r) => lineText(r.item) },
+  { key: 'aksi', label: 'Aksi', value: (r) => r.item.body.action },
+  { key: 'proses', label: 'Proses', value: (r) => r.process },
+  { key: 'karyawan', label: 'Karyawan', value: (r) => r.item.info?.operator_name ?? `ID ${r.item.body.operator_badge}` },
+  { key: 'menit', label: 'Menit/pcs', value: (r) => r.perPiece },
+  { key: 'total_menit', label: 'Total menit', value: (r) => r.totalMinutes },
+  { key: 'status', label: 'Status', value: (r) => r.state.text },
+]
+
 /** The station's scans of today, under the scan boxes. The columns follow the line's scan sheet
  * (DATE, TIME as Jam: when the MULAI or SELESAI was scanned, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT, LINE, STATUS, MINUTE PRODUCE, TOTAL
- * MINUTE) plus the process and its sweater part, the worker and whether the leader confirmed it. Konfirmasi sends every draft at
+ * MINUTE) plus the process (with the sweater part its card names), the worker and whether the leader confirmed it. Konfirmasi sends every draft at
  * once; confirmed rows stay in the list (read-only), and a new scan of the same job (e.g. its
  * SELESAI) is a new row the leader confirms again. Qty and Hapus are only for drafts. */
 export default function DraftList({ items, confirmCount, confirming, onConfirm, onQty, onRemove, sent, onSend }: DraftListProps) {
-  const pieces = items.reduce((sum, item) => {
-    if (confirmation(item).kind === 'reject') return sum
-    return sum + (item.response?.qty ?? item.body.qty ?? 0)
-  }, 0)
+  // Column filters and the sort; Konfirmasi and Kirim ke ST5 still cover every row.
+  const allRows = items.map((item) => rowOf(item, items))
+  const { rows, title, filtered, sorted, clear } = useColumnFilters(allRows, FILTERS)
+  const countOf = (list: Row[]) =>
+    list.reduce((sum, { item }) => {
+      if (confirmation(item).kind === 'reject') return sum
+      return sum + (item.response?.qty ?? item.body.qty ?? 0)
+    }, 0)
+  const pieces = countOf(allRows)
+  const shownPieces = countOf(rows)
   // Finished rows (SELESAI at QC FINAL, confirmed) not sent yet: Kirim ke ST5 in the footer.
   const toSend = items.filter((item) => sendable(item) && !sent.has(item.id)).length
   // Jobs the line sent to ST5 today: barcode -> the last time.
@@ -263,9 +319,19 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
       {/* min-h keeps the header the same height when the button is hidden. */}
       <header className="flex min-h-17 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">
         {/* Same font as the scan headline ("Siapa yang bekerja di stasiun ini?"), at the h2 size. */}
-        <h2 id="drafts-title" className="font-display text-h2">
-          Daftar Produksi
-        </h2>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="drafts-title" className="font-display text-h2">
+            Daftar Produksi
+          </h2>
+          <FilterSummary
+            shown={rows.length}
+            total={allRows.length}
+            unit="scan"
+            filtered={filtered}
+            sorted={sorted}
+            onClear={clear}
+          />
+        </div>
         {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
             Only shown while something waits for confirmation. */}
         {(confirmCount > 0 || confirming) && (
@@ -285,42 +351,46 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
         <>
           {/* Never scrolls sideways; the layout follows the screen width instead. From 1680px every
               field has its own column. From 1280px (the scan boxes in a row) related fields share a
-              cell: Jenis, Warna and Size under the style, Line under the account, Bagian under the
-              process, Total menit under Menit/pcs. Below 1280px each scan is a card. Nothing is left out. */}
+              cell: Jenis, Warna and Size under the style, Line under the account, Total menit under Menit/pcs. Below 1280px each scan is a card. Nothing is left out. */}
           <div className="relative hidden xl:block">
             <table className="w-full border-collapse text-body">
               <thead className="border-b border-line bg-snow">
                 <tr>
-                  <th className={th}>Tanggal</th>
-                  <th className={th}>Jam</th>
-                  <th className={th}>SO</th>
-                  <th className={`${th} ${wide}`}>Jenis</th>
-                  <th className={th}>Style</th>
-                  <th className={`${th} ${wide}`}>Warna</th>
-                  <th className={`${th} ${wide}`}>Size</th>
-                  <th className={th}>Qty</th>
+                  <th className={th}>{title('tanggal', 'Tanggal')}</th>
+                  <th className={th}>{title('jam', 'Jam')}</th>
+                  <th className={th}>{title('so', 'SO')}</th>
+                  <th className={`${th} ${wide}`}>{title('jenis', 'Jenis')}</th>
+                  <th className={th}>{title('style', 'Style')}</th>
+                  <th className={`${th} ${wide}`}>{title('warna', 'Warna')}</th>
+                  <th className={`${th} ${wide}`}>{title('size', 'Size')}</th>
+                  <th className={th}>{title('qty', 'Qty')}</th>
                   <th className={th}>
-                    Account<span className={compact}> / Line</span>
+                    {title('account', 'Account')}
+                    <span className={compact}> / Line</span>
                   </th>
-                  <th className={`${th} ${wide}`}>Line</th>
+                  <th className={`${th} ${wide}`}>{title('line', 'Line')}</th>
                   {/* MULAI/SELESAI, called Aksi like its box on the scan screen; "Status" is the confirmation. */}
-                  <th className={th}>Aksi</th>
-                  <th className={th}>
-                    Proses<span className={compact}> / Bagian</span>
-                  </th>
-                  <th className={`${th} ${wide}`}>Bagian</th>
-                  <th className={th}>Karyawan</th>
-                  <th className={`${th} text-right`}>Menit/pcs</th>
-                  <th className={`${th} ${wide} text-right`}>Total menit</th>
-                  <th className={th}>Status</th>
+                  <th className={th}>{title('aksi', 'Aksi')}</th>
+                  <th className={th}>{title('proses', 'Proses')}</th>
+                  <th className={th}>{title('karyawan', 'Karyawan')}</th>
+                  <th className={`${th} text-right`}>{title('menit', 'Menit/pcs')}</th>
+                  <th className={`${th} ${wide} text-right`}>{title('total_menit', 'Total menit')}</th>
+                  <th className={th}>{title('status', 'Status')}</th>
                   <th className={th}>
                     <span className="sr-only">Hapus</span>
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {items.map((item) => {
-                  const row = rowOf(item, items)
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={17} className="px-5 py-6 text-body text-muted">
+                      Tidak ada scan yang cocok dengan filter.
+                    </td>
+                  </tr>
+                )}
+                {rows.map((row) => {
+                  const { item } = row
                   const info = item.info
                   return (
                     <tr key={item.id}>
@@ -331,7 +401,6 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                       <td className={td}>
                         <span className="font-semibold">{info?.style ?? '–'}</span>
                         {row.details && <span className={`${compact} text-body-sm text-muted`}>{row.details}</span>}
-                        <OtherLineNote item={item} />
                         <SentToSt5 item={item} sent={sent} jobs={jobs} />
                       </td>
                       <td className={`${td} ${wide}`}>{info?.color ?? '–'}</td>
@@ -341,26 +410,35 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                       </td>
                       <td className={td}>
                         {info?.account ?? '–'}
-                        {info?.line_code && <span className={`${compact} text-body-sm text-muted`}>{info.line_code}</span>}
+                        {(info?.line_code || item.body.other_line_ok) && (
+                          <span className={`${compact} text-body-sm text-muted`}>
+                            <LineCell item={item} />
+                          </span>
+                        )}
                       </td>
-                      <td className={`${td} ${wide}`}>{info?.line_code ?? '–'}</td>
+                      <td className={`${td} ${wide}`}>
+                        <LineCell item={item} />
+                      </td>
                       <td className={td}>
                         <ActionChip action={item.body.action} />
                       </td>
-                      <td className={td}>
-                        <span className="font-semibold">{processLabel(item)}</span>
-                        {row.part && <span className={`${compact} text-body-sm text-muted`}>{row.part}</span>}
-                      </td>
-                      <td className={`${td} ${wide}`}>{row.part ?? '–'}</td>
+                      <td className={`${td} font-semibold`}>{row.process}</td>
                       <td className={td}>
                         <Worker item={item} />
                       </td>
-                      {/* No minutes-per-piece data in the system yet (the sheet's MINUTE PRODUCE). */}
-                      <td className={`${td} text-right text-muted`} title="Belum ada data menit per style">
-                        –<span className={`${compact} text-body-sm`}>Total –</span>
+                      {/* The sheet's MINUTE PRODUCE and TOTAL MINUTE: the worker's actual time. */}
+                      <td
+                        className={`${td} text-right tabular-nums ${row.noMinutes ? 'text-muted' : ''}`}
+                        title={row.noMinutes ?? undefined}
+                      >
+                        {row.perPiece}
+                        <span className={`${compact} text-body-sm text-muted`}>Total {row.totalMinutes}</span>
                       </td>
-                      <td className={`${td} ${wide} text-right text-muted`} title="Belum ada data menit per style">
-                        –
+                      <td
+                        className={`${td} ${wide} text-right tabular-nums ${row.noMinutes ? 'text-muted' : ''}`}
+                        title={row.noMinutes ?? undefined}
+                      >
+                        {row.totalMinutes}
                       </td>
                       <td className={td}>
                         <Status row={row} />
@@ -375,8 +453,8 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
             </table>
           </div>
           <ul className="divide-y divide-line xl:hidden">
-            {items.map((item) => {
-              const row = rowOf(item, items)
+            {rows.map((row) => {
+              const { item } = row
               const info = item.info
               return (
                 <li key={item.id} className="grid gap-3 px-5 py-4">
@@ -384,7 +462,6 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                     <div className="min-w-0">
                       <p className="font-semibold break-words">{info?.style ?? item.body.barcode}</p>
                       {row.details && <p className="text-body-sm text-muted">{row.details}</p>}
-                      <OtherLineNote item={item} />
                       <SentToSt5 item={item} sent={sent} jobs={jobs} />
                     </div>
                     <Qty row={row} onQty={onQty} />
@@ -393,14 +470,16 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                     <Fact label="Tanggal">{shortDate(item.body.scanned_at)}</Fact>
                     <Fact label="SO">{row.so}</Fact>
                     <Fact label="Jam">{row.time}</Fact>
-                    <Fact label="Proses">{[processLabel(item), row.part].filter(Boolean).join(', ')}</Fact>
+                    <Fact label="Proses">{row.process}</Fact>
                     <Fact label="Karyawan">
                       <Worker item={item} />
                     </Fact>
                     <Fact label="Account">{info?.account ?? '–'}</Fact>
-                    <Fact label="Line">{info?.line_code ?? '–'}</Fact>
-                    <Fact label="Menit/pcs">–</Fact>
-                    <Fact label="Total menit">–</Fact>
+                    <Fact label="Line">
+                      <LineCell item={item} />
+                    </Fact>
+                    <Fact label="Menit/pcs">{row.perPiece}</Fact>
+                    <Fact label="Total menit">{row.totalMinutes}</Fact>
                   </dl>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -420,7 +499,8 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
       {(pieces > 0 || toSend > 0) && (
         <footer className="flex min-h-15 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line bg-snow px-5 py-3 text-body">
           <p>
-            Total <strong className="tabular-nums">{num(pieces)} pcs</strong>
+            Total <strong className="tabular-nums">{num(filtered ? shownPieces : pieces)} pcs</strong>
+            {filtered && <span className="text-muted"> dari {num(pieces)} pcs</span>}
           </p>
           {toSend > 0 && (
             <button

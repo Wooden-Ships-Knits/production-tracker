@@ -15,7 +15,7 @@ interface SlotPanelProps {
   onSave: () => void
   /** Clear one box after a wrong scan, so the worker scans it again. */
   onRescan: (part: SlotPart) => void
-  /** Shown under the four boxes, 49px apart like the headline above them (the scan list). */
+  /** Shown under the boxes: 20px (the scan list), on /st5 25px and 25px apart. */
   children?: ReactNode
   /** The warehouse screen (/st5): only the Produk box; no ID card, process card or MULAI/SELESAI. */
   receiving?: boolean
@@ -68,13 +68,6 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
   }
   if (status.need === 'action') return { text: 'Scan barcode MULAI atau SELESAI', tone: 'ask' }
   return { text: status.problem ?? 'Periksa scan ini', tone: 'problem' }
-}
-
-/** Where the scan is, left to right like the boxes: Karyawan, Produk, Proses, Aksi, then Simpan
- * (or a problem with the finished scan). The headline slides by the direction of a change. */
-const STEP: Record<Exclude<Need, null>, number> = { operator: 0, barcode: 1, card: 2, action: 3 }
-function stepOf(status: SlotStatus): number {
-  return status.need ? STEP[status.need] : 4
 }
 
 /** What the box that is scanned now is called, for "Dapat di scan setelah … di-scan". */
@@ -256,6 +249,7 @@ function Field({
   wanted,
   onRescan,
   save,
+  problem = null,
   className = '',
   children,
 }: {
@@ -265,6 +259,8 @@ function Field({
   /** Shown when the box is filled: clears it so the worker scans it again. */
   onRescan?: () => void
   save?: { onClick: () => void; disabled: boolean }
+  /** Why the finished scan cannot be saved yet (shown above Simpan). */
+  problem?: string | null
   className?: string
   children: ReactNode
 }) {
@@ -277,6 +273,12 @@ function Field({
       <div className="flex w-full min-w-0 flex-1 flex-col justify-center">{children}</div>
       {(onRescan || save) && (
         <div className="mt-auto grid w-full gap-2 pt-3">
+          {problem && (
+            <p className="text-body font-semibold text-red">
+              <span aria-hidden="true">! </span>
+              {problem}
+            </p>
+          )}
           {save && (
             <button
               type="button"
@@ -346,18 +348,6 @@ export default function SlotPanel(props: SlotPanelProps) {
     aside,
   } = props
   const title = headline(slot, status, receiving)
-  // The headline slides in towards the right on the next step and towards the left going back
-  // (a box scanned again, a reset after Simpan); the same step keeps it still. Kept from the
-  // previous render the way React recommends (state set while rendering, no effect).
-  const step = stepOf(status)
-  const [shown, setShown] = useState({ step, move: null as 'next' | 'back' | null })
-  if (shown.step !== step) setShown({ step, move: step > shown.step ? 'next' : 'back' })
-  const slide =
-    shown.move === 'next'
-      ? 'animate-[slide-from-left_260ms_cubic-bezier(0.2,0.8,0.3,1)]'
-      : shown.move === 'back'
-        ? 'animate-[slide-from-right_260ms_cubic-bezier(0.2,0.8,0.3,1)]'
-        : ''
 
   const lookup = slot.lookup?.state === 'found' ? slot.lookup.data : null
   const product = lookup?.product
@@ -367,27 +357,18 @@ export default function SlotPanel(props: SlotPanelProps) {
   const processName = status.process?.label ?? slot.card?.process_name ?? null
   const processText = processName ? `proses ${processName}${slot.card?.part ? ` (${slot.card.part.toLowerCase()})` : ''}` : 'proses ini'
   return (
-    <section aria-labelledby="slot-title" className="flex flex-1 flex-col gap-4">
-      {/* The headline (centred) sits right above the four boxes and the scan list (children) right
-          under them, 49px apart, from the top of the page (not centred in the free height). The boxes are in scan order with arrows between
-          them; in a row (1280px and up) they take about half of the height under the header
-          (50dvh - 7rem - 5px) and grow when the content needs it. Stacked on narrow screens, each box as
-          tall as its content. */}
-      <div className="flex flex-col gap-[49px] xl:pt-5">
-        {/* The live region stays; the inner block is new on every step, so its slide plays again. */}
-        <div aria-live="polite">
-          <div key={shown.step} className={`grid gap-1 text-center ${slide}`}>
-            <h2
-              id="slot-title"
-              className={`font-display text-h1 ${
-                title.tone === 'problem' ? 'text-red' : title.tone === 'ready' ? 'text-kale-ink' : ''
-              }`}
-            >
-              {title.text}
-            </h2>
-            {title.hint && <p className="text-body-lg text-muted">{title.hint}</p>}
-          </div>
-        </div>
+    <section aria-label="Scan" className="flex flex-1 flex-col gap-4">
+      {/* No headline on screen: the boxes say what to scan next and a problem shows above Simpan.
+          Screen readers still hear each step. The scan list (children) is 20px under the boxes;
+          on /st5 the lists are 25px under them and 25px apart. The boxes are in scan order with arrows between them; in a
+          row (1280px and up) they take about half of the height under the header (50dvh - 7rem -
+          5px) and grow when the content needs it. Stacked on narrow screens, each box as tall as
+          its content. */}
+      <div className="flex flex-col">
+        <p aria-live="polite" className="sr-only">
+          {title.text}
+          {title.hint ? `. ${title.hint}` : ''}
+        </p>
         <div
           className={
             receiving
@@ -421,9 +402,10 @@ export default function SlotPanel(props: SlotPanelProps) {
             className="min-h-28 min-w-0 flex-1"
             label="Produk"
             // /st5: the product box always waits for the next tag; it shows the last one scanned.
+            // Scan ulang there only empties the box: the tag stays in Baru di-scan (Hapus removes it).
             need={receiving ? 'barcode' : status.need}
             wanted="barcode"
-            onRescan={slot.barcode && !receiving ? () => onRescan('barcode') : undefined}
+            onRescan={slot.barcode ? () => onRescan('barcode') : undefined}
           >
             {!slot.barcode ? (
               <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" />
@@ -502,6 +484,7 @@ export default function SlotPanel(props: SlotPanelProps) {
                 ? { onClick: onSave, disabled: !status.ready || slot.lookup?.state === 'loading' }
                 : undefined
             }
+            problem={slot.action && title.tone === 'problem' ? title.text : null}
           >
             {slot.action ? (
               <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
@@ -520,7 +503,9 @@ export default function SlotPanel(props: SlotPanelProps) {
           )}
           {aside}
         </div>
-        {children}
+        <div className={`flex min-w-0 flex-col gap-[25px] empty:hidden ${receiving ? 'mt-[25px]' : 'mt-5'}`}>
+          {children}
+        </div>
       </div>
     </section>
   )

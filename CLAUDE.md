@@ -55,7 +55,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned
   for another line asks the leader first (`OtherLineSheet.tsx`, rule `otherLine` in `lib/slot.ts`;
   Batal clears the product, Ya is remembered for that job for the day on the device). Ya travels
-  on each scan of that job (`other_line_ok`; Daftar Produksi shows "IMA → PARWATI" under the product). The server counts the scan as usual with warning `OTHER_LINE`
+  on each scan of that job (`other_line_ok`; Daftar Produksi shows the working line in Line with "IMA → PARWATI" under it). The server counts the scan as usual with warning `OTHER_LINE`
   and logs `detail.other_line` (planned, line, confirmed) (`scans._other_line`); never at warehouse
   stations, which receive every line.
 - **Editing a saved receipt** (`app/corrections.py`, `POST /api/receipts/{scan_id}/correct`, session
@@ -68,11 +68,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
+  A SELESAI that closes lots returns their time (`work`: seconds, pieces; `scans._work_done`), shown
+  as Menit/pcs and Total menit in Daftar Produksi (`minutesOf` in `draftText.ts`); part of a lot has none.
 - **Leader confirmation happens on the device**: scans are drafts in the kiosk outbox (IndexedDB,
   state `draft`) until Konfirmasi in the Daftar Produksi list (`DraftList.tsx`, then a yes/no
   pop-up, `ConfirmSheet.tsx`) flips all of them to `pending` in one transaction. Confirmed rows
   stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
-  a new draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
+  a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
+  values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
+  lists Dikirim dari line and Sudah disimpan hari ini;
+  it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
   leader fills them in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`); they travel
   on that scan only (`so_number`, `started_at` in `detail`, the product is unchanged), and a typed
   `started_at` records the pieces no open lot covers as a closed lot, so they count as work time.
