@@ -214,7 +214,13 @@ def _upsert_products(
             unknown_lines[line_name] = unknown_lines.get(line_name, 0) + 1
         if barcode in unique:
             duplicates += 1  # the last row of a repeated code wins
-        unique[barcode] = {**item, "barcode": barcode, "line_id": line_id}
+        kanban_line = (line_name or "").strip().upper() or None
+        unique[barcode] = {
+            **item,
+            "barcode": barcode,
+            "line_id": line_id,
+            "kanban_line": kanban_line,
+        }
 
     codes = list(unique)
     existing: set[str] = set()
@@ -240,6 +246,7 @@ def _upsert_products(
                         "season",
                         "collection",
                         "line_id",
+                        "kanban_line",
                         "upc",
                         "sku",
                         "account",

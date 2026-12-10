@@ -50,6 +50,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
   (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` lists sent-not-received jobs
   ("Dikirim dari line", `GET /api/station/incoming`).
+- **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
+  LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
+  brief = known line, else that text). On `/scan`, right after the product is found, a job planned
+  for another line asks the leader first (`OtherLineSheet.tsx`, rule `otherLine` in `lib/slot.ts`;
+  Batal clears the product, Ya is remembered for that job for the day on the device). Ya travels
+  on each scan of that job (`other_line_ok`; Daftar Produksi shows "IMA → PARWATI" under the product). The server counts the scan as usual with warning `OTHER_LINE`
+  and logs `detail.other_line` (planned, line, confirmed) (`scans._other_line`); never at warehouse
+  stations, which receive every line.
 - **Editing a saved receipt** (`app/corrections.py`, `POST /api/receipts/{scan_id}/correct`, session
   admin or the line's leader, reason required): CANCEL / QTY / BARCODE are new events, never
   updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration

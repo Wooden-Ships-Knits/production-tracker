@@ -108,6 +108,8 @@ export interface ScanRequest {
   operator_badge?: string | null
   /** /st5: the operator confirmed this barcode, though received before, is another piece. */
   repeat_ok?: boolean
+  /** The leader said Ya to working on a job the kanban planned for another line; logged with the scan. */
+  other_line_ok?: boolean
   /** SO typed by the leader when the kanban has none; kept on this scan only. */
   so_number?: string | null
   /** SELESAI only: when the work started, typed by the leader when no MULAI was scanned. */
@@ -153,6 +155,8 @@ export interface ProductBrief {
   image_url?: string | null
   /** Pieces the line sent to ST5 (Kirim ke ST5 in Daftar Produksi). */
   sent_to_st5?: number
+  /** The line the kanban planned this job for (its LINE), also a line without stations (IMA). */
+  planned_line?: string | null
 }
 
 /** Kirim ke ST5: a finished SELESAI scan the line leader sent to the warehouse. */

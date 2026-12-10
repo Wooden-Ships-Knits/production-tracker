@@ -327,7 +327,24 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         order=_order_brief(session, product),
         image_url=product.image_url,
         sent_to_st5=sent_qty(session, product.barcode),
+        planned_line=planned_line(session, product),
     )
+
+
+def planned_line(session: Session, product: Product) -> str | None:
+    """The line the kanban planned the job for: its known line, else the kanban's LINE text."""
+    line = session.get(Line, product.line_id) if product.line_id else None
+    return line.code if line else product.kanban_line
+
+
+def _other_line(session: Session, product: Product, station: Station) -> tuple[str, str] | None:
+    """A line working on a job planned for another line (IMA full, so PARWATI takes it): counted
+    as usual, noted with warning OTHER_LINE. The kiosk asks the leader first."""
+    planned = planned_line(session, product)
+    line = session.get(Line, station.line_id)
+    if not planned or line is None or planned.upper() == line.code.upper():
+        return None
+    return planned, line.code
 
 
 def _order_brief(session: Session, product: Product) -> OrderBrief | None:
@@ -382,6 +399,7 @@ def process_scan(
         return replay
 
     warnings: list[dict[str, str]] = []
+    other_line: dict[str, object] | None = None
     operator: Operator | None = None
     if req.operator_id is not None:
         operator = session.get(Operator, req.operator_id)
@@ -434,6 +452,14 @@ def process_scan(
         debounce = int(get_setting(session, "debounce_seconds"))
         if not receiving and _debounced(session, barcode, station.id, req.action, at, debounce):
             raise Rejected("DEBOUNCED")
+        # The warehouse receives every line's goods; a line station working on another line's job
+        # is noted (not refused).
+        other = None if station.default_action else _other_line(session, product, station)
+        if other is not None:
+            planned, line_code = other
+            warnings.append(warning("OTHER_LINE", planned=planned, line=line_code))
+            # The log: planned line, the line that worked on it, and whether the leader said Ya.
+            other_line = {"planned": planned, "line": line_code, "confirmed": req.other_line_ok}
         progress = load_progress(session, barcode)
         held = _repeat_receipt(session, req, product, step, progress) if receiving else None
         if held is not None and req.repeat_ok:
@@ -505,6 +531,8 @@ def process_scan(
             **({"scanned_code": scanned_code} if scanned_code else {}),
             # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
             **({"so_number": req.so_number.strip()} if req.so_number else {}),
+            # A job of another line: planned line, the line that did it, the leader's Ya.
+            **({"other_line": other_line} if other_line else {}),
             **(
                 {"started_at": _aware(req.started_at).isoformat()}
                 if req.started_at and req.action == "SELESAI"

@@ -43,8 +43,10 @@ export function confirmation(item: ScanItem): { kind: Confirmation; text: string
   const r = item.response
   if (item.state === 'pending' || !r) return { kind: 'waiting', text: 'Terkonfirmasi, menunggu terkirim' }
   if (r.result === 'REJECTED') return { kind: 'reject', text: 'Ditolak', reason: r.reason ?? 'Tanpa alasan' }
-  if (r.warnings.length) {
-    return { kind: 'warn', text: 'Terkonfirmasi', reason: r.warnings.map((w) => w.message).join('. ') }
+  // A job of another line the leader said Ya to already shows its note under the product.
+  const warnings = r.warnings.filter((w) => !(w.code === 'OTHER_LINE' && item.body.other_line_ok))
+  if (warnings.length) {
+    return { kind: 'warn', text: 'Terkonfirmasi', reason: warnings.map((w) => w.message).join('. ') }
   }
   return { kind: 'ok', text: 'Terkonfirmasi' }
 }

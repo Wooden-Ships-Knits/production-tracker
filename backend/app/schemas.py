@@ -139,6 +139,11 @@ class ScanRequest(BaseModel):
         max_length=64,
         description="SO typed by the leader when the kanban has none; kept on this scan only",
     )
+    other_line_ok: bool = Field(
+        default=False,
+        description="The leader confirmed (Ya) working on this job, which the kanban planned for"
+        " another line; logged with the scan",
+    )
     started_at: datetime | None = Field(
         default=None,
         description=(
@@ -197,6 +202,10 @@ class ProductBrief(BaseModel):
     steps: list[StepProgress]
     order: OrderBrief | None = None
     image_url: str | None = Field(default=None, description="Product photo, when there is one")
+    planned_line: str | None = Field(
+        default=None,
+        description="The line the kanban planned this job for (its LINE text if not known here)",
+    )
     sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
 
 

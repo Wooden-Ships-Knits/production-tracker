@@ -21,6 +21,7 @@ WARNING_MESSAGES: dict[str, str] = {
     "RESUMED": "Lanjutan dari {since}: waktu dijeda {paused}",
     "UNKNOWN_OPERATOR": "ID Karyawan {badge} tidak dikenal",
     "REPEAT_CONFIRMED": "Sudah pernah diterima ({done}/{total}): dikonfirmasi qty lain",
+    "OTHER_LINE": "Awalnya di-assign ke line {planned}, dikerjakan di line {line}",
     "NOT_SENT": "Belum dikirim dari line: dikirim {sent} pcs, diterima {received} pcs",
 }
 

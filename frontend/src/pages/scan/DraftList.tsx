@@ -160,6 +160,20 @@ function SentToSt5({
   )
 }
 
+/** A job the kanban planned for another line, worked on here after the leader said Ya. */
+function OtherLineNote({ item }: { item: ScanItem }) {
+  const planned = item.info?.planned_line
+  if (!item.body.other_line_ok || !planned) return null
+  return (
+    <span
+      className="mt-1.5 block text-body-sm font-medium text-sun-ink"
+      title={`Awalnya line ${planned}, dikerjakan di line ${item.info?.worked_line ?? ''}`}
+    >
+      {planned} → {item.info?.worked_line}
+    </span>
+  )
+}
+
 /** MULAI / SELESAI as a chip (also in the Kirim ke ST5 pop-up). */
 export function ActionChip({ action }: { action: Action }) {
   return (
@@ -169,15 +183,10 @@ export function ActionChip({ action }: { action: Action }) {
   )
 }
 
-function Worker({ item, inline = false }: { item: ScanItem; inline?: boolean }) {
-  const name = item.info?.operator_name ?? 'Nama belum dicek'
-  if (inline) return <>{`${name} (ID ${item.body.operator_badge})`}</>
-  return (
-    <>
-      <span className="whitespace-nowrap">{name}</span>
-      <span className="block text-body-sm text-muted">ID {item.body.operator_badge}</span>
-    </>
-  )
+/** The worker's name; their ID only stands in while the name is unknown. */
+function Worker({ item }: { item: ScanItem }) {
+  const name = item.info?.operator_name
+  return <span className="whitespace-nowrap">{name ?? `ID ${item.body.operator_badge}`}</span>
 }
 
 /** Label, then why it was rejected (or the warning) in full: next to the label when it fits, else
@@ -322,6 +331,7 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                       <td className={td}>
                         <span className="font-semibold">{info?.style ?? '–'}</span>
                         {row.details && <span className={`${compact} text-body-sm text-muted`}>{row.details}</span>}
+                        <OtherLineNote item={item} />
                         <SentToSt5 item={item} sent={sent} jobs={jobs} />
                       </td>
                       <td className={`${td} ${wide}`}>{info?.color ?? '–'}</td>
@@ -374,6 +384,7 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                     <div className="min-w-0">
                       <p className="font-semibold break-words">{info?.style ?? item.body.barcode}</p>
                       {row.details && <p className="text-body-sm text-muted">{row.details}</p>}
+                      <OtherLineNote item={item} />
                       <SentToSt5 item={item} sent={sent} jobs={jobs} />
                     </div>
                     <Qty row={row} onQty={onQty} />
@@ -384,7 +395,7 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                     <Fact label="Jam">{row.time}</Fact>
                     <Fact label="Proses">{[processLabel(item), row.part].filter(Boolean).join(', ')}</Fact>
                     <Fact label="Karyawan">
-                      <Worker item={item} inline />
+                      <Worker item={item} />
                     </Fact>
                     <Fact label="Account">{info?.account ?? '–'}</Fact>
                     <Fact label="Line">{info?.line_code ?? '–'}</Fact>

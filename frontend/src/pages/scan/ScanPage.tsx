@@ -27,6 +27,7 @@ import {
 import {
   clearPart,
   emptySlot,
+  otherLine,
   finishWithoutStart,
   slotStatus,
   type Lookup,
@@ -52,6 +53,7 @@ import ConfirmSheet from './ConfirmSheet.tsx'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
 import IncomingList from './IncomingList.tsx'
+import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
 import SendSheet from './SendSheet.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
@@ -255,7 +257,13 @@ function Kiosk({
     setCompleting(null)
     setEditing(null)
     setSendList(null)
+    // Back on the "line lain" question is the same as Batal: the product is not taken.
+    if (otherLineAsk) answerOtherLine(false)
   })
+  // Produksi: a job the kanban planned for another line; the leader confirms before it is worked
+  // on here. Jobs already confirmed today on this device are not asked again (MULAI, then SELESAI).
+  const [otherLineAsk, setOtherLineAsk] = useState<OtherLineAsk | null>(null)
+  const otherLineOk = useRef(new Set<string>())
   // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
   const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
   const [sendList, setSendList] = useState<ScanItem[] | null>(null)
@@ -436,13 +444,8 @@ function Kiosk({
   async function sendToSt5(scanIds: string[]) {
     try {
       const sent = await stationApi.sendToSt5(token, scanIds)
+      // No toast: each sent row now shows "Dikirim ke ST5" in Daftar Produksi.
       setSentToSt5((now) => new Map([...now, ...sent.map((t) => [t.scan_id, t] as const)]))
-      const pieces = sent.reduce((sum, t) => sum + t.qty, 0)
-      showToast({
-        tone: 'success',
-        text: `${sent.length} barang (${pieces} pcs) dikirim ke ST5`,
-        detail: 'Di ST5 barcode-nya di-scan saat barang diterima',
-      })
     } catch (e) {
       showToast({
         tone: 'error',
@@ -573,9 +576,13 @@ function Kiosk({
     const box = outbox.current
     if (!box || !op || !st.ready || !st.process || !current.barcode || !current.action) return false
     const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
+    // A job of another line the leader said Ya to: the scan carries it, so the server logs it.
+    const planned = product ? otherLine(product, station.line.code) : null
+    const otherOk = planned !== null && otherLineOk.current.has(`${localDay()}|${current.barcode}`)
     await box.add(
       scanItem(
         {
+          ...(otherOk ? { other_line_ok: true } : {}),
           scan_id: newScanId(),
           barcode: current.barcode,
           station_id: station.id,
@@ -599,6 +606,7 @@ function Kiosk({
           process_label: st.process.label,
           part: st.process.part,
           started_at: current.action === 'SELESAI' ? openedAt(current, st.process.code, st.process.part, op.badge) : null,
+          ...(otherOk ? { planned_line: planned, worked_line: station.line.code } : {}),
         },
       ),
       { draft: true },
@@ -665,6 +673,34 @@ function Kiosk({
     setSlot((current) => (current.barcode === barcode ? { ...current, barcode: kanban, lookup } : current))
     const known: ReceivingLookup = lookup.state === 'found' ? lookup.data : lookup.state === 'missing' ? 'missing' : 'offline'
     setLookups((m) => new Map(m).set(barcode, known))
+    if (!receiving && lookup.state === 'found') {
+      const product = lookup.data.product
+      const planned = otherLine(product, station.line.code)
+      if (planned && !otherLineOk.current.has(`${localDay()}|${kanban}`)) {
+        sheetHistory.open()
+        setOtherLineAsk({
+          barcode: kanban,
+          planned,
+          line: station.line.code,
+          product: [product.style, product.color, product.size].filter(Boolean).join(' '),
+          so: product.so_number,
+        })
+      }
+    }
+  }
+
+  /** The leader's answer on a job of another line: Ya keeps the product, Batal clears it. */
+  function answerOtherLine(yes: boolean) {
+    const ask = otherLineAsk
+    setOtherLineAsk(null)
+    if (!ask) return
+    if (yes) {
+      otherLineOk.current.add(`${localDay()}|${ask.barcode}`)
+      return
+    }
+    setSlot((s) => (s.barcode === ask.barcode ? clearPart(s, 'barcode') : s))
+    lastProduct.current = null
+    showToast({ tone: 'info', text: 'Produk tidak dikerjakan', detail: `Produk line ${ask.planned} dibatalkan dari scan ini` })
   }
 
   /** /st5: one tag is one piece. It goes into "Baru di-scan" (a draft on this device) with its
@@ -930,7 +966,9 @@ function Kiosk({
       const answers = await Promise.all(ids.map((id) => box.waitFor(id, WAIT_FOR_ANSWER_MS)))
       const scans = answers.filter((a): a is ScanItem => a?.kind === 'scan')
       const rejected = scans.filter((a) => a.state === 'failed' || a.response?.result === 'REJECTED')
-      const warned = scans.filter((a) => a.response?.warnings.length)
+      // The leader already said Ya to another line's job: no toast for that note.
+      const notes = (a: ScanItem) => (a.response?.warnings ?? []).filter((w) => w.code !== 'OTHER_LINE')
+      const warned = scans.filter((a) => notes(a).length)
       const waiting = ids.length - scans.length
       // One error toast per rejected scan, with the server's reason (e.g. OVER_QTY's text).
       for (const item of rejected) {
@@ -945,7 +983,7 @@ function Kiosk({
         showToast({
           tone: 'warn',
           text: `Catatan: ${item.body.barcode}`,
-          detail: item.response?.warnings.map((w) => w.message).join('. '),
+          detail: notes(item).map((w) => w.message).join('. '),
         })
       }
       const accepted = ids.length - rejected.length - waiting
@@ -979,7 +1017,7 @@ function Kiosk({
       }
       return
     }
-    if (asking || completing) {
+    if (asking || completing || otherLineAsk) {
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
     }
@@ -1256,6 +1294,15 @@ function Kiosk({
           onClose={() => {
             sheetHistory.close()
             setCompleting(null)
+          }}
+        />
+      )}
+      {otherLineAsk && (
+        <OtherLineSheet
+          ask={otherLineAsk}
+          onAnswer={(yes) => {
+            sheetHistory.close()
+            answerOtherLine(yes)
           }}
         />
       )}
