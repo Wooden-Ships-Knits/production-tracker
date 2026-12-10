@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.db import get_engine
-from tests.factories import CSRF, login, make_product, set_progress
+from tests.factories import CSRF, changes, login, make_product, set_progress
 
 DATABARANG_HEADERS = [
     "SKU",
@@ -190,6 +190,7 @@ def test_csv_template(admin: TestClient) -> None:
     first = product("219151-EXC3")
     assert (first.qty, first.rep_name, first.line_code) == (3, "KITTY TALLY", "PARWATI")
     assert product("2000000099").size is None
+    assert [c["keys"] for c in changes()] == [{"what": "products"}]
 
 
 def test_unreadable_file_is_refused(admin: TestClient) -> None:
@@ -198,6 +199,7 @@ def test_unreadable_file_is_refused(admin: TestClient) -> None:
     )
     assert res.status_code == 422
     assert res.json()["error"]["code"] == "unreadable_file"
+    assert changes() == []
 
 
 def test_so_to_rep_mapping(admin: TestClient) -> None:
@@ -207,6 +209,7 @@ def test_so_to_rep_mapping(admin: TestClient) -> None:
     report = upload(admin, "/api/admin/import/so-reps", "reps.csv", csv_text.encode())
     assert report == {"rows": 2, "products_updated": 2, "unknown_so": ["SO-NOPE"]}
     assert product("REP-0001").rep_name == "AVIVA LANDIN"
+    assert [c["keys"] for c in changes()] == [{"what": "so_reps"}]
 
 
 def test_initial_status(admin: TestClient) -> None:
@@ -249,3 +252,5 @@ def test_initial_status(admin: TestClient) -> None:
         ("INIT-003", "QC", 0, 1),
     ]
     assert tuple(event) == ("import", None, "ACCEPTED", 5)
+    # One change for the whole file, not one per row.
+    assert changes() == [{"type": "import", "line_code": None, "keys": {"what": "initial_status"}}]

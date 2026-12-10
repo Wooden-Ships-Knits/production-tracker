@@ -6,7 +6,8 @@ summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
 `docs/superpowers/specs/2026-12-07-production-tracker-design.md` for the base rules and
 `docs/superpowers/specs/2026-12-07-flow-v2-design.md` for the v2 flow (qty per process, process
 cards, leader confirmation, overnight pause), which overrides the base spec where they differ, and
-`docs/superpowers/specs/2026-12-09-st5-flag-design.md` for ST5 piece counting and held receipts.
+`docs/superpowers/specs/2026-12-09-st5-flag-design.md` for ST5 piece counting and held receipts,
+`docs/superpowers/specs/2026-12-10-change-feed-design.md` for the realtime change feed.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -72,6 +73,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `/laporan` Output per line; on `/st5` right of the scan box): per line, SY and WH0 side by side
   (Sample / Swatch only when the data has them), from
   `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
+- **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
+  `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
+  `scans.record_scan`; `flag`, `warehouse`, `shipment`, `import`, `master`); a `before_commit` hook
+  writes the row under one advisory lock and `pg_notify('change')`, so `seq` follows commit order
+  and a rollback drops it. Don't `pg_notify` by hand (except live `station_status`). `seq` is the
+  SSE `id:` and the cursor of `/api/v1/changes?after=`; the stream replays from `Last-Event-ID`
+  (`routers/stream.py`, `ready` / `reset`). New write paths need a `record` and a test
+  (`tests.factories.changes`). Kept 30 days (`changes.prune_forever`).
 - **The JSON contract is hand-mirrored** in `frontend/src/lib/api.ts`. Change a response in
   `app/schemas.py` → change the type there.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse

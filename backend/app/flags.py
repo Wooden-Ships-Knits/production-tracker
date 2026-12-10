@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.errors import ApiError
 from app.models import Operator, Product, ScanEvent, ScanFlagResolution, Station
 from app.routing import load_route
@@ -119,6 +120,15 @@ def resolve_flag(
     )
     session.add(row)
     session.flush()
+    changes.record(
+        session,
+        "flag",
+        line_id=held.line_id,
+        scan_id=held.scan_id,
+        barcode=held.barcode,
+        decision=row.decision,
+        accepted_scan_id=row.accepted_scan_id,
+    )
     result = _result(session, held, row)
     session.commit()
     return result

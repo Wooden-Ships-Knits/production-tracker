@@ -15,6 +15,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.clock import now_utc
 from app.errors import ApiError
 from app.models import Line, Operator, ProcessProgress, Product, ScanEvent
@@ -315,6 +316,7 @@ def import_products_file(
                 )
         finally:
             wb.close()
+    changes.record(session, "import", what="products")
     session.commit()
     return report
 
@@ -348,6 +350,7 @@ def import_so_reps(session: Session, data: bytes) -> dict[str, Any]:
         updated += len(hits)
         if not hits:
             unknown.append(so)
+    changes.record(session, "import", what="so_reps")
     session.commit()
     return {"rows": len(rows), "products_updated": updated, "unknown_so": unknown}
 
@@ -427,5 +430,7 @@ def import_initial_status(session: Session, data: bytes) -> dict[str, Any]:
         )
         session.flush()
         applied += 1
+    # One change for the file: its rows are not scans the feeds should list one by one.
+    changes.record(session, "import", what="initial_status")
     session.commit()
     return {"applied": applied, "skipped": skipped}

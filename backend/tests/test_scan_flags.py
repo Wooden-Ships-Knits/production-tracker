@@ -11,7 +11,17 @@ from fastapi.testclient import TestClient
 
 from app.clock import now_utc
 from app.db import get_engine
-from tests.factories import Stations, auth, make_operator, make_product, pair_all, reader, scan, t
+from tests.factories import (
+    Stations,
+    auth,
+    changes,
+    make_operator,
+    make_product,
+    pair_all,
+    reader,
+    scan,
+    t,
+)
 
 EIGHT = "1000000008"
 
@@ -236,3 +246,42 @@ def test_a_repeat_the_operator_already_confirmed_is_counted(
     # The job's qty still holds.
     over = scan(client, st["ST5"], EIGHT, "SELESAI", qty=6, at=t(20), extra={"repeat_ok": True})
     assert (over["result"], over["reason_code"]) == ("REJECTED", "OVER_QTY")
+
+
+def test_decisions_are_changes(client: TestClient, st: Stations) -> None:
+    receive(client, st, 2, 0)
+    accepted = receive(client, st, 3, 10)
+    discarded = receive(client, st, 1, 20)
+    body = resolve(client, st, accepted["scan_id"], "ACCEPT").json()
+    resolve(client, st, discarded["scan_id"], "DISCARD")
+    resolve(client, st, discarded["scan_id"], "DISCARD")  # the stored decision: nothing new
+    assert changes("flag") == [
+        {
+            "type": "flag",
+            "line_code": "PARWATI",
+            "keys": {
+                "scan_id": accepted["scan_id"],
+                "barcode": EIGHT,
+                "decision": "ACCEPT",
+                "accepted_scan_id": body["accepted_scan_id"],
+            },
+        },
+        {
+            "type": "flag",
+            "line_code": "PARWATI",
+            "keys": {
+                "scan_id": discarded["scan_id"],
+                "barcode": EIGHT,
+                "decision": "DISCARD",
+                "accepted_scan_id": None,
+            },
+        },
+    ]
+    # The accepted pieces are a new receipt: a scan change, before the decision.
+    assert [c["keys"]["status"] for c in changes("scan")] == [
+        "ACCEPTED",
+        "FLAGGED",
+        "FLAGGED",
+        "ACCEPTED",
+    ]
+    assert changes("scan")[-1]["keys"]["scan_id"] == body["accepted_scan_id"]

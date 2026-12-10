@@ -15,6 +15,7 @@ from app.db import get_engine
 from app.shipment import order_key
 from tests.factories import (
     Stations,
+    changes,
     login,
     make_operator,
     make_product,
@@ -54,6 +55,7 @@ def make_order(
     ship: date | None = SHIP,
     target: date | None = None,
     category: str = "SY",
+    channel: str = "SY",
 ) -> str:
     with get_engine().begin() as conn:
         return str(
@@ -61,7 +63,7 @@ def make_order(
                 sa.text(
                     "INSERT INTO orders (so_number, style, color, size, category, order_qty,"
                     " ship_date, target_date, line_name, channel)"
-                    " VALUES (:so, :st, :c, :sz, :cat, :q, :s, :t, 'PARWATI', 'SY')"
+                    " VALUES (:so, :st, :c, :sz, :cat, :q, :s, :t, 'PARWATI', :ch)"
                     " RETURNING order_key"
                 ),
                 {
@@ -73,6 +75,7 @@ def make_order(
                     "q": qty,
                     "s": ship,
                     "t": target,
+                    "ch": channel,
                 },
             )
         )
@@ -86,8 +89,10 @@ def post(client: TestClient, path: str, body: dict[str, Any]) -> Any:
     return client.post(f"/api/admin/shipment/{path}", json=body, headers=CSRF)
 
 
-def board(client: TestClient, day: date = SHIP) -> Any:
-    res = client.get("/api/v1/shipment", params={"date": day.isoformat()}, headers=reader())
+def board(client: TestClient, day: date = SHIP, **params: str) -> Any:
+    res = client.get(
+        "/api/v1/shipment", params={"date": day.isoformat(), **params}, headers=reader()
+    )
     assert res.status_code == 200, res.text
     return res.json()
 
@@ -148,6 +153,9 @@ def test_import_shipment_plan(admin: TestClient, jobs: Stations) -> None:
     report = res.json()
     assert (report["inserted"], report["updated"], report["skipped_count"]) == (2, 0, 3)
     assert report["orders_with_kanban"] == 1
+    assert changes("import") == [
+        {"type": "import", "line_code": None, "keys": {"what": "shipment_plan"}}
+    ]
     assert {s["reason"] for s in report["skipped"]} == {
         "Order ganda (baris 4, 5)",
         "Qty order (AM) kosong",
@@ -235,6 +243,29 @@ def _body(key: str, qty: int) -> dict[str, Any]:
     return {"event_id": str(uuid.uuid4()), "order_key": key, "qty": qty, "actor": "Gudang Satu"}
 
 
+def test_warehouse_actions_are_changes(admin: TestClient, jobs: Stations) -> None:
+    key = make_order(20)
+    receive(admin, jobs, "5000000001", 6, 0)
+    packed = _body(key, 4)
+    post(admin, "pack", packed)
+    post(admin, "pack", packed)  # same event_id: replayed, no new change
+    post(admin, "unpack", {**_body(key, 1), "reason": "salah hitung box"})
+    fix = {"barcode": "5000000001", "reason": "scan dobel", "actor": "Gudang Satu", "qty": 1}
+    assert post(admin, "unreceive", {**fix, "event_id": str(uuid.uuid4())}).status_code == 200
+    got = [
+        (c["line_code"], c["keys"]["kind"], c["keys"]["qty"], c["keys"]["barcode"])
+        for c in changes("warehouse")
+    ]
+    assert got == [
+        (None, "PACK", 4, None),
+        (None, "UNPACK", 1, None),
+        ("PARWATI", "UNRECEIVE", 1, "5000000001"),
+    ]
+    for change in changes("warehouse"):
+        assert (change["keys"]["order_key"], change["keys"]["plan_date"]) == (key, "2026-12-20")
+    assert changes("warehouse")[0]["keys"]["event_id"] == packed["event_id"]
+
+
 def test_receipt_correction(admin: TestClient, jobs: Stations) -> None:
     key = make_order(20)
     receive(admin, jobs, "5000000001", 6, 0)
@@ -274,6 +305,13 @@ def test_closing_a_shipment_locks_it(admin: TestClient, jobs: Stations) -> None:
     assert receive(admin, jobs, "5000000002", 1, 5)["reason_code"] == "SHIPMENT_CLOSED"
     summary = board(admin)
     assert summary["closed"]["box_count"] == 2
+    assert changes("shipment") == [
+        {
+            "type": "shipment",
+            "line_code": None,
+            "keys": {"plan_date": "2026-12-20", "kind": "CLOSED"},
+        }
+    ]
     assert summary["dates"] == [
         {"date": SHIP.isoformat(), "orders": 1, "order_qty": 10, "closed": True}
     ]
@@ -299,3 +337,24 @@ def test_board_groups(client: TestClient, jobs: Stations) -> None:
     star = next(o for o in data["orders"] if o["style"] == "STAR")
     assert star["basis"] == "K"
     assert star["issues"] == ["Belum ada kanban untuk order ini"]
+
+
+def test_board_for_one_channel(admin: TestClient, jobs: Stations) -> None:
+    sy = make_order(20)
+    make_order(4, style="STAR", color="RED", size="M/L", channel="Wholesale")
+    receive(admin, jobs, "5000000001", 10, 0)
+    receive(admin, jobs, "5000000002", 10, 1)
+    assert post(admin, "pack", _body(sy, 20)).status_code == 200
+    wholesale = board(admin, channel="Wholesale")
+    assert [o["style"] for o in wholesale["orders"]] == ["STAR"]
+    assert wholesale["totals"] == {
+        "orders": 1,
+        "order_qty": 4,
+        "received": 0,
+        "wip": 4,
+        "packed": 0,
+    }
+    assert [g["key"] for g in wholesale["by_channel"]] == ["Wholesale"]
+    # The SY order is fully packed, but closing is for the whole date: STAR is not packed yet.
+    assert board(admin, channel="SY")["can_close"] is False
+    assert board(admin)["totals"]["orders"] == 2

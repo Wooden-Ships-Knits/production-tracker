@@ -231,6 +231,15 @@ def scan(
     return data
 
 
+def changes(type_: str | None = None) -> list[dict[str, Any]]:
+    """The change feed (spec 2026-12-10), oldest first: type, line_code and keys of each change."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            sa.text("SELECT type, line_code, keys FROM change_events ORDER BY seq")
+        ).all()
+    return [dict(r._mapping) for r in rows if type_ is None or r.type == type_]
+
+
 def make_api_key(*, revoked: bool = False, name: str = "dashboard") -> str:
     key = new_api_key()
     with get_engine().begin() as conn:

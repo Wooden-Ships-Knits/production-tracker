@@ -6,7 +6,6 @@ process_progress, opens or closes the worker's lots, and notifies listeners, all
 transaction. A per-barcode advisory lock serializes scans of the same product.
 """
 
-import json
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -17,6 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -342,6 +342,20 @@ def _order_brief(session: Session, product: Product) -> OrderBrief | None:
     )
 
 
+def record_scan(session: Session, event: ScanEvent) -> None:
+    """Tell the dashboards about a scan_events row (or a receipt whose qty was corrected)."""
+    changes.record(
+        session,
+        "scan",
+        line_id=event.line_id,
+        scan_id=event.scan_id,
+        barcode=event.barcode,
+        status=event.status,
+        action=event.action,
+        process_code=event.process_code,
+    )
+
+
 def _replay(session: Session, scan_id: Any) -> dict[str, Any] | None:
     event = session.get(ScanEvent, scan_id)
     if event is None:
@@ -461,44 +475,40 @@ def process_scan(
     ).model_dump(mode="json")
 
     known_process = process_code if process_code and session.get(Process, process_code) else None
-    session.add(
-        ScanEvent(
-            scan_id=req.scan_id,
-            barcode=barcode,
-            station_id=station.id,
-            line_id=station.line_id,
-            process_code=known_process or station.process_code,
-            part=part,
-            action=req.action,
-            operator_id=operator.id if operator else None,
-            operator_badge=badge,
-            qty=qty if counted else req.qty,
-            scanned_at=at,
-            confirmed_at=req.confirmed_at,
-            status={"OK": "ACCEPTED", "FLAGGED": "FLAGGED", "REJECTED": "REJECTED"}[result],
-            reject_reason=decision.reason_code if result == "REJECTED" else None,
-            warnings=[w["code"] for w in all_warnings]
-            + ([decision.reason_code] if decision.flagged and decision.reason_code else [])
-            or None,
-            lot_id=lot_id,
-            detail={
-                "response": response,
-                **({"scanned_code": scanned_code} if scanned_code else {}),
-                # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
-                **({"so_number": req.so_number.strip()} if req.so_number else {}),
-                **(
-                    {"started_at": _aware(req.started_at).isoformat()}
-                    if req.started_at and req.action == "SELESAI"
-                    else {}
-                ),
-            },
-            source=source,
-        )
+    event = ScanEvent(
+        scan_id=req.scan_id,
+        barcode=barcode,
+        station_id=station.id,
+        line_id=station.line_id,
+        process_code=known_process or station.process_code,
+        part=part,
+        action=req.action,
+        operator_id=operator.id if operator else None,
+        operator_badge=badge,
+        qty=qty if counted else req.qty,
+        scanned_at=at,
+        confirmed_at=req.confirmed_at,
+        status={"OK": "ACCEPTED", "FLAGGED": "FLAGGED", "REJECTED": "REJECTED"}[result],
+        reject_reason=decision.reason_code if result == "REJECTED" else None,
+        warnings=[w["code"] for w in all_warnings]
+        + ([decision.reason_code] if decision.flagged and decision.reason_code else [])
+        or None,
+        lot_id=lot_id,
+        detail={
+            "response": response,
+            **({"scanned_code": scanned_code} if scanned_code else {}),
+            # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
+            **({"so_number": req.so_number.strip()} if req.so_number else {}),
+            **(
+                {"started_at": _aware(req.started_at).isoformat()}
+                if req.started_at and req.action == "SELESAI"
+                else {}
+            ),
+        },
+        source=source,
     )
-    session.execute(
-        text("SELECT pg_notify('scan_event', :p)"),
-        {"p": json.dumps({"scan_id": str(req.scan_id), "line_id": station.line_id})},
-    )
+    session.add(event)
+    record_scan(session, event)
     try:
         session.commit()
     except IntegrityError:
@@ -571,10 +581,7 @@ def receive_pieces(
     )
     session.add(event)
     session.flush()
-    session.execute(
-        text("SELECT pg_notify('scan_event', :p)"),
-        {"p": json.dumps({"scan_id": str(event.scan_id), "line_id": event.line_id})},
-    )
+    record_scan(session, event)
     return event
 
 

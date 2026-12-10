@@ -393,12 +393,17 @@ function Kiosk({
     }
   }, [token])
 
-  // /st5: any receipt saved anywhere (another ST5 device, a correction) refreshes the chart and lists.
+  // /st5: any receipt saved anywhere (another ST5 device, a correction), a held receipt decided
+  // on another device, or a correction in Admin > Shipment refreshes the chart and lists.
   const outputReload = useRef<ReturnType<typeof setTimeout> | null>(null)
+  function scheduleFlags() {
+    if (outputReload.current) clearTimeout(outputReload.current)
+    outputReload.current = setTimeout(() => void loadFlags(), 800)
+  }
   const outputStream = useEventStream(receiving ? readApi.streamUrl(null) : null, {
-    scan: () => {
-      if (outputReload.current) clearTimeout(outputReload.current)
-      outputReload.current = setTimeout(() => void loadFlags(), 800)
+    scan: scheduleFlags,
+    change: (change) => {
+      if (change.type === 'flag' || change.type === 'warehouse') scheduleFlags()
     },
     reconnect: () => void loadFlags(),
   })

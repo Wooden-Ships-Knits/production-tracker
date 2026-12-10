@@ -23,6 +23,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.clock import app_tz, now_utc, today_local
 from app.errors import ApiError
 from app.importer import cell_str
@@ -350,6 +351,7 @@ def import_shipment_plan(session: Session, filename: str, data: bytes) -> dict[s
         )
     )
     total = session.scalar(text("SELECT count(*) FROM orders"))
+    changes.record(session, "import", what="shipment_plan")
     session.commit()
     skipped.sort(key=lambda s: s["row"])
     return {
@@ -375,6 +377,23 @@ def _replayed(session: Session, event_id: uuid.UUID, kind: str, key: str | None,
     if old.kind == kind and old.qty == qty and (key is None or old.order_key == key):
         return True
     raise ApiError(409, "event_id_conflict", "ID transaksi sudah dipakai untuk transaksi lain")
+
+
+def _record(
+    session: Session, event: WarehouseEvent, plan_date: date | None, line_id: int | None
+) -> None:
+    changes.record(
+        session,
+        "warehouse",
+        line_id=line_id,
+        event_id=event.event_id,
+        kind=event.kind,
+        order_key=event.order_key,
+        barcode=event.barcode,
+        qty=event.qty,
+        scan_id=event.scan_id,
+        plan_date=plan_date,
+    )
 
 
 def _open_state(session: Session, key: str) -> OrderState:
@@ -413,17 +432,17 @@ def pack(
             f"Packing melebihi barang diterima: {state.packed} dipacking,"
             f" {state.received} diterima",
         )
-    session.add(
-        WarehouseEvent(
-            event_id=event_id,
-            kind=kind,
-            order_key=key,
-            qty=qty,
-            reason=reason or None,
-            actor=actor,
-            created_at=now_utc(),
-        )
+    event = WarehouseEvent(
+        event_id=event_id,
+        kind=kind,
+        order_key=key,
+        qty=qty,
+        reason=reason or None,
+        actor=actor,
+        created_at=now_utc(),
     )
+    session.add(event)
+    _record(session, event, state.order.plan_date, None)  # an order may span several lines
     session.commit()
     return key
 
@@ -484,19 +503,19 @@ def unreceive(
         ),
         {"q": qty, "b": barcode, "p": final.process_code},
     )
-    session.add(
-        WarehouseEvent(
-            event_id=event_id,
-            kind="UNRECEIVE",
-            order_key=state.order.order_key if state else None,
-            barcode=barcode,
-            qty=qty,
-            reason=reason,
-            actor=actor,
-            created_at=now_utc(),
-            scan_id=scan_id,
-        )
+    event = WarehouseEvent(
+        event_id=event_id,
+        kind="UNRECEIVE",
+        order_key=state.order.order_key if state else None,
+        barcode=barcode,
+        qty=qty,
+        reason=reason,
+        actor=actor,
+        created_at=now_utc(),
+        scan_id=scan_id,
     )
+    session.add(event)
+    _record(session, event, state.order.plan_date if state else None, product.line_id)
     if commit:
         session.commit()
     else:
@@ -532,6 +551,7 @@ def close_shipment(
         plan_date=plan_date, box_count=box_count, actor=actor, closed_at=now_utc()
     )
     session.add(closing)
+    changes.record(session, "shipment", plan_date=plan_date, kind="CLOSED")
     session.commit()
     return closing
 
@@ -596,9 +616,12 @@ def shipment_dates(session: Session, around: date) -> list[dict[str, Any]]:
     ]
 
 
-def shipment_board(session: Session, plan_date: date) -> dict[str, Any]:
+def shipment_board(
+    session: Session, plan_date: date, channel_filter: str | None = None
+) -> dict[str, Any]:
     """Everything for one shipment date: totals, per line / channel / classification / basis
-    (T actual shipment, K target complete), each order with its jobs, and today's receipts."""
+    (T actual shipment, K target complete), each order with its jobs, and today's receipts.
+    `channel_filter` keeps only orders of that channel; closing is still for the whole date."""
     orders = session.execute(
         text(
             "WITH "
@@ -653,6 +676,7 @@ def shipment_board(session: Session, plan_date: date) -> dict[str, Any]:
         "basis": {"T": _metrics(), "K": _metrics()},
     }
     rows = []
+    all_packed = True
     for o in orders:
         own = jobs.get(o.order_key, [])
         channels = {j["channel"] for j in own if j["channel"]}
@@ -684,6 +708,9 @@ def shipment_board(session: Session, plan_date: date) -> dict[str, Any]:
             "jobs": own,
             "issues": issues,
         }
+        all_packed = all_packed and row["packed"] == o.order_qty
+        if channel_filter and channel != channel_filter:
+            continue
         rows.append(row)
         _add(totals, row)
         _add(by["line"][o.line_name or "(kosong)"], row)
@@ -707,9 +734,7 @@ def shipment_board(session: Session, plan_date: date) -> dict[str, Any]:
             if closing
             else None
         ),
-        "can_close": closing is None
-        and bool(rows)
-        and all(r["packed"] == r["order_qty"] for r in rows),
+        "can_close": closing is None and bool(orders) and all_packed,
         "totals": totals,
         "by_line": groups(dict(sorted(by["line"].items()))),
         "by_channel": groups(dict(sorted(by["channel"].items()))),

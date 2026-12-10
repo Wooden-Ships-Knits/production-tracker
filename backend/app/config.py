@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     # Server-side sanity check for product barcodes (GENERATE CODE is 9-13 digits, a few
     # carry a suffix such as 219151-EXC3). Existence in `products` is checked separately.
     product_code_pattern: str = r"^[0-9A-Z-]{6,16}$"
-    # The LISTEN/NOTIFY task behind /api/v1/stream; tests start it explicitly.
+    # The LISTEN/NOTIFY task behind /api/v1/stream and the hourly prune of change_events; tests
+    # start them explicitly.
     enable_broker: bool = True
 
     @property

@@ -131,6 +131,22 @@ def test_recent_feed_is_newest_first(client: TestClient, st: Stations) -> None:
     assert rows[0]["reason"] == "Barcode tidak terdaftar"
 
 
+def test_the_feed_names_the_channel_and_filters_on_it(client: TestClient, st: Stations) -> None:
+    make_product("FEED-WH", channel="Wholesale", so_number="SO-261119-0074124")
+    make_product("FEED-SY", channel="SY", so_number="#297177")
+    for barcode in ["FEED-WH", "FEED-SY", "NOPE123456"]:
+        scan(client, st["RAJUT"], barcode, "MULAI", at=now_utc())
+    rows = client.get("/api/v1/scans/recent", headers=reader()).json()["rows"]
+    assert [(r["barcode"], r["product"] and r["product"]["channel"]) for r in rows] == [
+        ("NOPE123456", None),
+        ("FEED-SY", "SY"),
+        ("FEED-WH", "Wholesale"),
+    ]
+    assert rows[2]["product"]["so_number"] == "SO-261119-0074124"
+    only = client.get("/api/v1/scans/recent?channel=Wholesale", headers=reader()).json()["rows"]
+    assert [r["barcode"] for r in only] == ["FEED-WH"]
+
+
 def test_dashboard_in_one_request(client: TestClient, st: Stations) -> None:
     make_product("DASH-001")
     scan(client, st["RAJUT"], "DASH-001", "MULAI", at=now_utc())

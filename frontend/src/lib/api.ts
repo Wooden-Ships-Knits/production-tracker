@@ -391,7 +391,16 @@ export interface FeedItem {
   part: string | null
   qty: number | null
   operator_name: string | null
-  product: { style: string | null; color: string | null; size: string | null; qty: number; product_type: string } | null
+  product: {
+    style: string | null
+    color: string | null
+    size: string | null
+    qty: number
+    product_type: string
+    /** SY / Wholesale (kanban ACCOUNT) */
+    channel: string | null
+    so_number: string | null
+  } | null
 }
 
 export interface StationStatus {
@@ -413,6 +422,29 @@ export interface StationStatus {
   /** Scans waiting on the station for the line leader's confirmation. */
   draft_count: number | null
   scans_today: number
+}
+
+/** Kinds of stored change (spec 2026-12-10); `scan` arrives on the stream as a FeedItem. */
+export type ChangeType = 'scan' | 'flag' | 'warehouse' | 'shipment' | 'import' | 'master'
+
+/** One committed change: a signal to fetch the affected data again. */
+export interface Change {
+  seq: number
+  type: ChangeType
+  /** Line it concerns; null = every line. */
+  line_code: string | null
+  keys: Record<string, string | number | null>
+  created_at: string
+}
+
+/** GET /api/v1/changes?after= (clients that poll instead of holding the stream). */
+export interface ChangeList {
+  changes: Change[]
+  /** Send as `after` on the next call. */
+  last_seq: number
+  has_more: boolean
+  /** The cursor cannot be continued: fetch the data again. */
+  reset: boolean
 }
 
 export interface WipProcess {
