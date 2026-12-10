@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, stationApi, type RemoteListener, type StationChoice } from '../../lib/api.ts'
 import CameraScanner from '../scan/CameraScanner.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 // /hp: the phone is only the scanner of a station. What its camera reads goes to the computer
 // that has the same station open on /scan; operator, qty and the leader's confirmation all happen
@@ -155,7 +156,7 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
           </button>
         </div>
       )}
-      {!choices && !problem && <p className="text-body text-muted">Memuat daftar stasiun…</p>}
+      {!choices && !problem && <Loading text="Memuat daftar stasiun…" size="sm" />}
       {devices && (
         <DeviceChooser
           station={devices.choice.name}

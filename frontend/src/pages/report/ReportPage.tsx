@@ -11,6 +11,7 @@ import GroupMeters from './GroupMeters.tsx'
 import PartialTable from './PartialTable.tsx'
 import { Card, Kpi } from './Card.tsx'
 import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 /** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
 const TABS = [
@@ -328,7 +329,11 @@ export default function ReportPage() {
         )}
 
         {tab !== 'ringkasan' ? null : !report || !total ? (
-          <p className="text-body-lg text-muted">{loading ? 'Memuat laporan…' : 'Belum ada data.'}</p>
+          loading ? (
+            <Loading text="Memuat laporan…" />
+          ) : (
+            <p className="text-body-lg text-muted">Belum ada data.</p>
+          )
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
           <div className={`grid min-w-0 gap-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>

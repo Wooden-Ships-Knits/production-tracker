@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { StationConfig, StepProgress } from '../../lib/api.ts'
 import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
 import { productTypeLabel } from '../../lib/format.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 interface SlotPanelProps {
   /** Who is logged in at the station (from their ID card), or null. */
@@ -435,6 +436,9 @@ export default function SlotPanel(props: SlotPanelProps) {
                   {product && !receiving && <ProductQty total={product.qty} status={status} />}
                   {product && receiving && <ReceivedSoFar product={product} pending={pendingPieces} />}
                   {facts.length > 0 && <p className="text-body text-muted">{facts.join(', ')}</p>}
+                  {slot.lookup?.state === 'loading' && (
+                    <Loading text="Memuat produk…" size="sm" className="justify-self-center" />
+                  )}
                   {slot.lookup?.state === 'offline' && (
                     <p className="text-body text-sun-ink">
                       Detail produk tidak bisa dimuat (offline). Scan tetap bisa dicatat.

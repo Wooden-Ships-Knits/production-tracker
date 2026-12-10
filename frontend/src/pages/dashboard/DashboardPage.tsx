@@ -19,6 +19,7 @@ import ProcessStrip from './ProcessStrip.tsx'
 import RepSummary from './RepSummary.tsx'
 import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const FEED_SIZE = 5
 
@@ -145,7 +146,7 @@ export default function DashboardPage() {
       </header>
 
       {!data ? (
-        <p className="mt-16 text-2xl text-muted">Memuat data line…</p>
+        <Loading text="Memuat data line…" className="mt-16" />
       ) : (
         // One 1080p screen at TV width: flow on top, then board, rep summary, feed and stations.
         <div className="mt-6 grid gap-8">

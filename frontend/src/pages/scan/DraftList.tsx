@@ -14,6 +14,7 @@ import {
 } from './draftText.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 /** MULAI is work still open (warning tone), SELESAI is work done (success tone); the word carries it too. */
 const ACTION_CHIP: Record<Action, string> = {
@@ -43,6 +44,8 @@ interface DraftListProps {
   sent: ReadonlyMap<string, TransferOut>
   /** Kirim ke ST5 in the footer: opens the pop-up where the leader checks the finished goods. */
   onSend: () => void
+  /** The device's list is still being read: a loading ring instead of the empty text. */
+  loading?: boolean
 }
 
 /** A field the leader has to fill in before Konfirmasi (glyph and word, not colour alone). */
@@ -290,7 +293,17 @@ const FILTERS: FilterColumn<Row>[] = [
  * MINUTE) plus the process (with the sweater part its card names), the worker and whether the leader confirmed it. Konfirmasi sends every draft at
  * once; confirmed rows stay in the list (read-only), and a new scan of the same job (e.g. its
  * SELESAI) is a new row the leader confirms again. Qty and Hapus are only for drafts. */
-export default function DraftList({ items, confirmCount, confirming, onConfirm, onQty, onRemove, sent, onSend }: DraftListProps) {
+export default function DraftList({
+  items,
+  confirmCount,
+  confirming,
+  onConfirm,
+  onQty,
+  onRemove,
+  sent,
+  onSend,
+  loading = false,
+}: DraftListProps) {
   // Column filters and the sort; Konfirmasi and Kirim ke ST5 still cover every row.
   const allRows = items.map((item) => rowOf(item, items))
   const { rows, title, filtered, sorted, clear } = useColumnFilters(allRows, FILTERS)
@@ -345,7 +358,9 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
         </button>
         )}
       </header>
-      {items.length === 0 ? (
+      {loading && items.length === 0 ? (
+        <Loading text="Memuat daftar produksi…" size="sm" className="px-5 py-6" />
+      ) : items.length === 0 ? (
         <p className="px-5 py-6 text-body text-muted">Scan yang disimpan hari ini muncul di sini.</p>
       ) : (
         <>

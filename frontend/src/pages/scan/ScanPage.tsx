@@ -279,6 +279,10 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
+  // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
+  // list (outbox) and what comes from the server (receipts, output chart).
+  const [outboxLoaded, setOutboxLoaded] = useState(false)
+  const [serverLoaded, setServerLoaded] = useState(false)
   const outbox = useRef<Outbox | null>(null)
   const lastProduct = useRef<{ code: string; at: number } | null>(null)
   // The worker whose last scan was finished (added to the list): the kiosk asks for the ID card
@@ -313,6 +317,7 @@ function Kiosk({
       setDrafts(d)
       const today = localDay()
       setConfirmed(r.filter((item) => dayOf(item.body.scanned_at) === today))
+      setOutboxLoaded(true)
     }
     void createOutbox({
       send: (item) => deliver(token, station.id, item, setOnline),
@@ -403,6 +408,9 @@ function Kiosk({
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
       // offline: keep the list we have
+    } finally {
+      // Offline the first time too: stop the loading ring and show what there is.
+      setServerLoaded(true)
     }
   }
   const refreshFlags = useEffectEvent(() => void loadFlags())
@@ -1171,7 +1179,7 @@ function Kiosk({
           {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
         </p>
       </header>
-      <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill />
+      <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill loading={!serverLoaded} />
     </section>
   ) : null
 
@@ -1225,6 +1233,7 @@ function Kiosk({
             {!receiving && (
               <DraftList
                 items={[...confirmed, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))}
+                loading={!outboxLoaded}
                 confirmCount={confirmCount}
                 confirming={confirming}
                 onConfirm={() => void startConfirm()}
@@ -1249,6 +1258,7 @@ function Kiosk({
             {receiving && (
               <TodayReceipts
                 items={receipts.filter((r) => r.status === 'ACCEPTED')}
+                loading={!serverLoaded}
                 highlight={decideBarcodes}
                 onEdit={(r) => {
                   sheetHistory.open()

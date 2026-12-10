@@ -3,6 +3,7 @@ import { adminApi, type ProcessOut, type RouteStep } from '../../lib/api.ts'
 import { Notice, PageHeader, Section } from './ui.tsx'
 import { btn, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 function RouteEditor({ productType, initial, processes }: { productType: string; initial: RouteStep[]; processes: ProcessOut[] }) {
   const [steps, setSteps] = useState(initial)
@@ -128,7 +129,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
 export default function RoutesPage() {
   const { data, error } = useLoad(() => Promise.all([adminApi.routes(), adminApi.processes()]))
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const [routes, processes] = data
   return (
     <>

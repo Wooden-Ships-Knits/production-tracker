@@ -2,6 +2,7 @@ import type { StationReceipt } from '../../lib/api.ts'
 import { hhmm, num } from '../../lib/format.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap'
 const td = 'px-3 py-2'
@@ -37,6 +38,7 @@ export default function TodayReceipts({
   title = 'Sudah disimpan hari ini',
   highlight = new Map(),
   onEdit,
+  loading = false,
 }: {
   items: StationReceipt[]
   title?: string
@@ -45,6 +47,8 @@ export default function TodayReceipts({
   highlight?: ReadonlyMap<string, 'repeat' | 'over'>
   /** Edit a saved receipt (cancel, qty, other barcode); absent = read only. */
   onEdit?: (receipt: StationReceipt) => void
+  /** The first list is still on its way from the server: a loading ring instead of the empty text. */
+  loading?: boolean
 }) {
   const marks = new Set(items.map((r) => highlight.get(r.barcode)).filter(Boolean))
   const pieces = items.reduce((sum, i) => sum + i.qty, 0)
@@ -75,7 +79,9 @@ export default function TodayReceipts({
           ✕ Baris merah: barcode yang qty kanbannya sudah terpenuhi, scan di Baru di-scan melebihinya
         </p>
       )}
-      {items.length === 0 ? (
+      {loading && items.length === 0 ? (
+        <Loading text="Memuat barang yang sudah disimpan…" />
+      ) : items.length === 0 ? (
         <p className="text-body-lg text-muted">Belum ada barang disimpan hari ini.</p>
       ) : (
         <div className="overflow-x-auto">

@@ -4,6 +4,7 @@ import { normalizeCard } from '../../lib/classify.ts'
 import { Barcode, Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const EMPTY = { code: '', process_code: '', part: '' }
 
@@ -14,7 +15,7 @@ export default function CardsPage() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const [cards, processes] = data
 
   const save = async (event: FormEvent) => {
