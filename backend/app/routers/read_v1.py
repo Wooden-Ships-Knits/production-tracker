@@ -6,12 +6,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.clock import now_utc, today_local
 from app.db import get_session
 from app.deps import read_access
 from app.errors import ApiError
 from app.output_report import output_by_day, output_by_month, receipt_log
 from app.schemas import (
+    ChangeList,
     CollectionSummary,
     DailySummary,
     Dashboard,
@@ -53,14 +55,29 @@ def stations(line: str | None = None, session: Session = Depends(get_session)) -
     return {"as_of": now_utc(), "stations": station_statuses(session, line)}
 
 
+@router.get("/changes", response_model=ChangeList)
+def changes_since(
+    after: int | None = Query(default=None, ge=0),
+    line: str | None = None,
+    limit: int = Query(default=500, ge=1, le=1000),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Changes after the cursor `after`, oldest first, for clients that poll instead of holding
+    the SSE stream. Without `after`: only the current cursor (call it after taking a snapshot).
+    `reset`: the cursor is too old or ahead of the database; fetch the data again."""
+    return changes.page(session, after, line, limit)
+
+
 @router.get("/scans/recent", response_model=RecentScans)
 def scans_recent(
     line: str | None = None,
+    channel: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Latest scans first, rejected ones included with their reason."""
-    return {"as_of": now_utc(), "rows": recent_scans(session, line, limit)}
+    """Latest scans first, rejected ones included with their reason. `channel` (SY /
+    Wholesale) keeps only scans of known products of that channel."""
+    return {"as_of": now_utc(), "rows": recent_scans(session, line, limit, channel)}
 
 
 def _filters(**values: str | None) -> dict[str, str | None]:
@@ -252,11 +269,15 @@ def report(
 
 @router.get("/shipment", response_model=ShipmentBoard)
 def shipment(
-    date_: date | None = Query(default=None, alias="date"), session: Session = Depends(get_session)
+    date_: date | None = Query(default=None, alias="date"),
+    channel: str | None = None,
+    session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Shipment board for one shipment date (T, or K when T is empty; default today): order qty,
-    received by the warehouse, WIP and packed per order, line, channel and classification."""
-    return shipment_board(session, date_ or today_local())
+    received by the warehouse, WIP and packed per order, line, channel and classification.
+    `channel` (SY / Wholesale) keeps only that channel's orders; can_close, output and dates
+    stay for the whole date."""
+    return shipment_board(session, date_ or today_local(), channel)
 
 
 def _period(from_: date | None, to: date | None, days: int = 14) -> tuple[date, date]:

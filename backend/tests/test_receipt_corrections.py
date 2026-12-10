@@ -14,6 +14,7 @@ from tests.factories import (
     USER_PASSWORD,
     Stations,
     auth,
+    changes,
     login,
     make_line,
     make_operator,
@@ -162,3 +163,30 @@ def test_lists_and_reports_show_the_edit(client: TestClient, st: Stations) -> No
     row = next(r for r in rows if r["scan_id"] == today)
     assert (row["qty"], row["original_qty"]) == (1, 2)
     assert row["note"] == "Dikoreksi: Satu tag ter-scan dua kali"
+
+
+def test_edits_are_changes(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st)
+    login(client)
+    assert correct(client, sid, kind="CANCEL").status_code == 200
+    first, taken, shown = changes()
+    assert first["keys"]["scan_id"] == sid
+    assert taken["type"] == "warehouse"
+    assert taken["line_code"] == "PARWATI"
+    assert (taken["keys"]["kind"], taken["keys"]["qty"], taken["keys"]["scan_id"]) == (
+        "UNRECEIVE",
+        3,
+        sid,
+    )
+    # The receipt shows again on the feeds, now with its qty after the edit.
+    assert shown == first
+
+
+def test_a_refused_edit_records_no_change(client: TestClient, st: Stations) -> None:
+    receipt(client, st, qty=4, barcode=FOUR)  # FOUR is full
+    sid = receipt(client, st, qty=1)
+    before = changes()
+    login(client)
+    res = correct(client, sid, kind="BARCODE", barcode=FOUR)  # takes back, then cannot receive
+    assert res.status_code == 409
+    assert changes() == before

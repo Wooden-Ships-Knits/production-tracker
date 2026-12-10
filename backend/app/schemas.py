@@ -347,6 +347,8 @@ class FeedProduct(BaseModel):
     size: str | None
     qty: int
     product_type: str
+    channel: str | None = Field(description="SY / Wholesale (kanban ACCOUNT)")
+    so_number: str | None
 
 
 class FeedItem(BaseModel):
@@ -398,6 +400,26 @@ class StationStatus(BaseModel):
 class StationList(BaseModel):
     as_of: datetime
     stations: list[StationStatus]
+
+
+ChangeType = Literal["scan", "flag", "warehouse", "shipment", "import", "master"]
+
+
+class Change(BaseModel):
+    """One committed change (spec 2026-12-10): a signal to fetch the affected data again."""
+
+    seq: int
+    type: ChangeType
+    line_code: str | None = Field(description="Line it concerns; null = every line")
+    keys: dict[str, str | int | None]
+    created_at: datetime
+
+
+class ChangeList(BaseModel):
+    changes: list[Change]
+    last_seq: int = Field(description="Send as `after` on the next call")
+    has_more: bool
+    reset: bool = Field(description="The cursor cannot be continued: fetch the data again")
 
 
 GroupBy = Literal["collection", "rep", "line", "so", "channel"]

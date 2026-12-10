@@ -27,7 +27,7 @@ SELECT e.scan_id, e.status, e.reject_reason, e.detail, e.barcode, e.action, e.sc
        e.received_at, e.station_id, e.source, e.part, e.qty AS scan_qty,
        s.name AS station_name, l.code AS line_code,
        e.process_code, coalesce(rs.label, pr.name) AS process_label, o.name AS operator_name,
-       p.style, p.color, p.size, p.qty, p.product_type
+       p.style, p.color, p.size, p.qty, p.product_type, p.channel, p.so_number
 FROM scan_events e
 LEFT JOIN processes pr ON pr.code = e.process_code
 LEFT JOIN stations s ON s.id = e.station_id
@@ -67,19 +67,24 @@ def _feed_row(r: Any) -> dict[str, Any]:
             "size": r.size,
             "qty": r.qty,
             "product_type": r.product_type,
+            "channel": r.channel,
+            "so_number": r.so_number,
         },
     }
 
 
 def recent_scans(
-    session: Session, line: str | None = None, limit: int = 50
+    session: Session, line: str | None = None, limit: int = 50, channel: str | None = None
 ) -> list[dict[str, Any]]:
+    """Latest scans first. `channel` (SY / Wholesale, the kanban ACCOUNT) keeps only scans of
+    known products of that channel."""
     rows = session.execute(
         text(
             _FEED_SQL + " WHERE (CAST(:line AS text) IS NULL OR l.code = :line)"
+            " AND (CAST(:channel AS text) IS NULL OR p.channel = :channel)"
             " ORDER BY e.received_at DESC LIMIT :limit"
         ),
-        {"line": line, "limit": limit},
+        {"line": line, "limit": limit, "channel": channel},
     ).all()
     return [_feed_row(r) for r in rows]
 
@@ -89,6 +94,13 @@ def feed_item(session: Session, scan_id: str) -> dict[str, Any] | None:
         text(_FEED_SQL + " WHERE e.scan_id = CAST(:id AS uuid)"), {"id": scan_id}
     ).one_or_none()
     return _feed_row(row) if row else None
+
+
+def feed_items(session: Session, scan_ids: list[str]) -> dict[str, dict[str, Any]]:
+    rows = session.execute(
+        text(_FEED_SQL + " WHERE e.scan_id = ANY(CAST(:ids AS uuid[]))"), {"ids": scan_ids}
+    ).all()
+    return {str(r.scan_id): _feed_row(r) for r in rows}
 
 
 def station_receipts_today(session: Session, station_id: int) -> list[dict[str, Any]]:

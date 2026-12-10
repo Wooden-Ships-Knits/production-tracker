@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.clock import now_utc
 from app.db import get_session
 from app.deps import admin_required, get_setting
@@ -29,6 +30,7 @@ from app.models import (
     StationDevice,
     User,
 )
+from app.routers.station import notify_station
 from app.schemas import (
     CODE_PATTERN,
     AdminStation,
@@ -72,6 +74,11 @@ def _line_out(line: Line) -> LineOut:
     return LineOut(id=line.id, code=line.code, name=line.name)
 
 
+def _changed(session: Session, what: str) -> None:
+    """Master data the dashboards show or count with changed (spec 2026-12-10)."""
+    changes.record(session, "master", what=what)
+
+
 def _require_process(session: Session, code: str) -> None:
     if session.get(Process, code) is None:
         raise ApiError(422, "unknown_process", f"Proses {code} tidak dikenal")
@@ -98,6 +105,7 @@ def create_line(body: LineIn, session: Session = Depends(get_session)) -> LineOu
         raise ApiError(409, "line_exists", f"Line {body.code} sudah ada")
     line = Line(code=body.code, name=body.name)
     session.add(line)
+    _changed(session, "line")
     session.commit()
     return _line_out(line)
 
@@ -113,6 +121,7 @@ def update_line(line_id: int, body: LinePatch, session: Session = Depends(get_se
         line.code = body.code
     if body.name:
         line.name = body.name
+    _changed(session, "line")
     session.commit()
     return _line_out(line)
 
@@ -158,6 +167,7 @@ def create_station(body: StationIn, session: Session = Depends(get_session)) -> 
         raise ApiError(409, "station_exists", f"Stasiun {body.name} sudah ada di line ini")
     station = Station(**body.model_dump())
     session.add(station)
+    _changed(session, "station")
     session.commit()
     return _station_out(session, station.id)
 
@@ -188,6 +198,7 @@ def update_station(
         station.name = body.name
     if body.active is not None:
         station.active = body.active
+    _changed(session, "station")
     session.commit()
     return _station_out(session, station.id)
 
@@ -197,6 +208,7 @@ def unpair_station(station_id: int, session: Session = Depends(get_session)) -> 
     """Remove every device of the station: each has to choose a station again on /scan."""
     station = _get_station(session, station_id)
     session.execute(delete(StationDevice).where(StationDevice.station_id == station.id))
+    notify_station(session, station.id)
     session.commit()
     return Response(status_code=204)
 
@@ -264,6 +276,7 @@ def replace_route(
         ),
         {"t": product_type, "codes": codes},
     )
+    _changed(session, "route")
     session.commit()
     return RouteUpdate(
         steps=_route_out(session, product_type), products_off_route=int(off_route or 0)
@@ -300,6 +313,7 @@ def save_card(body: CardIn, session: Session = Depends(get_session)) -> CardOut:
     card.process_code = body.process_code
     card.part = (body.part or "").strip() or None
     session.merge(card)
+    _changed(session, "card")
     session.commit()
     saved = session.get(ProcessCard, code)
     assert saved is not None
@@ -312,6 +326,7 @@ def delete_card(code: str, session: Session = Depends(get_session)) -> Response:
     if card is None:
         raise ApiError(404, "card_not_found", "Kartu tidak ditemukan")
     session.delete(card)
+    _changed(session, "card")
     session.commit()
     return Response(status_code=204)
 
@@ -344,6 +359,7 @@ def create_operator(body: OperatorIn, session: Session = Depends(get_session)) -
         raise ApiError(409, "operator_exists", f"ID Karyawan {body.badge_code} sudah ada")
     op = Operator(**body.model_dump())
     session.add(op)
+    _changed(session, "operator")
     session.commit()
     return _operator_out(op)
 
@@ -357,6 +373,7 @@ def update_operator(
         raise ApiError(404, "operator_not_found", "Operator tidak ditemukan")
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(op, field, value)
+    _changed(session, "operator")
     session.commit()
     return _operator_out(op)
 
@@ -484,6 +501,7 @@ def replace_targets(
     session.execute(delete(HourlyTarget).where(HourlyTarget.line_id == line_id))
     for target in targets:
         session.add(HourlyTarget(line_id=line_id, **target.model_dump()))
+    _changed(session, "target")
     session.commit()
     return list_targets(line_id, session)
 
@@ -538,6 +556,7 @@ def upsert_daily_plans(
             )
         )
         upserted += 1
+    _changed(session, "daily_plan")
     session.commit()
     return PlanUpsertResult(upserted=upserted, deleted=deleted)
 
@@ -601,5 +620,6 @@ def update_settings(body: SettingsPatch, session: Session = Depends(get_session)
             session.add(SettingRow(key=key, value=value))
         else:
             row.value = json.loads(json.dumps(value))
+    _changed(session, "setting")
     session.commit()
     return _settings_out(session)

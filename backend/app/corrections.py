@@ -10,7 +10,6 @@ wrong. Nothing is changed in place: scan_events and warehouse_events stay append
 Every edit needs a reason and records who made it (the logged-in admin or line leader).
 """
 
-import json
 import uuid
 from typing import Any
 
@@ -21,7 +20,7 @@ from app.deps import SessionUser, check_line_access
 from app.errors import ApiError
 from app.models import Product, ScanEvent, Station, WarehouseEvent
 from app.routing import load_route
-from app.scans import Rejected, receive_pieces
+from app.scans import Rejected, receive_pieces, record_scan
 from app.schemas import ReceiptCorrectionIn
 from app.shipment import find_product, unreceive
 
@@ -158,10 +157,7 @@ def correct_receipt(
         session.rollback()
         raise
     # The corrected receipt shows again on the dashboards' feeds with its new qty.
-    session.execute(
-        text("SELECT pg_notify('scan_event', :p)"),
-        {"p": json.dumps({"scan_id": str(scan_id), "line_id": event.line_id})},
-    )
+    record_scan(session, event)
     session.commit()
     return {
         "scan_id": scan_id,

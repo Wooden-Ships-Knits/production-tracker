@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import changes
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
@@ -49,11 +50,12 @@ def _needs_csrf_header(request: Request) -> bool:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    task = None
+    tasks = []
     if settings.enable_broker:
-        task = asyncio.create_task(broker.run(conninfo_from_url(settings.database_url)))
+        tasks.append(asyncio.create_task(broker.run(conninfo_from_url(settings.database_url))))
+        tasks.append(asyncio.create_task(changes.prune_forever()))
     yield
-    if task is not None:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task

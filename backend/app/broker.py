@@ -1,8 +1,9 @@
 """Realtime fan-out: LISTEN on Postgres, publish to every SSE subscriber.
 
-The scan engine and the heartbeat route call pg_notify inside their transaction, so a
-notification is only delivered once the row is committed. The broker then loads the full
-feed item / station status and puts it on each subscriber's queue.
+Every change in change_events (app/changes.py) is notified on 'change' when it commits, with its
+seq; the station routes notify 'station_status' (heartbeat, login, choosing a station), which is
+live only. The broker loads the full feed item for a scan / the station status and puts the
+event on each subscriber's queue.
 """
 
 import asyncio
@@ -14,6 +15,7 @@ from typing import Any
 import psycopg
 from sqlalchemy.engine import make_url
 
+from app.changes import json_value
 from app.db import session_factory
 from app.summary import feed_item, station_statuses
 
@@ -24,14 +26,19 @@ QUEUE_SIZE = 1000
 
 @dataclass(frozen=True)
 class Event:
-    type: str  # "scan" | "station"
+    # A change type (scan, flag, warehouse, shipment, import, master), "station", or the stream's
+    # own "ready" / "reset".
+    type: str
     line_code: str | None
     data: dict[str, Any]
+    # The change's seq, sent as the SSE id (so a reconnect resumes after it); None for station.
+    seq: int | None = None
 
 
 def sse_format(event: Event) -> str:
-    payload = json.dumps(event.data, default=str, separators=(",", ":"))
-    return f"event: {event.type}\ndata: {payload}\n\n"
+    payload = json.dumps(event.data, default=json_value, separators=(",", ":"))
+    head = f"id: {event.seq}\n" if event.seq is not None else ""
+    return f"{head}event: {event.type}\ndata: {payload}\n\n"
 
 
 def conninfo_from_url(url: str) -> str:
@@ -39,10 +46,20 @@ def conninfo_from_url(url: str) -> str:
     return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
-def _load_scan(scan_id: str) -> Event | None:
-    with session_factory()() as session:
-        item = feed_item(session, scan_id)
-    return Event("scan", item["line_code"], item) if item else None
+def change_event(change: dict[str, Any], item: dict[str, Any] | None = None) -> Event | None:
+    """The SSE event of a change: a scan carries its FeedItem (as before change_events existed),
+    the other types the change itself."""
+    if change["type"] == "scan":
+        return Event("scan", change["line_code"], item, change["seq"]) if item else None
+    return Event(change["type"], change["line_code"], change, change["seq"])
+
+
+def _load_change(change: dict[str, Any]) -> Event | None:
+    item = None
+    if change["type"] == "scan":
+        with session_factory()() as session:
+            item = feed_item(session, change["keys"]["scan_id"])
+    return change_event(change, item)
 
 
 def _load_station(station_id: int) -> Event | None:
@@ -73,8 +90,8 @@ class Broker:
     async def _handle(self, channel: str, payload: str) -> None:
         data = json.loads(payload)
         event: Event | None = None
-        if channel == "scan_event":
-            event = await asyncio.to_thread(_load_scan, data["scan_id"])
+        if channel == "change":
+            event = await asyncio.to_thread(_load_change, data)
         elif channel == "station_status":
             event = await asyncio.to_thread(_load_station, int(data["station_id"]))
         if event is not None:
@@ -85,7 +102,7 @@ class Broker:
         while True:
             try:
                 async with await psycopg.AsyncConnection.connect(conninfo, autocommit=True) as conn:
-                    await conn.execute("LISTEN scan_event")
+                    await conn.execute("LISTEN change")
                     await conn.execute("LISTEN station_status")
                     self.listening.set()
                     async for notify in conn.notifies():

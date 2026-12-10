@@ -1,6 +1,8 @@
 """Admin API: login, lines, stations + devices, routes, process cards, operators, targets,
 plans, API keys, settings."""
 
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,6 +11,7 @@ from tests.factories import (
     SWEATER,
     Stations,
     auth,
+    changes,
     login,
     make_operator,
     make_product,
@@ -268,3 +271,61 @@ def test_settings(admin: TestClient) -> None:
     assert res.json()["sequence_mode"] == "strict"
     bad = admin.patch("/api/admin/settings", json={"sequence_mode": "foo"}, headers=CSRF)
     assert bad.status_code == 422
+
+
+def test_master_data_edits_are_changes(admin: TestClient) -> None:
+    def ok(res: Any) -> Any:
+        assert res.status_code < 300, res.text
+        return res.json() if res.status_code != 204 else None
+
+    line = ok(admin.post("/api/admin/lines", json={"code": "RINCE", "name": "Rince"}, headers=CSRF))
+    ok(admin.patch(f"/api/admin/lines/{line['id']}", json={"name": "Bu Rince"}, headers=CSRF))
+    station = ok(
+        admin.post(
+            "/api/admin/stations",
+            json={"line_id": line["id"], "process_code": "QC", "name": "QC 2"},
+            headers=CSRF,
+        )
+    )
+    ok(admin.patch(f"/api/admin/stations/{station['id']}", json={"active": False}, headers=CSRF))
+    route = [
+        {k: step[k] for k in ("process_code", "label", "is_optional", "allow_rescan")}
+        for step in admin.get("/api/admin/routes").json()["SWATCH"]
+    ]
+    ok(admin.put("/api/admin/routes/SWATCH", json=route, headers=CSRF))
+    ok(admin.put("/api/admin/cards", json={"code": "QC-2", "process_code": "QC"}, headers=CSRF))
+    ok(admin.delete("/api/admin/cards/QC-2", headers=CSRF))
+    op = ok(
+        admin.post(
+            "/api/admin/operators", json={"badge_code": "3003", "name": "Tiga"}, headers=CSRF
+        )
+    )
+    ok(admin.patch(f"/api/admin/operators/{op['id']}", json={"nickname": "Ti"}, headers=CSRF))
+    ok(
+        admin.put(
+            f"/api/admin/targets/{line['id']}",
+            json=[{"process_code": "QC", "qty_per_hour": 10}],
+            headers=CSRF,
+        )
+    )
+    plan = {"season": "F27", "product_type": "SWATCH", "plan_date": "2026-12-10", "planned_qty": 5}
+    ok(admin.put("/api/admin/daily-plans", json=[plan], headers=CSRF))
+    ok(admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF))
+    # Accounts and API keys are not dashboard data.
+    user = {"username": "rince", "name": "Rince", "role": "admin", "password": "rahasia-123"}
+    ok(admin.post("/api/admin/users", json=user, headers=CSRF))
+    ok(admin.post("/api/admin/api-keys", json={"name": "Dashboard PPIC"}, headers=CSRF))
+    assert [(c["type"], c["line_code"], c["keys"]["what"]) for c in changes()] == [
+        ("master", None, "line"),
+        ("master", None, "line"),
+        ("master", None, "station"),
+        ("master", None, "station"),
+        ("master", None, "route"),
+        ("master", None, "card"),
+        ("master", None, "card"),
+        ("master", None, "operator"),
+        ("master", None, "operator"),
+        ("master", None, "target"),
+        ("master", None, "daily_plan"),
+        ("master", None, "setting"),
+    ]

@@ -140,15 +140,19 @@ export default function ReportPage() {
     return () => clearTimeout(first)
   }, [from, to, channel, line, season, apiKey, tab])
 
-  // New warehouse scans arrive over the stream: refresh a moment later.
+  // New warehouse scans and other changes (corrections, imports) arrive over the stream: refresh
+  // a moment later.
+  function scheduleLoad() {
+    if (reload.current) clearTimeout(reload.current)
+    reload.current = setTimeout(() => {
+      void load()
+      setTick((n) => n + 1)
+    }, 1500)
+  }
   const stream = useEventStream(needKey ? null : readApi.streamUrl(line || null, apiKey), {
-    scan: () => {
-      if (reload.current) clearTimeout(reload.current)
-      reload.current = setTimeout(() => {
-        void load()
-        setTick((n) => n + 1)
-      }, 1500)
-    },
+    scan: scheduleLoad,
+    change: scheduleLoad,
+    reconnect: scheduleLoad,
   })
 
   if (needKey) return <KeyPrompt title="Laporan gudang" onKey={acceptKey} />

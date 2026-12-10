@@ -40,19 +40,18 @@ export default function ShipmentPage() {
   const loadNow = useEffectEvent(() => void load())
   useEffect(() => {
     const first = setTimeout(() => loadNow(), 0)
-    // Packing and corrections are not on the scan stream: refresh every minute as well.
-    const every = setInterval(() => loadNow(), 60_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(every)
-    }
+    return () => clearTimeout(first)
   }, [date, apiKey])
 
+  // Receipts, packing, corrections, closing and plan imports all arrive over the stream.
+  function scheduleLoad() {
+    if (reload.current) clearTimeout(reload.current)
+    reload.current = setTimeout(() => void load(), 1500)
+  }
   const stream = useEventStream(needKey ? null : readApi.streamUrl(null, apiKey), {
-    scan: () => {
-      if (reload.current) clearTimeout(reload.current)
-      reload.current = setTimeout(() => void load(), 1500)
-    },
+    scan: scheduleLoad,
+    change: scheduleLoad,
+    reconnect: scheduleLoad,
   })
 
   if (needKey) return <KeyPrompt title="Shipment" onKey={acceptKey} />

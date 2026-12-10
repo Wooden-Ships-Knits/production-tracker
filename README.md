@@ -136,19 +136,44 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/summary/stages` | Per tahap alur: done / not_yet |
 | `/api/v1/summary/daily` | Per tanggal: plan, kumulatif, actual, selisih, sisa |
 | `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk (`status=queue|wip|done|partial`), progres per proses, pekerjaan terbuka, riwayat scan |
-| `/api/v1/shipment?date=` | Papan shipment: order, diterima, WIP, dipacking per order, line, kanal, klasifikasi |
+| `/api/v1/shipment?date=&channel=` | Papan shipment: order, diterima, WIP, dipacking per order, line, kanal, klasifikasi (`channel=Wholesale` atau `SY`: hanya order kanal itu) |
 | `/api/v1/report/output`, `/report/output/monthly`, `/report/output/log` | Output ST5 per line per hari / bulan (SY, WH0, Sample, Swatch) dan log scan + pivot |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
-| `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon |
+| `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |
-| `/api/v1/stream` | Realtime (Server-Sent Events): event `scan` dan `station` |
+| `/api/v1/stream` | Realtime (Server-Sent Events): setiap perubahan (`scan`, `flag`, `warehouse`, `shipment`, `import`, `master`) dengan `id`, plus `station`; yang terlewat dikirim ulang setelah reconnect |
+| `/api/v1/changes?after=` | Perubahan yang sama untuk dashboard yang polling dari server |
 
-Realtime dari browser (EventSource tidak bisa mengirim header, jadi key lewat query):
+**Realtime** (`docs/superpowers/specs/2026-12-10-change-feed-design.md`): setiap perubahan data
+punya nomor urut (`seq`). Event adalah tanda untuk mengambil ulang endpoint di atas, bukan data untuk
+dihitung sendiri. Buka stream dulu, baru ambil data awal:
 
 ```js
+// EventSource tidak bisa mengirim header, jadi key lewat query.
 const events = new EventSource(`${BASE}/api/v1/stream?line=PARWATI&api_key=${KEY}`)
-events.addEventListener('scan', (e) => console.log(JSON.parse(e.data)))
+let timer
+const refresh = () => { clearTimeout(timer); timer = setTimeout(loadEverything, 1000) }
+for (const type of ['scan', 'flag', 'warehouse', 'shipment', 'import', 'master']) {
+  events.addEventListener(type, refresh)
+}
+events.addEventListener('reset', loadEverything)  // terlalu banyak yang terlewat: ambil ulang semua
+loadEverything()
 ```
+
+Event `scan` berisi baris feed (sama dengan `/scans/recent`), jenis lain berisi
+`{seq, type, line_code, keys, created_at}`. Kalau koneksi putus, browser otomatis menyambung lagi
+dengan `Last-Event-ID` dan server mengirim ulang yang terlewat (paling banyak 1000; lebih dari itu
+event `reset`).
+
+Dari server (tanpa koneksi terbuka), simpan `last_seq` lalu tanya lagi:
+
+```bash
+curl -H "X-API-Key: $KEY" "$BASE/api/v1/changes"            # {"changes": [], "last_seq": 1520, ...}
+curl -H "X-API-Key: $KEY" "$BASE/api/v1/changes?after=1520" # yang berubah sejak itu, urut seq
+```
+
+`reset: true` berarti kursor sudah terlalu lama (riwayat disimpan 30 hari) atau database di-reset:
+ambil ulang data, lalu lanjut dari `last_seq`.
 
 Definisi angka dalam pcs, dihitung per proses (satu barcode = satu baris kanban dengan `qty`):
 **queue** belum mulai di tahap wajib pertama; **wip** = total − queue; **qc_final** sudah sampai QC

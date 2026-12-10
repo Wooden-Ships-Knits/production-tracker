@@ -110,6 +110,8 @@ export default function DashboardPage() {
           ? { ...current, stations: current.stations.map((s) => (s.id === station.id ? station : s)) }
           : current,
       ),
+    // Corrections, imports, targets and other master data change the numbers too.
+    change: scheduleLoad,
     reconnect: scheduleLoad,
   })
 
