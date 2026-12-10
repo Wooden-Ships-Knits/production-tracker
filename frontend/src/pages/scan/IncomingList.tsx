@@ -42,7 +42,6 @@ export default function IncomingList({ items }: { items: IncomingOut[] }) {
           <span className="text-muted"> belum diterima · {num(items.length)} barang</span>
         </p>
       </header>
-      <p className="text-body text-muted">Scan barcode-nya saat barang sampai di ST5.</p>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-body">
           <thead className="border-b border-line">

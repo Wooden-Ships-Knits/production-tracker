@@ -391,7 +391,7 @@ export default function SlotPanel(props: SlotPanelProps) {
                 <p className="font-display text-h2">{operator.name}</p>
               </Scanned>
             ) : (
-              <ScanPrompt text="Scan barcode ID Karyawan untuk mulai" need={status.need} wanted="operator" />
+              <ScanPrompt text="Scan barcode karyawan untuk mulai" need={status.need} wanted="operator" />
             )}
           </Field>
           <FlowArrow />

@@ -814,10 +814,9 @@ function Kiosk({
   }
 
   async function switchOperator(badge: string) {
-    if (operator?.badge === badge) {
-      showToast({ tone: 'info', text: `${operator.nickname ?? operator.name ?? `ID Karyawan ${badge}`} sudah masuk` })
-      return
-    }
+    // Same worker's card again: nothing changes. No toast for a worker's card (the Karyawan box
+    // shows who is in); only problems are told.
+    if (operator?.badge === badge) return
     let name: string | null = null
     let nickname: string | null = null
     try {
@@ -852,11 +851,7 @@ function Kiosk({
     // Nobody logged in (start, or "Scan ulang" on a wrong ID card): the scan in progress is theirs.
     setOperator({ badge, name, nickname, day: localDay() })
     setOvernight(null)
-    showToast(
-      name
-        ? { tone: 'info', text: `Halo, ${nickname ?? name}` }
-        : { tone: 'warn', text: `ID Karyawan ${badge} dipakai. Nama dicek saat online.` },
-    )
+    if (!name) showToast({ tone: 'warn', text: `ID Karyawan ${badge} dipakai. Nama dicek saat online.` })
     if (resumed) return
     const eventId = queueOperatorEvent('LOGIN', badge, at)
     const answer = await outbox.current?.waitFor(eventId, WAIT_FOR_ANSWER_MS)
