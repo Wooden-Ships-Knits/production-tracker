@@ -5,6 +5,7 @@ import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad, when } from './helpers.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 function status(s: AdminStation): { text: string; className: string } {
   if (!s.active) return { text: 'Nonaktif', className: 'text-muted' }
@@ -63,7 +64,7 @@ export default function StationsPage() {
   }
 
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const [stations, lines, processes] = data
 
   return (

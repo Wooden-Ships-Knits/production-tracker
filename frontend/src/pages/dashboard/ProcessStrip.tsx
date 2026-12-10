@@ -6,7 +6,7 @@ export default function ProcessStrip({ processes }: { processes: WipProcess[] })
   if (processes.length === 0) return <p className="text-xl text-muted">Belum ada stasiun di line ini.</p>
   const inset = `calc(100% / ${processes.length * 2})`
   return (
-    <section aria-labelledby="flow-title" className="rounded-xl border border-line bg-paper px-3 pt-5 pb-3 shadow-sm">
+    <section aria-labelledby="flow-title" className="rounded-xl border border-line bg-paper px-3 pt-5 pb-3 shadow-md">
       <h2 id="flow-title" className="sr-only">
         Barang di tiap proses
       </h2>

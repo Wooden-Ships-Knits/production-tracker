@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { OutputCounts } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { SERIES } from './series.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 // The "ST 5" chart of the OutputFinal Excel (sheet Menu): output per line, here as grouped columns
 // per line, SY and WH0 side by side (always), plus Sample and Swatch when the data has any.
@@ -53,6 +54,7 @@ export default function LineOutputChart({
   label,
   height: fixedHeight = 240,
   fill = false,
+  loading = false,
 }: {
   rows: LineOutput[]
   /** What the chart shows, for screen readers and the table view, e.g. "Output ST5 hari ini". */
@@ -60,6 +62,8 @@ export default function LineOutputChart({
   height?: number
   /** Grow to the height the parent gives (a flex column), e.g. next to the scan box on /st5. */
   fill?: boolean
+  /** The first data is still on its way: a loading ring instead of "Belum ada output". */
+  loading?: boolean
 }) {
   const [box, size] = useSize()
   const width = size.width
@@ -99,7 +103,9 @@ export default function LineOutputChart({
         </li>
       </ul>
       <div ref={box} className={fill ? 'relative min-h-52 flex-1' : 'relative'} onPointerLeave={() => setActive(null)}>
-        {rows.length === 0 ? (
+        {loading && rows.length === 0 ? (
+          <Loading text="Memuat output…" className="py-6" />
+        ) : rows.length === 0 ? (
           <p className="py-6 text-body-lg text-muted">Belum ada output.</p>
         ) : (
           width > 0 && (
