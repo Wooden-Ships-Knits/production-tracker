@@ -107,9 +107,28 @@ function ProblemItem({ problem, now }: { problem: ProductionProblem; now: number
   )
 }
 
-/** The Realtime view as one workbook, for the filters on screen: the steps, the SOs, the problems. */
+/** The Realtime view as one workbook, for the filters on screen: the headline figures, the steps,
+ * the SOs, the problems. */
 function realtimeSheets(data: ProductionReport) {
+  const t = data.totals
+  const figures: [string, number | null][] = [
+    ['Target kanban', t.target],
+    ['Belum mulai', t.not_started],
+    ['Di line (WIP)', t.in_line],
+    [`Diterima ${data.stages.at(-1)?.label ?? 'ST5'}`, t.received],
+    ['% diterima dari target', pct(t.received, t.target)],
+    ['Masalah', t.problems],
+    ['Perlu tindakan', data.problems.filter((p) => p.level === 'red').length],
+  ]
   return [
+    sheet<[string, number | null]>(
+      'Ringkasan',
+      [
+        { header: typeName(data.product_type), value: (r) => r[0] },
+        { header: 'Pcs', value: (r) => r[1], kind: 'number' },
+      ],
+      figures,
+    ),
     sheet<ProductionStage>(
       'Per tahap',
       [
