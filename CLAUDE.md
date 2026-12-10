@@ -76,7 +76,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
   a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
-  lists Dikirim dari line and Sudah disimpan hari ini;
+  lists Dikirim dari line and Sudah disimpan hari ini, and on /laporan Belum lengkap di gudang;
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
   leader fills them in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`); they travel
   on that scan only (`so_number`, `started_at` in `detail`, the product is unchanged), and a typed
