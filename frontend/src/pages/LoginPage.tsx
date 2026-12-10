@@ -49,7 +49,7 @@ export default function LoginPage() {
         onSubmit={(e) => void submit(e)}
         // Less padding on top on purpose: the logo's top half is a thin grey swoosh, so the eye
         // measures from the wordmark; equal padding made the top look twice as tall.
-        className="w-full max-w-sm rounded-lg border border-line bg-paper px-6 pt-4 pb-7 shadow-sm"
+        className="w-full max-w-sm rounded-lg border border-line bg-paper px-6 pt-4 pb-7 shadow-md"
         aria-labelledby="login-title"
       >
         <h1 id="login-title">

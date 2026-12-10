@@ -4,6 +4,7 @@ import { normalizeCard } from '../../lib/classify.ts'
 import { Barcode, Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const EMPTY = { code: '', process_code: '', part: '', product_type: '' }
 
@@ -18,7 +19,7 @@ export default function CardsPage() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const [cards, processes, routes] = data
   const types = Object.keys(routes)
 
@@ -53,11 +54,11 @@ export default function CardsPage() {
   const preview = form.code ? normalizeCard(form.code) : ''
   return (
     <>
+      <PageHeader
+        title="Kartu proses"
+        intro="Kartu yang di-scan worker setelah MULAI, misalnya RAJUT-BDN DPN. Bagian rajut hanya dicatat; jumlah pcs dihitung per proses. Huruf besar/kecil, spasi di sekitar tanda - dan titik di ujung diabaikan saat membaca kartu."
+      />
       <div className="print:hidden">
-        <PageHeader
-          title="Kartu proses"
-          intro="Kartu yang di-scan worker setelah MULAI, misalnya RAJUT-BDN DPN. Bagian rajut hanya dicatat; jumlah pcs dihitung per proses. Huruf besar/kecil, spasi di sekitar tanda - dan titik di ujung diabaikan saat membaca kartu."
-        />
         {message && (
           <div className="mb-4">
             <Notice tone={message.tone}>{message.text}</Notice>
@@ -173,7 +174,7 @@ export default function CardsPage() {
 
       <div className="hidden gap-4 print:grid print:grid-cols-3">
         {cards.map((card) => (
-          <article key={card.code} className="break-inside-avoid rounded-xl border border-line-strong bg-paper p-4 text-center shadow-sm">
+          <article key={card.code} className="break-inside-avoid rounded-xl border border-line-strong bg-paper p-4 text-center shadow-md">
             <h2 className="font-display text-h1">{card.code}</h2>
             <p className="text-muted">
               {card.process_name}

@@ -212,3 +212,11 @@ export function slotStatus(
   }
   return { ...status, ready: true }
 }
+
+/** The line the kanban planned this job for, when it is not this station's line (IMA was full, so
+ * PARWATI works on it): Produksi asks the leader first. Same rule as the server's OTHER_LINE. */
+export function otherLine(product: ProductLookup['product'], stationLine: string): string | null {
+  const planned = product.planned_line ?? product.line_code
+  if (!planned || planned.toUpperCase() === stationLine.toUpperCase()) return null
+  return planned
+}

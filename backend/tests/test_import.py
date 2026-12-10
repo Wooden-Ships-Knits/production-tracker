@@ -153,7 +153,9 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
     assert product("27690741634").channel == "SY"
     sweater = product("100874124183")
     assert (sweater.product_type, sweater.qty, sweater.size) == ("SWEATER", 2, "S/M")
-    assert product("507777413415").line_id is None
+    unknown = product("507777413415")
+    assert (unknown.line_id, unknown.kanban_line) == (None, "PARWATI - SRI")  # kept for the warning
+    assert swatch.kanban_line == "PARWATI"
     with get_engine().connect() as conn:
         names = dict(conn.execute(sa.text("SELECT badge_code, name FROM operators")).tuples().all())
     assert names == {"2450": "Maksimilian Narjo", "16": "Ni Nyoman Parwati"}

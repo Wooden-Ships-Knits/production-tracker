@@ -40,6 +40,7 @@ from tests.factories import (  # noqa: E402
 TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "change_events",
     "users",
+    "st5_transfers",
     "warehouse_events",
     "shipment_closings",
     "orders",

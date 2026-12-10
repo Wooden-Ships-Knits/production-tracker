@@ -11,7 +11,7 @@ function status(item: FeedItem): { text: string; className: string } {
 /** Latest scans from every station; new ones slide in from the stream. */
 export default function ScanFeed({ items, fresh }: { items: FeedItem[]; fresh: Set<string> }) {
   return (
-    <section aria-labelledby="feed-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
+    <section aria-labelledby="feed-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
       <h2 id="feed-title" className="font-display text-3xl font-bold">
         Scan terbaru
       </h2>

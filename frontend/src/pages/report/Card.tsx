@@ -14,7 +14,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`grid min-w-0 content-start gap-4 rounded-xl border border-line bg-paper p-5 shadow-sm sm:p-6 ${className}`}
+      className={`grid min-w-0 content-start gap-4 rounded-xl border border-line bg-paper p-5 shadow-md sm:p-6 ${className}`}
     >
       {(title || aside) && (
         <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -46,7 +46,7 @@ export function Kpi({
 }) {
   const color = { ink: 'text-ink', sun: 'text-sun-ink', kale: 'text-kale-ink' }[tone]
   return (
-    <div className="grid content-start gap-1 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm">
+    <div className="grid content-start gap-1 rounded-xl border border-line bg-paper px-5 py-4 shadow-md">
       <p className="flex items-center gap-2 text-body font-semibold text-muted">
         {swatch && <span className="size-3 rounded-sm" style={{ background: swatch }} aria-hidden="true" />}
         {label}

@@ -2,19 +2,20 @@
 SWATCH route (FIN is Finishing there now), and cards for one product type only.
 
 process_cards.product_type: NULL = every product type. The SWATCH-* cards are inserted here, not by
-0003, because this migration adds the column. Old swatch FIN history stays as it is (demo data only,
+0003, because this migration adds the column. Numbered after implement-workflow's 0013-0015 (it was
+0013 on its own branch); IF NOT EXISTS lets a database that ran it under that number go on. Old swatch FIN history stays as it is (demo data only,
 the user confirmed 2026-12-10).
 
-Revision ID: 0013
-Revises: 0012
+Revision ID: 0016
+Revises: 0015
 Create Date: 2026-12-10
 """
 
 from alembic import op
 from app.master_data import insert_processes, insert_typed_cards, replace_route
 
-revision = "0013"
-down_revision = "0012"
+revision = "0016"
+down_revision = "0015"
 branch_labels = None
 depends_on = None
 
@@ -31,7 +32,7 @@ _OLD_SWATCH_ROUTE = [
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE process_cards ADD COLUMN product_type text")
+    op.execute("ALTER TABLE process_cards ADD COLUMN IF NOT EXISTS product_type text")
     conn = op.get_bind()
     insert_processes(conn)
     replace_route(conn, "SWATCH")

@@ -28,6 +28,9 @@ export interface DraftInfo {
   /** SELESAI: when the work it closes was started (the worker's oldest open MULAI, FIFO like the
    * server), from the product lookup; so the start shows even when MULAI was on another day or computer. */
   started_at?: string | null
+  /** A job of another line the leader said Ya to: the line the kanban planned it for, and this line. */
+  planned_line?: string | null
+  worked_line?: string | null
 }
 
 interface Delivery {
