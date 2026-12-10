@@ -806,6 +806,78 @@ export interface ProductionReport {
   problems: ProductionProblem[]
 }
 
+/** Dashboard laporan, section 2 (Analisis): GET /api/v1/analysis/* (spec 2026-12-10-production-analysis-design.md). */
+export interface AnalysisOptions {
+  product_types: string[]
+  lines: string[]
+  seasons: string[]
+  accounts: string[]
+}
+
+export interface AnalysisOutput {
+  as_of: string
+  days: string[]
+  /** Pieces finished per process per day of `days`; the last step net of receipt corrections. */
+  rows: { process_code: string; label: string; per_day: number[]; total: number }[]
+  /** Only for one product type: received at the last step against the daily plan. */
+  plan: { date: string; plan: number; cum_plan: number; actual: number; cum_actual: number }[] | null
+}
+
+export interface AnalysisProcess {
+  process_code: string
+  label: string
+  pcs: number
+  lots: number
+  work_minutes_per_pcs: number | null
+  /** First scan here minus the first piece finished at the step before (median, hours). */
+  wait_hours_median: number | null
+  wait_jobs: number
+}
+
+export interface AnalysisGroup {
+  key: string
+  target: number
+  not_started: number
+  in_line: number
+  received: number
+}
+
+export interface AnalysisProducts {
+  as_of: string
+  by_style: AnalysisGroup[]
+  styles_total: number
+  by_type: AnalysisGroup[]
+  by_account: AnalysisGroup[]
+  top_sos: { so_number: string; target: number; received: number; left: number; first_at: string | null }[]
+}
+
+export interface AnalysisWorkers {
+  as_of: string
+  open_lots: {
+    operator_badge: string | null
+    operator_name: string | null
+    process_code: string
+    process_label: string
+    barcode: string
+    so_number: string | null
+    product: string
+    open_qty: number
+    started_at: string
+    /** Started on an earlier day and still open. */
+    paused: boolean
+  }[]
+  processes: { process_code: string; label: string }[]
+  workers: {
+    badge: string
+    name: string
+    pcs: number
+    by_process: Record<string, number>
+    lots: number
+    work_hours: number
+    minutes_per_pcs: number | null
+  }[]
+}
+
 export const readApi = {
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
@@ -815,6 +887,15 @@ export const readApi = {
     request<StageSummary>(`/api/v1/summary/stages${query(params)}`, { apiKey }),
   items: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
+  analysisOptions: (apiKey?: string) => request<AnalysisOptions>('/api/v1/analysis/options', { apiKey }),
+  analysisOutput: (params: Record<string, string | null>, apiKey?: string) =>
+    request<AnalysisOutput>(`/api/v1/analysis/output${query(params)}`, { apiKey }),
+  analysisProcesses: (params: Record<string, string | null>, apiKey?: string) =>
+    request<{ as_of: string; processes: AnalysisProcess[] }>(`/api/v1/analysis/processes${query(params)}`, { apiKey }),
+  analysisProducts: (params: Record<string, string | null>, apiKey?: string) =>
+    request<AnalysisProducts>(`/api/v1/analysis/products${query(params)}`, { apiKey }),
+  analysisWorkers: (params: Record<string, string | null>, apiKey?: string) =>
+    request<AnalysisWorkers>(`/api/v1/analysis/workers${query(params)}`, { apiKey }),
   production: (params: Record<string, string | null>, apiKey?: string) =>
     request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>

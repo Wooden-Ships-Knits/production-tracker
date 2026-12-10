@@ -7,6 +7,14 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app import changes
+from app.analysis_report import (
+    MAX_DAYS,
+    filter_choices,
+    output_trend,
+    process_performance,
+    products_now,
+    workers_report,
+)
 from app.clock import now_utc, today_local
 from app.db import get_session
 from app.deps import read_access
@@ -14,6 +22,11 @@ from app.errors import ApiError
 from app.output_report import output_by_day, output_by_month, receipt_log
 from app.production_report import production_report
 from app.schemas import (
+    AnalysisOptions,
+    AnalysisOutput,
+    AnalysisProcesses,
+    AnalysisProducts,
+    AnalysisWorkers,
     ChangeList,
     CollectionSummary,
     DailySummary,
@@ -341,3 +354,87 @@ def output_log(
     plus pieces per SO + style + color + size over the period."""
     from_date, to_date = _period(from_, to, days=1)
     return receipt_log(session, from_date, to_date, line or None, limit)
+
+
+# ---- dashboard laporan, section 2: analisis -----------------------------------------------------
+
+
+def _analysis_period(from_: date | None, to: date | None) -> tuple[date, date]:
+    day_from, day_to = _period(from_, to)
+    if (day_to - day_from).days >= MAX_DAYS:
+        raise ApiError(422, "bad_range", f"Periode analisis paling panjang {MAX_DAYS} hari")
+    return day_from, day_to
+
+
+def _analysis_filters(
+    product_type: str | None, line: str | None, season: str | None, account: str | None
+) -> dict[str, str | None]:
+    return _filters(product_type=product_type, line=line, season=season, account=account)
+
+
+@router.get("/analysis/options", response_model=AnalysisOptions)
+def analysis_options(session: Session = Depends(get_session)) -> dict[str, list[str]]:
+    """The choices of the analysis filters: product types, lines, seasons, kanban accounts."""
+    return filter_choices(session)
+
+
+@router.get("/analysis/output", response_model=AnalysisOutput)
+def analysis_output(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    product_type: str | None = None,
+    line: str | None = None,
+    season: str | None = None,
+    account: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Pieces finished per process per factory day (the last step net of receipt corrections),
+    and for one product type the received pieces against the daily plan, cumulative."""
+    day_from, day_to = _analysis_period(from_, to)
+    filters = _analysis_filters(product_type, line, season, account)
+    return output_trend(session, filters, day_from, day_to)
+
+
+@router.get("/analysis/processes", response_model=AnalysisProcesses)
+def analysis_processes(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    product_type: str | None = None,
+    line: str | None = None,
+    season: str | None = None,
+    account: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Per process: pieces finished, work minutes per piece, median wait before it."""
+    day_from, day_to = _analysis_period(from_, to)
+    filters = _analysis_filters(product_type, line, season, account)
+    return process_performance(session, filters, day_from, day_to)
+
+
+@router.get("/analysis/products", response_model=AnalysisProducts)
+def analysis_products(
+    product_type: str | None = None,
+    line: str | None = None,
+    season: str | None = None,
+    account: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Now: not started / in the line / received per style, product type and kanban ACCOUNT, and
+    the SOs with the most pieces not received."""
+    return products_now(session, _analysis_filters(product_type, line, season, account))
+
+
+@router.get("/analysis/workers", response_model=AnalysisWorkers)
+def analysis_workers(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    product_type: str | None = None,
+    line: str | None = None,
+    season: str | None = None,
+    account: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Open work per worker now, and pieces finished per worker and process in the period."""
+    day_from, day_to = _analysis_period(from_, to)
+    filters = _analysis_filters(product_type, line, season, account)
+    return workers_report(session, filters, day_from, day_to)

@@ -98,6 +98,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   step before the final one, not at the final step yet; red after `TRANSIT_ALERT`), `held`, `stalled`
   (`STALLED_AFTER`), `qty_mismatch` (all of an order's jobs vs its order qty). A "kirim ke ST5" step put
   before ST5 in the route is read by `transit` as is.
+- **Dashboard laporan, Analisis** (`app/analysis_report.py`, spec
+  `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
+  are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also
+  for the plan line; `summary.daily_summary` (`/summary/daily`) still counts every correction on the
+  day it was made. Charts are hand-drawn (`pages/production/charts.tsx`); colours were checked with
+  the dataviz validator: stage ramp `#93b2f5 / #5b8af0 / #1d4ed8`, keep it if you change one.
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
   `so_key` matches `SO-261119-0074124` with the kanban's `74124`). The plan (sheet RAW Master Updated,
