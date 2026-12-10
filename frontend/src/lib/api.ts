@@ -753,6 +753,59 @@ export interface ReceiptLog {
   total: number
 }
 
+/** Dashboard laporan, section 1: GET /api/v1/report/production (spec 2026-12-10-production-report-design.md). */
+export interface ProductionStage {
+  process_code: string
+  label: string
+  is_optional: boolean
+  target: number
+  /** Pieces past this step (a later step counts too), against `target`. */
+  done: number
+  in_progress: number
+  /** Finished at the step before, not here yet. */
+  waiting: number
+}
+
+export interface ProductionSo {
+  so_number: string
+  styles: string[]
+  accounts: string[]
+  jobs: number
+  target: number
+  /** Pieces past each step, by process code. */
+  stages: Record<string, number>
+  received: number
+  pct: number
+  problems: number
+}
+
+export type ProblemKind = 'transit' | 'held' | 'stalled' | 'qty_mismatch'
+
+export interface ProductionProblem {
+  kind: ProblemKind
+  /** red: act now (pieces on the way for more than 2 hours); amber: look at it. */
+  level: 'red' | 'amber'
+  so_number: string | null
+  barcode: string
+  product: string
+  qty: number
+  text: string
+  since: string | null
+}
+
+export interface ProductionReport {
+  as_of: string
+  product_type: string
+  product_types: string[]
+  accounts: string[]
+  lines: string[]
+  seasons: string[]
+  totals: { target: number; not_started: number; in_line: number; received: number; problems: number }
+  stages: ProductionStage[]
+  sos: ProductionSo[]
+  problems: ProductionProblem[]
+}
+
 export const readApi = {
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
@@ -762,6 +815,8 @@ export const readApi = {
     request<StageSummary>(`/api/v1/summary/stages${query(params)}`, { apiKey }),
   items: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
+  production: (params: Record<string, string | null>, apiKey?: string) =>
+    request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
   outputDaily: (params: Record<string, string | null>, apiKey?: string) =>

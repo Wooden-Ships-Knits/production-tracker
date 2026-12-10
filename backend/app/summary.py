@@ -244,6 +244,7 @@ FILTER_COLUMNS = {
     "so_number": "p.so_number",
     "rep": "p.rep_name",
     "channel": "p.channel",
+    "account": "p.account",  # the kanban ACCOUNT as written (SY, WH0, SAMPLE WH0, a rep)
 }
 EMPTY_GROUP = "(kosong)"
 

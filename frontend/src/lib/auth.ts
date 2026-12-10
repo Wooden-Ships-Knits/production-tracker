@@ -9,6 +9,7 @@ export const SCREENS = [
   { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun', roles: ['admin', 'leader'] },
   { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV', roles: ['admin', 'leader'] },
   { to: '/laporan', label: 'Laporan gudang', note: 'Diterima ST5 per kanal, line, hari', roles: ['admin'] },
+  { to: '/dashboard-laporan', label: 'Dashboard laporan', note: 'Target kanban vs WIP dan masalah, realtime', roles: ['admin'] },
   { to: '/shipment', label: 'Shipment', note: 'Order per tanggal shipment', roles: ['admin', 'leader'] },
   { to: '/admin', label: 'Admin', note: 'Stasiun, pengguna, produk, pengaturan', roles: ['admin'] },
 ] as const satisfies readonly { to: string; label: string; note: string; roles: readonly UserRole[] }[]

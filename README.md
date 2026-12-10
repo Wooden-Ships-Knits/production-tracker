@@ -14,6 +14,10 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
   Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
   bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
+- **Dashboard laporan** `/dashboard-laporan`: target kanban vs produksi di line, realtime, per tipe produk
+  (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
+  (pcs belum sampai ST5, penerimaan ditahan, job macet, qty kanban beda dengan order). Filter line,
+  season, ACCOUNT kanban. Data dari `/api/v1/report/production`.
 - **Penerimaan ST5** `/st5`: layar gudang, tanpa ID Karyawan; satu scan tag = 1 qty, barcode
   yang sudah pernah diterima ditahan di "Perlu dicek".
 - **Shipment** `/shipment`: per tanggal shipment (kolom T, atau K kalau T kosong) qty order, sudah
@@ -140,6 +144,7 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk (`status=queue|wip|done|partial`), progres per proses, pekerjaan terbuka, riwayat scan |
 | `/api/v1/shipment?date=&channel=` | Papan shipment: order, diterima, WIP, dipacking per order, line, kanal, klasifikasi (`channel=Wholesale` atau `SY`: hanya order kanal itu) |
 | `/api/v1/report/output`, `/report/output/monthly`, `/report/output/log` | Output ST5 per line per hari / bulan (SY, WH0, Sample, Swatch) dan log scan + pivot |
+| `/api/v1/report/production?product_type=` | Dashboard laporan: target kanban vs pcs per tahap, per SO, dan masalah (belum sampai ST5, ditahan, macet, qty tidak cocok) |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
 | `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |

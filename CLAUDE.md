@@ -92,6 +92,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   manpower, capacity or minutes.
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
+- **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec
+  `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
+  pieces from `summary._cum_cte` like every summary. Problems: `transit` (finished at the last mandatory
+  step before the final one, not at the final step yet; red after `TRANSIT_ALERT`), `held`, `stalled`
+  (`STALLED_AFTER`), `qty_mismatch` (all of an order's jobs vs its order qty). A "kirim ke ST5" step put
+  before ST5 in the route is read by `transit` as is.
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
   `so_key` matches `SO-261119-0074124` with the kanban's `74124`). The plan (sheet RAW Master Updated,
