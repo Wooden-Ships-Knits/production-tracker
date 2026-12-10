@@ -1,5 +1,8 @@
 import type { StationReceipt } from '../../lib/api.ts'
 import { hhmm, num } from '../../lib/format.ts'
+import { FilterSummary } from './ColumnFilter.tsx'
+import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap'
 const td = 'px-3 py-2'
@@ -13,6 +16,20 @@ const ROW_MARK = {
 const date = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
+const COLUMNS: FilterColumn<StationReceipt>[] = [
+  { key: 'code', label: 'Code', value: (r) => r.barcode },
+  { key: 'date', label: 'Date', value: (r) => date(r.scanned_at), sortBy: (r) => r.scanned_at },
+  { key: 'time', label: 'Time', value: (r) => hhmm(r.scanned_at), sortBy: (r) => r.scanned_at },
+  { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
+  { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
+  { key: 'color', label: 'Color', value: (r) => r.color ?? '–' },
+  { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
+  { key: 'qty', label: 'Qty', value: (r) => String(r.qty === 0 ? r.original_qty : r.qty) },
+  { key: 'account', label: 'Account', value: (r) => r.account ?? '–' },
+  { key: 'line', label: 'Line', value: (r) => r.line ?? '–' },
+  { key: 'status', label: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
+]
+
 /** /st5 "Sudah disimpan hari ini": the receipts of this station today, newest first, in the
  * columns of the OutputFinal sheet Menu (CODE, DATE, TIME, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT,
  * LINE, STATUS). */
@@ -21,6 +38,7 @@ export default function TodayReceipts({
   title = 'Sudah disimpan hari ini',
   highlight = new Map(),
   onEdit,
+  loading = false,
 }: {
   items: StationReceipt[]
   title?: string
@@ -29,21 +47,26 @@ export default function TodayReceipts({
   highlight?: ReadonlyMap<string, 'repeat' | 'over'>
   /** Edit a saved receipt (cancel, qty, other barcode); absent = read only. */
   onEdit?: (receipt: StationReceipt) => void
+  /** The first list is still on its way from the server: a loading ring instead of the empty text. */
+  loading?: boolean
 }) {
   const marks = new Set(items.map((r) => highlight.get(r.barcode)).filter(Boolean))
   const pieces = items.reduce((sum, i) => sum + i.qty, 0)
+  const { rows, title: column, filtered, sorted, clear } = useColumnFilters(items, COLUMNS)
   return (
     <section
       aria-labelledby="today-title"
-      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-sm"
+      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 id="today-title" className="font-display text-h2">
-          {title}
-        </h2>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="today-title" className="font-display text-h2">
+            {title}
+          </h2>
+          <FilterSummary shown={rows.length} total={items.length} unit="scan" filtered={filtered} sorted={sorted} onClear={clear} />
+        </div>
         <p className="text-body-lg">
           <strong className="tabular-nums">{num(pieces)} pcs</strong>
-          <span className="text-muted"> · {num(items.length)} scan</span>
         </p>
       </header>
       {marks.has('repeat') && (
@@ -56,29 +79,38 @@ export default function TodayReceipts({
           ✕ Baris merah: barcode yang qty kanbannya sudah terpenuhi, scan di Baru di-scan melebihinya
         </p>
       )}
-      {items.length === 0 ? (
+      {loading && items.length === 0 ? (
+        <Loading text="Memuat barang yang sudah disimpan…" />
+      ) : items.length === 0 ? (
         <p className="text-body-lg text-muted">Belum ada barang disimpan hari ini.</p>
       ) : (
-        <div className="overflow-x-auto border-t border-line">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-4xl border-collapse text-body">
             <thead>
               <tr>
-                <th className={th}>Code</th>
-                <th className={th}>Date</th>
-                <th className={th}>Time</th>
-                <th className={th}>SO</th>
-                <th className={th}>Style</th>
-                <th className={th}>Color</th>
-                <th className={th}>Size</th>
-                <th className={`${th} text-right`}>Qty</th>
-                <th className={th}>Account</th>
-                <th className={th}>Line</th>
-                <th className={th}>Status</th>
+                <th className={th}>{column('code', 'Code')}</th>
+                <th className={th}>{column('date', 'Date')}</th>
+                <th className={th}>{column('time', 'Time')}</th>
+                <th className={th}>{column('so', 'SO')}</th>
+                <th className={th}>{column('style', 'Style')}</th>
+                <th className={th}>{column('color', 'Color')}</th>
+                <th className={th}>{column('size', 'Size')}</th>
+                <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
+                <th className={th}>{column('account', 'Account')}</th>
+                <th className={th}>{column('line', 'Line')}</th>
+                <th className={th}>{column('status', 'Status')}</th>
                 {onEdit && <th className={th}>Aksi</th>}
               </tr>
             </thead>
             <tbody>
-              {items.map((r) => (
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={onEdit ? 12 : 11} className="px-3 py-4 text-body text-muted">
+                    Tidak ada scan yang cocok dengan filter.
+                  </td>
+                </tr>
+              )}
+              {rows.map((r) => (
                 <tr
                   key={r.scan_id}
                   className={`border-t border-line ${r.qty === 0 ? 'text-muted' : ROW_MARK[highlight.get(r.barcode) ?? 'none']}`}

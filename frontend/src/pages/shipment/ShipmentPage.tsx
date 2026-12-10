@@ -8,6 +8,7 @@ import AppMenu from '../shared/AppMenu.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { basisLabel, dateLabel, orderName, todayIso } from './format.ts'
 import { DateChooser, ShipmentGroups, ShipmentSummary, StatusBadge } from './ShipmentParts.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const EMPTY = '(kosong)'
 
@@ -58,7 +59,7 @@ export default function ShipmentPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className="border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
+      <header className="sticky top-0 z-30 border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-start gap-4">
             <AppMenu />
@@ -93,7 +94,11 @@ export default function ShipmentPage() {
         )}
 
         {!board ? (
-          <p className="text-body-lg text-muted">{loading ? 'Memuat shipment…' : 'Belum ada data.'}</p>
+          loading ? (
+            <Loading text="Memuat shipment…" />
+          ) : (
+            <p className="text-body-lg text-muted">Belum ada data.</p>
+          )
         ) : board.orders.length === 0 ? (
           <p className="text-body-lg text-muted">
             Tidak ada order dengan tanggal shipment {dateLabel(date)}. Rencana shipment diimpor di Admin &gt; Shipment.

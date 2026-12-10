@@ -42,6 +42,22 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   A scan with `repeat_ok` (the operator already said "another piece") is counted with warning
   `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
   piece; a repeat is held or confirmed, not dropped).
+- **Kirim ke ST5** (`app/transfers.py`, migration `0013`, `st5_transfers`, append-only): a confirmed
+  SELESAI at the route step before ST5 (QC FINAL; `send_step`, mirrored by `sendable` in
+  `draftText.ts`) can be sent: "Kirim ke ST5 (N)" right of the Total line under Daftar Produksi opens
+  `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
+  sends them (`POST /api/station/transfers`, one row per scan with its qty, all or none, idempotent).
+  ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
+  (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` lists sent-not-received jobs
+  ("Dikirim dari line", `GET /api/station/incoming`).
+- **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
+  LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
+  brief = known line, else that text). On `/scan`, right after the product is found, a job planned
+  for another line asks the leader first (`OtherLineSheet.tsx`, rule `otherLine` in `lib/slot.ts`;
+  Batal clears the product, Ya is remembered for that job for the day on the device). Ya travels
+  on each scan of that job (`other_line_ok`; Daftar Produksi shows the working line in Line with "IMA → PARWATI" under it). The server counts the scan as usual with warning `OTHER_LINE`
+  and logs `detail.other_line` (planned, line, confirmed) (`scans._other_line`); never at warehouse
+  stations, which receive every line.
 - **Editing a saved receipt** (`app/corrections.py`, `POST /api/receipts/{scan_id}/correct`, session
   admin or the line's leader, reason required): CANCEL / QTY / BARCODE are new events, never
   updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration
@@ -52,11 +68,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
+  A SELESAI that closes lots returns their time (`work`: seconds, pieces; `scans._work_done`), shown
+  as Menit/pcs and Total menit in Daftar Produksi (`minutesOf` in `draftText.ts`); part of a lot has none.
 - **Leader confirmation happens on the device**: scans are drafts in the kiosk outbox (IndexedDB,
   state `draft`) until Konfirmasi in the Daftar Produksi list (`DraftList.tsx`, then a yes/no
   pop-up, `ConfirmSheet.tsx`) flips all of them to `pending` in one transaction. Confirmed rows
   stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
-  a new draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
+  a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
+  values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
+  lists Dikirim dari line and Sudah disimpan hari ini, and on /laporan Belum lengkap di gudang;
+  it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
   leader fills them in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`); they travel
   on that scan only (`so_number`, `started_at` in `detail`, the product is unchanged), and a typed
   `started_at` records the pieces no open lot covers as a closed lot, so they count as work time.
@@ -75,7 +96,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
-  `scans.record_scan`; `flag`, `warehouse`, `shipment`, `import`, `master`); a `before_commit` hook
+  `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook
   writes the row under one advisory lock and `pg_notify('change')`, so `seq` follows commit order
   and a rollback drops it. Don't `pg_notify` by hand (except live `station_status`). `seq` is the
   SSE `id:` and the cursor of `/api/v1/changes?after=`; the stream replays from `Last-Event-ID`
@@ -102,7 +123,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`shipment_closings`, only when every order is fully packed) locks receiving, packing and corrections.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
-  processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0013`. Editing
+  processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`. Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with
   `reset_master_data`. Migrations 0002/0003 call `master_data` functions, so a new column must not
@@ -144,7 +165,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 ## Commands
 
 ```bash
-make up / make dev          # stack on :8098 / hot reload (Vite :5190, API :8040)
+make up / make dev          # stack on :8098 / hot reload (Vite :5190, API :8040; + https :8443 for
+                            # phones and other computers when make certs was run; make dev-bg = detached)
 make test                   # pytest in the backend image (no local Python 3.12) + vitest
 make test-backend ARGS="tests/test_scan_rules.py -x"
 make lint                   # ruff + ruff format --check + mypy strict; oxlint + tsc build

@@ -35,8 +35,9 @@ from app.models import (
 from app.progress import Counts, Progress, load_progress, status_text, step_values
 from app.reasons import flag_message, reject_message, warning
 from app.routing import Route, Step, load_route
-from app.schemas import OrderBrief, ProductBrief, ScanRequest, ScanResponse
+from app.schemas import OrderBrief, ProductBrief, ScanRequest, ScanResponse, WorkDone
 from app.shipment import find_product, lock_order, order_state
+from app.transfers import not_sent_warning, sent_qty
 from app.worktime import pauses, work_time
 
 
@@ -238,8 +239,10 @@ def _apply(
     qty: int,
     operator: Operator | None,
     badge: str | None,
+    closed: list[WorkLot] | None = None,
 ) -> uuid.UUID | None:
-    """Add the pieces to process_progress and open/close lots. Returns the lot touched."""
+    """Add the pieces to process_progress and open/close lots. Returns the lot touched; the lots a
+    SELESAI closes are added to `closed`."""
     row = session.get(ProcessProgress, (product.barcode, step.process_code))
     if row is None:
         row = ProcessProgress(
@@ -283,6 +286,8 @@ def _apply(
         if lot.open_qty == 0:
             lot.finished_at = at
             lot.work_seconds, lot.paused_seconds = work_time(session, badge, lot.started_at, at)
+            if closed is not None:
+                closed.append(lot)
     start = _aware(req.started_at) if req.started_at else None
     if remaining > 0 and start is not None:
         # No MULAI covers these pieces, but the leader typed when the work started: record it as
@@ -302,8 +307,21 @@ def _apply(
         )
         lot.work_seconds, lot.paused_seconds = work_time(session, badge, start, at)
         session.add(lot)
+        if closed is not None:
+            closed.append(lot)
         first = first or lot.lot_id
     return first
+
+
+def _work_done(closed: list[WorkLot]) -> WorkDone | None:
+    """Menit/pcs and Total menit of a SELESAI: the time of the lots it closed. A SELESAI that only
+    finished part of a lot has none yet; the one that finishes the rest carries the whole lot."""
+    timed = [lot for lot in closed if lot.work_seconds is not None]
+    if not timed:
+        return None
+    return WorkDone(
+        seconds=sum(lot.work_seconds or 0 for lot in timed), pieces=sum(lot.qty for lot in timed)
+    )
 
 
 def _aware(value: datetime) -> datetime:
@@ -332,7 +350,25 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         steps=steps,
         order=_order_brief(session, product),
         image_url=product.image_url,
+        sent_to_st5=sent_qty(session, product.barcode),
+        planned_line=planned_line(session, product),
     )
+
+
+def planned_line(session: Session, product: Product) -> str | None:
+    """The line the kanban planned the job for: its known line, else the kanban's LINE text."""
+    line = session.get(Line, product.line_id) if product.line_id else None
+    return line.code if line else product.kanban_line
+
+
+def _other_line(session: Session, product: Product, station: Station) -> tuple[str, str] | None:
+    """A line working on a job planned for another line (IMA full, so PARWATI takes it): counted
+    as usual, noted with warning OTHER_LINE. The kiosk asks the leader first."""
+    planned = planned_line(session, product)
+    line = session.get(Line, station.line_id)
+    if not planned or line is None or planned.upper() == line.code.upper():
+        return None
+    return planned, line.code
 
 
 def _order_brief(session: Session, product: Product) -> OrderBrief | None:
@@ -387,6 +423,8 @@ def process_scan(
         return replay
 
     warnings: list[dict[str, str]] = []
+    other_line: dict[str, object] | None = None
+    closed: list[WorkLot] = []  # lots this SELESAI closes: its Menit/pcs and Total menit
     operator: Operator | None = None
     if req.operator_id is not None:
         operator = session.get(Operator, req.operator_id)
@@ -439,6 +477,14 @@ def process_scan(
         debounce = int(get_setting(session, "debounce_seconds"))
         if not receiving and _debounced(session, barcode, station.id, req.action, at, debounce):
             raise Rejected("DEBOUNCED")
+        # The warehouse receives every line's goods; a line station working on another line's job
+        # is noted (not refused).
+        other = None if station.default_action else _other_line(session, product, station)
+        if other is not None:
+            planned, line_code = other
+            warnings.append(warning("OTHER_LINE", planned=planned, line=line_code))
+            # The log: planned line, the line that worked on it, and whether the leader said Ya.
+            other_line = {"planned": planned, "line": line_code, "confirmed": req.other_line_ok}
         progress = load_progress(session, barcode)
         held = _repeat_receipt(session, req, product, step, progress) if receiving else None
         if held is not None and req.repeat_ok:
@@ -452,11 +498,17 @@ def process_scan(
             decision, qty = _quantity_rules(session, req, at, product, route, step, progress, badge)
             if receiving:
                 qty = _order_rules(session, req, product, qty)
+                done = progress.get(step.process_code, Counts()).finished
+                unsent = not_sent_warning(session, barcode, done, qty)
+                if unsent is not None:
+                    warnings.append(unsent)
         if decision.resume_lot is not None:
             decision.resume_lot.resumed_at = at
             lot_id = decision.resume_lot.lot_id
         elif not decision.flagged:  # a held scan adds nothing until it is resolved
-            lot_id = _apply(session, req, at, station, product, step, part, qty, operator, badge)
+            lot_id = _apply(
+                session, req, at, station, product, step, part, qty, operator, badge, closed
+            )
     except Rejected as rejected:
         decision = Decision(accepted=False, reason_code=rejected.code, reason=rejected.message)
 
@@ -478,6 +530,7 @@ def process_scan(
         qty=qty if counted else req.qty,
         process=({"code": process_code, "label": label, "part": part} if process_code else None),
         product=product_brief(session, product, route) if product else None,
+        work=_work_done(closed),
         server_time=now_utc(),
     ).model_dump(mode="json")
 
@@ -506,6 +559,8 @@ def process_scan(
             **({"scanned_code": scanned_code} if scanned_code else {}),
             # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
             **({"so_number": req.so_number.strip()} if req.so_number else {}),
+            # A job of another line: planned line, the line that did it, the leader's Ya.
+            **({"other_line": other_line} if other_line else {}),
             **(
                 {"started_at": _aware(req.started_at).isoformat()}
                 if req.started_at and req.action == "SELESAI"

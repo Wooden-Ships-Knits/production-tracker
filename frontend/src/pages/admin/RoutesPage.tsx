@@ -3,6 +3,7 @@ import { adminApi, type ProcessOut, type RouteStep } from '../../lib/api.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const NEW_PROCESS = { code: '', name: '', sort_order: '', editing: false }
 
@@ -231,7 +232,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
 export default function RoutesPage() {
   const { data, error, reload } = useLoad(() => Promise.all([adminApi.routes(), adminApi.processes()]))
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const [routes, processes] = data
   return (
     <>

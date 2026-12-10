@@ -18,6 +18,7 @@ import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDi
 import { Card, Kpi } from './Card.tsx'
 import LineOutputChart from './LineOutputChart.tsx'
 import { SERIES_COLOR } from './series.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const EMPTY = '(kosong)'
 const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
@@ -86,9 +87,9 @@ function State({
         </p>
       )}
       {empty ? (
-        <p className="rounded-xl border border-line bg-paper px-6 py-10 text-center text-body-lg text-muted shadow-sm">
-          {loading ? 'Memuat laporan…' : emptyText}
-        </p>
+        <div className="rounded-xl border border-line bg-paper px-6 py-10 text-center text-body-lg text-muted shadow-md">
+          {loading ? <Loading text="Memuat laporan…" className="justify-center" /> : <p>{emptyText}</p>}
+        </div>
       ) : (
         <div className={`min-w-0 transition-opacity ${loading ? 'opacity-60' : ''}`}>{children}</div>
       )}

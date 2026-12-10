@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { stationApi, type StationChoice, type StationClaim } from '../../lib/api.ts'
 import AppMenu from '../shared/AppMenu.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 /** /scan and /st5 without a station picker: the device joins a station by itself and goes straight
  * to the scan screen: its previous station when that still exists, otherwise the first one this
@@ -71,7 +72,7 @@ export default function AutoStation({
           </button>
         </div>
       ) : (
-        <p className="text-body-lg text-muted">Menyiapkan layar scan…</p>
+        <Loading text="Menyiapkan layar scan…" />
       )}
     </main>
   )

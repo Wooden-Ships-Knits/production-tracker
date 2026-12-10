@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Action } from '../lib/api.ts'
+import type { Action, ScanResponse } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
-import { missing, workTimes } from '../pages/scan/draftText.ts'
+import { minutesOf, missing, sendable, workTimes } from '../pages/scan/draftText.ts'
 
 function item(
   id: string,
@@ -69,5 +69,85 @@ describe('missing data before Konfirmasi', () => {
   it('does not hold up scans that were already confirmed', () => {
     const sent = item('a', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done', info: { so_number: null } })
     expect(missing(sent, [sent])).toEqual([])
+  })
+})
+
+describe('Kirim ke ST5', () => {
+  const steps = ['KNIT', 'QC_FINAL', 'ST5'].map((code, i) => ({
+    process_code: code,
+    label: code === 'QC_FINAL' ? 'QC FINAL' : code,
+    seq: i + 1,
+    is_optional: false,
+    started_qty: 0,
+    finished_qty: 0,
+    reached_qty: 0,
+    done_qty: 0,
+  }))
+  const answered = (action: Action, code: string, result: 'OK' | 'REJECTED' = 'OK'): ScanItem => {
+    const base = item('s1', action, '2026-12-10T02:00:00Z', { state: 'done' })
+    return {
+      ...base,
+      response: {
+        scan_id: 's1',
+        result,
+        reason_code: null,
+        reason: null,
+        warnings: [],
+        action,
+        qty: 2,
+        process: { code, label: code, part: null },
+        product: {
+          barcode: '9900000000072',
+          product_type: 'SWEATER',
+          style: 'DEMO',
+          color: null,
+          size: null,
+          qty: 2,
+          so_number: null,
+          collection: null,
+          channel: null,
+          line_code: null,
+          status_text: '',
+          steps,
+        },
+        server_time: '2026-12-10T02:00:00Z',
+      },
+    }
+  }
+
+  it('only a confirmed SELESAI at the step before ST5 (QC FINAL) can be sent', () => {
+    expect(sendable(answered('SELESAI', 'QC_FINAL'))).toBe(true)
+    expect(sendable(answered('MULAI', 'QC_FINAL'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'KNIT'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'QC_FINAL', 'REJECTED'))).toBe(false)
+    expect(sendable(item('d1', 'SELESAI', '2026-12-10T02:00:00Z'))).toBe(false) // a draft
+  })
+})
+
+describe('Menit/pcs and Total menit', () => {
+  const answered = (work: { seconds: number; pieces: number } | null): ScanResponse => ({
+    scan_id: 'b',
+    result: 'OK',
+    reason_code: null,
+    reason: null,
+    warnings: [],
+    action: 'SELESAI',
+    qty: 4,
+    process: null,
+    product: null,
+    work,
+    server_time: '',
+  })
+
+  it('divides the work time of the lots a SELESAI closed by their pieces', () => {
+    const done = { ...item('b', 'SELESAI', '2026-12-09T07:30:00Z', { state: 'done' }), response: answered({ seconds: 90 * 60, pieces: 4 }) }
+    expect(minutesOf(done)).toEqual({ perPiece: '22,5', totalMinutes: '90', noMinutes: null })
+  })
+
+  it('has none for a MULAI, a draft, or part of a lot', () => {
+    expect(minutesOf(item('a', 'MULAI', '2026-12-09T06:00:00Z')).noMinutes).toBe('Menit dihitung di baris SELESAI')
+    expect(minutesOf(item('b', 'SELESAI', '2026-12-09T07:00:00Z')).noMinutes).toBe('Dihitung setelah Konfirmasi')
+    const part = { ...item('b', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done' }), response: answered(null) }
+    expect(minutesOf(part)).toEqual({ perPiece: '–', totalMinutes: '–', noMinutes: 'Dihitung saat semua pcs dari MULAI-nya selesai' })
   })
 })

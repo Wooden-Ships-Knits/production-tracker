@@ -43,8 +43,10 @@ export function confirmation(item: ScanItem): { kind: Confirmation; text: string
   const r = item.response
   if (item.state === 'pending' || !r) return { kind: 'waiting', text: 'Terkonfirmasi, menunggu terkirim' }
   if (r.result === 'REJECTED') return { kind: 'reject', text: 'Ditolak', reason: r.reason ?? 'Tanpa alasan' }
-  if (r.warnings.length) {
-    return { kind: 'warn', text: 'Terkonfirmasi', reason: r.warnings.map((w) => w.message).join('. ') }
+  // A job of another line the leader said Ya to already shows its note under the product.
+  const warnings = r.warnings.filter((w) => !(w.code === 'OTHER_LINE' && item.body.other_line_ok))
+  if (warnings.length) {
+    return { kind: 'warn', text: 'Terkonfirmasi', reason: warnings.map((w) => w.message).join('. ') }
   }
   return { kind: 'ok', text: 'Terkonfirmasi' }
 }
@@ -79,6 +81,14 @@ export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | 
   return { start: typed ?? prefer(before)?.body.scanned_at ?? null, finish: at }
 }
 
+/** Kirim ke ST5: a confirmed SELESAI at the last production step (the route step before ST5, QC
+ * FINAL) can be sent to the warehouse. Same rule as the server's transfers.send_step. */
+export function sendable(item: ScanItem): boolean {
+  const r = item.response
+  if (!r || r.result !== 'OK' || r.action !== 'SELESAI' || !r.process || !r.product) return false
+  return r.product.steps.at(-2)?.process_code === r.process.code
+}
+
 /** SWEATER / SWATCH of a scan: from the server's answer, else what the kiosk knew when saving. */
 export function productType(item: ScanItem): string | null {
   return item.response?.product?.product_type ?? item.info?.product_type ?? null
@@ -99,4 +109,24 @@ export function missing(item: ScanItem, items: ScanItem[]): Missing[] {
   if (!soNumber(item)) out.push('so')
   if (item.body.action === 'SELESAI' && !workTimes(item, items).start) out.push('start')
   return out
+}
+
+const minutesFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+
+/** The work time of a SELESAI: the MULAI-to-SELESAI lots it closed, overnight pauses left out
+ * (the server's `work`). A MULAI, a draft, or a SELESAI that finished only part of a lot has none. */
+export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: string; noMinutes: string | null } {
+  const none = (why: string) => ({ perPiece: '–', totalMinutes: '–', noMinutes: why })
+  if (item.body.action !== 'SELESAI') return none('Menit dihitung di baris SELESAI')
+  if (!item.response) return none('Dihitung setelah Konfirmasi')
+  const work = item.response.work
+  // Answers from before the server sent the time have no `work` at all.
+  if (work === undefined) return none('Dikonfirmasi sebelum menit dihitung')
+  if (!work || work.pieces < 1) return none('Dihitung saat semua pcs dari MULAI-nya selesai')
+  const total = work.seconds / 60
+  return {
+    perPiece: minutesFormat.format(total / work.pieces),
+    totalMinutes: minutesFormat.format(total),
+    noMinutes: null,
+  }
 }

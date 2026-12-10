@@ -5,7 +5,7 @@ import { num } from './format.ts'
 export default function StationList({ stations }: { stations: StationStatus[] }) {
   const active = stations.filter((s) => s.active)
   return (
-    <section aria-labelledby="stations-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
+    <section aria-labelledby="stations-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
       <h2 id="stations-title" className="font-display text-3xl font-bold">
         Stasiun
       </h2>

@@ -11,6 +11,7 @@ import GroupMeters from './GroupMeters.tsx'
 import PartialTable from './PartialTable.tsx'
 import { Card, Kpi } from './Card.tsx'
 import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 /** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
 const TABS = [
@@ -210,7 +211,7 @@ export default function ReportPage() {
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. */}
         <div
           style={{ top: headerHeight + 12 }}
-          className="sticky z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-sm backdrop-blur"
+          className="sticky z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (
@@ -328,7 +329,11 @@ export default function ReportPage() {
         )}
 
         {tab !== 'ringkasan' ? null : !report || !total ? (
-          <p className="text-body-lg text-muted">{loading ? 'Memuat laporan…' : 'Belum ada data.'}</p>
+          loading ? (
+            <Loading text="Memuat laporan…" />
+          ) : (
+            <p className="text-body-lg text-muted">Belum ada data.</p>
+          )
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
           <div className={`grid min-w-0 gap-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>

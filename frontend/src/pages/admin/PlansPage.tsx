@@ -3,6 +3,7 @@ import { adminApi, type LineOut, type ProcessOut } from '../../lib/api.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 function isoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -182,7 +183,7 @@ function DailyPlans({ defaultSeason }: { defaultSeason: string }) {
 export default function PlansPage() {
   const { data, error } = useLoad(() => Promise.all([adminApi.lines(), adminApi.processes(), adminApi.settings()]))
   if (error) return <Notice tone="error">{error}</Notice>
-  if (!data) return <p className="text-muted">Memuat…</p>
+  if (!data) return <Loading />
   const [lines, processes, settings] = data
   return (
     <>
