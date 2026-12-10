@@ -3,6 +3,7 @@
 // date still needs (SOP "Monitoring Ship per day"). Manpower, capacity and minutes are left out.
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
   readApi,
@@ -10,9 +11,12 @@ import {
   type OutputDaily,
   type OutputMonthly,
   type ReceiptLog,
+  type ReceiptLogRow,
   type ShipmentBoard,
   type ShipmentGroup,
+  type ShipmentOrder,
 } from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet } from '../../lib/excel.ts'
 import { hhmm, num } from '../../lib/format.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import { Card, Kpi } from './Card.tsx'
@@ -21,6 +25,7 @@ import { SERIES_COLOR } from './series.ts'
 
 const EMPTY = '(kosong)'
 const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
+const accountName = (key: string) => (key === EMPTY ? 'Tanpa account' : key)
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -134,6 +139,133 @@ const COLS: { key: keyof OutputCounts; label: string }[] = [
   { key: 'total', label: 'Total' },
 ]
 
+const CATEGORY_LABEL = { sy: 'SY', wh0: 'WH0', sample: 'Sample', swatch: 'Swatch' } as const
+
+function sumCounts(rows: OutputCounts[]): OutputCounts {
+  return rows.reduce<OutputCounts>(
+    (acc, r) => ({
+      sy: acc.sy + r.sy,
+      wh0: acc.wh0 + r.wh0,
+      sample: acc.sample + r.sample,
+      swatch: acc.swatch + r.swatch,
+      total: acc.total + r.total,
+    }),
+    { sy: 0, wh0: 0, sample: 0, swatch: 0, total: 0 },
+  )
+}
+
+// ---- Excel: each tab's tables as sheets, with the total rows the screen shows (line "Total").
+
+/** SY, WH0, Sample, Swatch, Total as number columns. */
+const countColumns = <T extends OutputCounts>(): ExcelColumn<T>[] =>
+  COLS.map((c) => ({ header: c.label, value: (r: T) => r[c.key], kind: 'number' }))
+
+const reportFile = (parts: (string | null)[]) => excelFileName(['Laporan gudang', ...parts], factoryToday())
+const lineFilter = (line: string) => (line ? `line ${line}` : null)
+
+/** A moment in factory time (WITA, no daylight saving), for the log's day and hour columns. */
+const factoryIso = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString()
+
+type LineCounts = OutputCounts & { line: string }
+type DayCounts = LineCounts & { date: string }
+type MonthCounts = LineCounts & { bulan: string }
+
+const daysOf = (rows: DayCounts[]) => [...new Set(rows.map((r) => r.date))].reverse()
+
+function dailySheets(data: OutputDaily): ExcelSheet[] {
+  const perDay = daysOf(data.rows).flatMap((date) => {
+    const rows = data.rows.filter((r) => r.date === date)
+    return rows.length > 1 ? [...rows, { ...sumCounts(rows), date, line: 'Total' }] : rows
+  })
+  return [
+    sheet<LineCounts>(
+      'Total per line',
+      [{ header: 'Line', value: (r) => lineName(r.line) }, ...countColumns<LineCounts>()],
+      [...data.by_line, { ...data.total, line: 'Total' }],
+    ),
+    sheet<DayCounts>(
+      'Per tanggal',
+      [
+        { header: 'Tanggal', value: (r) => r.date, kind: 'date' },
+        { header: 'Line', value: (r) => lineName(r.line) },
+        ...countColumns<DayCounts>(),
+      ],
+      perDay,
+    ),
+  ]
+}
+
+function monthlySheets(data: OutputMonthly): ExcelSheet[] {
+  const rows: MonthCounts[] = [
+    ...data.by_month.flatMap((m) => [
+      ...data.rows.filter((r) => r.month === m.month).map((r) => ({ ...r, bulan: monthName(r.month) })),
+      { ...m, bulan: monthName(m.month), line: 'Total' },
+    ]),
+    { ...data.total, bulan: String(data.year), line: 'Total' },
+  ]
+  return [
+    sheet<MonthCounts>(
+      `Rekap bulanan ${data.year}`,
+      [
+        { header: 'Bulan', value: (r) => r.bulan },
+        { header: 'Line', value: (r) => lineName(r.line) },
+        ...countColumns<MonthCounts>(),
+      ],
+      rows,
+    ),
+  ]
+}
+
+const LOG_COLUMNS: ExcelColumn<ReceiptLogRow>[] = [
+  { header: 'Code', value: (r) => r.barcode },
+  { header: 'Tanggal', value: (r) => factoryIso(r.at).slice(0, 10), kind: 'date' },
+  { header: 'Jam', value: (r) => factoryIso(r.at).slice(11, 16) },
+  { header: 'SO', value: (r) => r.so_number },
+  { header: 'Style', value: (r) => r.style },
+  { header: 'Color', value: (r) => r.color },
+  { header: 'Size', value: (r) => r.size },
+  { header: 'Qty', value: (r) => r.qty, kind: 'number' },
+  { header: 'Account', value: (r) => r.account },
+  { header: 'Kategori', value: (r) => CATEGORY_LABEL[r.category] },
+  { header: 'Line', value: (r) => lineName(r.line) },
+  { header: 'Jenis', value: (r) => (r.kind === 'KOREKSI' ? 'Koreksi' : 'Scan') },
+  { header: 'Status', value: (r) => (r.kind === 'SCAN' && r.editable_qty === 0 ? 'Dibatalkan' : null) },
+  { header: 'Catatan', value: (r) => r.note },
+]
+
+const PIVOT_COLUMNS: ExcelColumn<ReceiptLog['pivot'][number]>[] = [
+  { header: 'SO', value: (p) => p.so_number },
+  { header: 'Style', value: (p) => p.style },
+  { header: 'Color', value: (p) => p.color },
+  { header: 'Size', value: (p) => p.size },
+  { header: 'Qty', value: (p) => p.qty, kind: 'number' },
+]
+
+const remainingGroupSheet = (name: string, header: string, rows: ShipmentGroup[], nameOf: (key: string) => string) =>
+  sheet<ShipmentGroup>(
+    name,
+    [
+      { header, value: (r) => nameOf(r.key) },
+      { header: 'Order', value: (r) => r.orders, kind: 'number' },
+      { header: 'Qty order', value: (r) => r.order_qty, kind: 'number' },
+      { header: 'Diterima', value: (r) => r.received, kind: 'number' },
+      { header: 'Sisa', value: (r) => r.wip, kind: 'number' },
+    ],
+    rows,
+  )
+
+const REMAINING_ITEM_COLUMNS: ExcelColumn<ShipmentOrder>[] = [
+  { header: 'SO', value: (o) => o.so_number },
+  { header: 'Style', value: (o) => o.style },
+  { header: 'Color', value: (o) => o.color },
+  { header: 'Size', value: (o) => o.size },
+  { header: 'Line', value: (o) => o.line_name },
+  { header: 'Account', value: (o) => o.channel },
+  { header: 'Qty order', value: (o) => o.order_qty, kind: 'number' },
+  { header: 'Diterima', value: (o) => o.received, kind: 'number' },
+  { header: 'Sisa', value: (o) => o.wip, kind: 'number' },
+]
+
 function CountCells({ row, strong = false }: { row: OutputCounts; strong?: boolean }) {
   return (
     <>
@@ -188,7 +320,7 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
     onAuth,
     (d) => onLines(d.by_line.map((r) => r.line)),
   )
-  const days = [...new Set((data?.rows ?? []).map((r) => r.date))].reverse()
+  const days = daysOf(data?.rows ?? [])
   return (
     <section aria-label="Output per line" className="grid gap-6">
       <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
@@ -199,7 +331,15 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
               <Card title="ST 5: output per line">
                 <LineOutputChart rows={data.by_line} label={`Output ST5 per line, ${from} sampai ${to}`} />
               </Card>
-              <Card title="Total periode per line">
+              <Card
+                title="Total periode per line"
+                aside={
+                  <ExportButton
+                    fileName={reportFile(['Output per line', lineFilter(line), `${data.from} ${data.to}`])}
+                    sheets={() => dailySheets(data)}
+                  />
+                }
+              >
                 <Table label="Total per line" narrow>
                   <thead className="bg-subtle">
                     <tr>
@@ -242,16 +382,7 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
                 <tbody>
                   {days.map((day) => {
                     const rows = data.rows.filter((r) => r.date === day)
-                    const sum = rows.reduce<OutputCounts>(
-                      (acc, r) => ({
-                        sy: acc.sy + r.sy,
-                        wh0: acc.wh0 + r.wh0,
-                        sample: acc.sample + r.sample,
-                        swatch: acc.swatch + r.swatch,
-                        total: acc.total + r.total,
-                      }),
-                      { sy: 0, wh0: 0, sample: 0, swatch: 0, total: 0 },
-                    )
+                    const sum = sumCounts(rows)
                     return (
                       <Fragment key={day}>
                         {rows.map((r, i) => (
@@ -311,7 +442,15 @@ export function OutputMonthlyTab({
         {data && (
           <div className="grid gap-6">
             <OutputKpis total={data.total} hint={`Tahun ${data.year}`} />
-            <Card title={`Rekap bulanan ${data.year}`}>
+            <Card
+              title={`Rekap bulanan ${data.year}`}
+              aside={
+                <ExportButton
+                  fileName={reportFile(['Rekap bulanan', lineFilter(line), String(data.year)])}
+                  sheets={() => monthlySheets(data)}
+                />
+              }
+            >
               <Table label="Rekap bulanan per line">
                 <thead className="bg-subtle">
                   <tr>
@@ -363,8 +502,6 @@ export function OutputMonthlyTab({
   )
 }
 
-const CATEGORY_LABEL = { sy: 'SY', wh0: 'WH0', sample: 'Sample', swatch: 'Swatch' } as const
-
 /** Sheet Report Output: every receipt and correction, and pieces per SO + style + color + size. */
 export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }: PeriodProps) {
   // Edits (cancel, qty, other barcode) reload the log; they need a logged-in admin or leader.
@@ -396,14 +533,28 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                 </>
               }
               aside={
-                <input
-                  type="search"
-                  aria-label="Cari di log"
-                  placeholder="Cari barcode, SO, style…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="h-10 w-full max-w-xs rounded-lg border border-line bg-paper px-3 text-body"
-                />
+                <div className="flex w-full max-w-lg items-center justify-end gap-2">
+                  <input
+                    type="search"
+                    aria-label="Cari di log"
+                    placeholder="Cari barcode, SO, style…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="h-10 w-full max-w-xs min-w-0 rounded-lg border border-line bg-paper px-3 text-body"
+                  />
+                  <ExportButton
+                    fileName={reportFile([
+                      'Log scan ST5',
+                      lineFilter(line),
+                      `${data.from} ${data.to}`,
+                      words.length ? `cari ${words.join(' ')}` : null,
+                    ])}
+                    sheets={() => [
+                      sheet('Log scan ST5', LOG_COLUMNS, rows),
+                      sheet('Qty per SO, style, color, size', PIVOT_COLUMNS, data.pivot),
+                    ]}
+                  />
+                </div>
               }
             >
               {data.truncated && (
@@ -613,11 +764,7 @@ export function RemainingShipmentTab({
               />
             </div>
             <div className="grid gap-6 xl:grid-cols-2">
-              <RemainingGroups
-                title="Per account"
-                rows={data.by_channel}
-                nameOf={(k) => (k === EMPTY ? 'Tanpa account' : k)}
-              />
+              <RemainingGroups title="Per account" rows={data.by_channel} nameOf={accountName} />
               <RemainingGroups title="Per line" rows={data.by_line} nameOf={lineName} />
             </div>
             <Card
@@ -625,6 +772,16 @@ export function RemainingShipmentTab({
                 <>
                   Per item yang belum lengkap <span className="text-muted tabular-nums">({num(open.length)})</span>
                 </>
+              }
+              aside={
+                <ExportButton
+                  fileName={reportFile(['Sisa shipment', `tanggal ${data.date}`])}
+                  sheets={() => [
+                    remainingGroupSheet('Per account', 'Account', data.by_channel, accountName),
+                    remainingGroupSheet('Per line', 'Line', data.by_line, lineName),
+                    sheet('Per item belum lengkap', REMAINING_ITEM_COLUMNS, open),
+                  ]}
+                />
               }
             >
               {open.length === 0 ? (

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { adminApi, type LineOut, type UserAdmin, type UserRole } from '../../lib/api.ts'
 import { ROLE_LABEL } from '../../lib/auth.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
@@ -8,6 +10,20 @@ import { errorText, useLoad } from './helpers.ts'
 type Message = { tone: 'ok' | 'error'; text: string }
 
 const EMPTY = { username: '', name: '', role: 'leader' as UserRole, line_id: '', password: '' }
+
+/** The accounts as the table shows them; never a password (the API sends none). */
+const userSheet = (users: UserAdmin[]) =>
+  sheet<UserAdmin>(
+    'Pengguna',
+    [
+      { header: 'Username', value: (u) => u.username },
+      { header: 'Nama', value: (u) => u.name },
+      { header: 'Role', value: (u) => ROLE_LABEL[u.role] },
+      { header: 'Line', value: (u) => (u.role === 'leader' ? (u.line?.name ?? null) : 'Semua line') },
+      { header: 'Status', value: (u) => (u.active ? 'Aktif' : 'Nonaktif') },
+    ],
+    users,
+  )
 
 export default function UsersPage() {
   const { data, error, reload } = useLoad(() => Promise.all([adminApi.users(), adminApi.lines()]))
@@ -64,30 +80,39 @@ export default function UsersPage() {
       )}
       {error && <Notice tone="error">{error}</Notice>}
       {users && (
-        <div className="overflow-x-auto">
-          <table className="w-full max-w-5xl border-collapse">
-            <thead>
-              <tr>
-                <th className={th}>Username</th>
-                <th className={th}>Nama</th>
-                <th className={th}>Role</th>
-                <th className={th}>Line</th>
-                <th className={th}>Status</th>
-                <th className={th}>
-                  <span className="sr-only">Aksi</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <UserRow key={user.id} user={user} lines={lines} run={run} />
-              ))}
-            </tbody>
-          </table>
-          {users.length === 0 && (
-            <p className="mt-3 text-muted">Belum ada akun. Tambahkan leader line di bawah.</p>
-          )}
-        </div>
+        <>
+          <div className="mb-3 flex max-w-5xl justify-end">
+            <ExportButton
+              fileName={excelFileName(['Pengguna'], factoryToday())}
+              sheets={() => [userSheet(users)]}
+              disabled={users.length === 0}
+            />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full max-w-5xl border-collapse">
+              <thead>
+                <tr>
+                  <th className={th}>Username</th>
+                  <th className={th}>Nama</th>
+                  <th className={th}>Role</th>
+                  <th className={th}>Line</th>
+                  <th className={th}>Status</th>
+                  <th className={th}>
+                    <span className="sr-only">Aksi</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((user) => (
+                  <UserRow key={user.id} user={user} lines={lines} run={run} />
+                ))}
+              </tbody>
+            </table>
+            {users.length === 0 && (
+              <p className="mt-3 text-muted">Belum ada akun. Tambahkan leader line di bawah.</p>
+            )}
+          </div>
+        </>
       )}
 
       <Section title="Tambah akun">

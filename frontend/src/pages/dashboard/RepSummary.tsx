@@ -1,4 +1,6 @@
-import type { CollectionRow, CollectionSummary, StageSummary } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import type { CollectionRow, CollectionSummary, StageInfo, StageSummary } from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet, type ExcelSheet } from '../../lib/excel.ts'
 import { num } from './format.ts'
 
 function Bar({ value, total }: { value: number; total: number }) {
@@ -31,6 +33,43 @@ function Row({ row, strong = false }: { row: CollectionRow; strong?: boolean }) 
   )
 }
 
+/** The block as a workbook: the sweater table (with its Total row) and the swatch steps, each only
+ * when the screen shows it. */
+function repSheets(sweaters: CollectionSummary | null, swatches: StageSummary | null): ExcelSheet[] {
+  const sheets: ExcelSheet[] = []
+  if (sweaters && sweaters.rows.length > 0) {
+    sheets.push(
+      sheet<CollectionRow>(
+        'Sweater per koleksi',
+        [
+          { header: 'Koleksi', value: (r) => (r.key === 'TOTAL' ? 'Total' : r.key) },
+          { header: 'Total', value: (r) => r.total_qty, kind: 'number' },
+          { header: 'Antre', value: (r) => r.queue_qty, kind: 'number' },
+          { header: 'QC Final', value: (r) => r.qc_final_qty, kind: 'number' },
+          { header: 'Selesai', value: (r) => r.done_qty, kind: 'number' },
+          { header: 'Selesai %', value: (r) => r.completion_pct, kind: 'number' },
+        ],
+        [...sweaters.rows, sweaters.total],
+      ),
+    )
+  }
+  if (swatches && swatches.total.total_qty > 0) {
+    const count = (s: StageInfo) => swatches.total.stages[s.process_code] ?? { done: 0, not_yet: 0 }
+    sheets.push(
+      sheet<StageInfo>(
+        'Swatch per tahap',
+        [
+          { header: 'Tahap', value: (s) => s.label },
+          { header: 'Selesai', value: (s) => count(s).done, kind: 'number' },
+          { header: 'Belum selesai', value: (s) => count(s).not_yet, kind: 'number' },
+        ],
+        swatches.stages,
+      ),
+    )
+  }
+  return sheets
+}
+
 /** Same numbers as the F27 "Grid to PB" summary, computed from the scans. */
 export default function RepSummary({
   season,
@@ -41,11 +80,25 @@ export default function RepSummary({
   sweaters: CollectionSummary | null
   swatches: StageSummary | null
 }) {
+  const hasSweaters = Boolean(sweaters && sweaters.rows.length > 0)
+  const hasSwatches = Boolean(swatches && swatches.total.total_qty > 0)
+  // The summaries echo their filters, so the file names the line the TV shows.
+  const line = sweaters?.filters.line ?? swatches?.filters.line
   return (
     <section aria-labelledby="rep-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-sm">
-      <h2 id="rep-title" className="font-display text-3xl font-bold">
-        Rep sample {season}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id="rep-title" className="font-display text-3xl font-bold">
+          Rep sample {season}
+        </h2>
+        <ExportButton
+          fileName={excelFileName(
+            ['Dashboard line', 'Rep sample', line && `Line ${line}`, season && `Season ${season}`],
+            factoryToday(),
+          )}
+          sheets={() => repSheets(sweaters, swatches)}
+          disabled={!hasSweaters && !hasSwatches}
+        />
+      </div>
       {sweaters && sweaters.rows.length > 0 ? (
         <table className="mt-3 w-full text-base">
           <caption className="pb-1 text-left text-base text-muted">Sweater per koleksi (pcs)</caption>

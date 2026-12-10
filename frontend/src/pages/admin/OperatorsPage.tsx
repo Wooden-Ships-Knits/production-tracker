@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { adminApi } from '../../lib/api.ts'
+import { adminApi, type OperatorAdmin } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
@@ -33,10 +35,28 @@ export default function OperatorsPage() {
           <Notice tone={message.tone}>{message.text}</Notice>
         </div>
       )}
-      <div className="mb-3 max-w-sm">
-        <Field label="Cari nama atau ID Karyawan">
-          <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </Field>
+      <div className="mb-3 flex max-w-4xl flex-wrap items-end justify-between gap-3">
+        <div className="w-full max-w-sm">
+          <Field label="Cari nama atau ID Karyawan">
+            <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
+          </Field>
+        </div>
+        <ExportButton
+          fileName={excelFileName(['Operator', search && `cari ${search}`], factoryToday())}
+          sheets={() => [
+            sheet<OperatorAdmin>(
+              'Operator',
+              [
+                { header: 'ID Karyawan', value: (op) => op.badge_code },
+                { header: 'Nama', value: (op) => op.name },
+                { header: 'Panggilan', value: (op) => op.nickname },
+                { header: 'Status', value: (op) => (op.active ? 'Aktif' : 'Nonaktif') },
+              ],
+              data ?? [],
+            ),
+          ]}
+          disabled={!data?.length}
+        />
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {data && (

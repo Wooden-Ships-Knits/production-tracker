@@ -1,6 +1,15 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ApiError, readApi, type ProductionProblem, type ProductionReport, type ProductionStage } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import {
+  ApiError,
+  readApi,
+  type ProductionProblem,
+  type ProductionReport,
+  type ProductionSo,
+  type ProductionStage,
+} from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
@@ -96,6 +105,58 @@ function ProblemItem({ problem, now }: { problem: ProductionProblem; now: number
       </p>
     </li>
   )
+}
+
+/** The Realtime view as one workbook, for the filters on screen: the steps, the SOs, the problems. */
+function realtimeSheets(data: ProductionReport) {
+  return [
+    sheet<ProductionStage>(
+      'Per tahap',
+      [
+        { header: 'Tahap', value: (s) => s.label },
+        { header: 'Opsional', value: (s) => (s.is_optional ? 'Ya' : 'Tidak') },
+        { header: 'Target', value: (s) => s.target, kind: 'number' },
+        { header: 'Aktual', value: (s) => s.done, kind: 'number' },
+        { header: '% target', value: (s) => pct(s.done, s.target), kind: 'number' },
+        { header: 'Dikerjakan', value: (s) => s.in_progress, kind: 'number' },
+        { header: 'Menunggu', value: (s) => s.waiting, kind: 'number' },
+      ],
+      data.stages,
+    ),
+    sheet<ProductionSo>(
+      'Per SO',
+      [
+        { header: 'SO', value: (so) => so.so_number },
+        { header: 'Style', value: (so) => so.styles.join(', ') },
+        { header: 'Account', value: (so) => so.accounts.join(', ') },
+        { header: 'Job', value: (so) => so.jobs, kind: 'number' },
+        { header: 'Target', value: (so) => so.target, kind: 'number' },
+        ...data.stages.map((s) => ({
+          header: s.label,
+          value: (so: ProductionSo) => so.stages[s.process_code] ?? 0,
+          kind: 'number' as const,
+        })),
+        { header: 'Diterima', value: (so) => so.received, kind: 'number' },
+        { header: '%', value: (so) => so.pct, kind: 'number' },
+        { header: 'Masalah', value: (so) => so.problems, kind: 'number' },
+      ],
+      data.sos,
+    ),
+    sheet<ProductionProblem>(
+      'Masalah',
+      [
+        { header: 'Tingkat', value: (p) => (p.level === 'red' ? 'Perlu tindakan' : 'Perhatikan') },
+        { header: 'Jenis', value: (p) => PROBLEM_LABEL[p.kind] },
+        { header: 'SO', value: (p) => p.so_number ?? 'Tanpa SO' },
+        { header: 'Barcode', value: (p) => p.barcode },
+        { header: 'Produk', value: (p) => p.product },
+        { header: 'Qty', value: (p) => p.qty, kind: 'number' },
+        { header: 'Keterangan', value: (p) => p.text },
+        { header: 'Sejak', value: (p) => p.since, kind: 'datetime' },
+      ],
+      data.problems,
+    ),
+  ]
 }
 
 /** Dashboard laporan, section 1: the kanban's target against the pieces at each step, per SO, and
@@ -228,6 +289,23 @@ export default function ProductionReportPage() {
           <Select label="Line" value={line} options={data?.lines ?? []} onChange={(v) => set({ line: v })} />
           <Select label="Season" value={season} options={data?.seasons ?? []} onChange={(v) => set({ season: v })} />
           <Select label="Account (kanban)" value={account} options={data?.accounts ?? []} onChange={(v) => set({ account: v })} />
+          <div className="ml-auto">
+            <ExportButton
+              fileName={excelFileName(
+                [
+                  'Dashboard laporan',
+                  'Realtime',
+                  typeName(productType),
+                  line && `Line ${line}`,
+                  season && `Season ${season}`,
+                  account && `Account ${account}`,
+                ],
+                factoryToday(),
+              )}
+              sheets={() => (data ? realtimeSheets(data) : [])}
+              disabled={!data}
+            />
+          </div>
         </div>
 
         {problem && (

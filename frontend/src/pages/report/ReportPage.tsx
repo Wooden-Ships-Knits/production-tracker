@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ApiError, readApi, type Report, type ReportGroup } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { ApiError, readApi, type PartialItem, type Report, type ReportGroup } from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet } from '../../lib/excel.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
@@ -39,10 +41,92 @@ function daysAgo(n: number): string {
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
 
+const channelName = (key: string) => (key === EMPTY ? 'Tanpa kanal' : key)
+const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
+
 /** SY first, then Wholesale, then anything else the kanban ACCOUNT column holds. */
 function channelOrder(rows: ReportGroup[]): ReportGroup[] {
   const rank = (key: string) => (key === 'SY' ? 0 : key === 'Wholesale' ? 1 : key === EMPTY ? 3 : 2)
   return [...rows].sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key))
+}
+
+/** One meter list of the Ringkasan as a sheet: the group, its pieces against the kanban, barcodes. */
+function groupSheet(name: string, header: string, rows: ReportGroup[], nameOf: (key: string) => string = (k) => k) {
+  return sheet<ReportGroup>(
+    name,
+    [
+      { header, value: (r) => nameOf(r.key) },
+      { header: 'Diterima', value: (r) => r.received_qty, kind: 'number' },
+      { header: 'Qty kanban', value: (r) => r.kanban_qty, kind: 'number' },
+      { header: 'Terpenuhi (%)', value: (r) => r.received_pct, kind: 'number' },
+      { header: 'Barcode lengkap', value: (r) => r.complete, kind: 'number' },
+      { header: 'Barcode belum lengkap', value: (r) => r.partial, kind: 'number' },
+    ],
+    rows,
+  )
+}
+
+const PARTIAL_COLUMNS: ExcelColumn<PartialItem>[] = [
+  { header: 'Diterima', value: (r) => r.received_qty, kind: 'number' },
+  { header: 'Qty kanban', value: (r) => r.qty, kind: 'number' },
+  { header: 'SO', value: (r) => r.so_number },
+  { header: 'Style', value: (r) => r.style },
+  { header: 'Barcode', value: (r) => r.barcode },
+  { header: 'Warna', value: (r) => r.color },
+  { header: 'Ukuran', value: (r) => r.size },
+  { header: 'Line', value: (r) => r.line_code },
+  { header: 'Kanal', value: (r) => r.channel },
+  { header: 'Terakhir diterima', value: (r) => r.last_received_at, kind: 'datetime' },
+]
+
+interface SummaryRow {
+  label: string
+  value?: number
+  note?: string
+}
+
+/** Tab Ringkasan as a workbook: the headline numbers with the filters, then every list on screen. */
+function ringkasanSheets(report: Report, filters: { channel: string; line: string; season: string }): ExcelSheet[] {
+  const t = report.total
+  const summary: SummaryRow[] = [
+    { label: 'Periode diterima', note: `${longDate(report.from)} sampai ${longDate(report.to)}` },
+    { label: 'Kanal', note: filters.channel || 'SY dan Wholesale' },
+    { label: 'Line', note: filters.line || 'Semua line' },
+    { label: 'Season', note: filters.season || 'Semua' },
+    { label: 'Diterima gudang (pcs)', value: report.received_in_period },
+    { label: 'Qty kanban (pcs)', value: t.kanban_qty },
+    { label: 'Diterima dari kanban (pcs)', value: t.received_qty },
+    { label: 'Terpenuhi dari kanban (%)', value: t.received_pct },
+    { label: 'Barcode lengkap', value: t.complete, note: 'semua pcs sudah di gudang' },
+    { label: 'Barcode belum lengkap', value: t.partial, note: 'sebagian sudah diterima, mis. 4/8' },
+    {
+      label: 'Data per',
+      note: new Date(report.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
+    },
+  ]
+  return [
+    sheet<SummaryRow>(
+      'Ringkasan',
+      [
+        { header: 'Keterangan', value: (r) => r.label },
+        { header: 'Nilai', value: (r) => r.value, kind: 'number' },
+        { header: 'Catatan', value: (r) => r.note },
+      ],
+      summary,
+    ),
+    groupSheet('SY dan Wholesale', 'Kanal', channelOrder(report.by_channel), channelName),
+    sheet<Report['by_day'][number]>(
+      'Diterima per hari',
+      [
+        { header: 'Tanggal', value: (d) => d.date, kind: 'date' },
+        { header: 'Diterima', value: (d) => d.received_qty, kind: 'number' },
+      ],
+      report.by_day,
+    ),
+    groupSheet('Per line', 'Line', report.by_line, lineName),
+    groupSheet('Per koleksi', 'Koleksi', report.by_collection),
+    sheet('Belum lengkap', PARTIAL_COLUMNS, report.partial),
+  ]
 }
 
 function Select({
@@ -314,6 +398,25 @@ export default function ReportPage() {
               />
             </label>
           )}
+          {tab === 'ringkasan' && (
+            <div className="ml-auto">
+              <ExportButton
+                fileName={excelFileName(
+                  [
+                    'Laporan gudang',
+                    'Ringkasan',
+                    channel,
+                    line && `line ${line}`,
+                    season && `season ${season}`,
+                    `${report?.from ?? from} ${report?.to ?? to}`,
+                  ],
+                  factoryToday(),
+                )}
+                sheets={() => (report ? ringkasanSheets(report, { channel, line, season }) : [])}
+                disabled={!report || !total}
+              />
+            </div>
+          )}
         </div>
 
         {tab === 'output' && <OutputDailyTab {...periodProps} />}
@@ -358,14 +461,14 @@ export default function ReportPage() {
                 <GroupMeters
                   title="SY dan Wholesale"
                   rows={channelOrder(report.by_channel)}
-                  nameOf={(k) => (k === EMPTY ? 'Tanpa kanal' : k)}
+                  nameOf={channelName}
                 />
               </Card>
               <Card title="Diterima per hari (pcs)">
                 <DailyColumns days={report.by_day} />
               </Card>
               <Card>
-                <GroupMeters title="Per line" rows={report.by_line} nameOf={(k) => (k === EMPTY ? 'Tanpa line' : k)} />
+                <GroupMeters title="Per line" rows={report.by_line} nameOf={lineName} />
               </Card>
               <Card>
                 <GroupMeters title="Per koleksi" rows={report.by_collection} />

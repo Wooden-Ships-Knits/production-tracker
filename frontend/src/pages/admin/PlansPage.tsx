@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { adminApi, type LineOut, type ProcessOut } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
+import { productTypeLabel } from '../../lib/format.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
@@ -14,6 +17,23 @@ function Targets({ lines, processes }: { lines: LineOut[]; processes: ProcessOut
   const [draft, setDraft] = useState<Record<string, string> | null>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const values = draft ?? Object.fromEntries((data ?? []).map((t) => [t.process_code, String(t.qty_per_hour)]))
+  const lineCode = lines.find((l) => l.id === lineId)?.code ?? ''
+
+  /** The saved targets (not what is typed and not yet saved), one row per process. */
+  const targetSheets = () => {
+    const saved = new Map((data ?? []).map((t) => [t.process_code, t.qty_per_hour]))
+    return [
+      sheet<ProcessOut>(
+        `Target per jam ${lineCode}`,
+        [
+          { header: 'Line', value: () => lineCode },
+          { header: 'Proses', value: (p) => p.name },
+          { header: 'Pcs per jam', value: (p) => saved.get(p.code), kind: 'number' },
+        ],
+        processes,
+      ),
+    ]
+  }
 
   const save = async () => {
     try {
@@ -47,6 +67,13 @@ function Targets({ lines, processes }: { lines: LineOut[]; processes: ProcessOut
             ))}
           </select>
         </Field>
+      </div>
+      <div className="mb-2 flex max-w-md justify-end">
+        <ExportButton
+          fileName={excelFileName(['Target per jam', lineCode], factoryToday())}
+          sheets={targetSheets}
+          disabled={!data}
+        />
       </div>
       <table className="w-full max-w-md border-collapse">
         <thead>
@@ -102,6 +129,24 @@ function DailyPlans({ defaultSeason }: { defaultSeason: string }) {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const saved = Object.fromEntries((data ?? []).map((p) => [p.plan_date, String(p.planned_qty)]))
   const values = draft?.key === key ? draft.values : saved
+  const typeName = productTypeLabel(productType)
+
+  /** The 14 days on screen with the saved plan (not what is typed and not yet saved). */
+  const planSheets = () => {
+    const planned = new Map((data ?? []).map((p) => [p.plan_date, p.planned_qty]))
+    return [
+      sheet<string>(
+        'Rencana selesai per hari',
+        [
+          { header: 'Tanggal', value: (day) => day, kind: 'date' },
+          { header: 'Season', value: () => season },
+          { header: 'Tipe produk', value: () => typeName },
+          { header: 'Rencana selesai (pcs)', value: (day) => planned.get(day), kind: 'number' },
+        ],
+        days,
+      ),
+    ]
+  }
 
   const save = async () => {
     try {
@@ -140,6 +185,13 @@ function DailyPlans({ defaultSeason }: { defaultSeason: string }) {
         <Field label="Mulai tanggal">
           <input type="date" className={input} value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
+      </div>
+      <div className="mb-2 flex max-w-md justify-end">
+        <ExportButton
+          fileName={excelFileName(['Rencana selesai per hari', season, typeName, `dari ${from}`], factoryToday())}
+          sheets={planSheets}
+          disabled={!data}
+        />
       </div>
       <table className="w-full max-w-md border-collapse">
         <thead>

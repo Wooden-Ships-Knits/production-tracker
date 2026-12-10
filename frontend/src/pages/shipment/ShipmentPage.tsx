@@ -1,15 +1,103 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ApiError, readApi, type ShipmentBoard } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import {
+  ApiError,
+  readApi,
+  type ShipmentBoard,
+  type ShipmentGroup,
+  type ShipmentJob,
+  type ShipmentOrder,
+} from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet } from '../../lib/excel.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
-import { basisLabel, dateLabel, orderName, todayIso } from './format.ts'
+import { basisLabel, dateLabel, orderName, orderStatus, todayIso } from './format.ts'
 import { DateChooser, ShipmentGroups, ShipmentSummary, StatusBadge } from './ShipmentParts.tsx'
 
 const EMPTY = '(kosong)'
+
+/** The group summaries under the headline: on screen and as sheets of the Excel file. */
+const GROUPS: {
+  title: string
+  header: string
+  rows: (board: ShipmentBoard) => ShipmentGroup[]
+  nameOf?: (key: string) => string
+}[] = [
+  { title: 'Per line', header: 'Line', rows: (b) => b.by_line, nameOf: (k) => (k === EMPTY ? 'Tanpa line' : k) },
+  {
+    title: 'SY dan Wholesale',
+    header: 'Kanal',
+    rows: (b) => b.by_channel,
+    nameOf: (k) => (k === EMPTY ? 'Tanpa kanal' : k),
+  },
+  { title: 'Per klasifikasi', header: 'Klasifikasi', rows: (b) => b.by_category },
+  { title: 'Dasar tanggal', header: 'Dasar tanggal', rows: (b) => b.by_basis, nameOf: (k) => basisLabel(k as 'T' | 'K') },
+]
+
+const ORDER_COLUMNS: ExcelColumn<ShipmentOrder>[] = [
+  { header: 'SO', value: (o) => o.so_number },
+  { header: 'Style', value: (o) => o.style },
+  { header: 'Warna', value: (o) => o.color },
+  { header: 'Size', value: (o) => o.size },
+  { header: 'Klasifikasi', value: (o) => o.category },
+  { header: 'Client', value: (o) => o.client },
+  { header: 'Line', value: (o) => o.line_name },
+  { header: 'Kanal', value: (o) => o.channel },
+  { header: 'Qty order', value: (o) => o.order_qty, kind: 'number' },
+  { header: 'Diterima', value: (o) => o.received, kind: 'number' },
+  { header: 'Belum diterima (WIP)', value: (o) => o.wip, kind: 'number' },
+  { header: 'Dipacking', value: (o) => o.packed, kind: 'number' },
+  { header: 'Status', value: (o) => orderStatus(o).text },
+  { header: 'Jumlah barcode kanban', value: (o) => o.jobs.length, kind: 'number' },
+  { header: 'Dasar tanggal', value: (o) => basisLabel(o.basis) },
+  { header: 'Tanggal shipment (T)', value: (o) => o.ship_date, kind: 'date' },
+  { header: 'Target selesai (K)', value: (o) => o.target_date, kind: 'date' },
+  { header: 'Masalah', value: (o) => o.issues.join('; ') },
+]
+
+/** The kanban barcodes behind each order (the screen shows only how many). */
+const JOB_COLUMNS: ExcelColumn<ShipmentJob & { order: ShipmentOrder }>[] = [
+  { header: 'Barcode', value: (j) => j.barcode },
+  { header: 'SO', value: (j) => j.order.so_number },
+  { header: 'Style', value: (j) => j.order.style },
+  { header: 'Warna', value: (j) => j.order.color },
+  { header: 'Size', value: (j) => j.order.size },
+  { header: 'Line', value: (j) => j.line_code },
+  { header: 'Kanal', value: (j) => j.channel },
+  { header: 'Qty kanban', value: (j) => j.qty, kind: 'number' },
+  { header: 'Diterima', value: (j) => j.received, kind: 'number' },
+]
+
+/** The board of one shipment date: orders, their barcodes, then the group summaries. */
+function shipmentSheets(board: ShipmentBoard): ExcelSheet[] {
+  return [
+    sheet('Order', ORDER_COLUMNS, board.orders),
+    sheet(
+      'Barcode kanban',
+      JOB_COLUMNS,
+      board.orders.flatMap((order) => order.jobs.map((job) => ({ ...job, order }))),
+    ),
+    ...GROUPS.map((g) =>
+      sheet<ShipmentGroup>(
+        g.title,
+        [
+          { header: g.header, value: (r) => (g.nameOf ? g.nameOf(r.key) : r.key) },
+          { header: 'Jumlah order', value: (r) => r.orders, kind: 'number' },
+          { header: 'Qty order', value: (r) => r.order_qty, kind: 'number' },
+          { header: 'Diterima', value: (r) => r.received, kind: 'number' },
+          { header: 'Belum diterima (WIP)', value: (r) => r.wip, kind: 'number' },
+          { header: 'Dipacking', value: (r) => r.packed, kind: 'number' },
+        ],
+        // As on screen: groups without orders are left out.
+        g.rows(board).filter((r) => r.orders > 0),
+      ),
+    ),
+  ]
+}
 
 /** Shipment board: per shipment date, what the orders need, what the warehouse received and
  * packed, per line, SY / Wholesale and classification. Read-only; packing is in Admin > Shipment. */
@@ -112,14 +200,9 @@ export default function ShipmentPage() {
             )}
             <ShipmentSummary board={board} />
             <div className="grid min-w-0 gap-10 xl:grid-cols-2">
-              <ShipmentGroups title="Per line" rows={board.by_line} nameOf={(k) => (k === EMPTY ? 'Tanpa line' : k)} />
-              <ShipmentGroups
-                title="SY dan Wholesale"
-                rows={board.by_channel}
-                nameOf={(k) => (k === EMPTY ? 'Tanpa kanal' : k)}
-              />
-              <ShipmentGroups title="Per klasifikasi" rows={board.by_category} />
-              <ShipmentGroups title="Dasar tanggal" rows={board.by_basis} nameOf={(k) => basisLabel(k as 'T' | 'K')} />
+              {GROUPS.map((g) => (
+                <ShipmentGroups key={g.title} title={g.title} rows={g.rows(board)} nameOf={g.nameOf} />
+              ))}
             </div>
             <OrderTable board={board} />
             <p className="text-body-sm text-muted">
@@ -141,9 +224,15 @@ export default function ShipmentPage() {
 function OrderTable({ board }: { board: ShipmentBoard }) {
   return (
     <section aria-labelledby="orders-title" className="min-w-0">
-      <h2 id="orders-title" className="font-display text-h3">
-        Order ({num(board.orders.length)})
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <h2 id="orders-title" className="font-display text-h3">
+          Order ({num(board.orders.length)})
+        </h2>
+        <ExportButton
+          fileName={excelFileName(['Shipment', board.date], factoryToday())}
+          sheets={() => shipmentSheets(board)}
+        />
+      </div>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[56rem] text-left tabular-nums">
           <thead>

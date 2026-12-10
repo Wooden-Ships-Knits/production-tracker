@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { adminApi, type CardOut } from '../../lib/api.ts'
 import { normalizeCard } from '../../lib/classify.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Barcode, Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
@@ -63,6 +65,27 @@ export default function CardsPage() {
             <Notice tone={message.tone}>{message.text}</Notice>
           </div>
         )}
+        <div className="mb-3 flex max-w-4xl justify-end">
+          <ExportButton
+            fileName={excelFileName(['Kartu proses'], factoryToday())}
+            sheets={() => [
+              sheet<CardOut>(
+                'Kartu proses',
+                [
+                  { header: 'Kartu', value: (card) => card.code },
+                  { header: 'Proses', value: (card) => card.process_name },
+                  { header: 'Bagian', value: (card) => card.part },
+                  {
+                    header: 'Untuk produk',
+                    value: (card) => (card.product_type ? `Khusus ${typeName(card.product_type)}` : 'Semua'),
+                  },
+                ],
+                cards,
+              ),
+            ]}
+            disabled={cards.length === 0}
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full max-w-4xl border-collapse">
             <thead>

@@ -3,6 +3,8 @@ import { adminApi, type Action, type AdminStation } from '../../lib/api.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad, when } from './helpers.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 
 function status(s: AdminStation): { text: string; className: string } {
   if (!s.active) return { text: 'Nonaktif', className: 'text-muted' }
@@ -11,6 +13,21 @@ function status(s: AdminStation): { text: string; className: string } {
   if (s.paired) return { text: '● Offline', className: 'text-red' }
   return { text: 'Belum ada perangkat', className: 'text-muted' }
 }
+
+/** The stations as the table shows them (the status in words, without the dot). */
+const stationSheet = (stations: AdminStation[]) =>
+  sheet<AdminStation>(
+    'Stasiun',
+    [
+      { header: 'Stasiun', value: (s) => s.name },
+      { header: 'Line', value: (s) => s.line_code },
+      { header: 'Proses bawaan', value: (s) => s.process_name ?? 'Tanpa (wajib kartu)' },
+      { header: 'Aksi tetap', value: (s) => s.default_action ?? 'Bebas' },
+      { header: 'Status', value: (s) => status(s).text.replace(/^● /, '') },
+      { header: 'Terakhir terlihat', value: (s) => s.last_seen_at, kind: 'datetime' },
+    ],
+    stations,
+  )
 
 export default function StationsPage() {
   const { data, error, reload } = useLoad(() =>
@@ -60,6 +77,13 @@ export default function StationsPage() {
           <Notice tone={message.tone}>{message.text}</Notice>
         </div>
       )}
+      <div className="mb-3 flex justify-end">
+        <ExportButton
+          fileName={excelFileName(['Stasiun'], factoryToday())}
+          sheets={() => [stationSheet(stations)]}
+          disabled={stations.length === 0}
+        />
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
           <thead>
