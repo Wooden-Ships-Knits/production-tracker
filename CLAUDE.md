@@ -42,6 +42,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   A scan with `repeat_ok` (the operator already said "another piece") is counted with warning
   `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
   piece; a repeat is held or confirmed, not dropped).
+- **Kirim ke ST5** (`app/transfers.py`, migration `0013`, `st5_transfers`, append-only): a confirmed
+  SELESAI at the route step before ST5 (QC FINAL; `send_step`, mirrored by `sendable` in
+  `draftText.ts`) can be sent: "Kirim ke ST5 (N)" right of the Total line under Daftar Produksi opens
+  `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
+  sends them (`POST /api/station/transfers`, one row per scan with its qty, all or none, idempotent).
+  ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
+  (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` lists sent-not-received jobs
+  ("Dikirim dari line", `GET /api/station/incoming`).
 - **Editing a saved receipt** (`app/corrections.py`, `POST /api/receipts/{scan_id}/correct`, session
   admin or the line's leader, reason required): CANCEL / QTY / BARCODE are new events, never
   updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration
@@ -75,7 +83,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
-  `scans.record_scan`; `flag`, `warehouse`, `shipment`, `import`, `master`); a `before_commit` hook
+  `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook
   writes the row under one advisory lock and `pg_notify('change')`, so `seq` follows commit order
   and a rollback drops it. Don't `pg_notify` by hand (except live `station_status`). `seq` is the
   SSE `id:` and the cursor of `/api/v1/changes?after=`; the stream replays from `Last-Event-ID`
@@ -137,7 +145,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 ## Commands
 
 ```bash
-make up / make dev          # stack on :8098 / hot reload (Vite :5190, API :8040)
+make up / make dev          # stack on :8098 / hot reload (Vite :5190, API :8040; + https :8443 for
+                            # phones and other computers when make certs was run; make dev-bg = detached)
 make test                   # pytest in the backend image (no local Python 3.12) + vitest
 make test-backend ARGS="tests/test_scan_rules.py -x"
 make lint                   # ruff + ruff format --check + mypy strict; oxlint + tsc build

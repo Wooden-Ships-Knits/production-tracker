@@ -37,6 +37,7 @@ from app.reasons import flag_message, reject_message, warning
 from app.routing import Route, Step, load_route
 from app.schemas import OrderBrief, ProductBrief, ScanRequest, ScanResponse
 from app.shipment import find_product, lock_order, order_state
+from app.transfers import not_sent_warning, sent_qty
 from app.worktime import pauses, work_time
 
 
@@ -325,6 +326,7 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         steps=steps,
         order=_order_brief(session, product),
         image_url=product.image_url,
+        sent_to_st5=sent_qty(session, product.barcode),
     )
 
 
@@ -445,6 +447,10 @@ def process_scan(
             decision, qty = _quantity_rules(session, req, at, product, route, step, progress, badge)
             if receiving:
                 qty = _order_rules(session, req, product, qty)
+                done = progress.get(step.process_code, Counts()).finished
+                unsent = not_sent_warning(session, barcode, done, qty)
+                if unsent is not None:
+                    warnings.append(unsent)
         if decision.resume_lot is not None:
             decision.resume_lot.resumed_at = at
             lot_id = decision.resume_lot.lot_id

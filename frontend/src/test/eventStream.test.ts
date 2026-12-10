@@ -26,10 +26,10 @@ describe('bindStream', () => {
 
   it('passes every other change type to the change handler', () => {
     const { got, send } = setup()
-    for (const [seq, type] of ['flag', 'warehouse', 'shipment', 'import', 'master'].entries()) {
+    for (const [seq, type] of ['flag', 'warehouse', 'transfer', 'shipment', 'import', 'master'].entries()) {
       send(type, { seq, type, line_code: null, keys: {}, created_at: '2026-12-10T01:00:00+00:00' })
     }
-    expect(got).toEqual(['flag 0', 'warehouse 1', 'shipment 2', 'import 3', 'master 4'])
+    expect(got).toEqual(['flag 0', 'warehouse 1', 'transfer 2', 'shipment 3', 'import 4', 'master 5'])
   })
 
   it('fetches everything again on reset, and ignores ready', () => {

@@ -319,3 +319,20 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class St5Transfer(Base):
+    """Kirim ke ST5 (migration 0013): a finished SELESAI scan the line leader sent. Append-only."""
+
+    __tablename__ = "st5_transfers"
+
+    transfer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id"), unique=True
+    )
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
+    line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
+    station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
+    qty: Mapped[int] = mapped_column(Integer)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_by: Mapped[str] = mapped_column(Text)

@@ -37,6 +37,7 @@ from app.schemas import (
     FlagResolved,
     FlagResolveIn,
     HeartbeatRequest,
+    IncomingOut,
     LineRef,
     OpenLot,
     OperatorEventIn,
@@ -50,10 +51,13 @@ from app.schemas import (
     StationConfig,
     StationReceipt,
     StationSettings,
+    TransferIn,
+    TransferOut,
 )
 from app.security import hash_token, new_device_token
 from app.shipment import find_product
 from app.summary import open_lots_view, station_receipts_today
+from app.transfers import incoming, line_transfers_today, send_to_st5
 
 router = APIRouter(prefix="/api", tags=["station"])
 
@@ -297,6 +301,33 @@ def station_receipts(
 ) -> list[dict[str, Any]]:
     """What this station received today (counted and held), for the /st5 screen."""
     return station_receipts_today(session, station.id)
+
+
+@router.post("/station/transfers", response_model=list[TransferOut])
+def station_send_to_st5(
+    body: TransferIn,
+    station: Station = Depends(current_station),
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> list[dict[str, Any]]:
+    """Kirim ke ST5 from Daftar Produksi: the logged-in leader sends finished SELESAI scans."""
+    return send_to_st5(session, station, user, body.scan_ids)
+
+
+@router.get("/station/transfers", response_model=list[TransferOut])
+def station_transfers(
+    station: Station = Depends(current_station), session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
+    """What this station's line sent to ST5 today (Daftar Produksi marks those rows)."""
+    return line_transfers_today(session, station.line_id)
+
+
+@router.get("/station/incoming", response_model=list[IncomingOut])
+def station_incoming(
+    _: Station = Depends(current_station), session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
+    """/st5: pieces the lines sent that ST5 has not received yet."""
+    return incoming(session)
 
 
 @router.get("/station/flags", response_model=list[FlagOut])

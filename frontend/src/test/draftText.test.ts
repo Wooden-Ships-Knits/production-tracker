@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Action } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
-import { missing, workTimes } from '../pages/scan/draftText.ts'
+import { missing, sendable, workTimes } from '../pages/scan/draftText.ts'
 
 function item(
   id: string,
@@ -69,5 +69,57 @@ describe('missing data before Konfirmasi', () => {
   it('does not hold up scans that were already confirmed', () => {
     const sent = item('a', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done', info: { so_number: null } })
     expect(missing(sent, [sent])).toEqual([])
+  })
+})
+
+describe('Kirim ke ST5', () => {
+  const steps = ['KNIT', 'QC_FINAL', 'ST5'].map((code, i) => ({
+    process_code: code,
+    label: code === 'QC_FINAL' ? 'QC FINAL' : code,
+    seq: i + 1,
+    is_optional: false,
+    started_qty: 0,
+    finished_qty: 0,
+    reached_qty: 0,
+    done_qty: 0,
+  }))
+  const answered = (action: Action, code: string, result: 'OK' | 'REJECTED' = 'OK'): ScanItem => {
+    const base = item('s1', action, '2026-12-10T02:00:00Z', { state: 'done' })
+    return {
+      ...base,
+      response: {
+        scan_id: 's1',
+        result,
+        reason_code: null,
+        reason: null,
+        warnings: [],
+        action,
+        qty: 2,
+        process: { code, label: code, part: null },
+        product: {
+          barcode: '9900000000072',
+          product_type: 'SWEATER',
+          style: 'DEMO',
+          color: null,
+          size: null,
+          qty: 2,
+          so_number: null,
+          collection: null,
+          channel: null,
+          line_code: null,
+          status_text: '',
+          steps,
+        },
+        server_time: '2026-12-10T02:00:00Z',
+      },
+    }
+  }
+
+  it('only a confirmed SELESAI at the step before ST5 (QC FINAL) can be sent', () => {
+    expect(sendable(answered('SELESAI', 'QC_FINAL'))).toBe(true)
+    expect(sendable(answered('MULAI', 'QC_FINAL'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'KNIT'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'QC_FINAL', 'REJECTED'))).toBe(false)
+    expect(sendable(item('d1', 'SELESAI', '2026-12-10T02:00:00Z'))).toBe(false) // a draft
   })
 })

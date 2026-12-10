@@ -151,6 +151,31 @@ export interface ProductBrief {
   order?: OrderBrief | null
   /** Product photo, when there is one (nothing fills it yet: the kiosk shows "no image"). */
   image_url?: string | null
+  /** Pieces the line sent to ST5 (Kirim ke ST5 in Daftar Produksi). */
+  sent_to_st5?: number
+}
+
+/** Kirim ke ST5: a finished SELESAI scan the line leader sent to the warehouse. */
+export interface TransferOut {
+  scan_id: string
+  barcode: string
+  qty: number
+  sent_at: string
+}
+
+/** /st5 "Dikirim dari line": a job with pieces sent from the line, not received yet. */
+export interface IncomingOut {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  line: string | null
+  total: number
+  sent: number
+  received: number
+  waiting: number
+  last_sent_at: string
 }
 
 export interface OrderBrief {
@@ -351,6 +376,13 @@ export const stationApi = {
   flags: (token: string) => request<FlagOut[]>('/api/station/flags', { token }),
   /** What a warehouse station received today (counted and held), for /st5. */
   receipts: (token: string) => request<StationReceipt[]>('/api/station/receipts', { token }),
+  /** Kirim ke ST5 (the logged-in leader): finished SELESAI scans at the last production step. */
+  sendToSt5: (token: string, scanIds: string[]) =>
+    request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),
+  /** What this station's line sent to ST5 today. */
+  transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
+  /** /st5: pieces the lines sent that are not received yet. */
+  incoming: (token: string) => request<IncomingOut[]>('/api/station/incoming', { token }),
   resolveFlag: (
     token: string,
     stationId: number,
@@ -425,7 +457,7 @@ export interface StationStatus {
 }
 
 /** Kinds of stored change (spec 2026-12-10); `scan` arrives on the stream as a FeedItem. */
-export type ChangeType = 'scan' | 'flag' | 'warehouse' | 'shipment' | 'import' | 'master'
+export type ChangeType = 'scan' | 'flag' | 'warehouse' | 'transfer' | 'shipment' | 'import' | 'master'
 
 /** One committed change: a signal to fetch the affected data again. */
 export interface Change {

@@ -29,6 +29,10 @@ export interface ReceivingRow {
   total: number | null
   /** Pieces of the same barcode earlier in this list, not saved yet. */
   earlier: number
+  /** Beyond what the line sent (Kirim ke ST5): a warning only, Simpan stays open. */
+  unsent?: boolean
+  /** Pieces the line sent to ST5. */
+  sent?: number | null
 }
 
 type Act = (row: ReceivingRow) => Promise<string | null>
@@ -161,6 +165,11 @@ export default function RecentScans({
                       }`}
                     >
                       {solve && (row.kind === 'held' || row.problem?.kind === 'repeat') ? `! ${note}` : note}
+                    </p>
+                  )}
+                  {row.kind === 'draft' && !row.problem && row.unsent && (
+                    <p className="text-body font-semibold text-sun-ink">
+                      ! Belum dikirim dari line (dikirim {num(row.sent ?? 0)} pcs), tetap bisa disimpan
                     </p>
                   )}
                   {row.kind === 'held' && (

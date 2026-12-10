@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Action } from '../../lib/api.ts'
+import type { Action, TransferOut } from '../../lib/api.ts'
 import { dayTime, num, productTypeLabel, shortDate } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 import {
@@ -8,8 +8,8 @@ import {
   processLabel,
   processPart,
   productType,
+  sendable,
   soNumber,
-  workTimes,
   type Confirmation,
 } from './draftText.ts'
 
@@ -37,13 +37,17 @@ interface DraftListProps {
   onConfirm: () => void
   onQty: (id: string, qty: number | null) => void
   onRemove: (id: string) => void
+  /** Scans the line already sent to ST5 today, by scan_id. */
+  sent: ReadonlyMap<string, TransferOut>
+  /** Kirim ke ST5 in the footer: opens the pop-up where the leader checks the finished goods. */
+  onSend: () => void
 }
 
 /** A field the leader has to fill in before Konfirmasi (glyph and word, not colour alone). */
-function Lacking() {
+function Lacking({ text = 'Belum diisi' }: { text?: string }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-sun-soft px-2 py-0.5 text-body-sm font-medium text-sun-ink">
-      <span aria-hidden="true">!</span> Belum diisi
+      <span aria-hidden="true">!</span> {text}
     </span>
   )
 }
@@ -61,8 +65,8 @@ interface Row {
   qty: number | null
   max: number | null
   state: ReturnType<typeof confirmation>
-  start: ReactNode
-  finish: string
+  /** Jam: when this scan happened, i.e. when the process started (MULAI) or finished (SELESAI). */
+  time: ReactNode
   so: ReactNode
   kind: string | null
   part: string | null
@@ -73,7 +77,6 @@ interface Row {
 function rowOf(item: ScanItem, items: ScanItem[]): Row {
   const info = item.info
   const draft = item.state === 'draft'
-  const times = workTimes(item, items)
   const lacks = missing(item, items)
   const kind = productTypeLabel(productType(item))
   return {
@@ -82,8 +85,15 @@ function rowOf(item: ScanItem, items: ScanItem[]): Row {
     qty: draft ? (item.body.qty ?? null) : (item.response?.qty ?? item.body.qty ?? null),
     max: info?.product_qty ?? null,
     state: confirmation(item),
-    start: times.start ? dayTime(times.start) : lacks.includes('start') ? <Lacking /> : '–',
-    finish: times.finish ? dayTime(times.finish) : '–',
+    // A SELESAI without a known start still needs its Jam Mulai (Lengkapi data) before Konfirmasi.
+    time: lacks.includes('start') ? (
+      <span className="grid justify-items-start gap-1">
+        {dayTime(item.body.scanned_at)}
+        <Lacking text="Jam Mulai belum diisi" />
+      </span>
+    ) : (
+      dayTime(item.body.scanned_at)
+    ),
     so: soNumber(item) ?? (lacks.includes('so') ? <Lacking /> : '–'),
     kind,
     part: processPart(item),
@@ -125,7 +135,33 @@ function Qty({ row, onQty }: { row: Row; onQty: (id: string, qty: number | null)
   )
 }
 
-function ActionChip({ action }: { action: Action }) {
+/** The job (kanban barcode) of a scan: the server's answer, else the code scanned. */
+const jobOf = (item: ScanItem) => item.response?.product?.barcode ?? item.body.barcode
+
+/** In the Style cell, under type, colour and size: "Dikirim ke ST5" on every confirmed row of a job
+ * the line sent (its MULAI and earlier steps too), so the leader sees at a glance what left the
+ * line. A finished row still waiting for Kirim ke ST5 shows nothing until it is sent itself. */
+function SentToSt5({
+  item,
+  sent,
+  jobs,
+}: {
+  item: ScanItem
+  sent: ReadonlyMap<string, TransferOut>
+  jobs: ReadonlyMap<string, string>
+}) {
+  if (item.state === 'draft') return null
+  const at = sent.get(item.id)?.sent_at ?? (sendable(item) ? undefined : jobs.get(jobOf(item)))
+  if (!at) return null
+  return (
+    <span className="mt-1.5 flex items-center gap-1 whitespace-nowrap text-body-sm font-medium text-kale-ink">
+      <span aria-hidden="true">✓</span> Dikirim ke ST5 {dayTime(at)}
+    </span>
+  )
+}
+
+/** MULAI / SELESAI as a chip (also in the Kirim ke ST5 pop-up). */
+export function ActionChip({ action }: { action: Action }) {
   return (
     <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${ACTION_CHIP[action]}`}>
       {action}
@@ -191,15 +227,23 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** The station's scans of today, under the scan boxes. The columns follow the line's scan sheet
- * (DATE, TIME as Jam Mulai and Jam Selesai, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT, LINE, STATUS, MINUTE PRODUCE, TOTAL
+ * (DATE, TIME as Jam: when the MULAI or SELESAI was scanned, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT, LINE, STATUS, MINUTE PRODUCE, TOTAL
  * MINUTE) plus the process and its sweater part, the worker and whether the leader confirmed it. Konfirmasi sends every draft at
  * once; confirmed rows stay in the list (read-only), and a new scan of the same job (e.g. its
  * SELESAI) is a new row the leader confirms again. Qty and Hapus are only for drafts. */
-export default function DraftList({ items, confirmCount, confirming, onConfirm, onQty, onRemove }: DraftListProps) {
+export default function DraftList({ items, confirmCount, confirming, onConfirm, onQty, onRemove, sent, onSend }: DraftListProps) {
   const pieces = items.reduce((sum, item) => {
     if (confirmation(item).kind === 'reject') return sum
     return sum + (item.response?.qty ?? item.body.qty ?? 0)
   }, 0)
+  // Finished rows (SELESAI at QC FINAL, confirmed) not sent yet: Kirim ke ST5 in the footer.
+  const toSend = items.filter((item) => sendable(item) && !sent.has(item.id)).length
+  // Jobs the line sent to ST5 today: barcode -> the last time.
+  const jobs = new Map<string, string>()
+  for (const t of sent.values()) {
+    const last = jobs.get(t.barcode)
+    if (!last || t.sent_at > last) jobs.set(t.barcode, t.sent_at)
+  }
   return (
     // overflow-hidden keeps the grey header row and footer inside the rounded corners; the shadow is
     // drawn outside the box, so it is not cut.
@@ -239,8 +283,7 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
               <thead className="border-b border-line bg-snow">
                 <tr>
                   <th className={th}>Tanggal</th>
-                  <th className={th}>Jam Mulai</th>
-                  <th className={th}>Jam Selesai</th>
+                  <th className={th}>Jam</th>
                   <th className={th}>SO</th>
                   <th className={`${th} ${wide}`}>Jenis</th>
                   <th className={th}>Style</th>
@@ -273,13 +316,13 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                   return (
                     <tr key={item.id}>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{shortDate(item.body.scanned_at)}</td>
-                      <td className={`${td} whitespace-nowrap tabular-nums`}>{row.start}</td>
-                      <td className={`${td} whitespace-nowrap tabular-nums`}>{row.finish}</td>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{row.time}</td>
                       <td className={`${td} whitespace-nowrap`}>{row.so}</td>
                       <td className={`${td} ${wide}`}>{row.kind ?? '–'}</td>
                       <td className={td}>
                         <span className="font-semibold">{info?.style ?? '–'}</span>
                         {row.details && <span className={`${compact} text-body-sm text-muted`}>{row.details}</span>}
+                        <SentToSt5 item={item} sent={sent} jobs={jobs} />
                       </td>
                       <td className={`${td} ${wide}`}>{info?.color ?? '–'}</td>
                       <td className={`${td} ${wide}`}>{info?.size ?? '–'}</td>
@@ -331,14 +374,14 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
                     <div className="min-w-0">
                       <p className="font-semibold break-words">{info?.style ?? item.body.barcode}</p>
                       {row.details && <p className="text-body-sm text-muted">{row.details}</p>}
+                      <SentToSt5 item={item} sent={sent} jobs={jobs} />
                     </div>
                     <Qty row={row} onQty={onQty} />
                   </div>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm sm:grid-cols-[auto_1fr_auto_1fr]">
                     <Fact label="Tanggal">{shortDate(item.body.scanned_at)}</Fact>
                     <Fact label="SO">{row.so}</Fact>
-                    <Fact label="Jam Mulai">{row.start}</Fact>
-                    <Fact label="Jam Selesai">{row.finish}</Fact>
+                    <Fact label="Jam">{row.time}</Fact>
                     <Fact label="Proses">{[processLabel(item), row.part].filter(Boolean).join(', ')}</Fact>
                     <Fact label="Karyawan">
                       <Worker item={item} inline />
@@ -361,12 +404,22 @@ export default function DraftList({ items, confirmCount, confirming, onConfirm, 
           </ul>
         </>
       )}
-      {/* The totals sit under the rows, like the sum line of the scan sheet (rejected scans not counted). */}
-      {pieces > 0 && (
-        <footer className="flex justify-end border-t border-line bg-snow px-5 py-3 text-body">
+      {/* The totals sit under the rows, like the sum line of the scan sheet (rejected scans not
+          counted) on the left; Kirim ke ST5 on the right while finished rows wait to be sent. */}
+      {(pieces > 0 || toSend > 0) && (
+        <footer className="flex min-h-15 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line bg-snow px-5 py-3 text-body">
           <p>
             Total <strong className="tabular-nums">{num(pieces)} pcs</strong>
           </p>
+          {toSend > 0 && (
+            <button
+              type="button"
+              onClick={onSend}
+              className="h-10 whitespace-nowrap rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+            >
+              Kirim ke ST5 ({num(toSend)})
+            </button>
+          )}
         </footer>
       )}
     </section>

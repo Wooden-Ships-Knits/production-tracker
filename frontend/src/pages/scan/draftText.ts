@@ -79,6 +79,14 @@ export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | 
   return { start: typed ?? prefer(before)?.body.scanned_at ?? null, finish: at }
 }
 
+/** Kirim ke ST5: a confirmed SELESAI at the last production step (the route step before ST5, QC
+ * FINAL) can be sent to the warehouse. Same rule as the server's transfers.send_step. */
+export function sendable(item: ScanItem): boolean {
+  const r = item.response
+  if (!r || r.result !== 'OK' || r.action !== 'SELESAI' || !r.process || !r.product) return false
+  return r.product.steps.at(-2)?.process_code === r.process.code
+}
+
 /** SWEATER / SWATCH of a scan: from the server's answer, else what the kiosk knew when saving. */
 export function productType(item: ScanItem): string | null {
   return item.response?.product?.product_type ?? item.info?.product_type ?? null

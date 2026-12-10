@@ -197,6 +197,7 @@ class ProductBrief(BaseModel):
     steps: list[StepProgress]
     order: OrderBrief | None = None
     image_url: str | None = Field(default=None, description="Product photo, when there is one")
+    sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
 
 
 class ScanResponse(BaseModel):
@@ -239,6 +240,35 @@ class StationReceipt(BaseModel):
     station: str
     status: Literal["ACCEPTED", "FLAGGED"]
     note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+
+
+class TransferIn(BaseModel):
+    """Kirim ke ST5: the SELESAI scans (last production step) the leader sends to the warehouse."""
+
+    scan_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class TransferOut(BaseModel):
+    scan_id: uuid.UUID
+    barcode: str
+    qty: int
+    sent_at: datetime
+
+
+class IncomingOut(BaseModel):
+    """/st5 "Dikirim dari line": a job with pieces sent from the line, not received yet."""
+
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    line: str | None
+    total: int
+    sent: int
+    received: int
+    waiting: int
+    last_sent_at: datetime
 
 
 class ReceiptCorrectionIn(BaseModel):
@@ -402,7 +432,7 @@ class StationList(BaseModel):
     stations: list[StationStatus]
 
 
-ChangeType = Literal["scan", "flag", "warehouse", "shipment", "import", "master"]
+ChangeType = Literal["scan", "flag", "warehouse", "transfer", "shipment", "import", "master"]
 
 
 class Change(BaseModel):

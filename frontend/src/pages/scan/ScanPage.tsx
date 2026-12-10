@@ -7,10 +7,12 @@ import {
   type CardOut,
   type FlagDecision,
   type FlagOut,
+  type IncomingOut,
   type OpenLot,
   type RemoteCode,
   type StationClaim,
   type StationReceipt,
+  type TransferOut,
 } from '../../lib/api.ts'
 import { cardIndex, classifyScan } from '../../lib/classify.ts'
 import {
@@ -49,12 +51,14 @@ import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
+import IncomingList from './IncomingList.tsx'
+import SendSheet from './SendSheet.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
-import { missing, processName, workTimes } from './draftText.ts'
+import { missing, processName, sendable, workTimes } from './draftText.ts'
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
@@ -250,7 +254,13 @@ function Kiosk({
     setAsking(false)
     setCompleting(null)
     setEditing(null)
+    setSendList(null)
   })
+  // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
+  const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
+  const [sendList, setSendList] = useState<ScanItem[] | null>(null)
+  // /st5: what the lines sent that is not received yet.
+  const [incoming, setIncoming] = useState<IncomingOut[]>([])
   // Receipts held at a station (a barcode received again) until the ST5 operator decides.
   const [flags, setFlags] = useState<FlagOut[]>([])
   const [receipts, setReceipts] = useState<StationReceipt[]>([])
@@ -370,14 +380,18 @@ function Kiosk({
   async function loadFlags() {
     try {
       const day = localDay()
-      const [held, today, output] = await Promise.all([
+      const [held, today, output, sent, coming] = await Promise.all([
         stationApi.flags(token),
         receiving ? stationApi.receipts(token) : Promise.resolve(null),
         receiving ? readApi.outputDaily({ from: day, to: day }).catch(() => null) : Promise.resolve(null),
+        receiving ? Promise.resolve(null) : stationApi.transfers(token).catch(() => null),
+        receiving ? stationApi.incoming(token).catch(() => null) : Promise.resolve(null),
       ])
       setFlags(held)
       if (today) setReceipts(today)
       if (output) setTodayOutput(output.by_line)
+      if (sent) setSentToSt5(new Map(sent.map((t) => [t.scan_id, t])))
+      if (coming) setIncoming(coming)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
       // offline: keep the list we have
@@ -403,10 +417,40 @@ function Kiosk({
   const outputStream = useEventStream(receiving ? readApi.streamUrl(null) : null, {
     scan: scheduleFlags,
     change: (change) => {
-      if (change.type === 'flag' || change.type === 'warehouse') scheduleFlags()
+      // transfer: a line sent goods (Kirim ke ST5), so "Dikirim dari line" shows them right away.
+      if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
     },
     reconnect: () => void loadFlags(),
   })
+
+  /** Kirim ke ST5 (Daftar Produksi footer): the pop-up lists every finished row not sent yet, all ticked. */
+  function openSend() {
+    const ready = confirmed
+      .filter((item) => sendable(item) && !sentToSt5.has(item.id))
+      .sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))
+    if (ready.length === 0) return
+    sheetHistory.open()
+    setSendList(ready)
+  }
+
+  async function sendToSt5(scanIds: string[]) {
+    try {
+      const sent = await stationApi.sendToSt5(token, scanIds)
+      setSentToSt5((now) => new Map([...now, ...sent.map((t) => [t.scan_id, t] as const)]))
+      const pieces = sent.reduce((sum, t) => sum + t.qty, 0)
+      showToast({
+        tone: 'success',
+        text: `${sent.length} barang (${pieces} pcs) dikirim ke ST5`,
+        detail: 'Di ST5 barcode-nya di-scan saat barang diterima',
+      })
+    } catch (e) {
+      showToast({
+        tone: 'error',
+        text: 'Gagal kirim ke ST5',
+        detail: e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi',
+      })
+    }
+  }
 
   async function resolveFlag(
     flag: Pick<FlagOut, 'scan_id' | 'barcode' | 'qty'>,
@@ -1000,6 +1044,8 @@ function Kiosk({
         received: check?.received ?? null,
         total: check?.total ?? null,
         earlier: check?.earlier ?? 0,
+        unsent: check?.unsent ?? false,
+        sent: check?.sent ?? null,
       }
     })
     const issueRows: ReceivingRow[] = issues.map((i) => ({
@@ -1151,6 +1197,8 @@ function Kiosk({
                 onConfirm={() => void startConfirm()}
                 onQty={(id, qty) => void outbox.current?.updateDraft(id, { qty })}
                 onRemove={(id) => void outbox.current?.removeDraft(id)}
+                sent={sentToSt5}
+                onSend={openSend}
               />
             )}
             {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
@@ -1164,6 +1212,7 @@ function Kiosk({
                 onSave={() => void saveReceiving()}
               />
             )}
+            {receiving && incoming.length > 0 && <IncomingList items={incoming} />}
             {receiving && (
               <TodayReceipts
                 items={receipts.filter((r) => r.status === 'ACCEPTED')}
@@ -1207,6 +1256,20 @@ function Kiosk({
           onClose={() => {
             sheetHistory.close()
             setCompleting(null)
+          }}
+        />
+      )}
+      {sendList && (
+        <SendSheet
+          items={sendList}
+          onSend={(ids) => {
+            sheetHistory.close()
+            setSendList(null)
+            void sendToSt5(ids)
+          }}
+          onClose={() => {
+            sheetHistory.close()
+            setSendList(null)
           }}
         />
       )}
