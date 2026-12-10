@@ -109,10 +109,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,
   every key within 50 ms; any length, NIK cards can be 2 digits). What a code is comes from its
   content alone (`lib/classify.ts`): NIK, product (starts with a digit), MULAI/SELESAI, PULANG,
-  process card. Never do slow work inside the keydown handler (creating the AudioContext there
-  split real scans in testing; it is deferred).
-- **Several devices per station** (migration `0007`, `station_devices`): choosing a station on /scan
-  adds a device with its own token, heartbeat and number (`device_id`, "Komputer N" on `/hp`; the kiosk header no longer shows it);
+  process card. Never do slow work inside the keydown handler (creating an AudioContext there
+  once split real scans in testing; the kiosk has no sounds now).
+- **Several devices per station** (migration `0007`, `station_devices`): /scan and /st5 have no station
+  picker (`AutoStation.tsx` joins this device's previous station, else the first one the user may
+  open: a line station on /scan, a warehouse one on /st5) and add a device with its own token, heartbeat and number (`device_id`, "Komputer N" on `/hp`; the kiosk header no longer shows it);
   nothing takes a station over. Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to

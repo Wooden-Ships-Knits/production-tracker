@@ -9,6 +9,7 @@ import {
   type FlagOut,
   type OpenLot,
   type RemoteCode,
+  type StationClaim,
   type StationReceipt,
 } from '../../lib/api.ts'
 import { cardIndex, classifyScan } from '../../lib/classify.ts'
@@ -32,7 +33,6 @@ import {
   type SlotStatus,
 } from '../../lib/slot.ts'
 import { receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
-import { sounds } from '../../lib/sound.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import {
   localDay,
@@ -60,7 +60,7 @@ import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 import UserChip from '../shared/UserChip.tsx'
-import StationPicker from './StationPicker.tsx'
+import AutoStation from './AutoStation.tsx'
 import { useScanner } from './useScanner.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
 
@@ -107,16 +107,19 @@ export default function ScanPage({ kind = 'line' }: { kind?: KioskKind }) {
   const [stored, setStored] = useState<StoredStation | null>(() => stationStore.station(kind))
   const [previousId, setPreviousId] = useState<number | null>(null)
   if (!stored) {
+    const onChosen = ({ device_token, station }: StationClaim) => {
+      const value = { token: device_token, station }
+      stationStore.saveStation(value, kind)
+      setStored(value)
+    }
+    // No station picker: the device joins a station by itself (/scan: a line station, the process
+    // card says the process; /st5: a warehouse station).
     return (
-      <StationPicker
+      <AutoStation
         previousId={previousId}
         only={kind === 'receiving' ? isReceiving : (c) => !isReceiving(c)}
-        title={kind === 'receiving' ? 'Pilih stasiun penerimaan (ST5)' : undefined}
-        onChosen={({ device_token, station }) => {
-          const value = { token: device_token, station }
-          stationStore.saveStation(value, kind)
-          setStored(value)
-        }}
+        title={kind === 'receiving' ? 'Penerimaan ST5' : 'Produksi'}
+        onChosen={onChosen}
       />
     )
   }
@@ -421,7 +424,6 @@ function Kiosk({
     setIssues((list) => list.filter((i) => i.id !== flag.scan_id))
     // The product box and the problems of the tags still in the list use the new progress.
     if (receiving) void lookUp(flag.barcode)
-    sounds.ok()
     showToast({
       tone: 'info',
       text: decision === 'ACCEPT' ? `${flag.qty} pcs ${flag.barcode} diterima` : `Scan ${flag.barcode} dibuang`,
@@ -560,7 +562,6 @@ function Kiosk({
   async function settleSlot(): Promise<boolean> {
     if (!slot.barcode) return false
     if (await addDraft(slot, status, operator)) {
-      sounds.ok()
       showToast({ tone: 'info', text: `Ditambahkan ke daftar: ${slot.barcode}` })
       return true
     }
@@ -577,7 +578,6 @@ function Kiosk({
     saving.current = true
     try {
       if (!(await addDraft(slot, status, operator))) return
-      sounds.ok()
       finishScan()
       showToast({ tone: 'info', text: `Tersimpan: ${slot.barcode}. Scan berikutnya mulai dari kartu ID Karyawan.` })
     } finally {
@@ -616,7 +616,6 @@ function Kiosk({
     setSlot((current) => (current.barcode === barcode ? { ...current, barcode: kanban, lookup } : current))
     const known: ReceivingLookup = lookup.state === 'found' ? lookup.data : lookup.state === 'missing' ? 'missing' : 'offline'
     setLookups((m) => new Map(m).set(barcode, known))
-    if (lookup.state === 'missing') sounds.reject()
   }
 
   /** /st5: one tag is one piece. It goes into "Baru di-scan" (a draft on this device) with its
@@ -629,7 +628,6 @@ function Kiosk({
     if (last && last.code === barcode && now - last.at < PIECE_DOUBLE_READ_MS) return
     lastProduct.current = { code: barcode, at: now }
     const at = serverNowIso()
-    sounds.step()
     // The product box shows the tag just scanned (details and progress).
     setSlot({
       ...emptySlot(),
@@ -674,7 +672,6 @@ function Kiosk({
     if (found.length) setIssues((list) => [...found.filter((f) => !list.some((i) => i.id === f.id)), ...list])
     const saved = answers.filter((a) => a?.kind === 'scan' && a.response?.result === 'OK').length
     const waiting = answers.filter((a) => !a).length
-    ;(found.some((f) => f.kind === 'rejected') ? sounds.reject : found.length ? sounds.warn : sounds.ok)()
     showToast(
       waiting
         ? { tone: 'warn', text: `${waiting} scan belum terkirim: tersimpan di perangkat, dikirim saat jaringan kembali` }
@@ -724,11 +721,9 @@ function Kiosk({
       // scan, which starts with the worker's ID card.
       finishScan()
       lastProduct.current = null
-      sounds.reject()
       showToast({ tone: 'warn', text: 'Scan sebelumnya sudah masuk daftar. Scan kartu ID Karyawan dulu.' })
       return
     }
-    sounds.step()
     setSlot({ ...emptySlot(), ...carried, barcode, scannedAt: serverNowIso(), lookup: { state: 'loading' } })
     void lookUp(barcode)
   }
@@ -746,7 +741,6 @@ function Kiosk({
       nickname = found.nickname
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
-        sounds.reject()
         showToast({ tone: 'error', text: `ID Karyawan ${badge} tidak terdaftar` })
         return
       }
@@ -773,7 +767,6 @@ function Kiosk({
     // Nobody logged in (start, or "Scan ulang" on a wrong ID card): the scan in progress is theirs.
     setOperator({ badge, name, nickname, day: localDay() })
     setOvernight(null)
-    sounds.operator()
     showToast(
       name
         ? { tone: 'info', text: `Halo, ${nickname ?? name}` }
@@ -786,7 +779,6 @@ function Kiosk({
       const lots = answer.response.open_lots.filter((lot) => lot.started_before_today)
       if (lots.length > 0) {
         setOvernight({ lots, at })
-        sounds.warn()
       }
     }
   }
@@ -798,7 +790,6 @@ function Kiosk({
     queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
     setOperator(null)
     setOvernight(null)
-    sounds.step()
     showToast({ tone: 'info', text: 'Scan ulang kartu ID Karyawan' })
   }
 
@@ -810,7 +801,6 @@ function Kiosk({
       if (!previous) return
       queueOperatorEvent('LOGOUT', previous.badge, serverNowIso())
       setOvernight(null)
-      sounds.operator()
       showToast({ tone: 'info', text: `${previous.name} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` })
       return
     }
@@ -820,24 +810,20 @@ function Kiosk({
     setOperator(null)
     setSlot(emptySlot())
     setOvernight(null)
-    sounds.operator()
     showToast({ tone: 'info', text: `${who} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` })
   }
 
   function setAction(action: Action) {
     if (station.default_action && action !== station.default_action) {
-      sounds.reject()
       showToast({ tone: 'error', text: `Stasiun ini hanya mencatat ${station.default_action}` })
       return
     }
     if (refuseUnstarted({ ...slot, action, qty: null })) return
-    sounds.step()
     setSlot((s) => ({ ...s, action, qty: null }))
   }
 
   function setCard(card: CardOut | null) {
     if (card && refuseUnstarted({ ...slot, card, qty: null })) return
-    if (card) sounds.step()
     setSlot((s) => ({ ...s, card, qty: null }))
   }
 
@@ -846,7 +832,6 @@ function Kiosk({
   function refuseUnstarted(next: Slot): boolean {
     const why = finishWithoutStart(next, station, drafts)
     if (!why) return false
-    sounds.reject()
     const product = next.lookup?.state === 'found' ? next.lookup.data.product : null
     const name = [product?.style, product?.size].filter(Boolean).join(', ') || next.barcode
     showToast({ tone: 'error', text: `SELESAI ditolak: ${name}`, detail: why })
@@ -867,7 +852,6 @@ function Kiosk({
       .filter((gap) => gap.need.length > 0)
     sheetHistory.open()
     if (gaps.length > 0) {
-      sounds.warn()
       setCompleting(gaps)
     } else {
       setAsking(true)
@@ -899,7 +883,6 @@ function Kiosk({
       const rejected = scans.filter((a) => a.state === 'failed' || a.response?.result === 'REJECTED')
       const warned = scans.filter((a) => a.response?.warnings.length)
       const waiting = ids.length - scans.length
-      ;(rejected.length ? sounds.reject : warned.length ? sounds.warn : sounds.ok)()
       // One error toast per rejected scan, with the server's reason (e.g. OVER_QTY's text).
       for (const item of rejected) {
         const reason = item.state === 'failed' ? (item.error ?? 'Tidak terkirim') : (item.response?.reason ?? 'Ditolak')
@@ -930,7 +913,6 @@ function Kiosk({
   function rescan(part: SlotPart) {
     // The same barcode may be scanned again right away (no "Scan ganda diabaikan").
     if (part === 'barcode') lastProduct.current = null
-    sounds.step()
     setSlot((s) => clearPart(s, part))
     showToast({
       tone: 'info',
@@ -944,20 +926,17 @@ function Kiosk({
       // While a saved receipt is being edited, a product tag fills in "Ganti barcode".
       const code = classifyScan(raw, cardMap)
       if (code.kind === 'product') {
-        sounds.step()
         setEditing({ ...editing, scanned: code.barcode })
       }
       return
     }
     if (asking || completing) {
-      sounds.reject()
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
     }
     const current = dropYesterdaysOperator() ? null : operator
     const scanned = classifyScan(raw, cardMap)
     if (scanned.kind === 'invalid') {
-      sounds.reject()
       setOverlay({ tone: 'reject', title: 'Kode tidak dikenali', lines: [], barcode: scanned.raw, product: null })
       return
     }
@@ -970,7 +949,6 @@ function Kiosk({
     if (scanned.kind === 'operator') return void switchOperator(scanned.badge)
     if (scanned.kind === 'logout') return void endShift()
     if (!current) {
-      sounds.reject()
       showToast({ tone: 'error', text: 'Scan kartu ID Karyawan dulu' })
       return
     }
@@ -978,7 +956,6 @@ function Kiosk({
     if (scanned.kind === 'action') return setAction(scanned.action)
     if (scanned.kind === 'card') {
       if (!scanned.card) {
-        sounds.reject()
         showToast({ tone: 'error', text: `Kartu proses ${scanned.code} tidak dikenal` })
         return
       }
@@ -1132,11 +1109,11 @@ function Kiosk({
       {authProblem && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-4 border-b border-sun bg-sun-soft px-6 py-4 text-ink sm:px-10">
           <p className="text-body-lg font-semibold">
-            Perangkat ini dicabut dari {station.name} oleh Admin. Scan tetap tersimpan di perangkat ini; pilih{' '}
-            {station.name} lagi untuk mengirimnya.
+            Perangkat ini dicabut dari {station.name} oleh Admin. Scan tetap tersimpan di perangkat ini; sambungkan lagi untuk
+            mengirimnya.
           </p>
           <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={onChangeStation}>
-            Pilih stasiun lagi
+            Sambungkan lagi
           </button>
         </div>
       )}
@@ -1255,7 +1232,6 @@ function Kiosk({
             const code = editing.receipt.barcode
             sheetHistory.close()
             setEditing(null)
-            sounds.ok()
             showToast({
               tone: 'success',
               text: result.qty === 0 ? `Scan ${code} dikoreksi` : `${code} dikoreksi: ${result.qty} pcs`,

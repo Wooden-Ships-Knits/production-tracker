@@ -369,11 +369,11 @@ export default function SlotPanel(props: SlotPanelProps) {
   return (
     <section aria-labelledby="slot-title" className="flex flex-1 flex-col gap-4">
       {/* The headline (centred) sits right above the four boxes and the scan list (children) right
-          under them; together they sit in the middle of the free height on wide screens, 49px apart. The boxes are in scan order with arrows between
+          under them, 49px apart, from the top of the page (not centred in the free height). The boxes are in scan order with arrows between
           them; in a row (1280px and up) they take about half of the height under the header
           (50dvh - 7rem - 5px) and grow when the content needs it. Stacked on narrow screens, each box as
           tall as its content. */}
-      <div className="flex flex-col gap-[49px] xl:flex-1 xl:justify-center xl:pt-5">
+      <div className="flex flex-col gap-[49px] xl:pt-5">
         {/* The live region stays; the inner block is new on every step, so its slide plays again. */}
         <div aria-live="polite">
           <div key={shown.step} className={`grid gap-1 text-center ${slide}`}>

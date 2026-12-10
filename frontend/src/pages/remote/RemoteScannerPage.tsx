@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, stationApi, type RemoteListener, type StationChoice } from '../../lib/api.ts'
-import { sounds } from '../../lib/sound.ts'
 import CameraScanner from '../scan/CameraScanner.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 
@@ -37,7 +36,6 @@ export default function RemoteScannerPage() {
     return (
       <Picker
         onChosen={(choice, deviceId) => {
-          sounds.unlock() // the tap is the user gesture that lets the phone beep later
           const value = { id: choice.id, name: choice.name, line: choice.line, device_id: deviceId }
           saveTarget(value)
           setTarget(value)
@@ -231,9 +229,7 @@ function Scanner({
     try {
       const res = await stationApi.remoteScan(target.id, code, target.device_id ?? null)
       mark(key, res.delivered ? 'delivered' : 'not-open')
-      ;(res.delivered ? sounds.step : sounds.warn)()
     } catch (e) {
-      sounds.reject()
       if (e instanceof ApiError && e.status === 404) {
         onChangeStation() // the station was removed in Admin
         return

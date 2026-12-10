@@ -21,15 +21,10 @@ interface CompleteSheetProps {
   onClose: () => void
 }
 
-/** What a field still needs, under it (glyph and word, not colour alone). */
+/** What a field still needs, under it (in words, not colour alone). */
 function Problem({ text }: { text: string | null }) {
   if (!text) return null
-  return (
-    <span className="mt-1 block text-body-sm font-medium text-sun-ink">
-      <span aria-hidden="true">! </span>
-      {text}
-    </span>
-  )
+  return <span className="mt-1 block text-body-sm font-medium text-sun-ink">{text}</span>
 }
 
 /** "2026-12-09T14:05" for a datetime-local field, in the device's (= the factory's) time zone. */
