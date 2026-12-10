@@ -38,7 +38,7 @@ function lookup(received: number, qty = 4, order: ProductLookup['product']['orde
 }
 
 let n = 0
-function tag(barcode: string, change: { repeat_ok?: boolean } = {}): ScanItem {
+function tag(barcode: string, change: { repeat_ok?: boolean; qty?: number } = {}): ScanItem {
   n += 1
   const item = scanItem({
     scan_id: `t${n}`,
@@ -92,3 +92,29 @@ describe('receivingProblems counts', () => {
   })
 })
 
+describe('the most qty a tag may carry (/st5 Baru di-scan − qty +)', () => {
+  const most = (drafts: ScanItem[], lookups: Map<string, ReceivingLookup>) =>
+    drafts.map((d) => receivingProblems(drafts, lookups).get(d.id)?.max ?? null)
+
+  it('is what the job has left, after the pieces saved and those earlier in the list', () => {
+    const lookups = new Map<string, ReceivingLookup>([['A', lookup(1)]])
+    expect(most([tag('A')], lookups)).toEqual([3])
+    expect(most([tag('A', { qty: 2 }), tag('A', { repeat_ok: true })], lookups)).toEqual([3, 1])
+  })
+
+  it('is no more than the order has left', () => {
+    const order = { so_number: 'SO1', order_qty: 10, received: 8, remaining: 2, plan_date: null, closed: false }
+    expect(most([tag('A')], new Map<string, ReceivingLookup>([['A', lookup(0, 8, order)]]))).toEqual([2])
+  })
+
+  it('counts a tag edited up when checking the job', () => {
+    const lookups = new Map<string, ReceivingLookup>([['A', lookup(1)]])
+    expect(kinds([tag('A', { qty: 3, repeat_ok: true })], lookups)).toEqual([null])
+    expect(kinds([tag('A', { qty: 4, repeat_ok: true })], lookups)).toEqual(['over'])
+  })
+
+  it('is unknown while the product is not', () => {
+    expect(most([tag('A')], new Map<string, ReceivingLookup>([['A', 'offline']]))).toEqual([null])
+    expect(most([tag('A')], new Map<string, ReceivingLookup>([['A', 'missing']]))).toEqual([null])
+  })
+})
