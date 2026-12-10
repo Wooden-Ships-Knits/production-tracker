@@ -1,16 +1,16 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { adminApi, type CardOut } from '../../lib/api.ts'
 import { normalizeCard } from '../../lib/classify.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { Barcode, Field, Notice, PageHeader, Section } from './ui.tsx'
+import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { typeName } from './cardCatalog.ts'
 
 const EMPTY = { code: '', process_code: '', part: '', product_type: '' }
 
-/** 'SWATCH' -> 'Swatch': the product type as the screens write it. */
-const typeName = (type: string) => type.charAt(0) + type.slice(1).toLowerCase()
 
 /** Process cards: the text on each physical card, the process it records, the knit part, and the
  * product type it is only for (SWATCH-QC: swatches; empty: every type). */
@@ -187,27 +187,15 @@ export default function CardsPage() {
           </form>
         </Section>
 
-        <Section title="Cetak kartu" intro="Untuk kartu yang hilang atau kartu baru. Satu halaman berisi beberapa kartu.">
-          <button type="button" className={btn.secondary} onClick={() => window.print()}>
-            Cetak semua kartu
-          </button>
+        <Section title="Cetak kartu">
+          <p className="text-body-sm text-muted">
+            Kartu proses dicetak bersama kartu MULAI/SELESAI di{' '}
+            <Link className="font-semibold text-blue hover:underline" to="/admin/kartu">
+              Semua kartu
+            </Link>
+            , dengan barcode atau sebagai daftar.
+          </p>
         </Section>
-      </div>
-
-      <div className="hidden gap-4 print:grid print:grid-cols-3">
-        {cards.map((card) => (
-          <article key={card.code} className="break-inside-avoid rounded-xl border border-line-strong bg-paper p-4 text-center shadow-sm">
-            <h2 className="font-display text-h1">{card.code}</h2>
-            <p className="text-muted">
-              {card.process_name}
-              {card.part ? `, ${card.part}` : ''}
-              {card.product_type ? ` · khusus ${typeName(card.product_type).toLowerCase()}` : ''}
-            </p>
-            <div className="mt-2 flex justify-center">
-              <Barcode value={card.code} height={60} />
-            </div>
-          </article>
-        ))}
       </div>
     </>
   )

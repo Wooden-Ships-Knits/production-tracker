@@ -39,13 +39,16 @@ export function Notice({ tone, children }: { tone: 'ok' | 'error' | 'info'; chil
   )
 }
 
-/** CODE128 barcode the line scanners can read (action and process cards). */
+/** CODE128 barcode the line scanners can read (action and process cards). Long codes get narrower
+ * bars so a card fits its column without the browser shrinking the drawing; it still never grows
+ * past its box. */
 export function Barcode({ value, height = 70 }: { value: string; height?: number }) {
   const ref = useRef<SVGSVGElement>(null)
   useEffect(() => {
     if (ref.current) {
       JsBarcode(ref.current, value, {
         format: 'CODE128',
+        width: value.length > 12 ? 1.4 : 2,
         height,
         displayValue: true,
         margin: 12,
@@ -56,5 +59,5 @@ export function Barcode({ value, height = 70 }: { value: string; height?: number
       })
     }
   }, [value, height])
-  return <svg ref={ref} role="img" aria-label={`Barcode ${value}`} />
+  return <svg ref={ref} role="img" aria-label={`Barcode ${value}`} className="h-auto max-w-full" />
 }
