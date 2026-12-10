@@ -47,11 +47,11 @@ export default function CardsPage() {
   const preview = form.code ? normalizeCard(form.code) : ''
   return (
     <>
+      <PageHeader
+        title="Kartu proses"
+        intro="Kartu yang di-scan worker setelah MULAI, misalnya RAJUT-BDN DPN. Bagian rajut hanya dicatat; jumlah pcs dihitung per proses. Huruf besar/kecil, spasi di sekitar tanda - dan titik di ujung diabaikan saat membaca kartu."
+      />
       <div className="print:hidden">
-        <PageHeader
-          title="Kartu proses"
-          intro="Kartu yang di-scan worker setelah MULAI, misalnya RAJUT-BDN DPN. Bagian rajut hanya dicatat; jumlah pcs dihitung per proses. Huruf besar/kecil, spasi di sekitar tanda - dan titik di ujung diabaikan saat membaca kartu."
-        />
         {message && (
           <div className="mb-4">
             <Notice tone={message.tone}>{message.text}</Notice>

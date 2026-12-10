@@ -123,7 +123,8 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-full bg-snow px-6 py-5 text-ink lg:px-10">
-      <header className="flex flex-wrap items-start justify-between gap-6">
+      {/* Pinned while the page scrolls: the line, Live and the clock stay in view. */}
+      <header className="sticky top-0 z-30 -mx-6 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow px-6 pt-5 pb-4 lg:-mx-10 lg:px-10">
         <div className="flex items-start gap-4">
           <AppMenu />
           <div>

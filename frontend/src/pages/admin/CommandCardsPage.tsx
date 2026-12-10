@@ -11,11 +11,11 @@ const CARDS = [
 export default function CommandCardsPage() {
   return (
     <>
+      <PageHeader
+        title="Kartu perintah"
+        intro="Cetak, laminasi dan tempel di tiap stasiun. Kartu MULAI/SELESAI yang sudah ada di line tetap terbaca (juga versi CMD-MULAI, CMD-SELESAI, CMD-LOGOUT). Kartu proses dicetak dari menu Kartu proses."
+      />
       <div className="print:hidden">
-        <PageHeader
-          title="Kartu perintah"
-          intro="Cetak, laminasi dan tempel di tiap stasiun. Kartu MULAI/SELESAI yang sudah ada di line tetap terbaca (juga versi CMD-MULAI, CMD-SELESAI, CMD-LOGOUT). Kartu proses dicetak dari menu Kartu proses."
-        />
         <button type="button" className={`${btn.primary} mb-6`} onClick={() => window.print()}>
           Cetak kartu
         </button>

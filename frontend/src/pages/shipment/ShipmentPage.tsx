@@ -58,7 +58,7 @@ export default function ShipmentPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className="border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
+      <header className="sticky top-0 z-30 border-b border-line bg-paper px-4 py-6 text-ink shadow-sm sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-start gap-4">
             <AppMenu />
