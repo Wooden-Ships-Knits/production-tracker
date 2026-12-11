@@ -631,6 +631,13 @@ class PartialItem(BaseModel):
     last_received_at: datetime | None
 
 
+class ReceivedItem(PartialItem):
+    """A product at the warehouse: received_qty / qty so far, period_qty the pieces received in
+    the report's period (net of corrections, 0 when none)."""
+
+    period_qty: int
+
+
 class Report(BaseModel):
     as_of: datetime
     from_: dt.date = Field(alias="from")
@@ -641,6 +648,15 @@ class Report(BaseModel):
     by_line: list[ReportGroup]
     by_collection: list[ReportGroup]
     by_day: list[ReportDay]
+    # Every season with a kanban, newest first (S27, F26, S26, ...): the season filter's choices.
+    seasons: list[str]
+    # Products with pieces received in the period.
+    received_products: int
+    # Products at the warehouse, complete or in part, newest receipt first, at most 200;
+    # products_total counts them all.
+    products: list[ReceivedItem]
+    products_total: int
+    # Products received in part (e.g. 4/8), newest receipt first, at most 200.
     partial: list[PartialItem]
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
@@ -1079,6 +1095,29 @@ class OutputDaily(BaseModel):
     rows: list[OutputDayRow]
     by_line: list[OutputLineRow]
     total: OutputCounts
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class WorkerOutputRow(BaseModel):
+    badge: str = Field(description="The worker's ID card (NIK)")
+    name: str | None = Field(description="Nickname, else name; null for an unknown card")
+    line: str = Field(description="Line of the station scanned at; '(kosong)' without one")
+    process_code: str
+    process_name: str
+    started_qty: int = Field(description="Pieces started (MULAI)")
+    finished_qty: int = Field(description="Pieces finished (SELESAI)")
+    jobs: int = Field(description="Distinct barcodes finished")
+    days: int = Field(description="Factory dates with a scan of this worker at this process")
+    work_seconds: int = Field(description="Work time of the worker's lots closed in the period")
+    timed_qty: int = Field(description="Pieces of those lots (minutes per piece = work / timed)")
+
+
+class WorkerOutput(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    rows: list[WorkerOutputRow]
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
 

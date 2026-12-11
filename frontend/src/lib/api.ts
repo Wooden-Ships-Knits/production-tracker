@@ -53,6 +53,25 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return data as T
 }
 
+/** GET a file (e.g. an Excel export) and hand it to the browser as a download under the name the
+ * server gives (Content-Disposition), else `fallback`. Errors throw ApiError like `request`. */
+export async function download(path: string, fallback: string, options: RequestOptions = {}): Promise<void> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'fetch' }
+  if (options.apiKey) headers['X-API-Key'] = options.apiKey
+  const res = await fetch(path, { headers, credentials: 'same-origin', signal: options.signal })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null))?.error as { code?: string; message?: string } | undefined
+    throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? res.statusText)
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 // ---- station ---------------------------------------------------------------------------------
 
 export interface StationConfig {
@@ -610,6 +629,12 @@ export interface ReportGroup {
   partial: number
 }
 
+/** A product at the warehouse: received_qty / qty so far, period_qty received in the report's
+ * period, 0 when none (mirrors ReceivedItem in app/schemas.py). */
+export interface ReceivedItem extends PartialItem {
+  period_qty: number
+}
+
 export interface PartialItem {
   barcode: string
   so_number: string | null
@@ -722,6 +747,15 @@ export interface Report {
   by_line: ReportGroup[]
   by_collection: ReportGroup[]
   by_day: { date: string; received_qty: number }[]
+  /** Every season with a kanban, newest first (S27, F26, S26, ...): the Season filter's choices. */
+  seasons: string[]
+  /** Products with pieces received in the period. */
+  received_products: number
+  /** Products at the warehouse, complete or in part, newest receipt first, at most 200;
+   * products_total counts them all. */
+  products: ReceivedItem[]
+  products_total: number
+  /** Products received in part (e.g. 4/8), newest receipt first, at most 200. */
   partial: PartialItem[]
 }
 
@@ -741,6 +775,28 @@ export interface OutputCounts {
   sample: number
   swatch: number
   total: number
+}
+
+/** One worker at one process in a period (mirrors WorkerOutputRow in app/schemas.py). */
+export interface WorkerOutputRow {
+  badge: string
+  name: string | null
+  line: string
+  process_code: string
+  process_name: string
+  started_qty: number
+  finished_qty: number
+  jobs: number
+  days: number
+  work_seconds: number
+  timed_qty: number
+}
+
+export interface WorkerOutput {
+  as_of: string
+  from: string
+  to: string
+  rows: WorkerOutputRow[]
 }
 
 export interface OutputDaily {
@@ -857,8 +913,15 @@ export const readApi = {
     request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
+  /** "Produk di gudang" as an Excel file (every product, same filters as `report`). */
+  reportProductsExcel: (params: Record<string, string | null>, apiKey?: string) =>
+    download(`/api/v1/report/st5/products.xlsx${query(params)}`, 'produk-di-gudang.xlsx', { apiKey }),
   outputDaily: (params: Record<string, string | null>, apiKey?: string) =>
     request<OutputDaily>(`/api/v1/report/output${query(params)}`, { apiKey }),
+  workers: (params: Record<string, string | null>, apiKey?: string) =>
+    request<WorkerOutput>(`/api/v1/report/workers${query(params)}`, { apiKey }),
+  workersExcel: (params: Record<string, string | null>, apiKey?: string) =>
+    download(`/api/v1/report/workers.xlsx${query(params)}`, 'output-per-worker.xlsx', { apiKey }),
   outputMonthly: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<OutputMonthly>(`/api/v1/report/output/monthly${query(params)}`, { apiKey }),
   outputLog: (params: Record<string, string | null>, apiKey?: string) =>
