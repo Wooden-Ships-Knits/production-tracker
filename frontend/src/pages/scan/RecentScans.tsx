@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { dayTime, num } from '../../lib/format.ts'
 import type { Problem } from '../../lib/receiving.ts'
+import { panel, panelHeader, panelTitle } from '../../components/panel.ts'
 
 /** One line of /st5 "Baru di-scan": a tag waiting to be saved, or one the server held or refused. */
 export interface ReceivingRow {
@@ -137,20 +138,22 @@ export default function RecentScans({
   return (
     <section
       aria-labelledby="recent-title"
-      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-md ${blocking ? 'border-sun' : 'border-line'}`}
+      className={blocking ? panel.replace('border-line', 'border-sun') : panel}
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      {/* Nothing under the band while the list is empty: -mb-px tucks its line under the card's edge. */}
+      <header className={rows.length ? panelHeader : `${panelHeader} -mb-px`}>
         <div>
-          <h2 id="recent-title" className="font-display text-h2">
-            Baru di-scan <span className="text-muted tabular-nums">({num(pieces)} pcs)</span>
+          <h2 id="recent-title" className={panelTitle}>
+            Daftar terima <span className="text-muted tabular-nums">({num(pieces)} pcs)</span>
           </h2>
-          <p className={`text-body ${blocking ? 'font-semibold text-sun-ink' : 'text-muted'}`}>
-            {blocking
-              ? `! Selesaikan ${num(blocking)} masalah dulu, baru bisa disimpan`
-              : toSave.length
-                ? 'Cek daftar, lalu Simpan'
-                : 'Scan tag barang: masuk ke sini dulu sebelum disimpan'}
-          </p>
+          {/* Nothing under the title once tags are listed and ready (the user, 2026-12-11). */}
+          {blocking ? (
+            <p className="text-body font-semibold text-sun-ink">
+              Selesaikan {num(blocking)} masalah dulu, baru bisa disimpan
+            </p>
+          ) : (
+            !toSave.length && <p className="text-body text-muted">Scan tag barang: masuk ke sini dulu sebelum disimpan</p>
+          )}
         </div>
         <button
           type="button"
@@ -162,7 +165,7 @@ export default function RecentScans({
         </button>
       </header>
       {rows.length > 0 && (
-        <ol className="divide-y divide-line border-t border-line">
+        <ol className="divide-y divide-line">
           {rows.map((row) => {
             const p = row.product
             const solve = row.kind !== 'draft' || row.problem
@@ -177,7 +180,7 @@ export default function RecentScans({
             return (
               <li
                 key={row.id}
-                className={`grid items-center gap-x-6 gap-y-2 py-3 md:grid-cols-[5rem_minmax(0,1fr)_11rem_10rem_15rem] ${
+                className={`grid items-center gap-x-6 gap-y-2 px-5 py-3 md:grid-cols-[5rem_minmax(0,1fr)_11rem_10rem_15rem] ${
                   solve ? 'bg-sun-soft/40' : ''
                 }`}
               >

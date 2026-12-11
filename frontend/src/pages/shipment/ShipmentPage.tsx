@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
+import { cellX, panel, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import {
   ApiError,
   readApi,
@@ -228,36 +229,36 @@ export default function ShipmentPage() {
 
 function OrderTable({ board }: { board: ShipmentBoard }) {
   return (
-    <section aria-labelledby="orders-title" className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <h2 id="orders-title" className="font-display text-h3">
+    <section aria-labelledby="orders-title" className={panel}>
+      <header className={panelHeader}>
+        <h2 id="orders-title" className={panelTitle}>
           Order ({num(board.orders.length)})
         </h2>
         <ExportButton
           fileName={excelFileName(['Shipment', board.date], factoryToday())}
           sheets={() => shipmentSheets(board)}
         />
-      </div>
-      <div className="mt-2 overflow-x-auto">
+      </header>
+      <div className="overflow-x-auto">
         <table className="w-full min-w-[56rem] text-left tabular-nums">
-          <thead>
+          <thead className={panelThead}>
             <tr className="text-body-sm text-muted">
-              <th className="px-2 py-1 font-semibold">SO</th>
-              <th className="px-2 py-1 font-semibold">Style / warna / size</th>
-              <th className="px-2 py-1 font-semibold">Line</th>
-              <th className="px-2 py-1 font-semibold">Kanal</th>
-              <th className="px-2 py-1 text-right font-semibold">Order</th>
-              <th className="px-2 py-1 text-right font-semibold">Diterima</th>
-              <th className="px-2 py-1 text-right font-semibold">WIP</th>
-              <th className="px-2 py-1 text-right font-semibold">Dipacking</th>
-              <th className="px-2 py-1 font-semibold">Status</th>
+              <th className={`${cellX} py-1 font-semibold`}>SO</th>
+              <th className={`${cellX} py-1 font-semibold`}>Style / warna / size</th>
+              <th className={`${cellX} py-1 font-semibold`}>Line</th>
+              <th className={`${cellX} py-1 font-semibold`}>Kanal</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>Order</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>Diterima</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>WIP</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>Dipacking</th>
+              <th className={`${cellX} py-1 font-semibold`}>Status</th>
             </tr>
           </thead>
           <tbody>
             {board.orders.map((o) => (
               <tr key={o.order_key} className="border-t border-line align-top">
-                <td className="px-2 py-2 whitespace-nowrap">{o.so_number}</td>
-                <td className="px-2 py-2">
+                <td className={`${cellX} py-2 whitespace-nowrap`}>{o.so_number}</td>
+                <td className={`${cellX} py-2`}>
                   <span className="font-semibold">{orderName(o)}</span>
                   <span className="block text-body-sm text-muted">
                     {o.category}
@@ -269,13 +270,13 @@ function OrderTable({ board }: { board: ShipmentBoard }) {
                     </span>
                   ))}
                 </td>
-                <td className="px-2 py-2">{o.line_name ?? '–'}</td>
-                <td className="px-2 py-2">{o.channel ?? '–'}</td>
-                <td className="px-2 py-2 text-right">{num(o.order_qty)}</td>
-                <td className="px-2 py-2 text-right">{num(o.received)}</td>
-                <td className="px-2 py-2 text-right font-semibold">{num(o.wip)}</td>
-                <td className="px-2 py-2 text-right">{num(o.packed)}</td>
-                <td className="px-2 py-2">
+                <td className={`${cellX} py-2`}>{o.line_name ?? '–'}</td>
+                <td className={`${cellX} py-2`}>{o.channel ?? '–'}</td>
+                <td className={`${cellX} py-2 text-right`}>{num(o.order_qty)}</td>
+                <td className={`${cellX} py-2 text-right`}>{num(o.received)}</td>
+                <td className={`${cellX} py-2 text-right font-semibold`}>{num(o.wip)}</td>
+                <td className={`${cellX} py-2 text-right`}>{num(o.packed)}</td>
+                <td className={`${cellX} py-2`}>
                   <StatusBadge order={o} />
                 </td>
               </tr>

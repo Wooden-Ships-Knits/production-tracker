@@ -1,11 +1,12 @@
 import type { IncomingOut } from '../../lib/api.ts'
 import { dayTime, num } from '../../lib/format.ts'
+import { cellX, panel, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 
-const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap'
+const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 // Rows as tall as Sudah disimpan hari ini, whose rows hold an Edit button (h-9 + py-2).
-const td = 'h-[53px] px-3 py-2'
+const td = `h-[53px] ${cellX} py-2`
 
 const COLUMNS: FilterColumn<IncomingOut>[] = [
   { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
@@ -27,11 +28,11 @@ export default function IncomingList({ items }: { items: IncomingOut[] }) {
   return (
     <section
       aria-labelledby="incoming-title"
-      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
+      className={panel}
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+      <header className={panelHeader}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id="incoming-title" className="font-display text-h2">
+          <h2 id="incoming-title" className={panelTitle}>
             Dikirim dari line
           </h2>
           <FilterSummary shown={rows.length} total={items.length} unit="barang" filtered={filtered} sorted={sorted} onClear={clear} />
@@ -43,7 +44,7 @@ export default function IncomingList({ items }: { items: IncomingOut[] }) {
       </header>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-body">
-          <thead className="border-b border-line">
+          <thead className={panelThead}>
             <tr>
               <th className={th}>{title('so', 'SO')}</th>
               <th className={th}>{title('style', 'Style')}</th>
@@ -59,7 +60,7 @@ export default function IncomingList({ items }: { items: IncomingOut[] }) {
           <tbody className="divide-y divide-line">
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-3 py-4 text-body text-muted">
+                <td colSpan={9} className={`${cellX} py-4 text-body text-muted`}>
                   Tidak ada barang yang cocok dengan filter.
                 </td>
               </tr>

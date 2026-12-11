@@ -2,12 +2,13 @@ import ExportButton from '../../components/ExportButton.tsx'
 import type { StationReceipt } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { hhmm, num } from '../../lib/format.ts'
+import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 
-const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap'
-const td = 'px-3 py-2'
+const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
+const td = `${cellX} py-2`
 
 const ROW_MARK = {
   repeat: 'bg-sun-soft font-semibold text-sun-ink',
@@ -84,11 +85,11 @@ export default function TodayReceipts({
   return (
     <section
       aria-labelledby="today-title"
-      className="grid gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
+      className={panel}
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+      <header className={panelHeader}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id="today-title" className="font-display text-h2">
+          <h2 id="today-title" className={panelTitle}>
             {title}
           </h2>
           <FilterSummary shown={rows.length} total={items.length} unit="scan" filtered={filtered} sorted={sorted} onClear={clear} />
@@ -106,24 +107,28 @@ export default function TodayReceipts({
           />
         </div>
       </header>
-      {marks.has('repeat') && (
-        <p className="text-body font-semibold text-sun-ink">
-          ! Baris kuning: barcode yang sama dengan scan yang perlu diputuskan di Baru di-scan
-        </p>
-      )}
-      {marks.has('over') && (
-        <p className="text-body font-semibold text-red">
-          ✕ Baris merah: barcode yang qty kanbannya sudah terpenuhi, scan di Baru di-scan melebihinya
-        </p>
+      {marks.size > 0 && (
+        <div className={`${panelBody} grid gap-1`}>
+          {marks.has('repeat') && (
+            <p className="text-body font-semibold text-sun-ink">
+              ! Baris kuning: barcode yang sama dengan scan yang perlu diputuskan di Daftar terima
+            </p>
+          )}
+          {marks.has('over') && (
+            <p className="text-body font-semibold text-red">
+              ✕ Baris merah: barcode yang qty kanbannya sudah terpenuhi, scan di Daftar terima melebihinya
+            </p>
+          )}
+        </div>
       )}
       {loading && items.length === 0 ? (
-        <Loading text="Memuat barang yang sudah disimpan…" />
+        <Loading text="Memuat barang yang sudah disimpan…" className={panelBody} />
       ) : items.length === 0 ? (
-        <p className="text-body-lg text-muted">Belum ada barang disimpan hari ini.</p>
+        <p className={`${panelBody} text-body-lg text-muted`}>Belum ada barang disimpan hari ini.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-4xl border-collapse text-body">
-            <thead>
+            <thead className={panelThead}>
               <tr>
                 <th className={th}>{column('code', 'Code')}</th>
                 <th className={th}>{column('date', 'Date')}</th>
@@ -142,7 +147,7 @@ export default function TodayReceipts({
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={onEdit ? 12 : 11} className="px-3 py-4 text-body text-muted">
+                  <td colSpan={onEdit ? 12 : 11} className={`${cellX} py-4 text-body text-muted`}>
                     Tidak ada scan yang cocok dengan filter.
                   </td>
                 </tr>

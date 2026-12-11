@@ -61,6 +61,7 @@ import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
+import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import { lineScanItem, missing, processName, sendable, workTimes } from './draftText.ts'
 import OvernightPanel from './OvernightPanel.tsx'
@@ -143,7 +144,7 @@ function EditBanner({
         </p>
         <p className="text-body text-muted">
           Scan ulang kartu ID Karyawan, barcode produk, kartu proses, atau MULAI/SELESAI yang ingin diubah. Perubahan
-          langsung masuk ke Baru di-scan.
+          langsung masuk ke Menunggu Konfirmasi.
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -713,7 +714,7 @@ function Kiosk({
   async function settleSlot(): Promise<boolean> {
     if (!slot.barcode) return false
     if (await addDraft(slot, status, operator)) {
-      showToast({ tone: 'info', text: `Masuk ke Baru di-scan: ${slot.barcode}` })
+      showToast({ tone: 'info', text: `Masuk ke Menunggu Konfirmasi: ${slot.barcode}` })
       return true
     }
     showToast({ tone: 'warn', text: `Scan ${slot.barcode} belum lengkap, tidak dicatat` })
@@ -737,7 +738,7 @@ function Kiosk({
         const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
         showToast({
           tone: 'info',
-          text: `Masuk ke Baru di-scan: ${product?.style ?? current.barcode}`,
+          text: `Masuk ke Menunggu Konfirmasi: ${product?.style ?? current.barcode}`,
           detail: 'Scan berikutnya mulai dari kartu ID Karyawan.',
         })
       } finally {
@@ -814,7 +815,7 @@ function Kiosk({
     setSlot(current.stash.slot)
     setOperatorState(current.stash.operator)
     lastProduct.current = null
-    showToast({ tone: 'info', text: keep ? 'Perubahan disimpan di Baru di-scan' : 'Edit dibatalkan' })
+    showToast({ tone: 'info', text: keep ? 'Perubahan disimpan di Menunggu Konfirmasi' : 'Edit dibatalkan' })
   }
 
   /** While editing: another worker's ID card replaces the worker of this draft (no LOGIN/LOGOUT:
@@ -1383,10 +1384,10 @@ function Kiosk({
   const outputAside = receiving ? (
     <section
       aria-labelledby="output-title"
-      className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-line bg-paper px-6 py-5 shadow-md"
+      className={`${panel} flex flex-1 flex-col`}
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 id="output-title" className="font-display text-h2">
+      <header className={panelHeader}>
+        <h2 id="output-title" className={panelTitle}>
           Output ST5 hari ini
         </h2>
         <p className="flex items-center gap-2 text-body text-muted">
@@ -1397,7 +1398,9 @@ function Kiosk({
           {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
         </p>
       </header>
-      <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill loading={!serverLoaded} />
+      <div className={`${panelBody} flex min-h-0 flex-1 flex-col`}>
+        <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill loading={!serverLoaded} />
+      </div>
     </section>
   ) : null
 
@@ -1456,7 +1459,7 @@ function Kiosk({
             pendingPieces={pendingPieces}
             aside={outputAside}
           >
-            {/* Baru di-scan: complete scans waiting for the leader (qty, Edit, Hapus, Konfirmasi);
+            {/* Menunggu Konfirmasi: complete scans waiting for the leader (qty, Edit, Hapus, Konfirmasi);
                 Daftar Produksi under it: what was confirmed today. Same columns, 15px apart. */}
             {!receiving && (
               <div className="flex min-w-0 flex-col gap-[15px]">
@@ -1487,7 +1490,7 @@ function Kiosk({
               </div>
             )}
             {/* /st5: what was just scanned (problems solved in their row, then Simpan), what the lines sent,
-                then what is saved; 15px apart, like Baru di-scan and Daftar Produksi on /scan. */}
+                then what is saved; 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
             {receiving && (
               <div className="flex min-w-0 flex-col gap-[15px]">
                 <RecentScans

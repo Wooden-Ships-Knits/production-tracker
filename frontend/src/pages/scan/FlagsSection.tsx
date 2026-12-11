@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FlagDecision, FlagOut } from '../../lib/api.ts'
 import { dayTime, num } from '../../lib/format.ts'
+import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 
 interface FlagsSectionProps {
   flags: FlagOut[]
@@ -33,10 +34,10 @@ export default function FlagsSection({ flags, decidedBy, onResolve }: FlagsSecti
   return (
     <section
       aria-labelledby="flags-title"
-      className={`grid gap-3 rounded-xl border bg-paper px-6 py-5 shadow-md ${open ? 'border-sun' : 'border-line'}`}
+      className={open ? panel.replace('border-line', 'border-sun') : panel}
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 id="flags-title" className="font-display text-h2">
+      <header className={panelHeader}>
+        <h2 id="flags-title" className={panelTitle}>
           Perlu dicek{' '}
           <span className={`tabular-nums ${open ? 'text-sun-ink' : 'text-muted'}`}>({num(flags.length)})</span>
         </h2>
@@ -46,7 +47,7 @@ export default function FlagsSection({ flags, decidedBy, onResolve }: FlagsSecti
       </header>
       {open ? (
         <>
-          <p className="text-body text-muted">
+          <p className={`${panelBody} text-body text-muted`}>
             Barcode ini sudah pernah diterima. Terima kalau barangnya memang qty lain dari job ini, buang kalau tag salah
             tempel atau ter-scan dua kali.
           </p>
@@ -60,7 +61,7 @@ export default function FlagsSection({ flags, decidedBy, onResolve }: FlagsSecti
               return (
                 <li
                   key={flag.scan_id}
-                  className="grid items-center gap-x-6 gap-y-2 py-4 md:grid-cols-[6rem_minmax(0,1fr)_auto]"
+                  className="grid items-center gap-x-6 gap-y-2 px-5 py-4 md:grid-cols-[6rem_minmax(0,1fr)_auto]"
                 >
                   <div className="flex flex-col items-start gap-1.5">
                     <span className="text-body tabular-nums text-muted">{dayTime(flag.scanned_at)}</span>
@@ -107,7 +108,7 @@ export default function FlagsSection({ flags, decidedBy, onResolve }: FlagsSecti
           </ol>
         </>
       ) : (
-        <p className="text-body-lg text-muted">Tidak ada scan yang ditahan.</p>
+        <p className={`${panelBody} text-body-lg text-muted`}>Tidak ada scan yang ditahan.</p>
       )}
     </section>
   )

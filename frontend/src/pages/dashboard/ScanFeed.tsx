@@ -1,4 +1,5 @@
 import type { FeedItem } from '../../lib/api.ts'
+import { panel, panelBody, panelHeader } from '../../components/panel.ts'
 import { clock } from './format.ts'
 
 function status(item: FeedItem): { text: string; className: string } {
@@ -11,21 +12,24 @@ function status(item: FeedItem): { text: string; className: string } {
 /** Latest scans from every station; new ones slide in from the stream. */
 export default function ScanFeed({ items, fresh }: { items: FeedItem[]; fresh: Set<string> }) {
   return (
-    <section aria-labelledby="feed-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
-      <h2 id="feed-title" className="font-display text-3xl font-bold">
-        Scan terbaru
-      </h2>
+    <section aria-labelledby="feed-title" className={panel}>
+      {/* The TV keeps its larger title size, in the same band as every other card. */}
+      <header className={panelHeader}>
+        <h2 id="feed-title" className="font-display text-3xl font-bold">
+          Scan terbaru
+        </h2>
+      </header>
       {items.length === 0 ? (
-        <p className="mt-3 text-lg text-muted">Belum ada scan.</p>
+        <p className={`${panelBody} text-lg text-muted`}>Belum ada scan.</p>
       ) : (
-        <ol className="mt-2" aria-live="polite">
+        <ol className="py-1" aria-live="polite">
           {items.map((item) => {
             const s = status(item)
             const p = item.product
             return (
               <li
                 key={item.scan_id}
-                className={`border-t border-line py-1.5 text-base ${
+                className={`border-t border-line px-5 py-1.5 text-base first:border-t-0 ${
                   fresh.has(item.scan_id) ? 'animate-[feed-in_1.6s_ease-out]' : ''
                 }`}
               >

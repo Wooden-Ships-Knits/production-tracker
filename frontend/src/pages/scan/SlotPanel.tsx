@@ -38,11 +38,11 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
     return {
       text: 'Scan tag barang yang diterima',
       tone: 'ask',
-      hint: 'Satu scan = 1 qty (ubah dengan − + di Baru di-scan). Cek, lalu Simpan.',
+      hint: 'Satu scan = 1 qty (ubah dengan − + di Daftar terima). Cek, lalu Simpan.',
     }
   }
   if (status.ready) {
-    return { text: 'Scan lengkap, masuk ke Baru di-scan', tone: 'ready' }
+    return { text: 'Scan lengkap, masuk ke Menunggu Konfirmasi', tone: 'ready' }
   }
   if (status.need === 'operator') {
     return {

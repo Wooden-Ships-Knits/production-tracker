@@ -1,0 +1,21 @@
+// The one container look of every list and table on every screen, measured on Daftar Produksi (the
+// user, 2026-12-11): a white card without padding of its own; the title in a band 20px from the
+// edges with a line under it; tables edge to edge, their cells 10px from the edge on a grey header
+// row; totals in a grey band at the bottom. Content that is not a table sits in `panelBody`.
+
+/** The card. overflow-hidden keeps the grey header row and footer inside the rounded corners. */
+export const panel = 'min-w-0 overflow-hidden rounded-xl border border-line bg-paper shadow-md'
+/** The title band: title (and its count) on the left, actions on the right; as tall without actions. */
+export const panelHeader =
+  'flex min-h-17 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3'
+/** The card title. */
+export const panelTitle = 'font-display text-h2'
+/** Anything that is not an edge-to-edge table (text, a chart, an empty or loading note). */
+export const panelBody = 'px-5 py-4'
+/** The grey band under the rows (totals, a send button). */
+export const panelFooter =
+  'flex min-h-15 shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line bg-snow px-5 py-3 text-body'
+/** A table's header row, grey with a line under it. */
+export const panelThead = 'border-b border-line bg-snow'
+/** Horizontal padding of every table cell: 10px from the card's edge. */
+export const cellX = 'px-2.5'

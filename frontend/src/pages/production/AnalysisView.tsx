@@ -13,6 +13,7 @@ import {
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, type ExcelSheet } from '../../lib/excel.ts'
 import { Card } from '../report/Card.tsx'
+import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysisExport.ts'
 import { agoText, period, share, signed, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
@@ -61,7 +62,7 @@ function Loading({ state, children }: { state: { data: unknown; error: string | 
 const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
 const ALL = { value: '', label: 'Semua' }
 
-/** A plain table: the header, then one row per item; numbers right-aligned. */
+/** A plain table inside a Card, edge to edge: the header, then one row per item; numbers right-aligned. */
 function Table<T>({
   columns,
   rows,
@@ -75,24 +76,25 @@ function Table<T>({
   empty?: string
   foot?: ReactNode[]
 }) {
-  if (rows.length === 0) return <p className="text-muted">{empty}</p>
+  if (rows.length === 0) return <p className={`${panelBody} text-muted`}>{empty}</p>
   return (
     <div className="max-h-[36rem] overflow-auto">
       <table className="w-full border-collapse text-body-sm">
-        <thead className="sticky top-0 bg-paper">
+        <thead className={`sticky top-0 ${panelThead}`}>
           <tr className="text-left text-muted">
             {columns.map((c) => (
-              <th key={c.header} className={`border-b border-line px-2 py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : ''}`}>
+              <th key={c.header} className={`${cellX} py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : ''}`}>
                 {c.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        {/* No line under the last row when the card's edge follows it. */}
+        <tbody className={foot ? undefined : '[&>tr:last-child>td]:border-b-0'}>
           {rows.map((row) => (
             <tr key={rowKey(row)} className="hover:bg-snow">
               {columns.map((c, i) => (
-                <td key={c.header} className={`border-b border-line px-2 py-2 ${c.numeric ? 'text-right tabular-nums' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''}`}>
+                <td key={c.header} className={`border-b border-line ${cellX} py-2 ${c.numeric ? 'text-right tabular-nums' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''}`}>
                   {c.cell(row)}
                 </td>
               ))}
@@ -100,10 +102,10 @@ function Table<T>({
           ))}
         </tbody>
         {foot && (
-          <tfoot>
+          <tfoot className="bg-snow">
             <tr className="font-semibold">
               {foot.map((cell, i) => (
-                <td key={columns[i]?.header ?? i} className={`px-2 py-2 ${columns[i]?.numeric ? 'text-right tabular-nums' : ''}`}>
+                <td key={columns[i]?.header ?? i} className={`${cellX} py-2 ${columns[i]?.numeric ? 'text-right tabular-nums' : ''}`}>
                   {cell}
                 </td>
               ))}
@@ -158,7 +160,7 @@ function TrenPanel({ data }: { data: AnalysisOutput }) {
             rowKey={(p) => p.date}
           />
         ) : (
-          <p className="text-muted">Rencana harian dibuat per tipe produk: pilih Sweater atau Swatch di filter.</p>
+          <p className={`${panelBody} text-muted`}>Rencana harian dibuat per tipe produk: pilih Sweater atau Swatch di filter.</p>
         )}
       </Card>
     </div>
@@ -396,7 +398,7 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
 
 type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void; fileName: string }
 
-/** The panel with its "Unduh Excel" above, on the right: every table of the panel, one sheet each. */
+/** The panel with its "Export Excel" above, on the right: every table of the panel, one sheet each. */
 function WithExport({ fileName, sheets, children }: { fileName: string; sheets: () => ExcelSheet[]; children: ReactNode }) {
   return (
     <div className="grid gap-3">

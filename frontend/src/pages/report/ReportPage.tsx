@@ -9,6 +9,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import ProductTable from './ProductTable.tsx'
 import SeasonFilter from './SeasonFilter.tsx'
 import { Kpi } from './Card.tsx'
+import { panel } from '../../components/panel.ts'
 import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
@@ -325,14 +326,14 @@ export default function ReportPage() {
               <Kpi label="Produk lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
               <Kpi
                 label="Produk belum lengkap"
-                value={total.partial > 0 ? `◐ ${num(total.partial)}` : num(total.partial)}
+                value={num(total.partial)}
                 tone={total.partial > 0 ? 'sun' : 'ink'}
                 hint="sebagian sudah diterima, mis. 4/8"
               />
             </section>
 
             {/* The products behind the numbers: every product at the warehouse, newest receipt first. */}
-            <section className="flex min-h-80 min-w-0 flex-1 flex-col rounded-xl border border-line bg-paper p-5 shadow-md sm:p-6">
+            <section className={`${panel} flex min-h-80 flex-1 flex-col`}>
               <ProductTable items={report.products} total={report.products_total} onExport={exportProducts} />
             </section>
 

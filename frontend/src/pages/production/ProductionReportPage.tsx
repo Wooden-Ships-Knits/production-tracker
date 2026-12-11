@@ -15,6 +15,7 @@ import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
+import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
@@ -274,7 +275,7 @@ export default function ProductionReportPage() {
 
         {data && (
           <Card
-            className="min-h-80 flex-1 grid-rows-[auto_minmax(0,1fr)]"
+            className="flex min-h-80 flex-1 flex-col"
             title="Per SO"
             aside={
               <ExportButton
@@ -295,35 +296,35 @@ export default function ProductionReportPage() {
             }
           >
             {data.sos.length === 0 ? (
-              <p className="text-muted">Tidak ada job untuk filter ini.</p>
+              <p className={`${panelBody} text-muted`}>Tidak ada job untuk filter ini.</p>
             ) : (
-              <div className="min-h-0 overflow-auto">
+              <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-body-sm">
-                  <thead className="sticky top-0 bg-paper">
+                  <thead className={`sticky top-0 ${panelThead}`}>
                     <tr className="text-left text-muted">
-                      <th className="border-b border-line px-2 py-2 font-semibold">SO</th>
-                      <th className="border-b border-line px-2 py-2 font-semibold">Style</th>
-                      <th className="border-b border-line px-2 py-2 font-semibold">Warna</th>
-                      <th className="border-b border-line px-2 py-2 font-semibold">Ukuran</th>
-                      <th className="border-b border-line px-2 py-2 font-semibold">Line</th>
-                      <th className="border-b border-line px-2 py-2 font-semibold">Account</th>
-                      <th className="border-b border-line px-2 py-2 text-right font-semibold">Target</th>
+                      <th className={`${cellX} py-2 font-semibold`}>SO</th>
+                      <th className={`${cellX} py-2 font-semibold`}>Style</th>
+                      <th className={`${cellX} py-2 font-semibold`}>Warna</th>
+                      <th className={`${cellX} py-2 font-semibold`}>Ukuran</th>
+                      <th className={`${cellX} py-2 font-semibold`}>Line</th>
+                      <th className={`${cellX} py-2 font-semibold`}>Account</th>
+                      <th className={`${cellX} py-2 text-right font-semibold`}>Target</th>
                       {stages.map((s) => (
-                        <th key={s.process_code} className="border-b border-line px-2 py-2 text-right font-semibold whitespace-nowrap">
+                        <th key={s.process_code} className={`${cellX} py-2 text-right font-semibold whitespace-nowrap`}>
                           {s.label}
                         </th>
                       ))}
-                      <th className="border-b border-line px-2 py-2 text-right font-semibold">%</th>
+                      <th className={`${cellX} py-2 text-right font-semibold`}>%</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.sos.map((so) => (
                       <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
-                        <td className="border-b border-line px-2 py-2 font-semibold whitespace-nowrap">{so.so_number}</td>
-                        <td className="border-b border-line px-2 py-2">{so.style || '–'}</td>
-                        <td className="border-b border-line px-2 py-2">{so.color || '–'}</td>
-                        <td className="border-b border-line px-2 py-2 whitespace-nowrap">{so.size || '–'}</td>
-                        <td className="border-b border-line px-2 py-2 whitespace-nowrap">
+                        <td className={`border-b border-line ${cellX} py-2 font-semibold whitespace-nowrap`}>{so.so_number}</td>
+                        <td className={`border-b border-line ${cellX} py-2`}>{so.style || '–'}</td>
+                        <td className={`border-b border-line ${cellX} py-2`}>{so.color || '–'}</td>
+                        <td className={`border-b border-line ${cellX} py-2 whitespace-nowrap`}>{so.size || '–'}</td>
+                        <td className={`border-b border-line ${cellX} py-2 whitespace-nowrap`}>
                           {shownLines(so).join(', ') || '–'}
                           {so.line_moves.map((m) => (
                             <span key={`${m.planned}|${m.actual}`} className="block text-caption text-sun-ink">
@@ -331,17 +332,17 @@ export default function ProductionReportPage() {
                             </span>
                           ))}
                         </td>
-                        <td className="border-b border-line px-2 py-2 text-muted">{so.accounts.join(', ') || '–'}</td>
-                        <td className={`border-b border-line px-2 py-2 text-right tabular-nums ${rangeBg(so)}`}>{pcs(so.target)}</td>
+                        <td className={`border-b border-line ${cellX} py-2 text-muted`}>{so.accounts.join(', ') || '–'}</td>
+                        <td className={`border-b border-line ${cellX} py-2 text-right tabular-nums ${rangeBg(so)}`}>{pcs(so.target)}</td>
                         {stages.map((s) => {
                           const done = so.stages[s.process_code] ?? 0
                           return (
-                            <td key={s.process_code} className={`border-b border-line px-2 py-2 text-right tabular-nums ${rangeBg(so)}`}>
+                            <td key={s.process_code} className={`border-b border-line ${cellX} py-2 text-right tabular-nums ${rangeBg(so)}`}>
                               {pcs(done)}
                             </td>
                           )
                         })}
-                        <td className="border-b border-line px-2 py-2 text-right font-semibold tabular-nums">{so.pct}%</td>
+                        <td className={`border-b border-line ${cellX} py-2 text-right font-semibold tabular-nums`}>{so.pct}%</td>
                       </tr>
                     ))}
                   </tbody>

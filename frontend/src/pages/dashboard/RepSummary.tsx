@@ -1,4 +1,5 @@
 import ExportButton from '../../components/ExportButton.tsx'
+import { cellX, panel, panelBody, panelHeader, panelThead } from '../../components/panel.ts'
 import type { CollectionRow, CollectionSummary, StageInfo, StageSummary } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet, type ExcelSheet } from '../../lib/excel.ts'
 import { num } from './format.ts'
@@ -13,17 +14,17 @@ function Bar({ value, total }: { value: number; total: number }) {
 }
 
 function Row({ row, strong = false }: { row: CollectionRow; strong?: boolean }) {
-  const cell = `py-1.5 text-right tabular-nums ${strong ? 'font-bold' : ''}`
+  const cell = `${cellX} py-1.5 text-right tabular-nums ${strong ? 'font-bold' : ''}`
   return (
     <tr className="border-t border-line">
-      <th scope="row" className={`py-1.5 pr-3 text-left ${strong ? 'font-bold' : 'font-medium'}`}>
+      <th scope="row" className={`${cellX} py-1.5 text-left ${strong ? 'font-bold' : 'font-medium'}`}>
         {row.key === 'TOTAL' ? 'Total' : row.key}
       </th>
       <td className={cell}>{num(row.total_qty)}</td>
       <td className={cell}>{num(row.queue_qty)}</td>
       <td className={cell}>{num(row.qc_final_qty)}</td>
       <td className={cell}>{num(row.done_qty)}</td>
-      <td className="w-36 py-1.5 pl-4">
+      <td className={`w-36 ${cellX} py-1.5`}>
         <span className="flex items-center gap-2">
           <Bar value={row.done_qty} total={row.total_qty} />
           <span className="w-12 text-right tabular-nums">{row.completion_pct}%</span>
@@ -85,8 +86,8 @@ export default function RepSummary({
   // The summaries echo their filters, so the file names the line the TV shows.
   const line = sweaters?.filters.line ?? swatches?.filters.line
   return (
-    <section aria-labelledby="rep-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    <section aria-labelledby="rep-title" className={panel}>
+      <header className={panelHeader}>
         <h2 id="rep-title" className="font-display text-3xl font-bold">
           Rep sample {season}
         </h2>
@@ -98,28 +99,28 @@ export default function RepSummary({
           sheets={() => repSheets(sweaters, swatches)}
           disabled={!hasSweaters && !hasSwatches}
         />
-      </div>
+      </header>
       {sweaters && sweaters.rows.length > 0 ? (
-        <table className="mt-3 w-full text-base">
-          <caption className="pb-1 text-left text-base text-muted">Sweater per koleksi (pcs)</caption>
-          <thead>
+        <table className="w-full text-base">
+          <caption className="px-5 pt-3 pb-2 text-left text-base text-muted">Sweater per koleksi (pcs)</caption>
+          <thead className={panelThead}>
             <tr className="text-base text-muted">
-              <th scope="col" className="py-1 text-left font-medium">
+              <th scope="col" className={`${cellX} py-1 text-left font-medium`}>
                 Koleksi
               </th>
-              <th scope="col" className="py-1 text-right font-medium">
+              <th scope="col" className={`${cellX} py-1 text-right font-medium`}>
                 Total
               </th>
-              <th scope="col" className="py-1 text-right font-medium">
+              <th scope="col" className={`${cellX} py-1 text-right font-medium`}>
                 Antre
               </th>
-              <th scope="col" className="py-1 text-right font-medium">
+              <th scope="col" className={`${cellX} py-1 text-right font-medium`}>
                 QC Final
               </th>
-              <th scope="col" className="py-1 text-right font-medium">
+              <th scope="col" className={`${cellX} py-1 text-right font-medium`}>
                 Selesai
               </th>
-              <th scope="col" className="py-1 pl-4 text-left font-medium">
+              <th scope="col" className={`${cellX} py-1 text-left font-medium`}>
                 Selesai %
               </th>
             </tr>
@@ -132,10 +133,10 @@ export default function RepSummary({
           </tbody>
         </table>
       ) : (
-        <p className="mt-3 text-lg text-muted">Belum ada sweater rep sample {season}.</p>
+        <p className={`${panelBody} text-lg text-muted`}>Belum ada sweater rep sample {season}.</p>
       )}
       {swatches && swatches.total.total_qty > 0 && (
-        <div className="mt-5">
+        <div className={`${panelBody} border-t border-line`}>
           <p className="text-base text-muted">Hanging swatch per tahap, dari {num(swatches.total.total_qty)} pcs</p>
           <ol className="mt-2 grid gap-1">
             {swatches.stages.map((stage) => {

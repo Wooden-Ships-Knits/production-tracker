@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
+import { panel, panelHeader, panelTitle } from '../../components/panel.ts'
 
-/** One block of the warehouse report: a white card with a title and, on the right, an action. */
+/** One block of a report: a white card in the look of Daftar Produksi (components/panel.ts), the
+ * title and, on the right, an action in its header band. The card does not pad its children: a
+ * table runs edge to edge (cells `cellX`, header row `panelThead`), anything else sits in
+ * `panelBody`. */
 export function Card({
   title,
   aside,
@@ -13,12 +17,10 @@ export function Card({
   className?: string
 }) {
   return (
-    <section
-      className={`grid min-w-0 content-start gap-4 rounded-xl border border-line bg-paper p-5 shadow-md sm:p-6 ${className}`}
-    >
+    <section className={`${panel} ${className}`}>
       {(title || aside) && (
-        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-          {title && <h2 className="font-display text-h3">{title}</h2>}
+        <header className={panelHeader}>
+          {title && <h2 className={panelTitle}>{title}</h2>}
           {aside}
         </header>
       )}

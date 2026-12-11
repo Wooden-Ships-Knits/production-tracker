@@ -39,7 +39,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   operator resolves it (`app/flags.py`, `scan_flag_resolutions`, append-only). ACCEPT appends a new
   ACCEPTED event, so summaries only ever read ACCEPTED. The kiosk mirrors the rule in `lib/slot.ts`
   and, at a `default_action = SELESAI` station, counts one piece per tag scan (`countsPieces`); a draft's
-  pieces can be changed with − / + in "Baru di-scan", up to what the job and its order have left
+  pieces can be changed with − / + in "Daftar terima", up to what the job and its order have left
   (`receivingProblems` → `max`).
   A scan with `repeat_ok` (the operator already said "another piece") is counted with warning
   `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
@@ -74,11 +74,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   as Menit/pcs and Total menit in Daftar Produksi (`minutesOf` in `draftText.ts`); part of a lot has none.
 - **Leader confirmation happens on the device**: there is no Simpan: once worker, product, process
   card and MULAI/SELESAI are scanned (product known, another line's job answered) the scan becomes a
-  draft in the kiosk outbox (IndexedDB, state `draft`) by itself and lands in "Baru di-scan" above
+  draft in the kiosk outbox (IndexedDB, state `draft`) by itself and lands in "Menunggu Konfirmasi" above
   Daftar Produksi (both `DraftList.tsx`, `variant` new / list, same columns). There the leader
   changes the qty, removes a draft, or presses Edit: the draft goes back into the scan boxes and
   scanning a code again replaces that part (`outbox.replaceDraft`, same scan_id; no LOGIN/LOGOUT for
-  another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Baru di-scan (then a
+  another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Menunggu Konfirmasi (then a
   yes/no pop-up, `ConfirmSheet.tsx`) flips all drafts to `pending` in one transaction. Daftar
   Produksi lists today's scans of the whole line from the server (`GET /api/station/scans`,
   `summary.line_scans_today`: scanned at the line's stations, so its own jobs and the ones it took
@@ -97,7 +97,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   nor in this computer's drafts, e.g. a new SO), except at SELESAI-only stations (ST5); the server
   still accepts it, because late offline scans and ST5 arrive in any order. The server only ever sees
   confirmed scans (`confirmed_at`). Operator events skip the drafts. On `/st5`
-  the drafts are listed under the scan ("Baru di-scan", its own outbox database) and "Simpan" sends
+  the drafts are listed under the scan ("Daftar terima", its own outbox database) and "Simpan" sends
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
   order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft). "Sudah
   disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`).
@@ -217,7 +217,9 @@ action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Displa
 Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section 15px, body 14px, secondary 13px), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
-and status is never colour alone (always a word or glyph). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.
+and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
+20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
+Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
 shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
 after 8 s.

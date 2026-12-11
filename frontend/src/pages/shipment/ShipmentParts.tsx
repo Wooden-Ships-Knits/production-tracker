@@ -1,4 +1,5 @@
 import type { ShipmentBoard, ShipmentDate, ShipmentGroup, ShipmentOrder } from '../../lib/api.ts'
+import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { num } from '../../lib/format.ts'
 import { dateLabel, orderStatus } from './format.ts'
 
@@ -50,21 +51,23 @@ export function ShipmentGroups({
   const id = `${title.replace(/\W+/g, '-').toLowerCase()}-title`
   const shown = rows.filter((r) => r.orders > 0)
   return (
-    <section aria-labelledby={id} className="min-w-0">
-      <h2 id={id} className="font-display text-h3">
-        {title}
-      </h2>
+    <section aria-labelledby={id} className={panel}>
+      <header className={panelHeader}>
+        <h2 id={id} className={panelTitle}>
+          {title}
+        </h2>
+      </header>
       {shown.length === 0 ? (
-        <p className="mt-2 text-muted">Tidak ada order.</p>
+        <p className={`${panelBody} text-muted`}>Tidak ada order.</p>
       ) : (
-        <table className="mt-2 w-full text-left tabular-nums">
-          <thead>
+        <table className="w-full text-left tabular-nums">
+          <thead className={panelThead}>
             <tr className="text-body-sm text-muted">
-              <th className="py-1 font-semibold">Grup</th>
-              <th className="py-1 text-right font-semibold">Order</th>
-              <th className="py-1 text-right font-semibold">Diterima</th>
-              <th className="py-1 text-right font-semibold">WIP</th>
-              <th className="py-1 text-right font-semibold">Dipacking</th>
+              <th className={`${cellX} py-1 font-semibold`}>Grup</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>Order</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>Diterima</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>WIP</th>
+              <th className={`${cellX} py-1 text-right font-semibold`}>Dipacking</th>
             </tr>
           </thead>
           <tbody>
@@ -72,16 +75,16 @@ export function ShipmentGroups({
               const pct = row.order_qty ? Math.min(100, (row.received / row.order_qty) * 100) : 0
               return (
                 <tr key={row.key} className="border-t border-line">
-                  <td className="py-2 pr-3">
+                  <td className={`${cellX} py-2`}>
                     <span className="font-semibold">{nameOf(row.key)}</span>
                     <span className="mt-1 block h-2 rounded-sm bg-blue-soft" aria-hidden="true">
                       <span className="block h-2 rounded-r-[3px] bg-blue" style={{ width: `${pct}%` }} />
                     </span>
                   </td>
-                  <td className="py-2 text-right">{num(row.order_qty)}</td>
-                  <td className="py-2 text-right">{num(row.received)}</td>
-                  <td className="py-2 text-right font-semibold">{num(row.wip)}</td>
-                  <td className="py-2 text-right">{num(row.packed)}</td>
+                  <td className={`${cellX} py-2 text-right`}>{num(row.order_qty)}</td>
+                  <td className={`${cellX} py-2 text-right`}>{num(row.received)}</td>
+                  <td className={`${cellX} py-2 text-right font-semibold`}>{num(row.wip)}</td>
+                  <td className={`${cellX} py-2 text-right`}>{num(row.packed)}</td>
                 </tr>
               )
             })}

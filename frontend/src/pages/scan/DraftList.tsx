@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import type { Action, TransferOut } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
@@ -38,7 +39,7 @@ const CONFIRM_TONE: Record<Confirmation, { mark: string; className: string }> = 
 
 interface DraftListProps {
   /** "new": Baru di-scan, the drafts waiting for the leader (Konfirmasi, Edit, Hapus, qty).
-   * "list": Daftar Produksi, today's confirmed scans (Unduh Excel, Kirim ke ST5). */
+   * "list": Daftar Produksi, today's confirmed scans (Export Excel, Kirim ke ST5). */
   variant: 'new' | 'list'
   /** The rows of this section, oldest first. */
   items: ScanItem[]
@@ -444,14 +445,14 @@ export default function DraftList({
     // drawn outside the box, so it is not cut.
     <section
       aria-labelledby={titleId}
-      className="min-w-0 overflow-hidden rounded-xl border border-line bg-paper shadow-md"
+      className={panel}
     >
       {/* min-h keeps the header the same height when the button is hidden. */}
-      <header className="flex min-h-17 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">
+      <header className={panelHeader}>
         {/* Same font as the scan headline ("Siapa yang bekerja di stasiun ini?"), at the h2 size. */}
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id={titleId} className="font-display text-h2">
-            {fresh ? 'Baru di-scan' : 'Daftar Produksi'}
+          <h2 id={titleId} className={panelTitle}>
+            {fresh ? 'Menunggu Konfirmasi' : 'Daftar Produksi'}
           </h2>
           <FilterSummary
             shown={rows.length}
@@ -502,7 +503,7 @@ export default function DraftList({
               cell: Jenis, Warna and Size under the style, Line under the account, Total menit under Menit/pcs. Below 1280px each scan is a card. Nothing is left out. */}
           <div className="relative hidden xl:block">
             <table className="w-full border-collapse text-body">
-              <thead className="border-b border-line bg-snow">
+              <thead className={panelThead}>
                 <tr>
                   <th className={th}>{title('tanggal', 'Tanggal')}</th>
                   <th className={th}>{title('jam', 'Jam')}</th>
@@ -649,7 +650,7 @@ export default function DraftList({
       {/* The totals sit under the rows, like the sum line of the scan sheet (rejected scans not
           counted) on the left; Kirim ke ST5 on the right while finished rows wait to be sent. */}
       {(pieces > 0 || toSend > 0) && (
-        <footer className="flex min-h-15 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line bg-snow px-5 py-3 text-body">
+        <footer className={panelFooter}>
           <p>
             Total <strong className="tabular-nums">{num(filtered ? shownPieces : pieces)} pcs</strong>
             {filtered && <span className="text-muted"> dari {num(pieces)} pcs</span>}

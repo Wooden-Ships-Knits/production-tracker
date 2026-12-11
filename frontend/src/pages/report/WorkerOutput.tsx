@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { WorkerOutputRow } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
+import { cellX, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 
@@ -45,18 +46,30 @@ export default function WorkerOutput({
 }) {
   const [exporting, setExporting] = useState(false)
   const { rows, title, filtered, sorted, clear } = useColumnFilters(all, COLUMNS)
-  const th =
-    'sticky top-0 z-10 bg-paper px-3 py-2 text-left text-body-sm font-semibold text-muted shadow-[inset_0_-1px_0_var(--color-line)]'
+  // The header row stays at the top while the rows scroll (the thead is sticky).
+  const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted`
   const thNum = `${th} text-right`
-  const td = 'border-b border-line px-3 py-2'
+  const td = `border-b border-line ${cellX} py-2`
   const tdNum = `${td} text-right tabular-nums`
   return (
-    // Fills the card's height: the title stays, the table scrolls inside with its header on top.
-    <section aria-labelledby="workers-title" className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <h2 id="workers-title" className="font-display text-h3 leading-10">
-          Output per worker
-        </h2>
+    // Fills the card's height: the header band stays, the table scrolls inside with its header on top.
+    <section aria-labelledby="workers-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className={panelHeader}>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="workers-title" className={panelTitle}>
+            Output per worker
+          </h2>
+          {all.length > 0 && (
+            <FilterSummary
+              shown={rows.length}
+              total={all.length}
+              unit="baris"
+              filtered={filtered}
+              sorted={sorted}
+              onClear={clear}
+            />
+          )}
+        </div>
         <button
           type="button"
           disabled={exporting || all.length === 0}
@@ -78,64 +91,54 @@ export default function WorkerOutput({
           </svg>
           {exporting ? 'Mengekspor…' : 'Export Excel'}
         </button>
-      </div>
+      </header>
 
       {all.length === 0 ? (
-        <p className="py-6 text-center text-body-lg text-muted">Belum ada scan worker di periode ini.</p>
+        <p className={`${panelBody} text-center text-body-lg text-muted`}>Belum ada scan worker di periode ini.</p>
       ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-          <FilterSummary
-            shown={rows.length}
-            total={all.length}
-            unit="baris"
-            filtered={filtered}
-            sorted={sorted}
-            onClear={clear}
-          />
-          <div className="min-h-0 flex-1 overflow-auto">
-            <table aria-label="Output per worker dan proses" className="w-full min-w-[60rem] border-collapse text-body">
-              <thead>
+        <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+          <table aria-label="Output per worker dan proses" className="w-full min-w-[60rem] border-collapse text-body">
+            <thead className={`sticky top-0 z-10 ${panelThead}`}>
+              <tr>
+                <th className={th}>{title('worker', 'Worker')}</th>
+                <th className={th}>{title('line', 'Line')}</th>
+                <th className={th}>{title('process', 'Proses')}</th>
+                <th className={thNum}>{title('started', 'Pcs mulai')}</th>
+                <th className={thNum}>{title('finished', 'Pcs selesai')}</th>
+                <th className={thNum}>{title('jobs', 'Jumlah kanban')}</th>
+                <th className={thNum}>{title('days', 'Hari kerja')}</th>
+                <th className={thNum}>{title('minutes', 'Menit kerja')}</th>
+                <th className={thNum}>{title('perPiece', 'Menit/pcs')}</th>
+                <th className={thNum}>{title('perHour', 'Pcs/jam')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
                 <tr>
-                  <th className={th}>{title('worker', 'Worker')}</th>
-                  <th className={th}>{title('line', 'Line')}</th>
-                  <th className={th}>{title('process', 'Proses')}</th>
-                  <th className={thNum}>{title('started', 'Pcs mulai')}</th>
-                  <th className={thNum}>{title('finished', 'Pcs selesai')}</th>
-                  <th className={thNum}>{title('jobs', 'Jumlah kanban')}</th>
-                  <th className={thNum}>{title('days', 'Hari kerja')}</th>
-                  <th className={thNum}>{title('minutes', 'Menit kerja')}</th>
-                  <th className={thNum}>{title('perPiece', 'Menit/pcs')}</th>
-                  <th className={thNum}>{title('perHour', 'Pcs/jam')}</th>
+                  <td colSpan={10} className="px-5 py-6 text-center text-muted">
+                    Tidak ada baris yang cocok dengan filter.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="px-3 py-6 text-center text-muted">
-                      Tidak ada baris yang cocok dengan filter.
-                    </td>
-                  </tr>
-                )}
-                {rows.map((r) => (
-                  <tr key={`${r.badge}|${r.line}|${r.process_code}`}>
-                    <td className={`${td} font-semibold`}>{workerName(r)}</td>
-                    <td className={td}>{lineName(r.line)}</td>
-                    <td className={td}>{r.process_name}</td>
-                    <td className={tdNum}>{num(r.started_qty)}</td>
-                    <td className={`${tdNum} font-semibold`}>{num(r.finished_qty)}</td>
-                    <td className={tdNum}>{num(r.jobs)}</td>
-                    <td className={tdNum}>{num(r.days)}</td>
-                    <td className={tdNum}>{shown(r.work_seconds ? minutes(r) : null)}</td>
-                    <td className={tdNum}>{shown(perPiece(r))}</td>
-                    <td className={tdNum}>{shown(perHour(r))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              )}
+              {rows.map((r) => (
+                <tr key={`${r.badge}|${r.line}|${r.process_code}`}>
+                  <td className={`${td} font-semibold`}>{workerName(r)}</td>
+                  <td className={td}>{lineName(r.line)}</td>
+                  <td className={td}>{r.process_name}</td>
+                  <td className={tdNum}>{num(r.started_qty)}</td>
+                  <td className={`${tdNum} font-semibold`}>{num(r.finished_qty)}</td>
+                  <td className={tdNum}>{num(r.jobs)}</td>
+                  <td className={tdNum}>{num(r.days)}</td>
+                  <td className={tdNum}>{shown(r.work_seconds ? minutes(r) : null)}</td>
+                  <td className={tdNum}>{shown(perPiece(r))}</td>
+                  <td className={tdNum}>{shown(perHour(r))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-      <p className="shrink-0 text-body-sm text-muted">
+      <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>
         Pcs dari scan MULAI / SELESAI worker di stasiun line itu, per proses. Menit kerja dari lot yang dia mulai dan
         selesai di periode ini (jeda pulang tidak dihitung); Menit/pcs dan Pcs/jam hanya memakai pcs yang punya waktu
         dari MULAI sampai SELESAI.

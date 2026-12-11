@@ -22,6 +22,7 @@ import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet }
 import { hhmm, num } from '../../lib/format.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import { Card, Kpi } from './Card.tsx'
+import { cellX, panel, panelBody, panelThead } from '../../components/panel.ts'
 import WorkerOutputSection from './WorkerOutput.tsx'
 import { SERIES_COLOR } from './series.ts'
 import { Loading } from '../../components/ui/loading.tsx'
@@ -105,12 +106,12 @@ function State({
   )
 }
 
-const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted'
+const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted`
 const thNum = `${th} text-right`
-const td = 'px-3 py-2'
-const tdNum = 'px-3 py-2 text-right tabular-nums'
+const td = `${cellX} py-2`
+const tdNum = `${td} text-right tabular-nums`
 
-/** A table inside a card. `tall`: long lists scroll inside (header stays on top), not the page. */
+/** A table inside a card, edge to edge. `tall`: long lists scroll inside (header stays on top), not the page. */
 function Table({
   label,
   children,
@@ -124,7 +125,7 @@ function Table({
   narrow?: boolean
 }) {
   return (
-    <div className={`overflow-auto rounded-lg border border-line ${tall ? 'max-h-[70vh]' : ''}`}>
+    <div className={`overflow-auto ${tall ? 'max-h-[70vh]' : ''}`}>
       <table
         aria-label={label}
         className={`w-full ${narrow ? 'min-w-[22rem]' : 'min-w-[40rem]'} border-collapse text-body [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10`}
@@ -298,11 +299,13 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
       <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
         {data && <OutputKpis total={data.total} hint={`${shortDate(data.from)} sampai ${shortDate(data.to)}`} />}
       </State>
-      <div className="flex min-h-80 min-w-0 flex-1 flex-col rounded-xl border border-line bg-paper p-5 shadow-md sm:p-6">
+      <div className={`${panel} flex min-h-80 flex-1 flex-col`}>
         {workers.problem && (
-          <p role="alert" className="mb-4 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-            {workers.problem}
-          </p>
+          <div className={`${panelBody} shrink-0`}>
+            <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
+              {workers.problem}
+            </p>
+          </div>
         )}
         {workers.data ? (
           <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
@@ -324,7 +327,7 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
             />
           </div>
         ) : (
-          <Loading text="Memuat output per worker…" />
+          <Loading text="Memuat output per worker…" className={panelBody} />
         )}
       </div>
     </section>
@@ -370,7 +373,7 @@ export function OutputMonthlyTab({
               }
             >
               <Table label="Rekap bulanan per line">
-                <thead className="bg-subtle">
+                <thead className={panelThead}>
                   <tr>
                     <th className={th}>Bulan</th>
                     <th className={th}>Line</th>
@@ -476,12 +479,12 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
               }
             >
               {data.truncated && (
-                <p className="text-body-sm text-sun-ink">
+                <p className={`${panelBody} border-b border-line text-body-sm text-sun-ink`}>
                   Menampilkan {num(data.rows.length)} baris terbaru; persempit periode untuk melihat semua.
                 </p>
               )}
               <Table label="Log scan ST5" tall>
-                <thead className="bg-subtle">
+                <thead className={panelThead}>
                   <tr>
                     <th className={th}>Code</th>
                     <th className={th}>Tanggal</th>
@@ -558,7 +561,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
             </Card>
             <Card title="Qty per SO, style, color, size">
               <Table label="Qty per SO, style, color, size" tall>
-                <thead className="bg-subtle">
+                <thead className={panelThead}>
                   <tr>
                     <th className={th}>SO</th>
                     <th className={th}>Style</th>
@@ -609,7 +612,7 @@ function RemainingGroups({
   return (
     <Card title={title}>
       <Table label={title}>
-        <thead className="bg-subtle">
+        <thead className={panelThead}>
           <tr>
             <th className={th}>{title.replace('Per ', '')}</th>
             <th className={thNum}>Order</th>
@@ -703,10 +706,10 @@ export function RemainingShipmentTab({
               }
             >
               {open.length === 0 ? (
-                <p className="text-body-lg text-kale-ink">✓ Semua order untuk tanggal ini sudah diterima gudang.</p>
+                <p className={`${panelBody} text-body-lg text-kale-ink`}>✓ Semua order untuk tanggal ini sudah diterima gudang.</p>
               ) : (
                 <Table label="Sisa per item">
-                  <thead className="bg-subtle">
+                  <thead className={panelThead}>
                     <tr>
                       <th className={th}>SO</th>
                       <th className={th}>Style</th>
