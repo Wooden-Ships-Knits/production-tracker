@@ -85,6 +85,27 @@ kartu yang bagiannya sama), kartu repair memakai qty job.
 - Catatan: tanpa daftar bagian per job, badan depan 2 saja sudah membuat Knit selesai 2 (`combine`); badan
   belakang 2 keesokan harinya tidak menambah apa-apa.
 
+## Masalah terbuka: bagian apa yang dimiliki sebuah style (dicatat 2026-12-11, diselesaikan user nanti)
+
+Sistem tidak tahu bagian rajut apa saja yang dimiliki sebuah style: kanban tidak mencatatnya, dan Excel juga
+tidak (Excel hanya mencatat baris per kartu dan menjumlah qty di pivot; tidak ada status per job). Akibatnya Knit
+"selesai" dihitung dari bagian yang **sudah di-scan** saja (§1):
+
+- Style yang memang hanya punya badan depan dan style badan depan + belakang yang baru di-scan badan depannya
+  terlihat sama: Knit selesai.
+- Bagian yang di-scan belakangan dan masih kurang menurunkan Knit (badan depan 2/2, lalu badan belakang 1/2 → Knit
+  1/2). Tren harian Analisis tidak menarik kembali angka yang sudah tercatat, jadi totalnya bisa lebih tinggi dari
+  `process_progress` (log asli 26–30 Nov: Knit sweater 29 di tren, 21 di status job).
+- Di log asli: CHRISTMAS TREE CREW CHUNKY 6 bagian, MERRY CREW 3, FULL OF HEART / SHAMROCK 2, DAISY ROLLNECK
+  hanya badan depan (2 job: memang begitu, atau belakang belum?). Satu job CHRISTMAS TREE (sweater) di-scan
+  dengan kartu SWOTCH (kartu swatch) dan kini dihitung sebagai bagian "Swatch".
+
+Pilihan yang dibahas: (1) daftar bagian per style diisi manual (Pengaturan / kolom import kanban); (2) dipelajari
+dari riwayat (bagian yang pernah di-scan di job lain dengan style yang sama dianggap wajib; job pertama style baru
+tetap tidak tahu, salah kartu ikut dipelajari); (3) gabungan: dipelajari otomatis, admin bisa melihat dan
+mengoreksi per style (saran). Perlu dicek juga: apakah line / PPIC punya daftar bagian per style (tech pack).
+Terkait: kartu khusus swatch (SWOTCH) yang di-scan untuk sweater mungkin perlu ditolak seperti `CARD_WRONG_TYPE`.
+
 ## Belum (menunggu jawaban line)
 
 - QTY 7 / 14 pada swatch 1 pcs (diubah leader di Excel): tetap ditolak `OVER_QTY`.
