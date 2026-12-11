@@ -228,7 +228,8 @@ export default function ProductionReportPage() {
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-10">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">
+        {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {/* One type at a time (no "Semua"): each has its own route. */}
           <FilterSelect
@@ -250,7 +251,7 @@ export default function ProductionReportPage() {
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
         {totals && (
-          <section aria-label="Angka utama" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <section aria-label="Angka utama" className="grid gap-[15px] sm:grid-cols-2 xl:grid-cols-5">
             <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
             <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
             <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target`} />
