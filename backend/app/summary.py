@@ -1,7 +1,9 @@
 """Read models for the dashboards and the /api/v1 read API. Plain SQL over products,
 process_progress, work_lots and scan_events; definitions follow spec §8.2 and v2 §3."""
 
+import re
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -248,12 +250,19 @@ FILTER_COLUMNS = {
 }
 EMPTY_GROUP = "(kosong)"
 
+# A filter value is one value, or several (any of them matches, e.g. seasons F27 and S27).
+Filters = Mapping[str, str | list[str] | None]
 
-def _where(filters: dict[str, str | None], extra: str = "") -> tuple[str, dict[str, Any]]:
-    clauses, params = [], {}
+
+def _where(filters: Filters, extra: str = "") -> tuple[str, dict[str, Any]]:
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
     for name, column in FILTER_COLUMNS.items():
         value = filters.get(name)
-        if value is not None:
+        if isinstance(value, list):
+            clauses.append(f"{column} = ANY(:{name})")
+            params[name] = value
+        elif value is not None:
             clauses.append(f"{column} = :{name}")
             params[name] = value
     if extra:
@@ -417,20 +426,20 @@ JOIN (SELECT rs.product_type, rs.process_code FROM route_steps rs
 
 
 def _received_events(
-    session: Session, filters: dict[str, str | None], end: datetime, start: datetime | None = None
+    session: Session, filters: Filters, end: datetime, start: datetime | None = None
 ) -> list[Any]:
     where, params = _where(filters)
     return list(
         session.execute(
             text(
-                "SELECT e.scanned_at, e.qty FROM scan_events e"
+                "SELECT e.barcode, e.scanned_at, e.qty FROM scan_events e"
                 " JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id"
                 + _FINAL_STEP_JOIN
                 + " WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end"
                 " AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND "
                 + where
                 # Corrected receipts (shipment control) come off the day they were corrected.
-                + " UNION ALL SELECT w.created_at, -w.qty FROM warehouse_events w"
+                + " UNION ALL SELECT w.barcode, w.created_at, -w.qty FROM warehouse_events w"
                 " JOIN products p ON p.barcode = w.barcode LEFT JOIN lines l ON l.id = p.line_id"
                 " WHERE w.kind = 'UNRECEIVE' AND w.created_at < :end"
                 " AND (CAST(:start AS timestamptz) IS NULL OR w.created_at >= :start) AND " + where
@@ -871,11 +880,36 @@ def dashboard(session: Session, line: str | None) -> dict[str, Any]:
 # ---- warehouse report (ST5) ------------------------------------------------------------------
 
 
+REPORT_LIST_MAX = 200
+_SEASON = re.compile(r"([A-Z]+)(\d{2})")
+
+
+def _season_order(code: str) -> tuple[int, int, int, str]:
+    """Newest first: S27, F26, S26, F25 (fall comes after spring in a year); other codes last."""
+    m = _SEASON.fullmatch(code)
+    if not m:
+        return (1, 0, 0, code)
+    return (0, -int(m[2]), {"F": 0, "S": 1}.get(m[1], 2), code)
+
+
+def seasons(session: Session) -> list[str]:
+    """Every season that has a kanban, newest first (the report's season choices)."""
+    found = session.execute(
+        text("SELECT DISTINCT season FROM products WHERE season IS NOT NULL AND season <> ''")
+    ).scalars()
+    return sorted(found, key=_season_order)
+
+
 def report_st5(
-    session: Session, filters: dict[str, str | None], from_date: date, to_date: date
+    session: Session,
+    filters: Filters,
+    from_date: date,
+    to_date: date,
+    list_max: int | None = REPORT_LIST_MAX,
 ) -> dict[str, Any]:
     """What the warehouse received: totals, per channel (SY / Wholesale), per line, per
-    collection, per day, and the barcodes not yet complete (e.g. 4/8)."""
+    collection, per day, and the barcodes not yet complete (e.g. 4/8). `season` may be several
+    (a list): any of them matches."""
     where, params = _where(filters)
     rows = session.execute(
         text(
@@ -916,18 +950,38 @@ def report_st5(
     start, _ = local_day_bounds(from_date)
     _, end = local_day_bounds(to_date)
     per_day: dict[date, int] = defaultdict(int)
+    # Pieces per product in the period, net of corrections.
+    in_period: dict[str, int] = defaultdict(int)
     for e in _received_events(session, filters, end, start):
         per_day[e.scanned_at.astimezone(app_tz()).date()] += int(e.qty or 0)
+        in_period[e.barcode] += int(e.qty or 0)
     days = []
     day = from_date
     while day <= to_date:
         days.append({"date": day, "received_qty": per_day.get(day, 0)})
         day += timedelta(days=1)
-    partial = sorted(
-        (r for r in rows if 0 < r.received < r.qty),
-        key=lambda r: r.last_finished_at or datetime.min.replace(tzinfo=app_tz()),
-        reverse=True,
-    )
+    never = datetime.min.replace(tzinfo=app_tz())
+    newest_first = lambda r: r.last_finished_at or never  # noqa: E731
+    partial = sorted((r for r in rows if 0 < r.received < r.qty), key=newest_first, reverse=True)
+    # Every product with pieces at the warehouse (complete or in part), whenever received.
+    at_warehouse = sorted((r for r in rows if r.received > 0), key=newest_first, reverse=True)
+    products = {r.barcode for r in rows}
+    received_products = sum(1 for b, pcs in in_period.items() if pcs > 0 and b in products)
+
+    def item(r: Any) -> dict[str, Any]:
+        return {
+            "barcode": r.barcode,
+            "so_number": r.so_number,
+            "style": r.style,
+            "color": r.color,
+            "size": r.size,
+            "line_code": r.line_code,
+            "channel": r.channel,
+            "received_qty": r.received,
+            "qty": r.qty,
+            "last_received_at": r.last_finished_at,
+        }
+
     totals = group(lambda r: "TOTAL")
     return {
         "as_of": now_utc(),
@@ -950,19 +1004,14 @@ def report_st5(
             lambda r: " ".join(x for x in (r.season, r.collection) if x) or EMPTY_GROUP
         ),
         "by_day": days,
-        "partial": [
-            {
-                "barcode": r.barcode,
-                "so_number": r.so_number,
-                "style": r.style,
-                "color": r.color,
-                "size": r.size,
-                "line_code": r.line_code,
-                "channel": r.channel,
-                "received_qty": r.received,
-                "qty": r.qty,
-                "last_received_at": r.last_finished_at,
-            }
-            for r in partial[:200]
+        "seasons": seasons(session),
+        "received_products": received_products,
+        # The products at the warehouse (the list under the headline numbers), newest receipt
+        # first, at most 200, with the pieces of the period; products_total counts them all.
+        "products": [
+            {**item(r), "period_qty": max(in_period.get(r.barcode, 0), 0)}
+            for r in at_warehouse[:list_max]
         ],
+        "products_total": len(at_warehouse),
+        "partial": [item(r) for r in partial[:list_max]],
     }

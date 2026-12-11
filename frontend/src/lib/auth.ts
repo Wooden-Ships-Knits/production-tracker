@@ -11,7 +11,7 @@ export const SCREENS = [
   { to: '/laporan', label: 'Laporan gudang', note: 'Diterima ST5 per kanal, line, hari', roles: ['admin'] },
   { to: '/dashboard-laporan', label: 'Dashboard laporan', note: 'Target kanban vs WIP dan masalah, realtime', roles: ['admin'] },
   { to: '/shipment', label: 'Shipment', note: 'Order per tanggal shipment', roles: ['admin', 'leader'] },
-  { to: '/admin', label: 'Admin', note: 'Stasiun, pengguna, produk, pengaturan', roles: ['admin'] },
+  { to: '/admin', label: 'Pengaturan', note: 'Stasiun, pengguna, produk, pengaturan', roles: ['admin'] },
 ] as const satisfies readonly { to: string; label: string; note: string; roles: readonly UserRole[] }[]
 
 export type ScreenPath = (typeof SCREENS)[number]['to']
