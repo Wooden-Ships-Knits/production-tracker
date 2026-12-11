@@ -7,7 +7,7 @@ wrong. Nothing is changed in place: scan_events and warehouse_events stay append
 - BARCODE: the pieces belonged to another job: taken back here, received on the right barcode,
   at the time of the original scan. The new job's limits (qty, order, closed shipment) apply.
 
-Every edit needs a reason and records who made it (the logged-in admin or line leader).
+Every edit needs a reason and records who made it (the logged-in admin or warehouse account).
 """
 
 import uuid
@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.deps import SessionUser, check_line_access
+from app.deps import SessionUser, check_station_access
 from app.errors import ApiError
 from app.models import Product, ScanEvent, Station, WarehouseEvent
 from app.routing import load_route
@@ -73,7 +73,7 @@ def correct_receipt(
     """Apply one edit to a saved receipt, all or nothing. Repeating the same correction_id
     changes nothing. Commits."""
     event, product, station = _receipt(session, scan_id)
-    check_line_access(user, station.line_id)
+    check_station_access(user, station)
     if _replay(session, body.correction_id):
         session.commit()
         return {"scan_id": scan_id, "qty": net_qty(session, event), "new_scan_id": None}

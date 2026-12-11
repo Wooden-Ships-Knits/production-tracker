@@ -15,7 +15,21 @@ from app.security import ENV_ADMIN_ID, hash_token, verify_session
 
 SESSION_COOKIE = "pt_session"
 
-Role = Literal["admin", "leader"]
+Role = Literal["admin", "leader", "warehouse"]
+ROLES: tuple[Role, ...] = ("admin", "leader", "warehouse")
+
+
+def role_of(stored: str) -> Role:
+    """The role of a users row; anything unknown is the narrowest one, a line leader."""
+    for role in ROLES:
+        if stored == role:
+            return role
+    return "leader"
+
+
+def is_warehouse_station(station: Station) -> bool:
+    """ST5: the stations that only receive (SELESAI implied); every other one is a line station."""
+    return station.default_action == "SELESAI"
 
 
 def bearer_token(authorization: str | None) -> str | None:
@@ -83,8 +97,7 @@ def session_user(session: Session, request: Request) -> SessionUser | None:
     user = session.get(User, user_id)
     if user is None or not user.active:
         return None
-    role: Role = "admin" if user.role == "admin" else "leader"
-    return SessionUser(user.id, user.username, user.name, role, user.line_id)
+    return SessionUser(user.id, user.username, user.name, role_of(user.role), user.line_id)
 
 
 def current_user(request: Request, session: Session = Depends(get_session)) -> SessionUser:
@@ -101,9 +114,25 @@ def admin_required(user: SessionUser = Depends(current_user)) -> SessionUser:
 
 
 def check_line_access(user: SessionUser, line_id: int) -> None:
-    """A line leader works only with the stations of their own line; admins with every line."""
+    """A line leader works only with the stations of their own line; admins with every line.
+    A warehouse account has no line, so it never passes (Daftar Produksi, Kirim ke ST5)."""
     if not user.is_admin and user.line_id != line_id:
         raise ApiError(403, "other_line", "Stasiun ini milik line lain")
+
+
+def check_station_access(user: SessionUser, station: Station) -> None:
+    """Who may open a station (choose it, send phone scans to it, edit its receipts): admins every
+    station; the warehouse account (role warehouse) only ST5 (every line's goods arrive there); a
+    line leader only the line stations of their own line, never ST5 (user decision 2026-12-11)."""
+    if user.is_admin:
+        return
+    if user.role == "warehouse":
+        if not is_warehouse_station(station):
+            raise ApiError(403, "line_station", "Akun gudang hanya membuka stasiun ST5")
+        return
+    if is_warehouse_station(station):
+        raise ApiError(403, "warehouse_station", "Stasiun ST5 hanya untuk akun gudang dan admin")
+    check_line_access(user, station.line_id)
 
 
 def get_setting(session: Session, key: str) -> Any:

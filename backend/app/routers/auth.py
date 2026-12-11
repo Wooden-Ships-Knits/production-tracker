@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.clock import now_utc
 from app.config import get_settings
 from app.db import get_session
-from app.deps import ENV_ADMIN, SESSION_COOKIE, SessionUser, current_user
+from app.deps import ENV_ADMIN, SESSION_COOKIE, SessionUser, current_user, role_of
 from app.errors import ApiError
 from app.models import Line, User
 from app.schemas import AuthUser, LineRef, LoginRequest
@@ -44,7 +44,7 @@ def _check_login(session: Session, username: str, password: str) -> SessionUser 
         user.id,
         user.username,
         user.name,
-        "admin" if user.role == "admin" else "leader",
+        role_of(user.role),
         user.line_id,
     )
 

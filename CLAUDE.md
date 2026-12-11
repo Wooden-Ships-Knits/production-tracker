@@ -61,7 +61,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   and logs `detail.other_line` (planned, line, confirmed) (`scans._other_line`); never at warehouse
   stations, which receive every line.
 - **Editing a saved receipt** (`app/corrections.py`, `POST /api/receipts/{scan_id}/correct`, session
-  admin or the line's leader, reason required): CANCEL / QTY / BARCODE are new events, never
+  admin or the warehouse account, reason required): CANCEL / QTY / BARCODE are new events, never
   updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration
   `0010`); adding pieces is a new ACCEPTED event (source `admin`, `detail.corrects`) through
   `scans.receive_pieces` (same limits as a scan). Lists show the receipt's qty after its edits;
@@ -160,13 +160,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/slot.ts` `resolveProcess`. NULL = every type.
 - **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
-- **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migration `0006`): users log in with
+- **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
-  account is re-read on every request, so deactivating it logs it out. Role `admin` opens everything;
-  `leader` (has a `line_id`) opens only /scan, /hp, /dashboard, /shipment and only stations of their
-  own line (`check_line_access` on choices, claim, remote-scan). The env admin (username `admin`,
-  `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in `frontend/src/lib/auth.ts`
-  (`SCREENS`); a TV with a read key may show /dashboard without login.
+  account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
+  everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard, /shipment and only the line
+  stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
+  /st5, /hp, /dashboard, /laporan, /shipment and only ST5 stations (`default_action = SELESAI`), and
+  edits receipts. Stations go through `check_station_access` (choices, claim, remote-scan, receipt
+  edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
+  admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
+  `frontend/src/lib/auth.ts` (`SCREENS`); a TV with a read key may show /dashboard without login.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,

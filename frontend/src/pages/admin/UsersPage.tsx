@@ -9,6 +9,11 @@ import { errorText, useLoad } from './helpers.ts'
 
 type Message = { tone: 'ok' | 'error'; text: string }
 
+/** What an account without a line covers: the admin every screen, the warehouse ST5 of every line. */
+function lineText(role: UserRole): string {
+  return role === 'warehouse' ? 'ST5 (semua line)' : 'Semua line'
+}
+
 const EMPTY = { username: '', name: '', role: 'leader' as UserRole, line_id: '', password: '' }
 
 /** The accounts as the table shows them; never a password (the API sends none). */
@@ -19,7 +24,7 @@ const userSheet = (users: UserAdmin[]) =>
       { header: 'Username', value: (u) => u.username },
       { header: 'Nama', value: (u) => u.name },
       { header: 'Role', value: (u) => ROLE_LABEL[u.role] },
-      { header: 'Line', value: (u) => (u.role === 'leader' ? (u.line?.name ?? null) : 'Semua line') },
+      { header: 'Line', value: (u) => (u.role === 'leader' ? (u.line?.name ?? null) : lineText(u.role)) },
       { header: 'Status', value: (u) => (u.active ? 'Aktif' : 'Nonaktif') },
     ],
     users,
@@ -137,6 +142,7 @@ export default function UsersPage() {
           <Field label="Role">
             <select className={input} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}>
               <option value="leader">{ROLE_LABEL.leader}</option>
+              <option value="warehouse">{ROLE_LABEL.warehouse}</option>
               <option value="admin">{ROLE_LABEL.admin}</option>
             </select>
           </Field>
@@ -147,7 +153,7 @@ export default function UsersPage() {
               disabled={form.role !== 'leader'}
               onChange={(e) => setForm({ ...form, line_id: e.target.value })}
             >
-              {form.role !== 'leader' && <option value="">Semua line</option>}
+              {form.role !== 'leader' && <option value="">{lineText(form.role)}</option>}
               {form.role === 'leader' &&
                 lines.map((line) => (
                   <option key={line.id} value={line.id}>
@@ -220,7 +226,7 @@ function UserRow({
             ))}
           </select>
         ) : (
-          <span className="text-muted">Semua line</span>
+          <span className="text-muted">{lineText(user.role)}</span>
         )}
       </td>
       <td className={`${td} ${user.active ? 'text-kale-ink' : 'text-muted'}`}>{user.active ? 'Aktif' : 'Nonaktif'}</td>

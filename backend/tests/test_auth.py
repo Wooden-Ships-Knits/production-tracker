@@ -126,6 +126,53 @@ def test_leader_phone_scans_only_reach_their_line(leader: TestClient) -> None:
     assert other.status_code == 403
 
 
+def test_leader_never_opens_st5(leader: TestClient) -> None:
+    choices = leader.get("/api/stations/choices").json()
+    assert "ST5" not in {c["name"] for c in choices}
+    claim = leader.post(f"/api/stations/{station_id('ST5')}/claim", headers=CSRF)
+    assert claim.status_code == 403
+    assert claim.json()["error"]["code"] == "warehouse_station"
+    phone = leader.post(
+        f"/api/stations/{station_id('ST5')}/remote-scan", json={"code": "1001"}, headers=CSRF
+    )
+    assert phone.status_code == 403
+
+
+def test_warehouse_opens_only_st5(client: TestClient) -> None:
+    make_user("gudang", "warehouse", line_code=None, name="Gudang")
+    warehouse = login(client, "gudang", USER_PASSWORD)
+    me = warehouse.get("/api/auth/me").json()
+    assert (me["role"], me["line"]) == ("warehouse", None)
+    choices = warehouse.get("/api/stations/choices").json()
+    assert [c["name"] for c in choices] == ["ST5"]
+    assert (
+        warehouse.post(f"/api/stations/{station_id('ST5')}/claim", headers=CSRF).status_code == 200
+    )
+    line = warehouse.post(f"/api/stations/{station_id('QC')}/claim", headers=CSRF)
+    assert line.status_code == 403
+    assert line.json()["error"]["code"] == "line_station"
+    # Reports and the shipment list read like everyone's; admin pages stay closed.
+    assert warehouse.get("/api/v1/shipment").status_code == 200
+    assert warehouse.get("/api/admin/lines").status_code == 403
+
+
+def test_warehouse_account_has_no_line(client: TestClient) -> None:
+    admin = login(client)
+    res = admin.post(
+        "/api/admin/users",
+        json={
+            "username": "gudang2",
+            "name": "Gudang 2",
+            "role": "warehouse",
+            "line_id": 1,
+            "password": "awal-123",
+        },
+        headers=CSRF,
+    )
+    assert res.status_code == 201
+    assert (res.json()["role"], res.json()["line"]) == ("warehouse", None)
+
+
 def test_admin_sees_every_line(client: TestClient) -> None:
     make_line("SARI", "Line Sari", SARI_STATIONS)
     choices = login(client).get("/api/stations/choices").json()

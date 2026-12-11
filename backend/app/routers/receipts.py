@@ -19,6 +19,6 @@ def correct(
     user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Edit a saved warehouse receipt (cancel, qty, other barcode) with a reason. Admins: every
-    line; line leaders: their own line. Recorded as new events, never changed in place."""
+    """Edit a saved warehouse receipt (cancel, qty, other barcode) with a reason: admins and the
+    warehouse account, never a line leader (no ST5). Recorded as new events, never in place."""
     return correct_receipt(session, user, scan_id, body)

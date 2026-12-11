@@ -1050,7 +1050,7 @@ export const readApi = {
 
 // ---- login -----------------------------------------------------------------------------------
 
-export type UserRole = 'admin' | 'leader'
+export type UserRole = 'admin' | 'leader' | 'warehouse'
 
 /** Who is logged in on this browser. A leader has a line; an admin sees every line. */
 export interface AuthUser {

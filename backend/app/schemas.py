@@ -712,7 +712,7 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
-UserRole = Literal["admin", "leader"]
+UserRole = Literal["admin", "leader", "warehouse"]
 USERNAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,39}$"
 
 

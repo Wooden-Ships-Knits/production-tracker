@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import type { AuthUser } from '../lib/api.ts'
+import { canOpen, firstScreen, screensFor } from '../lib/auth.ts'
+
+const user = (role: AuthUser['role']): AuthUser => ({
+  id: 1,
+  username: role,
+  name: role,
+  role,
+  line: role === 'leader' ? { id: 1, code: 'PARWATI', name: 'Line Parwati' } : null,
+})
+
+describe('who opens which screen', () => {
+  it('a line leader works on their line but never opens ST5', () => {
+    const leader = user('leader')
+    expect(canOpen(leader, '/scan')).toBe(true)
+    expect(canOpen(leader, '/st5')).toBe(false)
+    expect(canOpen(leader, '/laporan')).toBe(false)
+    expect(firstScreen(leader)).toBe('/scan')
+  })
+
+  it('the warehouse opens ST5 and its reports, not the line kiosk or the settings', () => {
+    const warehouse = user('warehouse')
+    expect(screensFor(warehouse).map((s) => s.to)).toEqual(['/st5', '/hp', '/dashboard', '/laporan', '/shipment'])
+    expect(firstScreen(warehouse)).toBe('/st5')
+  })
+
+  it('an admin opens everything', () => {
+    expect(canOpen(user('admin'), '/st5')).toBe(true)
+    expect(canOpen(user('admin'), '/admin')).toBe(true)
+  })
+})

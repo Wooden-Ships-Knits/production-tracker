@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.db import get_session, session_factory
-from app.deps import SessionUser, check_line_access, current_user, device_for_token
+from app.deps import SessionUser, check_station_access, current_user, device_for_token
 from app.errors import ApiError
 from app.models import Operator, Station, StationDevice
 from app.remote import relay
@@ -77,7 +77,7 @@ def _line_station(session: Session, user: SessionUser, station_id: int) -> Stati
     station = session.get(Station, station_id)
     if station is None:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
-    check_line_access(user, station.line_id)
+    check_station_access(user, station)
     return station
 
 

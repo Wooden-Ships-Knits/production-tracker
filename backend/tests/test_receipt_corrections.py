@@ -134,9 +134,13 @@ def test_who_may_edit(client: TestClient, st: Stations) -> None:
     make_line("SRI", "Line Sri", [])
     make_user("leadersri", line_code="SRI")
     login(client, "leadersri", USER_PASSWORD)
-    assert correct(client, sid, kind="CANCEL").status_code == 403  # another line's station
+    assert correct(client, sid, kind="CANCEL").status_code == 403  # a leader, another line
     make_user("leaderparwati", line_code="PARWATI")
     login(client, "leaderparwati", USER_PASSWORD)
+    # A line leader never edits ST5 receipts, even of their own line (no ST5 for leaders).
+    assert correct(client, sid, kind="CANCEL").status_code == 403
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
     short = correct(client, sid, kind="CANCEL", reason="x")
     assert short.status_code == 422  # a reason is required
     assert correct(client, sid, kind="CANCEL").status_code == 200

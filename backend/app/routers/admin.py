@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app import changes
 from app.clock import now_utc
 from app.db import get_session
-from app.deps import admin_required, get_setting
+from app.deps import admin_required, get_setting, role_of
 from app.errors import ApiError
 from app.master_data import DEFAULT_SETTINGS, normalize_card
 from app.models import (
@@ -337,14 +337,14 @@ def _user_out(session: Session, user: User) -> UserAdmin:
         id=user.id,
         username=user.username,
         name=user.name,
-        role="admin" if user.role == "admin" else "leader",
+        role=role_of(user.role),
         line=LineRef(id=line.id, code=line.code, name=line.name) if line else None,
         active=user.active,
     )
 
 
 def _check_user_line(session: Session, role: str, line_id: int | None) -> int | None:
-    """A line leader needs an existing line; an admin has none (they see every line)."""
+    """A line leader needs an existing line; an admin and the warehouse account have none."""
     if role != "leader":
         return None
     if line_id is None:

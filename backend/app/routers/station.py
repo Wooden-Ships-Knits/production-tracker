@@ -12,6 +12,7 @@ from app.db import get_session
 from app.deps import (
     SessionUser,
     check_line_access,
+    check_station_access,
     current_device,
     current_station,
     current_user,
@@ -112,8 +113,8 @@ def _own(station: Station, station_id: int) -> None:
 def station_choices(
     user: SessionUser = Depends(current_user), session: Session = Depends(get_session)
 ) -> list[StationChoice]:
-    """Stations, for the start screen of /scan and /hp: a line leader sees the stations
-    of their own line, an admin every line."""
+    """Stations, for the start screen of /scan, /st5 and /hp: a line leader sees the line stations
+    of their own line, the warehouse account the ST5 stations, an admin every station."""
     offline_after = timedelta(seconds=int(get_setting(session, "offline_after_seconds")))
     now = now_utc()
     query = (
@@ -122,8 +123,13 @@ def station_choices(
         .outerjoin(Process, Process.code == Station.process_code)
         .order_by(Line.code, Process.sort_order.nulls_last(), Station.id)
     )
-    if not user.is_admin:
-        query = query.where(Station.line_id == user.line_id)
+    if user.role == "warehouse":
+        query = query.where(Station.default_action == "SELESAI")
+    elif not user.is_admin:
+        query = query.where(
+            Station.line_id == user.line_id,
+            Station.default_action.is_distinct_from("SELESAI"),
+        )
     rows = session.execute(query).all()
     online = dict(
         session.execute(
@@ -156,11 +162,11 @@ def claim_station(
 ) -> StationClaim:
     """The device chose this station on /scan: give it its own device token. Several devices may
     have the same station open and scan at the same time; none logs another out. A line leader
-    may only take a station of their own line."""
+    may only take a line station of their own line, the warehouse account only ST5."""
     station = session.get(Station, station_id)
     if station is None:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
-    check_line_access(user, station.line_id)
+    check_station_access(user, station)
     cutoff = now_utc() - FORGET_DEVICE_AFTER
     session.execute(
         delete(StationDevice).where(
