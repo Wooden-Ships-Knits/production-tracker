@@ -4,7 +4,9 @@ services:
     build:
       args:
         INSTALL_DEV: "true"
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+    # --timeout-graceful-shutdown: on a code change the reload waits for open connections, and the
+    # pages' live streams (SSE) never close by themselves, so without a limit it hung for good.
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 2"]
     volumes:
       - ./backend:/app
 

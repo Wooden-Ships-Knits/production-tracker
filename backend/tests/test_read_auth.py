@@ -1,4 +1,4 @@
-"""Who may read /api/v1 (API key or admin cookie), CORS for other dashboards, CSRF guard."""
+"""Who may read /api/v1 (API key or a logged-in user), CORS for other dashboards, CSRF guard."""
 
 from datetime import timedelta
 
@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 
 from app.clock import now_utc
 from app.db import get_engine
-from app.deps import ADMIN_COOKIE
-from app.security import sign_admin_session
+from app.deps import SESSION_COOKIE
+from app.security import ENV_ADMIN_ID, sign_session
 from tests.factories import SWEATER, Stations, make_api_key, scan
 
 DASHBOARD_ORIGIN = "http://dash.example.test"  # CORS_ORIGINS in conftest
@@ -39,12 +39,12 @@ def test_unknown_or_revoked_key_is_refused(client: TestClient) -> None:
 
 
 def test_admin_cookie_can_read(client: TestClient) -> None:
-    client.cookies.set(ADMIN_COOKIE, sign_admin_session(now_utc()))
+    client.cookies.set(SESSION_COOKIE, sign_session(ENV_ADMIN_ID, now_utc()))
     assert client.get("/api/v1/stations").status_code == 200
 
 
 def test_expired_admin_cookie_cannot_read(client: TestClient) -> None:
-    client.cookies.set(ADMIN_COOKIE, sign_admin_session(now_utc() - timedelta(hours=13)))
+    client.cookies.set(SESSION_COOKIE, sign_session(ENV_ADMIN_ID, now_utc() - timedelta(hours=13)))
     assert client.get("/api/v1/stations").status_code == 401
 
 
@@ -90,7 +90,7 @@ def test_browser_writes_need_the_csrf_header(client: TestClient) -> None:
     assert res.status_code == 403
     assert res.json()["error"]["code"] == "csrf_failed"
     ok = client.post("/api/stations/9999/claim", headers={"X-Requested-With": "fetch"})
-    assert ok.status_code == 404  # reached the route: the station simply does not exist
+    assert ok.status_code == 401  # reached the route: choosing a station needs a login
 
 
 def test_device_token_requests_skip_the_csrf_header(client: TestClient, st: Stations) -> None:

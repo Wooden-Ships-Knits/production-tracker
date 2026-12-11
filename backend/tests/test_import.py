@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.db import get_engine
-from tests.factories import CSRF, make_product, set_progress
+from tests.factories import CSRF, changes, login, make_product, set_progress
 
 DATABARANG_HEADERS = [
     "SKU",
@@ -107,11 +107,7 @@ EMPLOYE = [
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    assert (
-        client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF).status_code
-        == 204
-    )
-    return client
+    return login(client)
 
 
 def upload(client: TestClient, path: str, name: str, data: bytes, **form: str) -> dict[str, Any]:
@@ -142,6 +138,8 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
         "skipped": 0,
         "duplicates": 1,
         "unknown_lines": {"PARWATI - SRI": 1},
+        "no_target": 4,  # this workbook has no HARI column
+        "unreadable_dates": 0,
     }
     assert report["operators"] == {"inserted": 2, "updated": 0}
     swatch = product("7627409969")
@@ -157,10 +155,34 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
     assert product("27690741634").channel == "SY"
     sweater = product("100874124183")
     assert (sweater.product_type, sweater.qty, sweater.size) == ("SWEATER", 2, "S/M")
-    assert product("507777413415").line_id is None
+    unknown = product("507777413415")
+    assert (unknown.line_id, unknown.kanban_line) == (None, "PARWATI - SRI")  # kept for the warning
+    assert swatch.kanban_line == "PARWATI"
     with get_engine().connect() as conn:
         names = dict(conn.execute(sa.text("SELECT badge_code, name FROM operators")).tuples().all())
     assert names == {"2450": "Maksimilian Narjo", "16": "Ni Nyoman Parwati"}
+
+
+def test_kanban_production_and_target_days(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """KANBAN is the day the job goes to the line, HARI the day it must be finished (the user,
+    2026-12-11): every daily target comes from HARI."""
+    monkeypatch.setattr("app.importer.today_local", lambda: date(2026, 12, 11))
+    csv_text = (
+        "GENERATE CODE,Product Code,Product: Product Name,Qty,LINE,ACCOUNT,KANBAN,HARI\n"
+        '1001,K1,MERRY CREW,2,PARWATI,WH0,21-Nov,"SENIN, 23 NOV 2026"\n'
+        '1002,K1,MERRY CREW,1,PARWATI,WH0,1-Oct,"JUMAT (2), 2 OKT"\n'
+        "1003,SWATCH1,MERRY CREW,1,PARWATI,WH0,21-Nov,\n"
+        "1004,K1,MERRY CREW,1,PARWATI,WH0,ASAP,FAF\n"
+    )
+    report = upload(admin, "/api/admin/import/products", "kanban.csv", csv_text.encode())
+    assert (report["products"]["no_target"], report["products"]["unreadable_dates"]) == (2, 2)
+    first = product("1001")
+    assert (first.kanban_date, first.target_date) == (date(2026, 11, 21), date(2026, 11, 23))
+    assert product("1002").target_date == date(2026, 10, 2)  # the year of its kanban day
+    assert product("1003").target_date is None
+    assert (product("1004").kanban_date, product("1004").target_date) == (None, None)
 
 
 def test_family_prefix_filter(admin: TestClient) -> None:
@@ -194,6 +216,7 @@ def test_csv_template(admin: TestClient) -> None:
     first = product("219151-EXC3")
     assert (first.qty, first.rep_name, first.line_code) == (3, "KITTY TALLY", "PARWATI")
     assert product("2000000099").size is None
+    assert [c["keys"] for c in changes()] == [{"what": "products"}]
 
 
 def test_unreadable_file_is_refused(admin: TestClient) -> None:
@@ -202,6 +225,7 @@ def test_unreadable_file_is_refused(admin: TestClient) -> None:
     )
     assert res.status_code == 422
     assert res.json()["error"]["code"] == "unreadable_file"
+    assert changes() == []
 
 
 def test_so_to_rep_mapping(admin: TestClient) -> None:
@@ -211,6 +235,7 @@ def test_so_to_rep_mapping(admin: TestClient) -> None:
     report = upload(admin, "/api/admin/import/so-reps", "reps.csv", csv_text.encode())
     assert report == {"rows": 2, "products_updated": 2, "unknown_so": ["SO-NOPE"]}
     assert product("REP-0001").rep_name == "AVIVA LANDIN"
+    assert [c["keys"] for c in changes()] == [{"what": "so_reps"}]
 
 
 def test_initial_status(admin: TestClient) -> None:
@@ -253,3 +278,5 @@ def test_initial_status(admin: TestClient) -> None:
         ("INIT-003", "QC", 0, 1),
     ]
     assert tuple(event) == ("import", None, "ACCEPTED", 5)
+    # One change for the whole file, not one per row.
+    assert changes() == [{"type": "import", "line_code": None, "keys": {"what": "initial_status"}}]

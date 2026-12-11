@@ -38,6 +38,14 @@ from tests.factories import (  # noqa: E402
 # Tables emptied before every test. Master data (processes, routes, lines, stations, settings)
 # comes from migration 0002 and is reset instead of truncated.
 TRANSACTIONAL_TABLES: tuple[str, ...] = (
+    "change_events",
+    "users",
+    "st5_transfers",
+    "scan_corrections",
+    "warehouse_events",
+    "shipment_closings",
+    "orders",
+    "scan_flag_resolutions",
     "scan_events",
     "process_progress",
     "work_lots",
@@ -45,7 +53,6 @@ TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "products",
     "operators",
     "api_keys",
-    "daily_plans",
     "hourly_targets",
 )
 

@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, time, timedelta
 
+import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
@@ -11,8 +12,10 @@ from tests.factories import (
     SWEATER,
     Stations,
     auth,
+    login,
     make_operator,
     pair,
+    reader,
     scan,
     station_id,
     t,
@@ -25,18 +28,22 @@ def local(days_ago: int, hour: int, minute: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute), tzinfo=app_tz())
 
 
-def test_station_choices_list_active_stations_without_login(client: TestClient) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
+@pytest.fixture(autouse=True)
+def _logged_in(client: TestClient) -> None:
+    """Choosing a station needs a login; the admin sees every line (leaders: tests/test_auth.py)."""
+    login(client)
+
+
+def test_station_choices_list_every_station(client: TestClient) -> None:
     res = client.get("/api/stations/choices")
     assert res.status_code == 200, res.text
     choices = res.json()
     names = [c["name"] for c in choices]
-    assert names == ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "QC", "QC FINAL", "ST5"]
+    assert names == ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
     rajut = choices[0]
     assert rajut["line"]["code"] == "PARWATI"
     assert rajut["process"] == {"code": "KNIT", "name": "KNIT"}
-    assert rajut["in_use"] is False
+    assert rajut["in_use"] is False and rajut["devices_online"] == 0
     assert choices[-1]["default_action"] == "SELESAI"
 
 
@@ -56,26 +63,46 @@ def test_choosing_a_station_gives_the_device_a_token(client: TestClient) -> None
     me = client.get("/api/station/me", headers=auth(body["device_token"]))
     assert me.status_code == 200
     assert me.json()["name"] == "RAJUT"
+    assert me.json()["device_id"] == station["device_id"] is not None
 
 
-def test_station_in_use_is_marked_and_a_new_device_takes_it_over(client: TestClient) -> None:
+def test_several_devices_share_a_station_and_scan_at_the_same_time(client: TestClient) -> None:
     sid = station_id("RAJUT")
-    old = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
-    client.post(f"/api/stations/{sid}/heartbeat", json={}, headers=auth(old))
+    first = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()
+    second = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()
+    assert first["station"]["device_id"] != second["station"]["device_id"]
+    for claim, badge in ((first, "1001"), (second, "1002")):
+        beat = client.post(
+            f"/api/stations/{sid}/heartbeat",
+            json={"operator_badge": badge, "draft_count": 1},
+            headers=auth(claim["device_token"]),
+        )
+        assert beat.status_code == 200
+    # Choosing the station on a second device no longer logs the first one out.
+    for claim in (first, second):
+        assert client.get("/api/station/me", headers=auth(claim["device_token"])).status_code == 200
     rajut = next(c for c in client.get("/api/stations/choices").json() if c["id"] == sid)
-    assert rajut["in_use"] is True
-    new = client.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
-    assert client.get("/api/station/me", headers=auth(old)).status_code == 401
-    assert client.get("/api/station/me", headers=auth(new)).status_code == 200
+    assert rajut["in_use"] is True and rajut["devices_online"] == 2
+    status = next(
+        s
+        for s in client.get("/api/v1/stations", headers=reader()).json()["stations"]
+        if s["id"] == sid
+    )
+    assert status["online"] is True and status["device_count"] == 2
+    assert status["draft_count"] == 2
+    assert status["operator_badge"] == "1001, 1002"
+
+    # A device that chooses another station lets go of this one; the other carries on.
+    out = client.post("/api/station/release", headers=auth(first["device_token"]))
+    assert out.status_code == 204
+    assert client.get("/api/station/me", headers=auth(first["device_token"])).status_code == 401
+    assert client.get("/api/station/me", headers=auth(second["device_token"])).status_code == 200
 
 
-def test_inactive_or_unknown_station_cannot_be_chosen(client: TestClient) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
-    for sid in (station_id("EMBRO"), 9999):
-        res = client.post(f"/api/stations/{sid}/claim", headers=CSRF)
-        assert res.status_code == 404
-        assert res.json()["error"]["code"] == "station_not_found"
+def test_unknown_station_cannot_be_chosen(client: TestClient) -> None:
+    res = client.post("/api/stations/9999/claim", headers=CSRF)
+    assert res.status_code == 404
+    assert res.json()["error"]["code"] == "station_not_found"
 
 
 def test_station_me_requires_a_token(client: TestClient) -> None:
@@ -83,13 +110,6 @@ def test_station_me_requires_a_token(client: TestClient) -> None:
     assert res.status_code == 401
     assert res.json()["error"]["code"] == "unauthorized"
     assert client.get("/api/station/me", headers=auth("nope")).status_code == 401
-
-
-def test_inactive_station_is_refused(client: TestClient) -> None:
-    _, token = pair("RAJUT")
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'RAJUT'"))
-    assert client.get("/api/station/me", headers=auth(token)).status_code == 401
 
 
 def test_heartbeat_marks_station_seen(client: TestClient) -> None:
@@ -103,7 +123,10 @@ def test_heartbeat_marks_station_seen(client: TestClient) -> None:
     assert "server_time" in res.json()
     with get_engine().connect() as conn:
         row = conn.execute(
-            sa.text("SELECT last_seen_at, last_heartbeat FROM stations WHERE id = :i"), {"i": sid}
+            sa.text(
+                "SELECT last_seen_at, last_heartbeat FROM station_devices WHERE station_id = :i"
+            ),
+            {"i": sid},
         ).one()
     assert row.last_seen_at is not None
     assert row.last_heartbeat["queue_length"] == 3
@@ -146,10 +169,15 @@ def test_station_cards_for_offline_matching(client: TestClient) -> None:
 
 def test_product_lookup_shows_progress_and_open_work(client: TestClient, st: Stations) -> None:
     scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0), card="RAJUT-BDN DPN")
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET account = 'WH0' WHERE barcode = :b"), {"b": SWEATER}
+        )
     res = client.get(f"/api/station/products/{SWEATER}", headers=auth(st["RAJUT"][1]))
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["product"]["status_text"] == "KNIT 0/1, 1 dikerjakan"
+    assert body["product"]["account"] == "WH0"  # the kanban ACCOUNT, for the kiosk's scan list
     knit = body["product"]["steps"][0]
     assert (knit["process_code"], knit["started_qty"], knit["finished_qty"]) == ("KNIT", 1, 0)
     [lot] = body["open_lots"]
@@ -209,3 +237,41 @@ def test_operator_event_for_another_station_is_forbidden(client: TestClient) -> 
         f"/api/stations/{station_id('RAJUT')}/operator-events", json=event, headers=auth(token)
     )
     assert res.status_code == 403
+
+
+def test_daftar_produksi_lists_every_scan_of_the_line_today(
+    client: TestClient, st: Stations
+) -> None:
+    """Every computer of the line sees the same list: today's scans at all the line's stations,
+    rejected ones too (with the answer that says why), not the warehouse and not another day."""
+    now = now_utc()
+    scan(client, st["RAJUT"], SWEATER, "MULAI", at=now - timedelta(minutes=3), card="RAJUT-BDN DPN")
+    rejected = scan(client, st["LINKING"], "9999999999", "SELESAI", at=now - timedelta(minutes=2))
+    assert rejected["result"] == "REJECTED"
+    scan(client, st["ST5"], "9999999999", "SELESAI", qty=1, at=now - timedelta(minutes=1))
+    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=local(1, 10), card="RAJUT-BDN DPN")
+    # Asked from a computer at another station of the same line.
+    res = client.get("/api/station/scans", headers=auth(st["QC"][1]))
+    assert res.status_code == 200, res.text
+    rows = res.json()
+    assert [(r["station"], r["action"], r["status"]) for r in rows] == [
+        ("RAJUT", "MULAI", "ACCEPTED"),
+        ("LINKING", "SELESAI", "REJECTED"),
+    ]
+    first = rows[0]
+    assert (first["barcode"], first["operator_badge"], first["operator_name"]) == (
+        SWEATER,
+        "1001",
+        "Operator Satu",
+    )
+    assert (first["process_code"], first["part"], first["other_line"]) == (
+        "KNIT",
+        "Badan depan",
+        None,
+    )
+    # The answer the scanning computer got: process, product and result, for the list's columns.
+    assert first["response"]["result"] == "OK"
+    assert first["response"]["process"]["label"] == "KNIT"
+    assert first["response"]["product"]["style"] == "MERRY CREW CHUNKY"
+    assert rows[1]["response"]["reason_code"] == rejected["reason_code"]
+    assert client.get("/api/station/scans").status_code == 401  # a station token is needed

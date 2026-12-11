@@ -10,6 +10,7 @@ import {
   type StageSummary,
 } from '../../lib/api.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
+import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import HourlyBoard from './HourlyBoard.tsx'
@@ -18,6 +19,7 @@ import ProcessStrip from './ProcessStrip.tsx'
 import RepSummary from './RepSummary.tsx'
 import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
+import { Loading } from '../../components/ui/loading.tsx'
 
 const FEED_SIZE = 5
 
@@ -38,7 +40,7 @@ function Clock() {
       <span className="block font-display text-5xl font-bold leading-none tabular-nums">
         {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
       </span>
-      <span className="text-lg text-navy-4">
+      <span className="text-lg text-muted">
         {now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}
       </span>
     </p>
@@ -109,6 +111,8 @@ export default function DashboardPage() {
           ? { ...current, stations: current.stations.map((s) => (s.id === station.id ? station : s)) }
           : current,
       ),
+    // Corrections, imports, targets and other master data change the numbers too.
+    change: scheduleLoad,
     reconnect: scheduleLoad,
   })
 
@@ -119,24 +123,30 @@ export default function DashboardPage() {
   const lineName = data?.stations.find((s) => s.line_code === line)?.line_code ?? line
 
   return (
-    <div className="min-h-full bg-navy px-6 py-5 text-snow lg:px-10">
-      <header className="flex flex-wrap items-start justify-between gap-6">
-        <div>
-          <h1 className="font-display text-5xl font-bold leading-none">{lineName ? `Line ${lineName}` : 'Semua line'}</h1>
-          <p className="mt-2 flex items-center gap-2 text-lg">
-            <span
-              className={`size-3 rounded-full ${stream === 'live' ? 'bg-ok-on-dark' : 'bg-sun'}`}
-              aria-hidden="true"
-            />
-            <span className={stream === 'live' ? 'text-ok-on-dark' : 'text-sun'}>{streamLabel}</span>
-            {problem && <span className="text-sun">{problem}</span>}
-          </p>
+    <div className="min-h-full bg-snow px-6 py-5 text-ink lg:px-10">
+      {/* Pinned while the page scrolls: the line, Live and the clock stay in view. */}
+      <header className="sticky top-0 z-30 -mx-6 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow px-6 pt-5 pb-4 lg:-mx-10 lg:px-10">
+        <div className="flex items-start gap-4">
+          <AppMenu />
+          <div>
+            <h1 className="font-display text-h2">
+              {lineName ? `Line ${lineName}` : 'Semua line'}
+            </h1>
+            <p className="mt-2 flex items-center gap-2 text-lg">
+              <span
+                className={`size-3 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`}
+                aria-hidden="true"
+              />
+              <span className={stream === 'live' ? 'text-kale-ink' : 'text-sun-ink'}>{streamLabel}</span>
+              {problem && <span className="text-sun-ink">{problem}</span>}
+            </p>
+          </div>
         </div>
         <Clock />
       </header>
 
       {!data ? (
-        <p className="mt-16 text-2xl text-navy-4">Memuat data line…</p>
+        <Loading text="Memuat data line…" className="mt-16" />
       ) : (
         // One 1080p screen at TV width: flow on top, then board, rep summary, feed and stations.
         <div className="mt-6 grid gap-8">

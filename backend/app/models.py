@@ -1,10 +1,10 @@
-"""ORM models mirroring migration 0001. The migrations are the source of truth for the schema."""
+"""ORM models mirroring the migrations. The migrations are the source of truth for the schema."""
 
 import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import Boolean, Computed, Date, DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -51,11 +51,21 @@ class Station(Base):
     process_code: Mapped[str | None] = mapped_column(Text, ForeignKey("processes.code"))
     default_action: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
-    device_token_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StationDevice(Base):
+    """A device (computer or tablet) that chose a station on /scan (migration 0007). A station may
+    have several at once; each keeps its own token and heartbeat."""
+
+    __tablename__ = "station_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    station_id: Mapped[int] = mapped_column(Integer, ForeignKey("stations.id"))
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_heartbeat: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Product(Base):
@@ -77,8 +87,19 @@ class Product(Base):
     sku: Mapped[str | None] = mapped_column(Text)
     account: Mapped[str | None] = mapped_column(Text)
     channel: Mapped[str | None] = mapped_column(Text)
+    # The kanban's KANBAN (the day the job goes to the line) and HARI (the day it must be finished,
+    # migration 0019): every daily target is the pieces due that day.
     kanban_date: Mapped[date | None] = mapped_column(Date)
+    target_date: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
+    # Product photo shown on /st5 (migration 0011); nothing fills it yet.
+    image_url: Mapped[str | None] = mapped_column(Text)
+    # The kanban's LINE text, also for a line without stations here (migration 0014).
+    kanban_line: Mapped[str | None] = mapped_column(Text)
+    # SO + style + color + size (migration 0005, make_order_key): the order this job belongs to.
+    order_key: Mapped[str | None] = mapped_column(
+        Text, Computed("make_order_key(so_number, style, color, size)")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -120,12 +141,35 @@ class ScanEvent(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ScanFlagResolution(Base):
+    """The ST5 operator's decision on a FLAGGED scan (migration 0008). Append-only."""
+
+    __tablename__ = "scan_flag_resolutions"
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id"), primary_key=True
+    )
+    decision: Mapped[str] = mapped_column(Text)
+    qty: Mapped[int] = mapped_column(Integer)
+    operator_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("operators.id"))
+    operator_badge: Mapped[str | None] = mapped_column(Text)  # /st5 works without an ID card
+    station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
+    accepted_scan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
+    )
+    resolved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class ProcessCard(Base):
     __tablename__ = "process_cards"
 
     code: Mapped[str] = mapped_column(Text, primary_key=True)
     process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"))
     part: Mapped[str | None] = mapped_column(Text)
+    # Only for this product type (migration 0016); None = every type.
+    product_type: Mapped[str | None] = mapped_column(Text)
 
 
 class ProcessProgress(Base):
@@ -181,15 +225,6 @@ class HourlyTarget(Base):
     qty_per_hour: Mapped[int] = mapped_column(Integer)
 
 
-class DailyPlan(Base):
-    __tablename__ = "daily_plans"
-
-    season: Mapped[str] = mapped_column(Text, primary_key=True)
-    product_type: Mapped[str] = mapped_column(Text, primary_key=True)
-    plan_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    planned_qty: Mapped[int] = mapped_column(Integer)
-
-
 class ApiKey(Base):
     __tablename__ = "api_keys"
 
@@ -207,3 +242,111 @@ class SettingRow(Base):
 
     key: Mapped[str] = mapped_column(Text, primary_key=True)
     value: Mapped[Any] = mapped_column(JSONB)
+
+
+class Order(Base):
+    """One order of the shipment plan (sheet RAW Master Updated); jobs share it by order_key."""
+
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_key: Mapped[str] = mapped_column(
+        Text, Computed("make_order_key(so_number, style, color, size)"), unique=True
+    )
+    so_number: Mapped[str] = mapped_column(Text)
+    style: Mapped[str] = mapped_column(Text)
+    color: Mapped[str | None] = mapped_column(Text)
+    size: Mapped[str | None] = mapped_column(Text)
+    line_name: Mapped[str | None] = mapped_column(Text)
+    client: Mapped[str | None] = mapped_column(Text)
+    channel: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Text)
+    category_raw: Mapped[str | None] = mapped_column(Text)
+    order_qty: Mapped[int] = mapped_column(Integer)
+    ship_date: Mapped[date | None] = mapped_column(Date)
+    target_date: Mapped[date | None] = mapped_column(Date)
+    plan_date: Mapped[date | None] = mapped_column(
+        Date, Computed("coalesce(ship_date, target_date)")
+    )
+    source_row: Mapped[int | None] = mapped_column(Integer)
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WarehouseEvent(Base):
+    """Append-only: PACK / UNPACK per order, UNRECEIVE takes pieces off a barcode's last step."""
+
+    __tablename__ = "warehouse_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    order_key: Mapped[str | None] = mapped_column(Text, ForeignKey("orders.order_key"))
+    barcode: Mapped[str | None] = mapped_column(Text, ForeignKey("products.barcode"))
+    qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The receipt an UNRECEIVE corrects (an edit on /st5 or the report; migration 0010).
+    scan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
+    )
+
+
+class ShipmentClosing(Base):
+    __tablename__ = "shipment_closings"
+
+    plan_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    box_count: Mapped[int] = mapped_column(Integer)
+    actor: Mapped[str] = mapped_column(Text)
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class User(Base):
+    """An admin or a line leader who logs in on the browser screens (migration 0006)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
+    password_hash: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ScanCorrection(Base):
+    """An edit of a confirmed production scan (migration 0020): the pieces taken back from it.
+    Append-only; pieces added are a new ACCEPTED scan event."""
+
+    __tablename__ = "scan_corrections"
+
+    correction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class St5Transfer(Base):
+    """Kirim ke ST5 (migration 0013): a finished SELESAI scan the line leader sent. Append-only."""
+
+    __tablename__ = "st5_transfers"
+
+    transfer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id"), unique=True
+    )
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
+    line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
+    station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
+    qty: Mapped[int] = mapped_column(Integer)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_by: Mapped[str] = mapped_column(Text)

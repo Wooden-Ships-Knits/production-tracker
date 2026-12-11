@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { adminApi } from '../../lib/api.ts'
+import { adminApi, type OperatorAdmin } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
@@ -26,17 +28,35 @@ export default function OperatorsPage() {
     <>
       <PageHeader
         title="Operator"
-        intro="Operator masuk di stasiun dengan scan kartu atau mengetik NIK. Biasanya diisi lewat import sheet EMPLOYE."
+        intro="Operator masuk di stasiun dengan scan kartu ID Karyawan. Biasanya diisi lewat import sheet EMPLOYE."
       />
       {message && (
         <div className="mb-4">
           <Notice tone={message.tone}>{message.text}</Notice>
         </div>
       )}
-      <div className="mb-3 max-w-sm">
-        <Field label="Cari nama atau NIK">
-          <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </Field>
+      <div className="mb-3 flex max-w-4xl flex-wrap items-end justify-between gap-3">
+        <div className="w-full max-w-sm">
+          <Field label="Cari nama atau ID Karyawan">
+            <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
+          </Field>
+        </div>
+        <ExportButton
+          fileName={excelFileName(['Operator', search && `cari ${search}`], factoryToday())}
+          sheets={() => [
+            sheet<OperatorAdmin>(
+              'Operator',
+              [
+                { header: 'ID Karyawan', value: (op) => op.badge_code },
+                { header: 'Nama', value: (op) => op.name },
+                { header: 'Panggilan', value: (op) => op.nickname },
+                { header: 'Status', value: (op) => (op.active ? 'Aktif' : 'Nonaktif') },
+              ],
+              data ?? [],
+            ),
+          ]}
+          disabled={!data?.length}
+        />
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {data && (
@@ -44,7 +64,7 @@ export default function OperatorsPage() {
           <table className="w-full max-w-4xl border-collapse">
             <thead>
               <tr>
-                <th className={th}>NIK</th>
+                <th className={th}>ID Karyawan</th>
                 <th className={th}>Nama</th>
                 <th className={th}>Panggilan</th>
                 <th className={th}>Status</th>
@@ -59,7 +79,7 @@ export default function OperatorsPage() {
                   <td className={`${td} tabular-nums`}>{op.badge_code}</td>
                   <td className={`${td} font-semibold`}>{op.name}</td>
                   <td className={td}>{op.nickname ?? '–'}</td>
-                  <td className={`${td} ${op.active ? 'text-kale' : 'text-muted'}`}>{op.active ? 'Aktif' : 'Nonaktif'}</td>
+                  <td className={`${td} ${op.active ? 'text-kale-ink' : 'text-muted'}`}>{op.active ? 'Aktif' : 'Nonaktif'}</td>
                   <td className={`${td} text-right`}>
                     <button
                       type="button"
@@ -83,7 +103,7 @@ export default function OperatorsPage() {
       )}
       <Section title="Tambah operator">
         <form onSubmit={(e) => void create(e)} className="grid max-w-3xl gap-4 sm:grid-cols-[1fr_2fr_1fr_auto] sm:items-end">
-          <Field label="NIK">
+          <Field label="ID Karyawan">
             <input className={input} value={form.badge_code} inputMode="numeric" pattern="\d{1,6}" required onChange={(e) => setForm({ ...form, badge_code: e.target.value })} />
           </Field>
           <Field label="Nama">

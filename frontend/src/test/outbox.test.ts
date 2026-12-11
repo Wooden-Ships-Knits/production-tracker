@@ -217,6 +217,27 @@ describe('drafts and leader confirmation', () => {
     box.close()
   })
 
+  it('an edited draft keeps its id and place; a confirmed scan cannot be edited', async () => {
+    const box = await createOutbox({ dbName: dbName(), send: async (item) => ok(item) })
+    for (const n of [1, 2]) await box.add(scan(n), { draft: true })
+    // The leader scanned another worker and MULAI again: the whole scan is replaced, scan_id kept.
+    await box.replaceDraft('id-1', { ...scan(1).body, scan_id: 'other', operator_badge: '1002', action: 'MULAI' } as never, {
+      operator_name: 'Operator 2',
+    } as never)
+    const [first, second] = await box.drafts()
+    expect([first?.id, first?.body.scan_id, first?.body.operator_badge, first?.info?.operator_name]).toEqual([
+      'id-1',
+      'id-1',
+      '1002',
+      'Operator 2',
+    ])
+    expect(second?.id).toBe('id-2')
+    await box.confirm(['id-2'], '2026-12-07T02:00:00.000Z')
+    await box.replaceDraft('id-2', { ...scan(2).body, operator_badge: '9999' } as never)
+    expect((await box.recent(10)).concat(await box.drafts()).find((i) => i.id === 'id-2')?.body.operator_badge).not.toBe('9999')
+    box.close()
+  })
+
   it('operator day markers skip the drafts and go out right away', async () => {
     const sent: string[] = []
     const box = await createOutbox({

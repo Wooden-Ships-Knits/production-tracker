@@ -53,6 +53,25 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return data as T
 }
 
+/** GET a file (e.g. an Excel export) and hand it to the browser as a download under the name the
+ * server gives (Content-Disposition), else `fallback`. Errors throw ApiError like `request`. */
+export async function download(path: string, fallback: string, options: RequestOptions = {}): Promise<void> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'fetch' }
+  if (options.apiKey) headers['X-API-Key'] = options.apiKey
+  const res = await fetch(path, { headers, credentials: 'same-origin', signal: options.signal })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null))?.error as { code?: string; message?: string } | undefined
+    throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? res.statusText)
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 // ---- station ---------------------------------------------------------------------------------
 
 export interface StationConfig {
@@ -65,6 +84,8 @@ export interface StationConfig {
   default_action: Action | null
   labels: Record<string, string>
   settings: { debounce_seconds: number; heartbeat_seconds: number }
+  /** This device's number (a station may have several at once); missing in configs stored before. */
+  device_id?: number | null
 }
 
 /** A station a device can become, on the /scan start screen. */
@@ -74,8 +95,16 @@ export interface StationChoice {
   line: { id: number; code: string; name: string }
   process: { code: string; name: string } | null
   default_action: Action | null
-  /** Another device is using it right now. */
+  /** A device has it open right now. */
   in_use: boolean
+  /** Devices that have it open right now: several may scan at the same time. */
+  devices_online: number
+}
+
+/** A computer that has a station open on /scan, for a phone on /hp to send its codes to. */
+export interface RemoteListener {
+  device_id: number
+  operator_name: string | null
 }
 
 export interface StationClaim {
@@ -96,6 +125,14 @@ export interface ScanRequest {
   /** When the line leader confirmed it on the station. */
   confirmed_at?: string | null
   operator_badge?: string | null
+  /** /st5: the operator confirmed this barcode, though received before, is another piece. */
+  repeat_ok?: boolean
+  /** The leader said Ya to working on a job the kanban planned for another line; logged with the scan. */
+  other_line_ok?: boolean
+  /** SO typed by the leader when the kanban has none; kept on this scan only. */
+  so_number?: string | null
+  /** SELESAI only: when the work started, typed by the leader when no MULAI was scanned. */
+  started_at?: string | null
 }
 
 export interface ScanWarning {
@@ -126,9 +163,52 @@ export interface ProductBrief {
   so_number: string | null
   collection: string | null
   channel: string | null
+  /** The kanban ACCOUNT column (WH0, SY, …). */
+  account?: string | null
   line_code: string | null
   status_text: string
   steps: StepProgress[]
+  /** The order (SO + style + color + size) of this job, when it is in the shipment plan. */
+  order?: OrderBrief | null
+  /** Product photo, when there is one (nothing fills it yet: the kiosk shows "no image"). */
+  image_url?: string | null
+  /** Pieces the line sent to ST5 (Kirim ke ST5 in Daftar Produksi). */
+  sent_to_st5?: number
+  /** The line the kanban planned this job for (its LINE), also a line without stations (IMA). */
+  planned_line?: string | null
+}
+
+/** Kirim ke ST5: a finished SELESAI scan the line leader sent to the warehouse. */
+export interface TransferOut {
+  scan_id: string
+  barcode: string
+  qty: number
+  sent_at: string
+}
+
+/** /st5 "Dikirim dari line": a job with pieces sent from the line, not received yet. */
+export interface IncomingOut {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  line: string | null
+  total: number
+  sent: number
+  received: number
+  waiting: number
+  last_sent_at: string
+}
+
+export interface OrderBrief {
+  so_number: string
+  order_qty: number
+  received: number
+  /** Order qty still to be received by the warehouse. */
+  remaining: number
+  plan_date: string | null
+  closed: boolean
 }
 
 export interface ProcessLabel {
@@ -139,7 +219,8 @@ export interface ProcessLabel {
 
 export interface ScanResponse {
   scan_id: string
-  result: 'OK' | 'REJECTED'
+  /** FLAGGED: recorded but held for the ST5 operator (a barcode the warehouse already received). */
+  result: 'OK' | 'REJECTED' | 'FLAGGED'
   reason_code: string | null
   reason: string | null
   warnings: ScanWarning[]
@@ -147,7 +228,115 @@ export interface ScanResponse {
   qty: number | null
   process: ProcessLabel | null
   product: ProductBrief | null
+  /** SELESAI that closed a lot (MULAI to SELESAI): its work time, for Menit/pcs and Total menit. */
+  work?: { seconds: number; pieces: number } | null
   server_time: string
+}
+
+/** A confirmed scan at one of the line's stations today (GET /api/station/scans), from any
+ * computer of the line: Daftar Produksi. `response` is the answer the scanning computer got. */
+export interface LineScan {
+  scan_id: string
+  barcode: string
+  station_id: number
+  station: string
+  action: Action
+  /** Pieces after the edits in Daftar Produksi (0: cancelled). */
+  qty: number | null
+  /** Pieces as scanned. */
+  original_qty: number | null
+  /** Reason of the latest edit of this scan. */
+  edited: string | null
+  /** Reason of the edit that made this row (pieces added, the right barcode). */
+  made_by_edit: string | null
+  process_code: string | null
+  part: string | null
+  operator_badge: string | null
+  operator_name: string | null
+  scanned_at: string
+  confirmed_at: string | null
+  status: 'ACCEPTED' | 'REJECTED' | 'FLAGGED'
+  /** Typed by the leader at confirmation (the kanban had none). */
+  so_number: string | null
+  /** Jam Mulai typed by the leader at confirmation. */
+  started_at: string | null
+  other_line: { planned: string; line: string; confirmed?: boolean | null } | null
+  response: ScanResponse
+}
+
+/** A receipt at a warehouse station, with the columns of the OutputFinal sheet Menu. */
+export interface StationReceipt {
+  scan_id: string
+  barcode: string
+  scanned_at: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  /** Pieces after the edits linked to this receipt (0 = cancelled). */
+  qty: number
+  original_qty: number
+  account: string | null
+  line: string | null
+  station: string
+  status: 'ACCEPTED' | 'FLAGGED'
+  /** What an edit changed, e.g. "Dikoreksi: salah scan". */
+  note: string | null
+}
+
+/** An edit of a saved receipt (/st5, report log); every edit is a new event with a reason. */
+export interface ReceiptCorrectionIn {
+  /** Idempotency key: sending the same id again changes nothing. */
+  correction_id: string
+  kind: 'CANCEL' | 'QTY' | 'BARCODE'
+  qty?: number | null
+  barcode?: string | null
+  reason: string
+}
+
+export interface ReceiptCorrected {
+  scan_id: string
+  qty: number
+  new_scan_id: string | null
+}
+
+export const receiptApi = {
+  correct: (scanId: string, body: ReceiptCorrectionIn) =>
+    request<ReceiptCorrected>(`/api/receipts/${scanId}/correct`, { method: 'POST', body }),
+  /** A confirmed production scan in Daftar Produksi (the line's leader or an admin). Same edits. */
+  correctScan: (scanId: string, body: ReceiptCorrectionIn) =>
+    request<ReceiptCorrected>(`/api/scans/${scanId}/correct`, { method: 'POST', body }),
+}
+
+/** An earlier receipt of the barcode at its last step, shown next to a flag. */
+export interface ReceiptOut {
+  scanned_at: string
+  qty: number
+  operator_badge: string | null
+  operator_name: string | null
+}
+
+/** A held receipt the ST5 operator still has to resolve. */
+export interface FlagOut {
+  scan_id: string
+  barcode: string
+  qty: number
+  scanned_at: string
+  operator_badge: string | null
+  operator_name: string | null
+  reason: string | null
+  product: ProductBrief
+  receipts: ReceiptOut[]
+}
+
+export type FlagDecision = 'ACCEPT' | 'DISCARD'
+
+export interface FlagResolved {
+  scan_id: string
+  decision: FlagDecision
+  qty: number
+  accepted_scan_id: string | null
+  product: ProductBrief
 }
 
 export interface CardOut {
@@ -155,6 +344,8 @@ export interface CardOut {
   process_code: string
   process_name: string
   part: string | null
+  /** Only for this product type (SWATCH-QC); null = every type. Absent on cards cached before it existed. */
+  product_type?: string | null
 }
 
 export interface OpenLot {
@@ -201,6 +392,19 @@ export interface OperatorOut {
   nickname: string | null
 }
 
+/** A phone on /hp read a code for a station; `delivered`: that station's computer got it. */
+export interface RemoteScanOut {
+  delivered: boolean
+  station_name: string
+}
+
+/** One code from a phone, as the station computer's stream gives it. */
+export interface RemoteCode {
+  id: string
+  code: string
+  sent_at: string
+}
+
 export const stationApi = {
   choices: () => request<StationChoice[]>('/api/stations/choices'),
   claim: (stationId: number) => request<StationClaim>(`/api/stations/${stationId}/claim`, { method: 'POST' }),
@@ -230,13 +434,42 @@ export const stationApi = {
     }),
   operatorByBadge: (token: string, badge: string) =>
     request<OperatorOut>(`/api/operators/by-badge/${encodeURIComponent(badge)}`, { token }),
+  flags: (token: string) => request<FlagOut[]>('/api/station/flags', { token }),
+  /** What a warehouse station received today (counted and held), for /st5. */
+  receipts: (token: string) => request<StationReceipt[]>('/api/station/receipts', { token }),
+  /** Daftar Produksi: every confirmed scan of the station's line today. */
+  lineScans: (token: string) => request<LineScan[]>('/api/station/scans', { token }),
+  /** Kirim ke ST5 (the logged-in leader): finished SELESAI scans at the last production step. */
+  sendToSt5: (token: string, scanIds: string[]) =>
+    request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),
+  /** What this station's line sent to ST5 today. */
+  transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
+  /** /st5: pieces the lines sent that are not received yet. */
+  incoming: (token: string) => request<IncomingOut[]>('/api/station/incoming', { token }),
+  resolveFlag: (
+    token: string,
+    stationId: number,
+    scanId: string,
+    body: { decision: FlagDecision; qty?: number | null; operator_badge?: string | null },
+  ) =>
+    request<FlagResolved>(`/api/stations/${stationId}/flags/${scanId}/resolve`, { method: 'POST', body, token }),
+  /** The device chose another station: its token stops working, the station's other devices go on. */
+  release: (token: string) => request<void>('/api/station/release', { method: 'POST', token }),
+  /** From the phone (/hp): no token, like choosing a station. `deviceId` picks the computer when
+   * several have the station open. */
+  remoteScan: (stationId: number, code: string, deviceId: number | null = null) =>
+    request<RemoteScanOut>(`/api/stations/${stationId}/remote-scan`, {
+      method: 'POST',
+      body: { code, device_id: deviceId },
+    }),
+  listeners: (stationId: number) => request<RemoteListener[]>(`/api/stations/${stationId}/listeners`),
 }
 
 // ---- read API v1 -----------------------------------------------------------------------------
 
 export interface FeedItem {
   scan_id: string
-  status: 'ACCEPTED' | 'REJECTED'
+  status: 'ACCEPTED' | 'REJECTED' | 'FLAGGED'
   reason_code: string | null
   reason: string | null
   warnings: ScanWarning[]
@@ -253,7 +486,16 @@ export interface FeedItem {
   part: string | null
   qty: number | null
   operator_name: string | null
-  product: { style: string | null; color: string | null; size: string | null; qty: number; product_type: string } | null
+  product: {
+    style: string | null
+    color: string | null
+    size: string | null
+    qty: number
+    product_type: string
+    /** SY / Wholesale (kanban ACCOUNT) */
+    channel: string | null
+    so_number: string | null
+  } | null
 }
 
 export interface StationStatus {
@@ -262,10 +504,11 @@ export interface StationStatus {
   line_code: string
   process_code: string | null
   process_name: string | null
-  active: boolean
   paired: boolean
   online: boolean
   last_seen_at: string | null
+  /** Devices that have the station open right now. */
+  device_count: number
   queue_length: number | null
   operator_badge: string | null
   operator_name: string | null
@@ -273,6 +516,29 @@ export interface StationStatus {
   /** Scans waiting on the station for the line leader's confirmation. */
   draft_count: number | null
   scans_today: number
+}
+
+/** Kinds of stored change (spec 2026-12-10); `scan` arrives on the stream as a FeedItem. */
+export type ChangeType = 'scan' | 'flag' | 'warehouse' | 'transfer' | 'shipment' | 'import' | 'master'
+
+/** One committed change: a signal to fetch the affected data again. */
+export interface Change {
+  seq: number
+  type: ChangeType
+  /** Line it concerns; null = every line. */
+  line_code: string | null
+  keys: Record<string, string | number | null>
+  created_at: string
+}
+
+/** GET /api/v1/changes?after= (clients that poll instead of holding the stream). */
+export interface ChangeList {
+  changes: Change[]
+  /** Send as `after` on the next call. */
+  last_seq: number
+  has_more: boolean
+  /** The cursor cannot be continued: fetch the data again. */
+  reset: boolean
 }
 
 export interface WipProcess {
@@ -398,6 +664,12 @@ export interface ReportGroup {
   partial: number
 }
 
+/** A product at the warehouse: received_qty / qty so far, period_qty received in the report's
+ * period, 0 when none (mirrors ReceivedItem in app/schemas.py). */
+export interface ReceivedItem extends PartialItem {
+  period_qty: number
+}
+
 export interface PartialItem {
   barcode: string
   so_number: string | null
@@ -411,6 +683,95 @@ export interface PartialItem {
   last_received_at: string | null
 }
 
+// ---- shipment (mirrors Shipment* in app/schemas.py) ---------------------------------------
+
+export interface ShipmentMetrics {
+  orders: number
+  order_qty: number
+  received: number
+  /** Order qty not yet received by the warehouse. */
+  wip: number
+  packed: number
+}
+
+export interface ShipmentGroup extends ShipmentMetrics {
+  key: string
+}
+
+export interface ShipmentJob {
+  barcode: string
+  qty: number
+  received: number
+  line_code: string | null
+  channel: string | null
+}
+
+export interface ShipmentOrder {
+  order_key: string
+  so_number: string
+  style: string
+  color: string | null
+  size: string | null
+  line_name: string | null
+  client: string | null
+  channel: string | null
+  category: string
+  /** T: actual shipment date, K: target complete (used when T is empty). */
+  basis: 'T' | 'K'
+  ship_date: string | null
+  target_date: string | null
+  order_qty: number
+  received: number
+  wip: number
+  packed: number
+  jobs: ShipmentJob[]
+  issues: string[]
+}
+
+export interface ShipmentClosed {
+  box_count: number
+  actor: string
+  closed_at: string
+}
+
+export interface ShipmentDate {
+  date: string
+  orders: number
+  order_qty: number
+  closed: boolean
+}
+
+export interface ShipmentBoard {
+  as_of: string
+  date: string
+  closed: ShipmentClosed | null
+  can_close: boolean
+  totals: ShipmentMetrics
+  by_line: ShipmentGroup[]
+  by_channel: ShipmentGroup[]
+  by_category: ShipmentGroup[]
+  by_basis: ShipmentGroup[]
+  output: { today: number; yesterday: number }
+  orders: ShipmentOrder[]
+  dates: ShipmentDate[]
+}
+
+export interface ShipmentImportReport {
+  rows: number
+  inserted: number
+  updated: number
+  unchanged: number
+  skipped: { row: number; order: string; reason: string }[]
+  skipped_count: number
+  orders: number
+  orders_with_kanban: number
+}
+
+export interface WarehouseResult {
+  ok: boolean
+  order_key: string | null
+}
+
 export interface Report {
   as_of: string
   from: string
@@ -421,6 +782,15 @@ export interface Report {
   by_line: ReportGroup[]
   by_collection: ReportGroup[]
   by_day: { date: string; received_qty: number }[]
+  /** Every season with a kanban, newest first (S27, F26, S26, ...): the Season filter's choices. */
+  seasons: string[]
+  /** Products with pieces received in the period. */
+  received_products: number
+  /** Products at the warehouse, complete or in part, newest receipt first, at most 200;
+   * products_total counts them all. */
+  products: ReceivedItem[]
+  products_total: number
+  /** Products received in part (e.g. 4/8), newest receipt first, at most 200. */
   partial: PartialItem[]
 }
 
@@ -429,6 +799,221 @@ function query(params: Record<string, string | number | null | undefined>): stri
   for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
   const s = q.toString()
   return s ? `?${s}` : ''
+}
+
+// ---- output report (OutputFinal sheets Manpower, Monhtly, Report Output) -----------------------
+
+/** Pieces received at ST5: SY, WH0 (Wholesale), SAMPLE (other accounts), SWATCH; net of corrections. */
+export interface OutputCounts {
+  sy: number
+  wh0: number
+  sample: number
+  swatch: number
+  total: number
+}
+
+/** One worker at one process in a period (mirrors WorkerOutputRow in app/schemas.py). */
+export interface WorkerOutputRow {
+  badge: string
+  name: string | null
+  line: string
+  process_code: string
+  process_name: string
+  started_qty: number
+  finished_qty: number
+  jobs: number
+  days: number
+  work_seconds: number
+  timed_qty: number
+}
+
+export interface WorkerOutput {
+  as_of: string
+  from: string
+  to: string
+  rows: WorkerOutputRow[]
+}
+
+export interface OutputDaily {
+  as_of: string
+  from: string
+  to: string
+  rows: (OutputCounts & { date: string; line: string })[]
+  by_line: (OutputCounts & { line: string })[]
+  total: OutputCounts
+}
+
+export interface OutputMonthly {
+  as_of: string
+  year: number
+  rows: (OutputCounts & { month: string; line: string })[]
+  by_month: (OutputCounts & { month: string })[]
+  total: OutputCounts
+}
+
+export interface ReceiptLogRow {
+  /** The receipt (SCAN rows), for an edit. */
+  scan_id: string | null
+  barcode: string
+  at: string
+  /** KOREKSI: a receipt correction (negative qty). */
+  kind: 'SCAN' | 'KOREKSI'
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  account: string | null
+  category: 'sy' | 'wh0' | 'sample' | 'swatch'
+  line: string
+  /** SCAN rows: pieces left after edits (0: nothing left to edit). */
+  editable_qty: number
+  /** Reason of a correction, or of the edit that made this row. */
+  note: string | null
+}
+
+export interface ReceiptLog {
+  as_of: string
+  from: string
+  to: string
+  rows: ReceiptLogRow[]
+  truncated: boolean
+  pivot: { so_number: string; style: string; color: string; size: string; qty: number }[]
+  total: number
+}
+
+/** Dashboard laporan, section 1: GET /api/v1/report/production (spec 2026-12-10-production-report-design.md). */
+export interface ProductionStage {
+  process_code: string
+  label: string
+  is_optional: boolean
+  target: number
+  /** Pieces past this step (a later step counts too), against `target`. */
+  done: number
+  in_progress: number
+  /** Finished at the step before, not here yet. */
+  waiting: number
+}
+
+/** One order of an SO: style + color + size (several jobs may make it). */
+export interface ProductionSo {
+  so_number: string
+  style: string | null
+  color: string | null
+  size: string | null
+  /** Planned line of its jobs (the kanban's LINE text when that line is not known here). */
+  lines: string[]
+  /** Jobs another line worked on than the kanban's line: shown as "IMA -> PARWATI". */
+  line_moves: { planned: string; actual: string }[]
+  accounts: string[]
+  jobs: number
+  target: number
+  /** Pieces past each step, by process code. */
+  stages: Record<string, number>
+  received: number
+  pct: number
+  problems: number
+}
+
+/** Only a mismatch is a problem, never time alone (no scan for days, pieces on the way to ST5). */
+export type ProblemKind = 'held' | 'qty_mismatch'
+
+export interface ProductionProblem {
+  kind: ProblemKind
+  so_number: string | null
+  /** Line to handle it: the one that last worked on the job, else the kanban's line. */
+  line: string | null
+  barcode: string
+  product: string
+  qty: number
+  text: string
+  since: string | null
+}
+
+export interface ProductionReport {
+  as_of: string
+  product_type: string
+  product_types: string[]
+  accounts: string[]
+  lines: string[]
+  seasons: string[]
+  totals: { target: number; not_started: number; in_line: number; received: number; problems: number }
+  stages: ProductionStage[]
+  sos: ProductionSo[]
+  problems: ProductionProblem[]
+}
+
+/** Dashboard laporan, section 2 (Analisis): GET /api/v1/analysis/* (spec 2026-12-10-production-analysis-design.md). */
+export interface AnalysisOptions {
+  product_types: string[]
+  lines: string[]
+  seasons: string[]
+  accounts: string[]
+}
+
+export interface AnalysisOutput {
+  as_of: string
+  days: string[]
+  /** Pieces finished per process per day of `days`; the last step net of receipt corrections. */
+  rows: { process_code: string; label: string; per_day: number[]; total: number }[]
+  /** Only for one product type: received at the last step against the daily plan (pieces due per day, the
+   * kanban's HARI). */
+  plan: { date: string; plan: number; cum_plan: number; actual: number; cum_actual: number }[] | null
+}
+
+export interface AnalysisProcess {
+  process_code: string
+  label: string
+  pcs: number
+  lots: number
+  work_minutes_per_pcs: number | null
+  /** First scan here minus the first piece finished at the step before (median, hours). */
+  wait_hours_median: number | null
+  wait_jobs: number
+}
+
+export interface AnalysisGroup {
+  key: string
+  target: number
+  not_started: number
+  in_line: number
+  received: number
+}
+
+export interface AnalysisProducts {
+  as_of: string
+  by_style: AnalysisGroup[]
+  styles_total: number
+  by_type: AnalysisGroup[]
+  by_account: AnalysisGroup[]
+  top_sos: { so_number: string; target: number; received: number; left: number; first_at: string | null }[]
+}
+
+export interface AnalysisWorkers {
+  as_of: string
+  open_lots: {
+    operator_badge: string | null
+    operator_name: string | null
+    process_code: string
+    process_label: string
+    barcode: string
+    so_number: string | null
+    product: string
+    open_qty: number
+    started_at: string
+    /** Started on an earlier day and still open. */
+    paused: boolean
+  }[]
+  processes: { process_code: string; label: string }[]
+  workers: {
+    badge: string
+    name: string
+    pcs: number
+    by_process: Record<string, number>
+    lots: number
+    work_hours: number
+    minutes_per_pcs: number | null
+  }[]
 }
 
 export const readApi = {
@@ -440,33 +1025,119 @@ export const readApi = {
     request<StageSummary>(`/api/v1/summary/stages${query(params)}`, { apiKey }),
   items: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
+  analysisOptions: (apiKey?: string) => request<AnalysisOptions>('/api/v1/analysis/options', { apiKey }),
+  analysisOutput: (params: Record<string, string | null>, apiKey?: string) =>
+    request<AnalysisOutput>(`/api/v1/analysis/output${query(params)}`, { apiKey }),
+  analysisProcesses: (params: Record<string, string | null>, apiKey?: string) =>
+    request<{ as_of: string; processes: AnalysisProcess[] }>(`/api/v1/analysis/processes${query(params)}`, { apiKey }),
+  analysisProducts: (params: Record<string, string | null>, apiKey?: string) =>
+    request<AnalysisProducts>(`/api/v1/analysis/products${query(params)}`, { apiKey }),
+  analysisWorkers: (params: Record<string, string | null>, apiKey?: string) =>
+    request<AnalysisWorkers>(`/api/v1/analysis/workers${query(params)}`, { apiKey }),
+  kanbanToday: (params: Record<string, string | null>, apiKey?: string) =>
+    request<KanbanToday>(`/api/v1/report/kanban-today${query(params)}`, { apiKey }),
+  production: (params: Record<string, string | null>, apiKey?: string) =>
+    request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
+  /** "Produk di gudang" as an Excel file (every product, same filters as `report`). */
+  reportProductsExcel: (params: Record<string, string | null>, apiKey?: string) =>
+    download(`/api/v1/report/st5/products.xlsx${query(params)}`, 'produk-di-gudang.xlsx', { apiKey }),
+  outputDaily: (params: Record<string, string | null>, apiKey?: string) =>
+    request<OutputDaily>(`/api/v1/report/output${query(params)}`, { apiKey }),
+  workers: (params: Record<string, string | null>, apiKey?: string) =>
+    request<WorkerOutput>(`/api/v1/report/workers${query(params)}`, { apiKey }),
+  workersExcel: (params: Record<string, string | null>, apiKey?: string) =>
+    download(`/api/v1/report/workers.xlsx${query(params)}`, 'output-per-worker.xlsx', { apiKey }),
+  outputMonthly: (params: Record<string, string | number | null>, apiKey?: string) =>
+    request<OutputMonthly>(`/api/v1/report/output/monthly${query(params)}`, { apiKey }),
+  outputLog: (params: Record<string, string | null>, apiKey?: string) =>
+    request<ReceiptLog>(`/api/v1/report/output/log${query(params)}`, { apiKey }),
+  shipment: (date: string | null, apiKey?: string) =>
+    request<ShipmentBoard>(`/api/v1/shipment${query({ date })}`, { apiKey }),
   streamUrl: (line: string | null, apiKey?: string) =>
     `/api/v1/stream${query({ line, api_key: apiKey })}`,
 }
 
 
+// ---- login -----------------------------------------------------------------------------------
+
+export type UserRole = 'admin' | 'leader' | 'warehouse'
+
+/** Who is logged in on this browser. A leader has a line; an admin sees every line. */
+/** Kanban hari ini (GET /api/v1/report/kanban-today, app/kanban_today.py). */
+export type KanbanState = 'not_started' | 'in_progress' | 'line_done' | 'received'
+
+export interface KanbanJob {
+  barcode: string
+  product_type: string
+  so_number: string | null
+  sku: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  account: string | null
+  /** Planned line: a line known here, else the kanban LINE. */
+  line: string | null
+  qty: number
+  kanban_date: string | null
+  target_date: string
+  /** Due before the day asked and not fully received yet. */
+  overdue: boolean
+  /** The furthest step with any piece, or null. */
+  current: { process_code: string; label: string; done: number } | null
+  received: number
+  state: KanbanState
+}
+
+export interface KanbanToday {
+  as_of: string
+  day: string
+  /** The line shown; a leader always gets their own. */
+  line: string | null
+  lines: string[]
+  rows: KanbanJob[]
+  totals: { jobs: number; qty: number; received: number; overdue: number }
+}
+
+export interface AuthUser {
+  id: number
+  username: string
+  name: string
+  role: UserRole
+  line: { id: number; code: string; name: string } | null
+}
+
+export const authApi = {
+  login: (username: string, password: string) =>
+    request<AuthUser>('/api/auth/login', { method: 'POST', body: { username, password } }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  me: () => request<AuthUser>('/api/auth/me'),
+}
+
 // ---- admin -----------------------------------------------------------------------------------
+
+export interface UserAdmin {
+  id: number
+  username: string
+  name: string
+  role: UserRole
+  line: { id: number; code: string; name: string } | null
+  active: boolean
+}
+
+export interface UserCreate {
+  username: string
+  name: string
+  role: UserRole
+  line_id: number | null
+  password: string
+}
 
 export interface LineOut {
   id: number
   code: string
   name: string
-}
-
-export interface AdminStation {
-  id: number
-  name: string
-  line_id: number
-  line_code: string
-  process_code: string | null
-  process_name: string | null
-  default_action: Action | null
-  active: boolean
-  paired: boolean
-  online: boolean
-  last_seen_at: string | null
 }
 
 export interface ProcessOut {
@@ -503,13 +1174,6 @@ export interface TargetOut {
   qty_per_hour: number
 }
 
-export interface DailyPlan {
-  season: string
-  product_type: string
-  plan_date: string
-  planned_qty: number | null
-}
-
 export interface ApiKeyOut {
   id: number
   name: string
@@ -533,6 +1197,10 @@ export interface ImportReport {
     skipped: number
     duplicates: number
     unknown_lines: Record<string, number>
+    /** jobs without a target day (HARI): in no daily target */
+    no_target: number
+    /** KANBAN or HARI cells written but not a date */
+    unreadable_dates: number
   } | null
   operators: { inserted: number; updated: number } | null
   sheets: string[]
@@ -557,27 +1225,17 @@ function upload<T>(path: string, file: File, fields: Record<string, string> = {}
 }
 
 export const adminApi = {
-  login: (password: string) => request<void>('/api/admin/login', { method: 'POST', body: { password } }),
-  logout: () => request<void>('/api/admin/logout', { method: 'POST' }),
-  me: () => request<{ ok: boolean }>('/api/admin/me'),
+  users: () => request<UserAdmin[]>('/api/admin/users'),
+  createUser: (body: UserCreate) => request<UserAdmin>('/api/admin/users', { method: 'POST', body }),
+  updateUser: (
+    id: number,
+    body: Partial<{ name: string; role: UserRole; line_id: number | null; active: boolean; password: string }>,
+  ) => request<UserAdmin>(`/api/admin/users/${id}`, { method: 'PATCH', body }),
 
   lines: () => request<LineOut[]>('/api/admin/lines'),
   createLine: (body: { code: string; name: string }) =>
     request<LineOut>('/api/admin/lines', { method: 'POST', body }),
 
-  stations: () => request<AdminStation[]>('/api/admin/stations'),
-  createStation: (body: {
-    line_id: number
-    process_code: string | null
-    default_action: Action | null
-    name: string
-  }) => request<AdminStation>('/api/admin/stations', { method: 'POST', body }),
-  updateStation: (
-    id: number,
-    body: Partial<{ name: string; process_code: string | null; default_action: Action | null; active: boolean }>,
-  ) =>
-    request<AdminStation>(`/api/admin/stations/${id}`, { method: 'PATCH', body }),
-  unpair: (id: number) => request<void>(`/api/admin/stations/${id}/device`, { method: 'DELETE' }),
 
   processes: () => request<ProcessOut[]>('/api/admin/processes'),
   routes: () => request<Record<string, RouteStep[]>>('/api/admin/routes'),
@@ -592,8 +1250,13 @@ export const adminApi = {
       })),
     }),
 
+  createProcess: (body: { code: string; name: string; sort_order?: number | null }) =>
+    request<ProcessOut>('/api/admin/processes', { method: 'POST', body }),
+  updateProcess: (code: string, body: { name?: string; sort_order?: number }) =>
+    request<ProcessOut>(`/api/admin/processes/${encodeURIComponent(code)}`, { method: 'PATCH', body }),
+
   cards: () => request<CardOut[]>('/api/admin/cards'),
-  saveCard: (body: { code: string; process_code: string; part: string | null }) =>
+  saveCard: (body: { code: string; process_code: string; part: string | null; product_type: string | null }) =>
     request<CardOut>('/api/admin/cards', { method: 'PUT', body }),
   deleteCard: (code: string) => request<void>(`/api/admin/cards/${encodeURIComponent(code)}`, { method: 'DELETE' }),
 
@@ -613,10 +1276,6 @@ export const adminApi = {
   targets: (lineId: number) => request<TargetOut[]>(`/api/admin/targets?line_id=${lineId}`),
   saveTargets: (lineId: number, body: { process_code: string; qty_per_hour: number }[]) =>
     request<TargetOut[]>(`/api/admin/targets/${lineId}`, { method: 'PUT', body }),
-  dailyPlans: (params: Record<string, string | null>) =>
-    request<DailyPlan[]>(`/api/admin/daily-plans${query(params)}`),
-  saveDailyPlans: (body: DailyPlan[]) =>
-    request<{ upserted: number; deleted: number }>('/api/admin/daily-plans', { method: 'PUT', body }),
 
   apiKeys: () => request<ApiKeyOut[]>('/api/admin/api-keys'),
   createApiKey: (name: string) =>
@@ -625,6 +1284,16 @@ export const adminApi = {
       body: { name },
     }),
   revokeApiKey: (id: number) => request<void>(`/api/admin/api-keys/${id}`, { method: 'DELETE' }),
+
+  importShipmentPlan: (file: File) => upload<ShipmentImportReport>('/api/admin/shipment/import', file),
+  pack: (body: { event_id: string; order_key: string; qty: number; actor: string }) =>
+    request<WarehouseResult>('/api/admin/shipment/pack', { method: 'POST', body }),
+  unpack: (body: { event_id: string; order_key: string; qty: number; actor: string; reason: string }) =>
+    request<WarehouseResult>('/api/admin/shipment/unpack', { method: 'POST', body }),
+  unreceive: (body: { event_id: string; barcode: string; qty: number; actor: string; reason: string }) =>
+    request<WarehouseResult>('/api/admin/shipment/unreceive', { method: 'POST', body }),
+  closeShipment: (body: { date: string; box_count: number; docs_checked: true; actor: string }) =>
+    request<ShipmentClosed>('/api/admin/shipment/close', { method: 'POST', body }),
 
   settings: () => request<Settings>('/api/admin/settings'),
   saveSettings: (body: Partial<Settings>) => request<Settings>('/api/admin/settings', { method: 'PATCH', body }),

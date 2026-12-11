@@ -15,7 +15,8 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.clock import now_utc
+from app import changes
+from app.clock import now_utc, today_local
 from app.errors import ApiError
 from app.models import Line, Operator, ProcessProgress, Product, ScanEvent
 from app.routing import load_route
@@ -38,6 +39,7 @@ DATABARANG_COLUMNS = {
     "SKU": "sku",
     "ACCOUNT": "account",
     "KANBAN": "kanban_date",
+    "HARI": "target_date",
     "STOCK?": "note",
 }
 TEMPLATE_FIELDS = {
@@ -57,6 +59,7 @@ TEMPLATE_FIELDS = {
     "sku",
     "account",
     "kanban_date",
+    "target_date",
     "note",
 }
 
@@ -97,18 +100,67 @@ def channel_of(account: str | None) -> str | None:
     return (account or "").strip()
 
 
-def _date(value: Any) -> date | None:
+# The kanban's month names, English and Indonesian (first three letters; the Indonesian ones that
+# differ are listed too).
+_ENGLISH = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+_MONTHS = {
+    **{m: i for i, m in enumerate(_ENGLISH, start=1)},
+    "MEI": 5, "AGU": 8, "AGS": 8, "OKT": 10, "NOP": 11, "DES": 12,
+}  # fmt: skip
+
+
+def _nearest(day: int, month: int, near: date) -> date | None:
+    """The day and month in the year that puts it closest to `near` (a kanban writes no year)."""
+    options = []
+    for year in (near.year - 1, near.year, near.year + 1):
+        try:
+            options.append(date(year, month, day))
+        except ValueError:
+            continue
+    return min(options, key=lambda d: abs((d - near).days), default=None)
+
+
+def kanban_day(value: Any, near: date) -> date | None:
+    """A date as the kanban writes it: 'SENIN, 2 NOV 2026', 'KAMIS, NOV 12 2026', 'JUMAT, OCT 30,
+    2026', 'SELASA (2), 17 NOV' ('(2)' means nothing), '21-Nov', an ISO date or an Excel date.
+    Without a year: the one nearest `near`. None when it is not a date (blank, 'FAF', '#NAME?')."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
         return value
-    text_value = cell_str(value)
-    if not text_value:
-        return None
+    text_value = re.sub(r"\(.*?\)", " ", str(value or "")).upper()
     try:
-        return date.fromisoformat(text_value[:10])
+        return date.fromisoformat(text_value.strip()[:10])
     except ValueError:
+        pass
+    words = re.findall(r"[A-Z]+|\d+", text_value)
+    at = [i for i, w in enumerate(words) if w[:3] in _MONTHS]
+    years = [int(w) for w in words if w.isdigit() and len(w) == 4]
+    if len(at) != 1 or len(years) > 1:
         return None
+    month = _MONTHS[words[at[0]][:3]]
+    # The day is the number next to the month (before it, else after it): a note such as
+    # "- URGENT 2" further on is not the day.
+    beside = [words[i] for i in (at[0] - 1, at[0] + 1) if 0 <= i < len(words)]
+    days = [int(w) for w in beside if w.isdigit() and len(w) <= 2 and 1 <= int(w) <= 31]
+    if not days:
+        return None
+    if years:
+        try:
+            return date(years[0], month, days[0])
+        except ValueError:
+            return None
+    return _nearest(days[0], month, near)
+
+
+def _kanban_days(kanban: Any, target: Any) -> dict[str, Any]:
+    """The production day (KANBAN) and target day (HARI) of a row, and how many of the two were
+    written but are not dates (`unreadable`, for the import report)."""
+    production = kanban_day(kanban, today_local())
+    finish = kanban_day(target, production or today_local())
+    written = ((kanban, production), (target, finish))
+    unreadable = sum(1 for raw, read in written if cell_str(raw) and read is None)
+    return {"kanban_date": production, "target_date": finish, "unreadable": unreadable}
 
 
 def _split_family(family: str | None) -> tuple[str | None, str | None]:
@@ -156,7 +208,7 @@ def _product_from_databarang(row: dict[str, Any]) -> dict[str, Any]:
         "sku": cell_str(fields["sku"]),
         "account": cell_str(fields["account"]),
         "channel": channel_of(cell_str(fields["account"])),
-        "kanban_date": _date(fields["kanban_date"]),
+        **_kanban_days(fields["kanban_date"], fields["target_date"]),
         "note": cell_str(fields["note"]),
         "family": cell_str(fields["family"]),
     }
@@ -187,7 +239,7 @@ def _product_from_template(row: dict[str, Any]) -> dict[str, Any]:
         "sku": cell_str(fields["sku"]),
         "account": cell_str(fields["account"]),
         "channel": channel_of(cell_str(fields["account"])),
-        "kanban_date": _date(fields["kanban_date"]),
+        **_kanban_days(fields["kanban_date"], fields["target_date"]),
         "note": cell_str(fields["note"]),
         "family": season,
     }
@@ -199,7 +251,7 @@ def _upsert_products(
     lines = {line.code.upper(): line.id for line in session.scalars(select(Line))}
     prefix = (family_prefix or "").strip().upper()
     unique: dict[str, dict[str, Any]] = {}
-    duplicates = skipped = 0
+    duplicates = skipped = unreadable = 0
     unknown_lines: dict[str, int] = {}
     for item in raw:
         barcode = (item["barcode"] or "").upper()
@@ -208,12 +260,19 @@ def _upsert_products(
             continue
         line_name = item.pop("line")
         item.pop("family")
+        unreadable += item.pop("unreadable")
         line_id = lines.get((line_name or "").upper())
         if line_name and line_id is None:
             unknown_lines[line_name] = unknown_lines.get(line_name, 0) + 1
         if barcode in unique:
             duplicates += 1  # the last row of a repeated code wins
-        unique[barcode] = {**item, "barcode": barcode, "line_id": line_id}
+        kanban_line = (line_name or "").strip().upper() or None
+        unique[barcode] = {
+            **item,
+            "barcode": barcode,
+            "line_id": line_id,
+            "kanban_line": kanban_line,
+        }
 
     codes = list(unique)
     existing: set[str] = set()
@@ -239,11 +298,13 @@ def _upsert_products(
                         "season",
                         "collection",
                         "line_id",
+                        "kanban_line",
                         "upc",
                         "sku",
                         "account",
                         "channel",
                         "kanban_date",
+                        "target_date",
                         "note",
                     )
                 },
@@ -259,6 +320,9 @@ def _upsert_products(
         "skipped": skipped,
         "duplicates": duplicates,
         "unknown_lines": unknown_lines,
+        # Every daily target comes from HARI (the user, 2026-12-11): jobs without one are in none.
+        "no_target": sum(1 for v in values if v["target_date"] is None),
+        "unreadable_dates": unreadable,
     }
 
 
@@ -315,6 +379,7 @@ def import_products_file(
                 )
         finally:
             wb.close()
+    changes.record(session, "import", what="products")
     session.commit()
     return report
 
@@ -348,6 +413,7 @@ def import_so_reps(session: Session, data: bytes) -> dict[str, Any]:
         updated += len(hits)
         if not hits:
             unknown.append(so)
+    changes.record(session, "import", what="so_reps")
     session.commit()
     return {"rows": len(rows), "products_updated": updated, "unknown_so": unknown}
 
@@ -427,5 +493,7 @@ def import_initial_status(session: Session, data: bytes) -> dict[str, Any]:
         )
         session.flush()
         applied += 1
+    # One change for the file: its rows are not scans the feeds should list one by one.
+    changes.record(session, "import", what="initial_status")
     session.commit()
     return {"applied": applied, "skipped": skipped}

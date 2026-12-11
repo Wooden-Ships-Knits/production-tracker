@@ -1,35 +1,81 @@
 @import 'tailwindcss';
 
-/* Colours come from the F27 yarn cards: night navy, pure snow, kale green, real red,
-   sunlight, highline blue. Each surface (kiosk, andon, admin) uses them its own way. */
+/* PropertyVue: light surfaces, one blue action colour, green / amber / red for status.
+   The token names are the old F27 ones so every page keeps working:
+   snow = page background, paper = card, ink = text, kale = success, sun = warning, red = error,
+   blue = primary action and info. Status is never colour alone: always a word or a glyph.
+   The *-ink steps are for small status text on white (the base hues are under 4.5:1 there). */
 @theme {
-  --font-sans: 'Barlow', system-ui, sans-serif;
-  --font-display: 'Barlow Condensed', 'Barlow', system-ui, sans-serif;
+  --font-sans: 'DM Sans', system-ui, sans-serif;
+  --font-display: 'Red Hat Display', 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'Fira Code', ui-monospace, monospace;
 
-  --color-navy: #1b2440;
-  --color-navy-2: #243056;
-  --color-navy-3: #34416f;
-  --color-navy-4: #8b94b3;
-  --color-snow: #f3f4f1;
+  /* Type scale: the same sizes as wholesale-dashboard (web/src, 2026-12-09). Page title 22px bold,
+     section title 15px semibold, card title 13px semibold, big figure 28px bold, body 14px,
+     secondary text 13px, footnote 12px. Headings pair with font-display (Red Hat Display), the
+     rest is DM Sans; text-code with font-mono. Buttons: sm 13px / 32px high, md 14px / 40px,
+     lg 15px / 48px (text-body-sm, text-body, text-body-lg). */
+  --text-display: 1.75rem; /* 28px bold: big figures */
+  --text-display--line-height: 1.1;
+  --text-display--font-weight: 700;
+  --text-display--letter-spacing: -0.025em;
+  --text-h1: 1.5rem; /* 24px bold: the kiosk's headline, emphasised figures */
+  --text-h1--line-height: 1.25;
+  --text-h1--font-weight: 700;
+  --text-h1--letter-spacing: -0.025em;
+  --text-h2: 1.375rem; /* 22px bold: page title */
+  --text-h2--line-height: 1.25;
+  --text-h2--font-weight: 700;
+  --text-h2--letter-spacing: -0.025em;
+  --text-h3: 0.9375rem; /* 15px semibold: section title */
+  --text-h3--line-height: 1.4;
+  --text-h3--font-weight: 600;
+  --text-h4: 0.8125rem; /* 13px semibold: card title */
+  --text-h4--line-height: 1.4;
+  --text-h4--font-weight: 600;
+  --text-body-lg: 0.9375rem; /* 15px */
+  --text-body-lg--line-height: 1.5;
+  --text-body: 0.875rem; /* 14px: body */
+  --text-body--line-height: 1.45;
+  --text-body-sm: 0.8125rem; /* 13px: secondary text, subtitles */
+  --text-body-sm--line-height: 1.45;
+  --text-caption: 0.75rem; /* 12px medium: footnotes */
+  --text-caption--line-height: 1.35;
+  --text-caption--font-weight: 500;
+  --text-code: 0.8125rem; /* 13px */
+  --text-code--line-height: 1.5;
+
+  --color-snow: #f9fafb;
   --color-paper: #ffffff;
-  --color-ink: #1b2440;
-  --color-muted: #5b6380;
-  --color-line: #d9dce3;
+  --color-subtle: #f3f4f6;
+  --color-ink: #111827;
+  --color-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-line-strong: #d1d5db;
 
-  --color-kale: #2f7d4f;
-  --color-kale-soft: #e3f1e8;
-  --color-red: #c62828;
-  --color-red-soft: #fbe7e7;
-  --color-sun: #f2b632;
-  --color-sun-soft: #fdf3d8;
-  --color-blue: #3b6ea8;
-  --color-blue-soft: #e5edf6;
+  --color-blue: #2563eb;
+  --color-blue-hover: #1d4ed8;
+  --color-blue-soft: #2563eb14;
+  --color-kale: #16a34a;
+  --color-kale-ink: #15803d;
+  --color-kale-soft: #16a34a18;
+  --color-sun: #d97706;
+  --color-sun-ink: #b45309;
+  --color-sun-soft: #d9770618;
+  /* Yellow: a job not finished yet (Per SO on the Dashboard laporan). Ink is 4.9:1 on soft. */
+  --color-yellow-ink: #a16207;
+  --color-yellow-soft: #fef9c3;
+  --color-red: #dc2626;
+  --color-red-hover: #b91c1c;
+  --color-red-soft: #dc262618;
 
-  /* Status steps for the dark surfaces (kiosk, andon): >= 4.5:1 on navy as text.
-     Status always comes with an icon and a word, never colour alone. */
-  --color-ok-on-dark: #4cb27b;
-  --color-crit-on-dark: #f0605d;
-  --color-info-on-dark: #6fa0d8;
+  /* Radius: rounded-sm 4px chips, rounded-lg 8px buttons / cards / inputs, rounded-xl 12px
+     modals and large panels, rounded-2xl 16px big panels, rounded-full dots. Tailwind defaults. */
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06), 0 1px 3px rgb(0 0 0 / 0.1);
+  --shadow-card: 0 2px 4px rgb(0 0 0 / 0.06), 0 4px 6px rgb(0 0 0 / 0.1);
+  --shadow-md: 0 4px 8px rgb(0 0 0 / 0.07), 0 10px 20px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 20px rgb(0 0 0 / 0.1), 0 20px 48px rgb(0 0 0 / 0.12);
 }
 
 html,
@@ -41,13 +87,16 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
+  font-size: var(--text-body); /* 14px, as wholesale-dashboard */
+  line-height: var(--text-body--line-height);
   background: var(--color-snow);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
+  accent-color: var(--color-blue);
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-sun);
+  outline: 3px solid rgb(37 99 235 / 0.45);
   outline-offset: 2px;
 }
 
@@ -60,12 +109,108 @@ body {
   }
 }
 
-/* The one moving thing on the andon: a new scan row lights up briefly. */
+/* On the andon: a new scan row lights up briefly. */
 @keyframes feed-in {
   from {
-    background-color: var(--color-navy-3);
+    background-color: var(--color-blue-soft);
   }
   to {
     background-color: transparent;
+  }
+}
+
+/* Pop-ups (the leader's Konfirmasi): the dimmed, blurred page fades in and the card pops up; on
+   close both run backwards, a little faster. Short so they never hold up the leader; reduced
+   motion makes them instant (above). */
+/* The menu drawer slides in from the left edge (its items follow, a little later each) and back out. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes drawer-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes menu-item-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The scan headline: in from the left (moving right) on the next step, from the right going back. */
+@keyframes slide-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slide-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
   }
 }

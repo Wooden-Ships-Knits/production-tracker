@@ -1,0 +1,196 @@
+"""Edits of a saved warehouse receipt (/st5 "Sudah disimpan", the report log): cancel, qty,
+other barcode. Every edit is a new event with a reason; nothing changes in place."""
+
+import uuid
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from app.clock import now_utc
+from app.db import get_engine
+from tests.factories import (
+    USER_PASSWORD,
+    Stations,
+    auth,
+    changes,
+    login,
+    make_line,
+    make_operator,
+    make_product,
+    make_user,
+    pair_all,
+    reader,
+    scan,
+    t,
+)
+
+CSRF = {"X-Requested-With": "fetch"}
+EIGHT, FOUR = "1000000008", "1000000004"
+
+
+@pytest.fixture
+def st() -> Stations:
+    make_operator("1001", "Operator Satu")
+    make_product(EIGHT, qty=8, so_number="SO-8")
+    make_product(FOUR, qty=4, so_number="SO-4", style="OTHER STYLE")
+    return pair_all()
+
+
+def received(barcode: str) -> int:
+    with get_engine().connect() as conn:
+        return int(
+            conn.scalar(
+                sa.text(
+                    "SELECT coalesce(sum(finished_qty), 0) FROM process_progress"
+                    " WHERE barcode = :b AND process_code = 'ST5'"
+                ),
+                {"b": barcode},
+            )
+        )
+
+
+def receipt(client: TestClient, st: Stations, qty: int = 3, barcode: str = EIGHT) -> str:
+    res = scan(client, st["ST5"], barcode, "SELESAI", qty=qty, at=t(0))
+    assert res["result"] == "OK", res
+    return str(res["scan_id"])
+
+
+def correct(client: TestClient, scan_id: str, **body: Any) -> Any:
+    payload = {"correction_id": str(uuid.uuid4()), "reason": "Salah scan", **body}
+    return client.post(f"/api/receipts/{scan_id}/correct", json=payload, headers=CSRF)
+
+
+def test_cancel_takes_the_receipt_back(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st)
+    login(client)
+    res = correct(client, sid, kind="CANCEL")
+    assert res.status_code == 200, res.text
+    assert res.json()["qty"] == 0
+    assert received(EIGHT) == 0
+    with get_engine().connect() as conn:
+        row = conn.execute(sa.text("SELECT * FROM warehouse_events")).one()
+    assert (row.kind, row.qty, str(row.scan_id), row.actor) == ("UNRECEIVE", 3, sid, "Admin")
+    again = correct(client, sid, kind="CANCEL")
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "already_cancelled")
+
+
+def test_qty_down_and_up(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st)
+    login(client)
+    assert correct(client, sid, kind="QTY", qty=1).json()["qty"] == 1
+    assert received(EIGHT) == 1
+    up = correct(client, sid, kind="QTY", qty=2)
+    assert up.status_code == 200, up.text
+    assert up.json()["new_scan_id"] is not None
+    assert received(EIGHT) == 2
+    same = correct(client, sid, kind="QTY", qty=1)  # the receipt itself is at 1
+    assert same.status_code == 422
+    over = correct(client, sid, kind="QTY", qty=9)
+    assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+    assert received(EIGHT) == 2  # nothing applied
+
+
+def test_other_barcode_moves_the_pieces(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st, qty=2)
+    login(client)
+    res = correct(client, sid, kind="BARCODE", barcode=FOUR, reason="Tag salah tempel")
+    assert res.status_code == 200, res.text
+    assert (received(EIGHT), received(FOUR)) == (0, 2)
+    with get_engine().connect() as conn:
+        new = conn.execute(
+            sa.text("SELECT * FROM scan_events WHERE scan_id = :i"),
+            {"i": res.json()["new_scan_id"]},
+        ).one()
+    assert (new.barcode, new.qty, new.scanned_at, new.source) == (FOUR, 2, t(0), "admin")
+    assert new.detail["corrects"] == sid
+    unknown = correct(client, receipt(client, st, qty=1), kind="BARCODE", barcode="9999999999")
+    assert unknown.status_code == 422
+
+
+def test_a_move_the_other_job_cannot_take_changes_nothing(client: TestClient, st: Stations) -> None:
+    receipt(client, st, qty=4, barcode=FOUR)  # FOUR is full
+    sid = receipt(client, st, qty=1)
+    login(client)
+    res = correct(client, sid, kind="BARCODE", barcode=FOUR)
+    assert (res.status_code, res.json()["error"]["code"]) == (409, "over_qty")
+    assert (received(EIGHT), received(FOUR)) == (1, 4)
+
+
+def test_the_same_edit_twice_is_applied_once(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st)
+    login(client)
+    body = {"correction_id": str(uuid.uuid4()), "reason": "Qty salah", "kind": "QTY", "qty": 1}
+    for _ in range(2):
+        res = client.post(f"/api/receipts/{sid}/correct", json=body, headers=CSRF)
+        assert res.status_code == 200, res.text
+    assert received(EIGHT) == 1
+
+
+def test_who_may_edit(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st)
+    assert correct(client, sid, kind="CANCEL").status_code == 401  # not logged in
+    make_line("SRI", "Line Sri", [])
+    make_user("leadersri", line_code="SRI")
+    login(client, "leadersri", USER_PASSWORD)
+    assert correct(client, sid, kind="CANCEL").status_code == 403  # a leader, another line
+    make_user("leaderparwati", line_code="PARWATI")
+    login(client, "leaderparwati", USER_PASSWORD)
+    # A line leader never edits ST5 receipts, even of their own line (no ST5 for leaders).
+    assert correct(client, sid, kind="CANCEL").status_code == 403
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    short = correct(client, sid, kind="CANCEL", reason="x")
+    assert short.status_code == 422  # a reason is required
+    assert correct(client, sid, kind="CANCEL").status_code == 200
+
+
+def test_lists_and_reports_show_the_edit(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st, qty=3)
+    login(client)
+    correct(client, sid, kind="QTY", qty=1, reason="Qty salah ketik")
+    # Output report: the edit counts on the receipt's day (7 Dec), not today.
+    day = {"from": "2026-12-07", "to": "2026-12-07"}
+    daily = client.get("/api/v1/report/output", params=day, headers=reader()).json()
+    assert daily["total"]["total"] == 1
+    log = client.get("/api/v1/report/output/log", params=day, headers=reader()).json()
+    kinds = {(r["kind"], r["qty"], r["editable_qty"], r["note"]) for r in log["rows"]}
+    assert kinds == {("SCAN", 3, 1, None), ("KOREKSI", -2, 0, "Qty salah ketik")}
+    scan_row = next(r for r in log["rows"] if r["kind"] == "SCAN")
+    assert scan_row["scan_id"] == sid
+    # A receipt edited today on /st5 shows its qty after the edit and why.
+    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=2, at=now_utc(), extra={"repeat_ok": True})
+    today = str(res["scan_id"])
+    correct(client, today, kind="QTY", qty=1, reason="Satu tag ter-scan dua kali")
+    rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()
+    row = next(r for r in rows if r["scan_id"] == today)
+    assert (row["qty"], row["original_qty"]) == (1, 2)
+    assert row["note"] == "Dikoreksi: Satu tag ter-scan dua kali"
+
+
+def test_edits_are_changes(client: TestClient, st: Stations) -> None:
+    sid = receipt(client, st)
+    login(client)
+    assert correct(client, sid, kind="CANCEL").status_code == 200
+    first, taken, shown = changes()
+    assert first["keys"]["scan_id"] == sid
+    assert taken["type"] == "warehouse"
+    assert taken["line_code"] == "PARWATI"
+    assert (taken["keys"]["kind"], taken["keys"]["qty"], taken["keys"]["scan_id"]) == (
+        "UNRECEIVE",
+        3,
+        sid,
+    )
+    # The receipt shows again on the feeds, now with its qty after the edit.
+    assert shown == first
+
+
+def test_a_refused_edit_records_no_change(client: TestClient, st: Stations) -> None:
+    receipt(client, st, qty=4, barcode=FOUR)  # FOUR is full
+    sid = receipt(client, st, qty=1)
+    before = changes()
+    login(client)
+    res = correct(client, sid, kind="BARCODE", barcode=FOUR)  # takes back, then cannot receive
+    assert res.status_code == 409
+    assert changes() == before

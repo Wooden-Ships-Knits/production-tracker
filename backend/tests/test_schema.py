@@ -23,7 +23,6 @@ BUSINESS_TABLES = {
     "work_lots",
     "operator_events",
     "hourly_targets",
-    "daily_plans",
     "api_keys",
     "settings",
 }
@@ -119,7 +118,6 @@ def test_rejected_event_needs_a_reason(conn: Connection) -> None:
         models.WorkLot,
         models.OperatorEvent,
         models.HourlyTarget,
-        models.DailyPlan,
         models.ApiKey,
         models.SettingRow,
     ],

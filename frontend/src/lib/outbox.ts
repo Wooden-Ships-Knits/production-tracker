@@ -19,6 +19,23 @@ export interface DraftInfo {
   product_qty: number | null
   process_label: string | null
   part: string | null
+  /** For the scan list on the kiosk; missing in drafts saved before they existed. */
+  so_number?: string | null
+  account?: string | null
+  line_code?: string | null
+  /** SWEATER or SWATCH (the kanban's product type). */
+  product_type?: string | null
+  /** SELESAI: when the work it closes was started (the worker's oldest open MULAI, FIFO like the
+   * server), from the product lookup; so the start shows even when MULAI was on another day or computer. */
+  started_at?: string | null
+  /** A job of another line the leader said Ya to: the line the kanban planned it for, and this line. */
+  planned_line?: string | null
+  worked_line?: string | null
+  /** Daftar Produksi from the server: the qty as scanned, and why it was edited (Edit, like /st5);
+   * `made_by_edit`: this row holds pieces an edit added or moved here. */
+  original_qty?: number | null
+  edited?: string | null
+  made_by_edit?: string | null
 }
 
 interface Delivery {
@@ -206,10 +223,25 @@ export async function createOutbox(options: OutboxOptions) {
     return (await byState('draft')) as ScanItem[]
   }
 
-  async function updateDraft(id: string, change: { qty: number | null }): Promise<void> {
+  /** The leader's changes before confirming: qty, a missing SO or Jam Mulai; /st5: repeat_ok. */
+  async function updateDraft(
+    id: string,
+    change: Partial<Pick<ScanRequest, 'qty' | 'so_number' | 'started_at' | 'repeat_ok'>>,
+  ): Promise<void> {
     const item = await find(id)
     if (!item || item.kind !== 'scan' || item.state !== 'draft') return
-    item.body = { ...item.body, qty: change.qty }
+    item.body = { ...item.body, ...change }
+    await db.put(STORE, item)
+    emit({ type: 'change' })
+  }
+
+  /** Edit in "Baru di-scan": the leader scanned a part again (worker, product, process, MULAI/SELESAI).
+   * The draft keeps its place and id; only drafts change. */
+  async function replaceDraft(id: string, body: ScanRequest, info?: DraftInfo): Promise<void> {
+    const item = await find(id)
+    if (!item || item.kind !== 'scan' || item.state !== 'draft') return
+    item.body = { ...body, scan_id: item.body.scan_id }
+    item.info = info
     await db.put(STORE, item)
     emit({ type: 'change' })
   }
@@ -285,6 +317,7 @@ export async function createOutbox(options: OutboxOptions) {
     draftCount,
     drafts,
     updateDraft,
+    replaceDraft,
     removeDraft,
     confirm,
     recent,

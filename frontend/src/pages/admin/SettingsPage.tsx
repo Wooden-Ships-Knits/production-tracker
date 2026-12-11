@@ -3,6 +3,7 @@ import { adminApi, type Settings } from '../../lib/api.ts'
 import { Field, Notice, PageHeader } from './ui.tsx'
 import { btn, input } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Loading } from '../../components/ui/loading.tsx'
 
 function SettingsForm({ initial }: { initial: Settings }) {
   const [values, setValues] = useState(initial)
@@ -18,7 +19,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
   return (
     <div className="grid max-w-2xl gap-6">
       <fieldset>
-        <legend className="font-display text-2xl font-semibold">Urutan proses</legend>
+        <legend className="font-display text-h3">Urutan proses</legend>
         <p className="mt-1 text-muted">Apa yang terjadi bila produk di-scan melompati tahap wajib. Scan mundur dan scan ganda selalu ditolak.</p>
         {(
           [
@@ -82,7 +83,7 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Pengaturan" />
       {error && <Notice tone="error">{error}</Notice>}
-      {data ? <SettingsForm initial={data} /> : !error && <p className="text-muted">Memuat…</p>}
+      {data ? <SettingsForm initial={data} /> : !error && <Loading />}
     </>
   )
 }

@@ -1,10 +1,12 @@
 """Demo data for a local walkthrough: `python -m app.seed demo`.
 
-Dummy F27 products (both types, SY and Wholesale), operators 1001-1010, hourly targets, daily
-plans and a few hundred confirmed scans pushed through the real scan engine: process cards,
+Dummy F27 products (both types, SY and Wholesale) with a kanban target day (HARI, the daily plan)
+from a week ago to two weeks ahead, operators 1001-1010, hourly targets and a few hundred
+confirmed scans pushed through the real scan engine: process cards,
 quantities, warehouse deliveries in parts (e.g. 6/8) and one worker's unfinished work from
-yesterday (paused overnight). Plus one API key printed once. Real data comes from the admin
-import instead. Running it twice does nothing the second time.
+yesterday (paused overnight). Plus one API key printed once, and a login for the line leader of
+PARWATI (username and password below). Real data comes from the admin import instead. Running it
+twice does nothing the second time.
 """
 
 import random
@@ -20,18 +22,20 @@ from app.db import session_factory
 from app.importer import channel_of
 from app.models import (
     ApiKey,
-    DailyPlan,
     HourlyTarget,
     Line,
     Operator,
     OperatorEvent,
+    Order,
     Product,
     Station,
+    User,
 )
 from app.routing import load_route
 from app.scans import process_scan
 from app.schemas import ScanRequest
-from app.security import hash_token, key_prefix, new_api_key
+from app.security import hash_password, hash_token, key_prefix, new_api_key
+from app.shipment import CATEGORIES
 
 COLLECTIONS = ["ESSENTIALS COTTON", "ESSENTIALS GRASSY", "LUXE", "FALL", "GAME DAY"]
 REPS = [f"REP {c}" for c in "ABCDEFG"]
@@ -53,16 +57,25 @@ STATION_FOR = {
     "EMBRO": ("EMBRO", "EMBRO"),
     "QC": ("QC", "QC"),
     "QC_FINAL": ("QC FINAL", "QC FINAL"),
-    "ST5": ("ST5", None),
+    "ST5": ("ST5", "GUDANG"),
 }
 OVERNIGHT_BADGE = "1009"
+# Demo login of the PARWATI line leader (local walkthrough only; real accounts: Admin > Pengguna).
+DEMO_LEADER_USERNAME = "parwati"
+DEMO_LEADER_PASSWORD = "parwati-demo"
 
 
 def seed_demo() -> None:
     rng = random.Random(27)
     with session_factory()() as session:
+        _demo_leader(session)
         if session.scalar(select(Product.barcode).where(Product.barcode.like("99%")).limit(1)):
-            print("Demo data already present, nothing to do.")
+            orders = _demo_orders(session)
+            print(
+                f"Demo data already present; {orders} shipment orders added."
+                if orders
+                else "Demo data already present, nothing to do."
+            )
             return
         line = session.scalar(select(Line).where(Line.code == "PARWATI"))
         assert line is not None, "run the migrations first"
@@ -97,21 +110,14 @@ def seed_demo() -> None:
                             collection=collection,
                             rep_name=REPS[rep_index],
                             line_id=line.id,
+                            # the kanban's HARI: every daily target is the pieces due that day
+                            target_date=today_local() + timedelta(days=n % 22 - 7),
                         )
                     )
         session.add_all(products)
 
         for process, qty in (("KNIT", 40), ("FIN", 35), ("QC_FINAL", 30), ("ST5", 30)):
             session.merge(HourlyTarget(line_id=line.id, process_code=process, qty_per_hour=qty))
-        today = today_local()
-        for offset in range(-7, 15):
-            day = today + timedelta(days=offset)
-            if day.weekday() == 6:  # Sunday
-                continue
-            for kind, qty in (("SWATCH", 12), ("SWEATER", 6)):
-                session.merge(
-                    DailyPlan(season="F27", product_type=kind, plan_date=day, planned_qty=qty)
-                )
         key = new_api_key()
         session.add(
             ApiKey(name="demo dashboard", key_prefix=key_prefix(key), key_hash=hash_token(key))
@@ -121,8 +127,70 @@ def seed_demo() -> None:
         stations = {s.name: s for s in session.scalars(select(Station))}
         scans = _demo_scans(session, products, stations, rng)
         scans += _overnight_work(session, products, stations)
-        print(f"Demo: {len(products)} products, 10 operators, {scans} scans.")
+        orders = _demo_orders(session)
+        print(
+            f"Demo: {len(products)} products, {orders} shipment orders, 10 operators,"
+            f" {scans} scans."
+        )
         print(f"Demo API key (shown once): {key}")
+
+
+def _demo_leader(session: Session) -> None:
+    """The line leader of PARWATI can log in (only made once; never overwrites a password)."""
+    if session.scalar(select(User).where(User.username == DEMO_LEADER_USERNAME)) is not None:
+        return
+    line = session.scalar(select(Line).where(Line.code == "PARWATI"))
+    if line is None:
+        return
+    session.add(
+        User(
+            username=DEMO_LEADER_USERNAME,
+            name="Parwati",
+            role="leader",
+            line_id=line.id,
+            password_hash=hash_password(DEMO_LEADER_PASSWORD),
+        )
+    )
+    session.commit()
+    print(f"Demo leader login: {DEMO_LEADER_USERNAME} (password in app/seed.py)")
+
+
+def _demo_orders(session: Session) -> int:
+    """A shipment plan for the demo sweaters: one order per SO + style + color + size, its qty the
+    jobs' total, shipment dates from yesterday to five days ahead (some only a target date, K).
+    Only when there is no plan yet."""
+    if session.scalar(select(Order.id).limit(1)) is not None:
+        return 0
+    groups: dict[str, list[Product]] = {}
+    for p in session.scalars(
+        select(Product)
+        .where(Product.barcode.like("99%"), Product.product_type == "SWEATER")
+        .order_by(Product.barcode)
+    ):
+        groups.setdefault(p.order_key or "", []).append(p)
+    today = today_local()
+    for i, jobs in enumerate(groups.values()):
+        first = jobs[0]
+        day = today + timedelta(days=(-1, 0, 0, 1, 2, 3, 5)[i % 7])
+        category = CATEGORIES[i % 5]
+        session.add(
+            Order(
+                so_number=first.so_number or "",
+                style=first.style or "",
+                color=first.color,
+                size=first.size,
+                line_name="PARWATI",
+                client=None if first.channel == "SY" else "DEMO CLIENT",
+                channel=first.channel,
+                category=category,
+                category_raw=category,
+                order_qty=sum(p.qty for p in jobs),
+                ship_date=None if i % 4 == 3 else day,
+                target_date=day,
+            )
+        )
+    session.commit()
+    return len(groups)
 
 
 def _scan(
@@ -186,7 +254,9 @@ def _demo_scans(
                     if rng.random() < 0.5:
                         parts = parts[:-1]
                 for qty in parts:
-                    _scan(session, station, product.barcode, "SELESAI", at, badge, qty=qty)
+                    _scan(
+                        session, station, product.barcode, "SELESAI", at, badge, qty=qty, card=card
+                    )
                     at += timedelta(minutes=rng.randint(10, 40))
                     count += 1
                 continue

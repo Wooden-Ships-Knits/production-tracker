@@ -1,0 +1,256 @@
+import { describe, expect, it } from 'vitest'
+import type { Action, ScanResponse } from '../lib/api.ts'
+import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
+import { confirmation, lineScanItem, minutesOf, missing, sendable, workTimes } from '../pages/scan/draftText.ts'
+
+function item(
+  id: string,
+  action: Action,
+  at: string,
+  { state = 'draft', info = {}, body = {} }: { state?: OutboxState; info?: Partial<DraftInfo>; body?: Partial<ScanItem['body']> } = {},
+): ScanItem {
+  return {
+    kind: 'scan',
+    id,
+    state,
+    attempts: 0,
+    created_at: 0,
+    body: {
+      scan_id: id,
+      barcode: '9900000000072',
+      station_id: 1,
+      action,
+      process_code: 'KNIT',
+      scanned_at: at,
+      operator_badge: '1001',
+      ...body,
+    },
+    info: {
+      operator_name: 'Operator 1',
+      style: 'DEMO',
+      color: null,
+      size: null,
+      product_qty: 2,
+      process_label: 'KNIT',
+      part: null,
+      so_number: 'SO-1',
+      ...info,
+    },
+  }
+}
+
+describe('missing data before Konfirmasi', () => {
+  it('asks for nothing when SO and Jam Mulai are known', () => {
+    const start = item('a', 'MULAI', '2026-12-09T06:00:00Z')
+    const finish = item('b', 'SELESAI', '2026-12-09T07:00:00Z')
+    expect(missing(start, [start, finish])).toEqual([])
+    expect(missing(finish, [start, finish])).toEqual([])
+    expect(workTimes(finish, [start, finish])).toEqual({ start: start.body.scanned_at, finish: finish.body.scanned_at })
+  })
+
+  it('needs an SO on every scan, typed or from the kanban', () => {
+    const noSo = item('a', 'MULAI', '2026-12-09T06:00:00Z', { info: { so_number: null } })
+    expect(missing(noSo, [noSo])).toEqual(['so'])
+    const typed = item('b', 'MULAI', '2026-12-09T06:00:00Z', { info: { so_number: null }, body: { so_number: 'SO-9' } })
+    expect(missing(typed, [typed])).toEqual([])
+  })
+
+  it('needs a Jam Mulai on a SELESAI without a MULAI, but never a Jam Selesai on a MULAI', () => {
+    const alone = item('a', 'SELESAI', '2026-12-09T07:00:00Z')
+    expect(missing(alone, [alone])).toEqual(['start'])
+    const lot = item('b', 'SELESAI', '2026-12-09T07:00:00Z', { info: { started_at: '2026-12-08T09:00:00Z' } })
+    expect(missing(lot, [lot])).toEqual([])
+    const typed = item('c', 'SELESAI', '2026-12-09T07:00:00Z', { body: { started_at: '2026-12-09T05:30:00Z' } })
+    expect(workTimes(typed, [typed]).start).toBe('2026-12-09T05:30:00Z')
+    const open = item('d', 'MULAI', '2026-12-09T06:00:00Z')
+    expect(missing(open, [open])).toEqual([])
+  })
+
+  it('does not hold up scans that were already confirmed', () => {
+    const sent = item('a', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done', info: { so_number: null } })
+    expect(missing(sent, [sent])).toEqual([])
+  })
+})
+
+describe('Kirim ke ST5', () => {
+  const steps = ['KNIT', 'QC_FINAL', 'ST5'].map((code, i) => ({
+    process_code: code,
+    label: code === 'QC_FINAL' ? 'QC FINAL' : code,
+    seq: i + 1,
+    is_optional: false,
+    started_qty: 0,
+    finished_qty: 0,
+    reached_qty: 0,
+    done_qty: 0,
+  }))
+  const answered = (action: Action, code: string, result: 'OK' | 'REJECTED' = 'OK'): ScanItem => {
+    const base = item('s1', action, '2026-12-10T02:00:00Z', { state: 'done' })
+    return {
+      ...base,
+      response: {
+        scan_id: 's1',
+        result,
+        reason_code: null,
+        reason: null,
+        warnings: [],
+        action,
+        qty: 2,
+        process: { code, label: code, part: null },
+        product: {
+          barcode: '9900000000072',
+          product_type: 'SWEATER',
+          style: 'DEMO',
+          color: null,
+          size: null,
+          qty: 2,
+          so_number: null,
+          collection: null,
+          channel: null,
+          line_code: null,
+          status_text: '',
+          steps,
+        },
+        server_time: '2026-12-10T02:00:00Z',
+      },
+    }
+  }
+
+  it('only a confirmed SELESAI at the step before ST5 (QC FINAL) can be sent', () => {
+    expect(sendable(answered('SELESAI', 'QC_FINAL'))).toBe(true)
+    expect(sendable(answered('MULAI', 'QC_FINAL'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'KNIT'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'QC_FINAL', 'REJECTED'))).toBe(false)
+    expect(sendable(item('d1', 'SELESAI', '2026-12-10T02:00:00Z'))).toBe(false) // a draft
+  })
+})
+
+describe('Menit/pcs and Total menit', () => {
+  const answered = (work: { seconds: number; pieces: number } | null): ScanResponse => ({
+    scan_id: 'b',
+    result: 'OK',
+    reason_code: null,
+    reason: null,
+    warnings: [],
+    action: 'SELESAI',
+    qty: 4,
+    process: null,
+    product: null,
+    work,
+    server_time: '',
+  })
+
+  it('divides the work time of the lots a SELESAI closed by their pieces', () => {
+    const done = { ...item('b', 'SELESAI', '2026-12-09T07:30:00Z', { state: 'done' }), response: answered({ seconds: 90 * 60, pieces: 4 }) }
+    expect(minutesOf(done)).toEqual({ perPiece: '22,5', totalMinutes: '90', noMinutes: null })
+  })
+
+  it('has none for a MULAI, a draft, or part of a lot', () => {
+    expect(minutesOf(item('a', 'MULAI', '2026-12-09T06:00:00Z')).noMinutes).toBe('Menit dihitung di baris SELESAI')
+    expect(minutesOf(item('b', 'SELESAI', '2026-12-09T07:00:00Z')).noMinutes).toBe('Dihitung setelah Konfirmasi')
+    const part = { ...item('b', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done' }), response: answered(null) }
+    expect(minutesOf(part)).toEqual({ perPiece: '–', totalMinutes: '–', noMinutes: 'Dihitung saat semua pcs dari MULAI-nya selesai' })
+  })
+})
+
+describe('Daftar Produksi from the server (every computer of the line)', () => {
+  const answer = {
+    scan_id: 'x1',
+    result: 'OK',
+    reason_code: null,
+    reason: null,
+    warnings: [{ code: 'OTHER_LINE', message: 'Job line IMA' }],
+    action: 'SELESAI',
+    qty: 6,
+    process: { code: 'LINKING', label: 'LINKING', part: null },
+    product: {
+      barcode: '9900000000071',
+      style: 'DEMO CREW CHUNKY',
+      color: 'PURE SNOW',
+      size: 'M/L',
+      qty: 8,
+      so_number: 'SO-DEMO-0009',
+      account: 'WH0',
+      line_code: 'IMA',
+      product_type: 'SWEATER',
+      steps: [],
+    },
+    work: { seconds: 1800, pieces: 6 },
+    server_time: '2026-12-11T03:00:00Z',
+  } as unknown as ScanResponse
+
+  it('reads a server row like a confirmed scan of this computer', () => {
+    const row = lineScanItem({
+      scan_id: 'x1',
+      barcode: '9900000000071',
+      station_id: 3,
+      station: 'LINKING',
+      action: 'SELESAI',
+      qty: 6,
+      original_qty: 6,
+      edited: null,
+      made_by_edit: null,
+      process_code: 'LINKING',
+      part: null,
+      operator_badge: '1002',
+      operator_name: 'Operator 2',
+      scanned_at: '2026-12-11T02:59:00Z',
+      confirmed_at: '2026-12-11T03:00:00Z',
+      status: 'ACCEPTED',
+      so_number: null,
+      started_at: '2026-12-11T02:00:00Z',
+      other_line: { planned: 'IMA', line: 'PARWATI', confirmed: true },
+      response: answer,
+    })
+    expect([row.id, row.state, row.body.qty, row.body.started_at, row.body.other_line_ok]).toEqual([
+      'x1',
+      'done',
+      6,
+      '2026-12-11T02:00:00Z',
+      true,
+    ])
+    expect([row.info?.operator_name, row.info?.style, row.info?.process_label, row.info?.account]).toEqual([
+      'Operator 2',
+      'DEMO CREW CHUNKY',
+      'LINKING',
+      'WH0',
+    ])
+    expect([row.info?.planned_line, row.info?.worked_line]).toEqual(['IMA', 'PARWATI'])
+    // The leader already said Ya to the other line: no warning on the row, like on the computer that scanned it.
+    expect(confirmation(row)).toEqual({ kind: 'ok', text: 'Terkonfirmasi' })
+    expect(minutesOf(row).totalMinutes).toBe('30')
+  })
+
+  it('shows the pieces after an edit, and a cancelled row is never sent to ST5', () => {
+    const base = {
+      scan_id: 'x2',
+      barcode: '9900000000071',
+      station_id: 7,
+      station: 'QC FINAL',
+      action: 'SELESAI' as const,
+      process_code: 'QC_FINAL',
+      part: null,
+      operator_badge: '1002',
+      operator_name: 'Operator 2',
+      scanned_at: '2026-12-11T02:59:00Z',
+      confirmed_at: '2026-12-11T03:00:00Z',
+      status: 'ACCEPTED' as const,
+      so_number: null,
+      started_at: null,
+      other_line: null,
+      made_by_edit: null,
+    }
+    const finished = {
+      ...answer,
+      process: { code: 'QC_FINAL', label: 'QC FINAL', part: null },
+      product: {
+        ...answer.product!,
+        steps: [{ process_code: 'QC_FINAL' }, { process_code: 'ST5' }],
+      },
+    } as unknown as ScanResponse
+    const lowered = lineScanItem({ ...base, qty: 4, original_qty: 6, edited: 'Qty salah', response: finished })
+    expect([lowered.response?.qty, lowered.info?.original_qty, lowered.info?.edited]).toEqual([4, 6, 'Qty salah'])
+    expect(sendable(lowered)).toBe(true)
+    const cancelled = lineScanItem({ ...base, qty: 0, original_qty: 6, edited: 'Salah scan', response: finished })
+    expect(sendable(cancelled)).toBe(false)
+  })
+})

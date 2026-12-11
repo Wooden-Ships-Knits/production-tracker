@@ -1,11 +1,24 @@
+import type { LineScan } from '../../lib/api.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 
-/** "MULAI KNIT Badan depan" for a draft or a sent scan, from the server's answer when there is one. */
+/** "KNIT": the process of a draft or a sent scan, from the server's answer when there is one. */
+export function processLabel(item: ScanItem): string {
+  return item.response?.process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
+}
+
+/** "Badan depan": the sweater part of the process card, if the card has one. */
+export function processPart(item: ScanItem): string | null {
+  return item.response?.process?.part ?? item.info?.part ?? null
+}
+
+/** "KNIT Badan depan" for a draft or a sent scan, from the server's answer when there is one. */
+export function processName(item: ScanItem): string {
+  return [processLabel(item), processPart(item)].filter(Boolean).join(' ')
+}
+
+/** "MULAI KNIT Badan depan": the action, then the process. */
 export function processText(item: ScanItem): string {
-  const process = item.response?.process
-  const label = process?.label ?? item.info?.process_label ?? item.body.process_card ?? 'proses otomatis'
-  const part = process?.part ?? item.info?.part
-  return [item.body.action, label, part].filter(Boolean).join(' ')
+  return `${item.body.action} ${processName(item)}`
 }
 
 export function productText(item: ScanItem): string {
@@ -18,4 +31,152 @@ export function productText(item: ScanItem): string {
 export function qtyText(item: ScanItem): string {
   const qty = item.response?.qty ?? item.body.qty
   return qty === null || qty === undefined ? 'sisa' : `${qty} pcs`
+}
+
+export type Confirmation = 'draft' | 'waiting' | 'ok' | 'warn' | 'reject'
+
+/** Where a scan is: not yet confirmed (draft), confirmed and on its way, or the server's answer. */
+/** A row's status: a short word for the chip, and the reason (rejection, warning, send error)
+ * shown in full under it. */
+export function confirmation(item: ScanItem): { kind: Confirmation; text: string; reason?: string } {
+  if (item.state === 'draft') return { kind: 'draft', text: 'Belum dikonfirmasi' }
+  if (item.state === 'failed') return { kind: 'reject', text: 'Tidak terkirim', reason: item.error ?? undefined }
+  const r = item.response
+  if (item.state === 'pending' || !r) return { kind: 'waiting', text: 'Terkonfirmasi, menunggu terkirim' }
+  if (r.result === 'REJECTED') return { kind: 'reject', text: 'Ditolak', reason: r.reason ?? 'Tanpa alasan' }
+  // A job of another line the leader said Ya to already shows its note under the product.
+  const warnings = r.warnings.filter((w) => !(w.code === 'OTHER_LINE' && item.body.other_line_ok))
+  if (warnings.length) {
+    return { kind: 'warn', text: 'Terkonfirmasi', reason: warnings.map((w) => w.message).join('. ') }
+  }
+  return { kind: 'ok', text: 'Terkonfirmasi' }
+}
+
+/** The same piece of work: same job, process and sweater part (rejected scans never count). */
+function sameWork(a: ScanItem, b: ScanItem): boolean {
+  return (
+    a.body.barcode === b.body.barcode &&
+    (a.body.process_code ?? processLabel(a)) === (b.body.process_code ?? processLabel(b)) &&
+    processPart(a) === processPart(b) &&
+    confirmation(b).kind !== 'reject'
+  )
+}
+
+/** Jam Mulai and Jam Selesai of a row. A MULAI row starts at its own time and finishes at the
+ * worker's first SELESAI of the same work after it in the list. A SELESAI row finishes at its own
+ * time and starts at the Jam Mulai the leader typed, else when the lot it closes was opened (kept on the draft, so a MULAI of another day
+ * or computer counts too), else at the last MULAI of the same work before it in the list. The
+ * same worker is preferred; times of another day show the date ("8 Des 16.40"). */
+export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | null; finish: string | null } {
+  const at = item.body.scanned_at
+  const badge = item.body.operator_badge
+  const prefer = (list: ScanItem[]) => list.find((x) => x.body.operator_badge === badge) ?? list[0]
+  if (item.body.action === 'MULAI') {
+    const after = items.filter((x) => x.body.action === 'SELESAI' && x.body.scanned_at >= at && sameWork(item, x))
+    return { start: at, finish: prefer(after)?.body.scanned_at ?? null }
+  }
+  const before = items
+    .filter((x) => x.body.action === 'MULAI' && x.body.scanned_at <= at && sameWork(item, x))
+    .reverse()
+  const typed = item.body.started_at ?? item.info?.started_at
+  return { start: typed ?? prefer(before)?.body.scanned_at ?? null, finish: at }
+}
+
+/** Kirim ke ST5: a confirmed SELESAI at the last production step (the route step before ST5, QC
+ * FINAL) can be sent to the warehouse. Same rule as the server's transfers.send_step. */
+export function sendable(item: ScanItem): boolean {
+  const r = item.response
+  if (!r || r.result !== 'OK' || r.action !== 'SELESAI' || !r.process || !r.product) return false
+  if (r.qty === 0) return false // cancelled in Daftar Produksi
+  return r.product.steps.at(-2)?.process_code === r.process.code
+}
+
+/** SWEATER / SWATCH of a scan: from the server's answer, else what the kiosk knew when saving. */
+export function productType(item: ScanItem): string | null {
+  return item.response?.product?.product_type ?? item.info?.product_type ?? null
+}
+
+/** The SO of a scan: typed by the leader, else from the kanban. */
+export function soNumber(item: ScanItem): string | null {
+  return item.body.so_number?.trim() || item.info?.so_number?.trim() || null
+}
+
+export type Missing = 'so' | 'start'
+
+/** What a draft still lacks before the leader may confirm it: an SO (every scan), and for SELESAI
+ * a Jam Mulai (a MULAI row's start is its own time; its finish comes with a later SELESAI row). */
+export function missing(item: ScanItem, items: ScanItem[]): Missing[] {
+  if (item.state !== 'draft') return []
+  const out: Missing[] = []
+  if (!soNumber(item)) out.push('so')
+  if (item.body.action === 'SELESAI' && !workTimes(item, items).start) out.push('start')
+  return out
+}
+
+const minutesFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+
+/** The work time of a SELESAI: the MULAI-to-SELESAI lots it closed, overnight pauses left out
+ * (the server's `work`). A MULAI, a draft, or a SELESAI that finished only part of a lot has none. */
+export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: string; noMinutes: string | null } {
+  const none = (why: string) => ({ perPiece: '–', totalMinutes: '–', noMinutes: why })
+  if (item.body.action !== 'SELESAI') return none('Menit dihitung di baris SELESAI')
+  if (!item.response) return none('Dihitung setelah Konfirmasi')
+  const work = item.response.work
+  // Answers from before the server sent the time have no `work` at all.
+  if (work === undefined) return none('Dikonfirmasi sebelum menit dihitung')
+  if (!work || work.pieces < 1) return none('Dihitung saat semua pcs dari MULAI-nya selesai')
+  const total = work.seconds / 60
+  return {
+    perPiece: minutesFormat.format(total / work.pieces),
+    totalMinutes: minutesFormat.format(total),
+    noMinutes: null,
+  }
+}
+
+/** A scan of the line from the server (any computer of the line, GET /api/station/scans) as a row of
+ * Daftar Produksi: the same shape as a confirmed scan of this computer, so the list reads both alike. */
+export function lineScanItem(row: LineScan): ScanItem {
+  const answer = row.response
+  const product = answer.product
+  const other = row.other_line
+  return {
+    kind: 'scan',
+    id: row.scan_id,
+    state: 'done',
+    attempts: 0,
+    created_at: Date.parse(row.confirmed_at ?? row.scanned_at),
+    body: {
+      scan_id: row.scan_id,
+      barcode: row.barcode,
+      station_id: row.station_id,
+      action: row.action,
+      qty: row.qty,
+      process_code: row.process_code,
+      scanned_at: row.scanned_at,
+      confirmed_at: row.confirmed_at,
+      operator_badge: row.operator_badge,
+      ...(row.so_number ? { so_number: row.so_number } : {}),
+      ...(row.started_at ? { started_at: row.started_at } : {}),
+      ...(other?.confirmed ? { other_line_ok: true } : {}),
+    },
+    info: {
+      operator_name: row.operator_name,
+      style: product?.style ?? null,
+      color: product?.color ?? null,
+      size: product?.size ?? null,
+      product_qty: product?.qty ?? null,
+      process_label: answer.process?.label ?? null,
+      part: row.part ?? answer.process?.part ?? null,
+      so_number: product?.so_number ?? null,
+      account: product?.account ?? null,
+      line_code: product?.line_code ?? null,
+      product_type: product?.product_type ?? null,
+      ...(other ? { planned_line: other.planned, worked_line: other.line } : {}),
+      original_qty: row.original_qty,
+      edited: row.edited,
+      made_by_edit: row.made_by_edit,
+    },
+    // The pieces after its edits (the server's answer keeps the qty as scanned).
+    response: { ...answer, qty: row.qty },
+  }
 }

@@ -1,7 +1,7 @@
 import sqlalchemy as sa
 
 from app.db import get_engine
-from app.master_data import normalize_card
+from app.master_data import PROCESS_CARDS, normalize_card
 
 
 def _route(product_type: str) -> list[tuple[str, str, bool]]:
@@ -28,16 +28,20 @@ def test_sweater_route_follows_status_persection() -> None:
     ]
 
 
-def test_swatch_route_follows_status_persection() -> None:
+def test_swatch_route_has_its_own_processes() -> None:
+    # spec 2026-12-10-swatch-processes-design.md §3: header steps (PPIC) and EMBRO stay optional
     assert _route("SWATCH") == [
         ("HDR_CREATE", "Created Header", True),
         ("HDR_PRINT", "Print Header", True),
         ("HDR_RECEIVED", "Header Received", True),
         ("KNIT", "Knit", False),
-        ("FIN", "Attach Header", False),
+        ("FIN", "Finishing", False),
         ("EMBRO", "EMBRO", True),
+        ("QC", "QC", False),
+        ("STAMP", "STAMP", False),
+        ("ATTACH_HEADER", "Attach Header", False),
         ("QC_FINAL", "QC Final", False),
-        ("ST5", "Done", False),
+        ("ST5", "ST5", False),
     ]
 
 
@@ -78,6 +82,31 @@ def test_process_cards_cover_the_excel_station_names() -> None:
     assert all(normalize_card(code) == code for code in cards)
 
 
+def test_swatch_cards_are_for_swatches_only() -> None:
+    with get_engine().connect() as conn:
+        typed = {
+            r.code: (r.process_code, r.product_type)
+            for r in conn.execute(
+                sa.text(
+                    "SELECT code, process_code, product_type FROM process_cards"
+                    " WHERE product_type IS NOT NULL"
+                )
+            )
+        }
+        untyped = conn.scalar(
+            sa.text("SELECT count(*) FROM process_cards WHERE product_type IS NULL")
+        )
+    assert typed == {
+        "SWATCH-KNIT": ("KNIT", "SWATCH"),
+        "SWATCH-FINISHING": ("FIN", "SWATCH"),
+        "SWATCH-QC": ("QC", "SWATCH"),
+        "SWATCH-STAMP": ("STAMP", "SWATCH"),
+        "SWATCH-ATTACH HEADER": ("ATTACH_HEADER", "SWATCH"),
+        "SWATCH-QC FINAL": ("QC_FINAL", "SWATCH"),
+    }
+    assert untyped == len(PROCESS_CARDS)  # the shared cards still read for every product type
+
+
 def test_default_settings() -> None:
     with get_engine().connect() as conn:
         rows = dict(conn.execute(sa.text("SELECT key, value FROM settings")).tuples().all())
@@ -101,6 +130,8 @@ def test_processes_sorted_for_display() -> None:
         "FIN",
         "EMBRO",
         "QC",
+        "STAMP",
+        "ATTACH_HEADER",
         "QC_FINAL",
         "ST5",
     ]

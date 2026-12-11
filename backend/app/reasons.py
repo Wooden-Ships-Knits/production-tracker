@@ -3,21 +3,39 @@
 REJECT_MESSAGES: dict[str, str] = {
     "INVALID_FORMAT": "Format barcode tidak valid",
     "DEBOUNCED": "Scan ganda diabaikan",
-    "UPC_NOT_ALLOWED": "Ini barcode UPC — scan barcode produksi",
+    "UPC_AMBIGUOUS": "UPC ini dipakai {count} kanban — scan barcode kanban",
     "UNKNOWN_BARCODE": "Barcode tidak terdaftar",
     "UNKNOWN_CARD": "Kartu proses {card} tidak dikenal",
+    "CARD_WRONG_TYPE": "Kartu {card} khusus {product_type}",
     "NEED_PROCESS": "{why}",
     "NOT_IN_ROUTE": "{process} tidak ada di alur {product_type}",
     "BAD_QTY": "Qty harus 1 atau lebih",
     "OVER_QTY": "{why}",
     "PREVIOUS_NOT_DONE": "Urutan salah: {label} belum selesai",
+    "ORDER_FULL": "Order sudah penuh: {received}/{total} pcs diterima gudang",
+    "SHIPMENT_CLOSED": "Shipment {date} sudah ditutup",
+    "START_AFTER_FINISH": "Jam Mulai {start} harus sebelum Jam Selesai {finish}",
 }
 
 WARNING_MESSAGES: dict[str, str] = {
     "SKIPPED_STEPS": "Tahap terlewat: {labels}",
     "RESUMED": "Lanjutan dari {since}: waktu dijeda {paused}",
-    "UNKNOWN_OPERATOR": "NIK {badge} tidak dikenal",
+    "UNKNOWN_OPERATOR": "ID Karyawan {badge} tidak dikenal",
+    "REPEAT_CONFIRMED": "Sudah pernah diterima ({done}/{total}): dikonfirmasi qty lain",
+    "OTHER_LINE": "Awalnya di-assign ke line {planned}, dikerjakan di line {line}",
+    "NOT_SENT": "Belum dikirim dari line: dikirim {sent} pcs, diterima {received} pcs",
 }
+
+
+# A held scan (status FLAGGED): recorded, not counted until the ST5 operator resolves it.
+FLAG_MESSAGES: dict[str, str] = {
+    "DUPLICATE_RECEIPT": "Barcode ini sudah pernah diterima di {label} ({done}/{total}):"
+    " ditahan sampai dipilih Terima atau Buang",
+}
+
+
+def flag_message(code: str, **values: object) -> str:
+    return FLAG_MESSAGES[code].format(**values)
 
 
 def reject_message(code: str, **values: object) -> str:

@@ -5,6 +5,8 @@
 import type { CardOut, StationConfig } from './api.ts'
 
 const STATION = 'pt.station.v1'
+// /st5 keeps its own station, so one computer can hold a line station on /scan and ST5 on /st5.
+const RECEIVING_STATION = 'pt.station.st5.v1'
 const OPERATOR = 'pt.operator.v2'
 const CARDS = 'pt.cards.v1'
 const CLOCK = 'pt.clockOffset.v1'
@@ -40,9 +42,14 @@ function write(key: string, value: unknown): void {
   }
 }
 
+/** Which kiosk screen: the line (/scan) or the warehouse (/st5). */
+export type KioskKind = 'line' | 'receiving'
+
+const stationKey = (kind: KioskKind) => (kind === 'receiving' ? RECEIVING_STATION : STATION)
+
 export const stationStore = {
-  station: () => read<StoredStation>(STATION),
-  saveStation: (value: StoredStation | null) => write(STATION, value),
+  station: (kind: KioskKind = 'line') => read<StoredStation>(stationKey(kind)),
+  saveStation: (value: StoredStation | null, kind: KioskKind = 'line') => write(stationKey(kind), value),
   operator: () => read<StoredOperator>(OPERATOR),
   saveOperator: (value: StoredOperator | null) => write(OPERATOR, value),
   cards: () => read<CardOut[]>(CARDS) ?? [],

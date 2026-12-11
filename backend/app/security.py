@@ -1,4 +1,4 @@
-"""Secrets: station device tokens, API keys for other dashboards, the admin session cookie.
+"""Secrets: station device tokens, API keys for other dashboards, login sessions and passwords.
 
 Only hashes of device tokens and API keys are stored; the plain value is shown once.
 """
@@ -33,23 +33,60 @@ def _sign(payload: str) -> str:
     return hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
 
 
-def sign_admin_session(now: datetime) -> str:
+# Session cookie: "s1.<user id>.<expires>.<signature>". User 0 is the env admin (ADMIN_PASSWORD);
+# every other id is a row in `users`, looked up on each request, so deactivating an account
+# logs it out at once.
+SESSION_VERSION = "s1"
+ENV_ADMIN_ID = 0
+
+
+def sign_session(user_id: int, now: datetime) -> str:
     expires = int((now + timedelta(hours=get_settings().session_hours)).timestamp())
-    payload = f"admin.{expires}"
+    payload = f"{SESSION_VERSION}.{user_id}.{expires}"
     return f"{payload}.{_sign(payload)}"
 
 
-def verify_admin_session(token: str | None, now: datetime) -> bool:
+def verify_session(token: str | None, now: datetime) -> int | None:
+    """The user id of a valid, unexpired session cookie, else None."""
     if not token:
-        return False
+        return None
     parts = token.split(".")
-    if len(parts) != 3 or parts[0] != "admin" or not parts[1].isdigit():
-        return False
-    role, expires, signature = parts
-    if not hmac.compare_digest(signature, _sign(f"{role}.{expires}")):
-        return False
-    return now.timestamp() < int(expires)
+    if len(parts) != 4 or parts[0] != SESSION_VERSION:
+        return None
+    version, user_id, expires, signature = parts
+    if not (user_id.isdigit() and expires.isdigit()):
+        return None
+    if not hmac.compare_digest(signature, _sign(f"{version}.{user_id}.{expires}")):
+        return None
+    if now.timestamp() >= int(expires):
+        return None
+    return int(user_id)
 
 
 def check_admin_password(password: str) -> bool:
     return hmac.compare_digest(password.encode(), get_settings().admin_password.encode())
+
+
+# Passwords: scrypt from the standard library, "scrypt$n$r$p$salt$hash" (hex).
+_SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**14, 8, 1
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=32
+    )
+    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    parts = stored.split("$")
+    if len(parts) != 6 or parts[0] != "scrypt":
+        return False
+    try:
+        n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+        salt, expected = bytes.fromhex(parts[4]), bytes.fromhex(parts[5])
+    except ValueError:
+        return False
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=len(expected))
+    return hmac.compare_digest(digest, expected)

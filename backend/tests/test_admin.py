@@ -1,35 +1,31 @@
 """Admin API: login, lines, stations + devices, routes, process cards, operators, targets,
 plans, API keys, settings."""
 
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.factories import CSRF, SWEATER, Stations, auth, make_operator, make_product, scan, t
+from tests.factories import (
+    CSRF,
+    SWEATER,
+    Stations,
+    changes,
+    login,
+    make_operator,
+    make_product,
+    scan,
+    t,
+)
 
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    res = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
-    assert res.status_code == 204, res.text
-    return client
-
-
-def test_login_logout(client: TestClient) -> None:
-    bad = client.post("/api/admin/login", json={"password": "nope"}, headers=CSRF)
-    assert bad.status_code == 401
-    assert bad.json()["error"]["code"] == "invalid_password"
-    assert client.get("/api/admin/me").status_code == 401
-    ok = client.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
-    assert ok.status_code == 204
-    cookie = ok.headers["set-cookie"]
-    assert "pt_admin=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
-    assert client.get("/api/admin/me").json() == {"ok": True}
-    assert client.post("/api/admin/logout", headers=CSRF).status_code == 204
-    assert client.get("/api/admin/me").status_code == 401
+    return login(client)
 
 
 def test_admin_routes_need_login(client: TestClient) -> None:
-    for path in ["/api/admin/lines", "/api/admin/stations", "/api/admin/settings"]:
+    for path in ["/api/admin/lines", "/api/admin/routes", "/api/admin/settings"]:
         assert client.get(path).status_code == 401
 
 
@@ -49,50 +45,10 @@ def test_lines(admin: TestClient) -> None:
     assert codes == ["PARWATI", "RINCE"]
 
 
-def test_stations_and_devices(admin: TestClient) -> None:
-    lines = admin.get("/api/admin/lines").json()
-    created = admin.post(
-        "/api/admin/stations",
-        json={"line_id": lines[0]["id"], "process_code": "QC", "name": "QC 2"},
-        headers=CSRF,
-    )
-    assert created.status_code == 201, created.text
-    sid = created.json()["id"]
-    bad = admin.post(
-        "/api/admin/stations",
-        json={"line_id": lines[0]["id"], "process_code": "NOPE", "name": "X"},
-        headers=CSRF,
-    )
-    assert bad.status_code == 422
-    patched = admin.patch(
-        f"/api/admin/stations/{sid}", json={"process_code": "QC_FINAL"}, headers=CSRF
-    )
-    assert patched.json()["process_code"] == "QC_FINAL"
-    # A warehouse-style station: default process + default action; both can be cleared.
-    patched = admin.patch(
-        f"/api/admin/stations/{sid}", json={"default_action": "SELESAI"}, headers=CSRF
-    ).json()
-    assert (patched["process_code"], patched["default_action"]) == ("QC_FINAL", "SELESAI")
-    cleared = admin.patch(
-        f"/api/admin/stations/{sid}",
-        json={"process_code": None, "default_action": None},
-        headers=CSRF,
-    ).json()
-    assert (cleared["process_code"], cleared["default_action"]) == (None, None)
-
-    # A device chooses the new station on /scan; the admin can take the device off it again.
-    token = admin.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
-    assert admin.get("/api/station/me", headers=auth(token)).status_code == 200
-    listed = {s["id"]: s for s in admin.get("/api/admin/stations").json()}
-    assert listed[sid]["paired"] is True
-    assert admin.delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
-    assert admin.get("/api/station/me", headers=auth(token)).status_code == 401
-
-
 def test_routes_read_and_validation(admin: TestClient) -> None:
     routes = admin.get("/api/admin/routes").json()
     assert [s["process_code"] for s in routes["SWEATER"]][:3] == ["KNIT", "LINKING", "FIN"]
-    assert routes["SWATCH"][4]["label"] == "Attach Header"
+    assert routes["SWATCH"][4]["label"] == "Finishing"
     dup = admin.put(
         "/api/admin/routes/SWEATER",
         json=[{"process_code": "KNIT", "label": "KNIT"}, {"process_code": "KNIT", "label": "X"}],
@@ -139,6 +95,7 @@ def test_process_cards(admin: TestClient) -> None:
         "process_code": "KNIT",
         "process_name": "KNIT",
         "part": "Badan depan",
+        "product_type": None,
     }
     saved = admin.put(
         "/api/admin/cards",
@@ -203,47 +160,10 @@ def test_hourly_targets(admin: TestClient) -> None:
     assert [(x["process_code"], x["qty_per_hour"]) for x in got] == [("KNIT", 32)]
 
 
-def test_daily_plans(admin: TestClient) -> None:
-    res = admin.put(
-        "/api/admin/daily-plans",
-        json=[
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-24",
-                "planned_qty": 34,
-            },
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-25",
-                "planned_qty": 216,
-            },
-        ],
-        headers=CSRF,
-    )
-    assert res.json() == {"upserted": 2, "deleted": 0}
-    res = admin.put(
-        "/api/admin/daily-plans",
-        json=[
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-24",
-                "planned_qty": None,
-            },
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-25",
-                "planned_qty": 200,
-            },
-        ],
-        headers=CSRF,
-    )
-    assert res.json() == {"upserted": 1, "deleted": 1}
-    got = admin.get("/api/admin/daily-plans?season=F27&product_type=SWATCH").json()
-    assert [(p["plan_date"], p["planned_qty"]) for p in got] == [("2026-11-25", 200)]
+def test_daily_plans_are_not_typed_in(admin: TestClient) -> None:
+    # Every daily target comes from the kanban (HARI, the user 2026-12-11): nothing to type in.
+    assert admin.get("/api/admin/daily-plans").status_code == 404
+    assert admin.put("/api/admin/daily-plans", json=[], headers=CSRF).status_code == 404
 
 
 def test_api_keys(admin: TestClient) -> None:
@@ -256,7 +176,7 @@ def test_api_keys(admin: TestClient) -> None:
     assert "key" not in listed[0]
     admin.cookies.clear()
     assert admin.get("/api/v1/stations", headers={"X-API-Key": key}).status_code == 200
-    admin.post("/api/admin/login", json={"password": "test-admin"}, headers=CSRF)
+    login(admin)
     revoke = admin.delete(f"/api/admin/api-keys/{created.json()['id']}", headers=CSRF)
     assert revoke.status_code == 204
     admin.cookies.clear()
@@ -274,3 +194,91 @@ def test_settings(admin: TestClient) -> None:
     assert res.json()["sequence_mode"] == "strict"
     bad = admin.patch("/api/admin/settings", json={"sequence_mode": "foo"}, headers=CSRF)
     assert bad.status_code == 422
+
+
+def test_master_data_edits_are_changes(admin: TestClient) -> None:
+    def ok(res: Any) -> Any:
+        assert res.status_code < 300, res.text
+        return res.json() if res.status_code != 204 else None
+
+    line = ok(admin.post("/api/admin/lines", json={"code": "RINCE", "name": "Rince"}, headers=CSRF))
+    ok(admin.patch(f"/api/admin/lines/{line['id']}", json={"name": "Bu Rince"}, headers=CSRF))
+    route = [
+        {k: step[k] for k in ("process_code", "label", "is_optional", "allow_rescan")}
+        for step in admin.get("/api/admin/routes").json()["SWATCH"]
+    ]
+    ok(admin.put("/api/admin/routes/SWATCH", json=route, headers=CSRF))
+    ok(admin.put("/api/admin/cards", json={"code": "QC-2", "process_code": "QC"}, headers=CSRF))
+    ok(admin.delete("/api/admin/cards/QC-2", headers=CSRF))
+    op = ok(
+        admin.post(
+            "/api/admin/operators", json={"badge_code": "3003", "name": "Tiga"}, headers=CSRF
+        )
+    )
+    ok(admin.patch(f"/api/admin/operators/{op['id']}", json={"nickname": "Ti"}, headers=CSRF))
+    ok(
+        admin.put(
+            f"/api/admin/targets/{line['id']}",
+            json=[{"process_code": "QC", "qty_per_hour": 10}],
+            headers=CSRF,
+        )
+    )
+    ok(admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF))
+    # Accounts and API keys are not dashboard data.
+    user = {"username": "rince", "name": "Rince", "role": "admin", "password": "rahasia-123"}
+    ok(admin.post("/api/admin/users", json=user, headers=CSRF))
+    ok(admin.post("/api/admin/api-keys", json={"name": "Dashboard PPIC"}, headers=CSRF))
+    assert [(c["type"], c["line_code"], c["keys"]["what"]) for c in changes()] == [
+        ("master", None, "line"),
+        ("master", None, "line"),
+        ("master", None, "route"),
+        ("master", None, "card"),
+        ("master", None, "card"),
+        ("master", None, "operator"),
+        ("master", None, "operator"),
+        ("master", None, "target"),
+        ("master", None, "setting"),
+    ]
+
+
+def test_processes_can_be_added_and_renamed(admin: TestClient) -> None:
+    res = admin.post("/api/admin/processes", json={"code": "PRESS", "name": "Press"}, headers=CSRF)
+    assert res.status_code == 201, res.text
+    # No sort order given: after the last one.
+    assert res.json() == {"code": "PRESS", "name": "Press", "sort_order": 80}
+    dup = admin.post("/api/admin/processes", json={"code": "PRESS", "name": "x"}, headers=CSRF)
+    assert (dup.status_code, dup.json()["error"]["code"]) == (409, "process_exists")
+    bad = admin.post("/api/admin/processes", json={"code": "press 2", "name": "x"}, headers=CSRF)
+    assert bad.status_code == 422
+    renamed = admin.patch(
+        "/api/admin/processes/PRESS", json={"name": "PRESS IRON", "sort_order": 57}, headers=CSRF
+    )
+    assert renamed.json() == {"code": "PRESS", "name": "PRESS IRON", "sort_order": 57}
+    assert (
+        admin.patch("/api/admin/processes/NOPE", json={"name": "x"}, headers=CSRF).status_code
+        == 404
+    )
+    codes = [p["code"] for p in admin.get("/api/admin/processes").json()]
+    assert codes.index("PRESS") == codes.index("ATTACH_HEADER") + 1  # 55 < 57 < 60
+    # A new process can go into a route and onto a card straight away.
+    card = {"code": "PRESS", "process_code": "PRESS", "product_type": "SWATCH"}
+    assert admin.put("/api/admin/cards", json=card, headers=CSRF).status_code == 200
+    assert [c["keys"]["what"] for c in changes("master")] == ["process", "process", "card"]
+
+
+def test_a_card_can_be_for_one_product_type(admin: TestClient) -> None:
+    card = {"code": "swatch-press", "process_code": "FIN", "product_type": "SWATCH"}
+    saved = admin.put("/api/admin/cards", json=card, headers=CSRF).json()
+    assert saved == {
+        "code": "SWATCH-PRESS",
+        "process_code": "FIN",
+        "process_name": "FINISHING",
+        "part": None,
+        "product_type": "SWATCH",
+    }
+    shared = admin.put(
+        "/api/admin/cards", json={"code": "SWATCH-PRESS", "process_code": "FIN"}, headers=CSRF
+    )
+    assert shared.json()["product_type"] is None
+    unknown = admin.put("/api/admin/cards", json={**card, "product_type": "HAT"}, headers=CSRF)
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (422, "unknown_product_type")

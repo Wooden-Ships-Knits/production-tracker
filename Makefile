@@ -1,13 +1,20 @@
 COMPOSE      := docker compose
 COMPOSE_DEV  := docker compose -f docker-compose.yml -f docker-compose.dev.yml
+# With a local certificate (make certs), make dev also serves https://<laptop-ip>:8443 (phones, other computers).
+ifneq ($(wildcard data/local/certs/tracker.pem),)
+COMPOSE_DEV  += -f docker-compose.dev-https.yml
+endif
 
-.PHONY: dev up down seed reset-db test test-backend test-frontend lint lint-backend lint-frontend fmt simulate logs
+.PHONY: dev dev-bg up down seed reset-db test test-backend test-frontend lint lint-backend lint-frontend fmt simulate logs phone certs
 
 .env:
 	cp .env.example .env
 
-dev: .env       ## Hot-reload stack: Vite on :5190, API on :8040
+dev: .env       ## Hot-reload stack: Vite on :5190, API on :8040 (+ HTTPS :8443 with make certs)
 	$(COMPOSE_DEV) up --build
+
+dev-bg: .env    ## Same as dev, in the background
+	$(COMPOSE_DEV) up --build -d --wait
 
 up: .env        ## Production-style stack (nginx) on :8098
 	$(COMPOSE) up --build -d --wait
@@ -48,3 +55,14 @@ lint-frontend:
 
 simulate: .env  ## Scan -> SSE latency check against the running stack (make up && make seed first)
 	$(COMPOSE) exec backend python -m scripts.simulate_scans --base http://localhost:8000 $(ARGS)
+
+phone:          ## Android phone on USB (adb): http://localhost:8098/scan on the phone opens this stack, camera allowed
+	adb reverse tcp:8098 tcp:8098
+	adb reverse tcp:5190 tcp:5190
+
+IP ?= $(shell ipconfig getifaddr en0 2>/dev/null)
+certs:          ## Local HTTPS certificate for phones on the Wi-Fi (mkcert): make certs [IP=192.168.x.y]
+	@test -n "$(IP)" || (echo "No IP found; run: make certs IP=<laptop-ip>" && exit 1)
+	mkdir -p data/local/certs
+	mkcert -cert-file data/local/certs/tracker.pem -key-file data/local/certs/tracker-key.pem $(IP) localhost 127.0.0.1
+	@echo "Phone: install $$(mkcert -CAROOT)/rootCA.pem as a CA certificate, then open https://$(IP):8443/hp"

@@ -27,7 +27,7 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
     make_product("S3")
     set_progress("S3", "FIN", finished=1)  # EMBRO is optional: waits for QC
     make_product("W1", "SWATCH")
-    set_progress("W1", "KNIT", finished=1)  # waits for Attach Header (FIN)
+    set_progress("W1", "KNIT", finished=1)  # waits for Finishing (FIN)
     make_product("W2", "SWATCH")
     set_progress("W2", "FIN", started=1)
     make_product("DONE")
@@ -43,6 +43,8 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
         "FIN",
         "EMBRO",
         "QC",
+        "STAMP",
+        "ATTACH_HEADER",
         "QC_FINAL",
         "ST5",
     ]
@@ -54,11 +56,13 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
         "FIN": (1, 1),
         "EMBRO": (0, 0),
         "QC": (1, 0),
+        "STAMP": (0, 0),
+        "ATTACH_HEADER": (0, 0),
         "QC_FINAL": (0, 0),
         "ST5": (0, 0),
     }
     assert [code for code, p in procs.items() if p["is_bottleneck"]] == ["FIN"]
-    assert procs["FIN"]["labels"] == {"SWEATER": "FIN", "SWATCH": "Attach Header"}
+    assert procs["FIN"]["labels"] == {"SWEATER": "FIN", "SWATCH": "Finishing"}
 
 
 def test_average_minutes_today(client: TestClient, st: Stations) -> None:
@@ -104,7 +108,10 @@ def test_station_online_offline(client: TestClient, st: Stations) -> None:
     client.post(f"/api/stations/{fin_id}/heartbeat", json={}, headers=auth(fin_token))
     with get_engine().begin() as conn:
         conn.execute(
-            sa.text("UPDATE stations SET last_seen_at = :t WHERE name = 'QC'"),
+            sa.text(
+                "UPDATE station_devices d SET last_seen_at = :t FROM stations s"
+                " WHERE s.id = d.station_id AND s.name = 'QC'"
+            ),
             {"t": now_utc() - timedelta(minutes=3)},
         )
     make_product("SON-0001")
@@ -126,6 +133,22 @@ def test_recent_feed_is_newest_first(client: TestClient, st: Stations) -> None:
     rows = client.get("/api/v1/scans/recent", headers=reader()).json()["rows"]
     assert [r["barcode"] for r in rows] == ["NOPE123456", "FEED-001"]
     assert rows[0]["reason"] == "Barcode tidak terdaftar"
+
+
+def test_the_feed_names_the_channel_and_filters_on_it(client: TestClient, st: Stations) -> None:
+    make_product("FEED-WH", channel="Wholesale", so_number="SO-261119-0074124")
+    make_product("FEED-SY", channel="SY", so_number="#297177")
+    for barcode in ["FEED-WH", "FEED-SY", "NOPE123456"]:
+        scan(client, st["RAJUT"], barcode, "MULAI", at=now_utc())
+    rows = client.get("/api/v1/scans/recent", headers=reader()).json()["rows"]
+    assert [(r["barcode"], r["product"] and r["product"]["channel"]) for r in rows] == [
+        ("NOPE123456", None),
+        ("FEED-SY", "SY"),
+        ("FEED-WH", "Wholesale"),
+    ]
+    assert rows[2]["product"]["so_number"] == "SO-261119-0074124"
+    only = client.get("/api/v1/scans/recent?channel=Wholesale", headers=reader()).json()["rows"]
+    assert [r["barcode"] for r in only] == ["FEED-WH"]
 
 
 def test_dashboard_in_one_request(client: TestClient, st: Stations) -> None:

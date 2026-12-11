@@ -3,7 +3,7 @@
 import datetime as dt
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -39,6 +39,11 @@ class StationConfig(BaseModel):
     # Label of the default process per product type (STATUS Persection value).
     labels: dict[str, str]
     settings: StationSettings
+    device_id: int | None = Field(
+        default=None,
+        description="This device's number (a station may have several), shown on the kiosk so a"
+        " phone on /hp can pick it",
+    )
 
 
 class StationChoice(BaseModel):
@@ -49,7 +54,10 @@ class StationChoice(BaseModel):
     line: LineRef
     process: ProcessRef | None
     default_action: Action | None
-    in_use: bool = Field(description="Another device is using it right now (heartbeat recently)")
+    in_use: bool = Field(description="A device has it open right now (heartbeat recently)")
+    devices_online: int = Field(
+        default=0, description="Devices that have it open right now; several may scan at once"
+    )
 
 
 class StationClaim(BaseModel):
@@ -67,6 +75,30 @@ class HeartbeatRequest(BaseModel):
 
 class ServerTime(BaseModel):
     server_time: datetime
+
+
+class RemoteScanIn(BaseModel):
+    """A code a phone on /hp read with its camera, raw like a USB scanner's keystrokes."""
+
+    code: str = Field(min_length=1, max_length=128, pattern=r"\S")
+    device_id: int | None = Field(
+        default=None,
+        description="The station computer to send it to; needed when several have it open",
+    )
+
+
+class RemoteListener(BaseModel):
+    """A computer that has the station open on /scan and takes codes from a phone."""
+
+    device_id: int
+    operator_name: str | None
+
+
+class RemoteScanOut(BaseModel):
+    delivered: bool = Field(
+        description="A computer had this station open on /scan and got the code"
+    )
+    station_name: str
 
 
 class OperatorOut(BaseModel):
@@ -97,6 +129,28 @@ class ScanRequest(BaseModel):
     )
     operator_badge: str | None = Field(default=None, max_length=32)
     operator_id: int | None = None
+    repeat_ok: bool = Field(
+        default=False,
+        description="Receiving at the last step: the operator already confirmed that this"
+        " barcode, though received before, is another piece (/st5). Counted instead of held.",
+    )
+    so_number: str | None = Field(
+        default=None,
+        max_length=64,
+        description="SO typed by the leader when the kanban has none; kept on this scan only",
+    )
+    other_line_ok: bool = Field(
+        default=False,
+        description="The leader confirmed (Ya) working on this job, which the kanban planned for"
+        " another line; logged with the scan",
+    )
+    started_at: datetime | None = Field(
+        default=None,
+        description=(
+            "SELESAI only: when the work started, typed by the leader when no MULAI was"
+            " scanned; the pieces no open lot covers are recorded as worked from then"
+        ),
+    )
 
 
 class ScanWarning(BaseModel):
@@ -121,6 +175,17 @@ class StepProgress(BaseModel):
     done_qty: int = Field(description="Pieces finished here or seen at a later step")
 
 
+class OrderBrief(BaseModel):
+    """The order (SO + style + color + size) of this job, when it is in the shipment plan."""
+
+    so_number: str
+    order_qty: int
+    received: int
+    remaining: int = Field(description="Order qty still to be received by the warehouse")
+    plan_date: dt.date | None
+    closed: bool
+
+
 class ProductBrief(BaseModel):
     barcode: str
     product_type: str
@@ -131,14 +196,30 @@ class ProductBrief(BaseModel):
     so_number: str | None
     collection: str | None
     channel: str | None
+    account: str | None = Field(default=None, description="The kanban ACCOUNT column (WH0, SY, …)")
     line_code: str | None
     status_text: str
     steps: list[StepProgress]
+    order: OrderBrief | None = None
+    image_url: str | None = Field(default=None, description="Product photo, when there is one")
+    planned_line: str | None = Field(
+        default=None,
+        description="The line the kanban planned this job for (its LINE text if not known here)",
+    )
+    sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
+
+
+class WorkDone(BaseModel):
+    """The worker's time on the work a SELESAI finished: the lots (MULAI to SELESAI) it closed."""
+
+    seconds: int = Field(description="Work time of those lots, overnight pauses left out")
+    pieces: int = Field(description="Pieces of those lots")
 
 
 class ScanResponse(BaseModel):
     scan_id: uuid.UUID
-    result: Literal["OK", "REJECTED"]
+    # FLAGGED: recorded but held for the ST5 operator (a barcode the warehouse already received).
+    result: Literal["OK", "REJECTED", "FLAGGED"]
     reason_code: str | None
     reason: str | None
     warnings: list[ScanWarning]
@@ -146,7 +227,156 @@ class ScanResponse(BaseModel):
     qty: int | None
     process: ProcessLabel | None
     product: ProductBrief | None
+    work: WorkDone | None = Field(
+        default=None,
+        description="SELESAI that closed a lot: Menit/pcs and Total menit in Daftar Produksi",
+    )
     server_time: datetime
+
+
+class ReceiptOut(BaseModel):
+    """An earlier receipt of the barcode at its last step, shown next to a flag."""
+
+    scanned_at: datetime
+    qty: int
+    operator_badge: str | None
+    operator_name: str | None
+
+
+class StationReceipt(BaseModel):
+    """A receipt at a warehouse station, with the columns of the OutputFinal sheet Menu."""
+
+    scan_id: uuid.UUID
+    barcode: str
+    scanned_at: datetime
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int = Field(description="Pieces after the edits linked to this receipt (0 = cancelled)")
+    original_qty: int
+    account: str | None
+    line: str | None
+    station: str
+    status: Literal["ACCEPTED", "FLAGGED"]
+    note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+
+
+class LineScanOtherLine(BaseModel):
+    planned: str
+    line: str
+    confirmed: bool | None = None
+
+
+class LineScan(BaseModel):
+    """A confirmed scan at one of the line's stations today, for Daftar Produksi on every
+    computer of the line. `response` is the answer the scanning computer got (ScanResponse)."""
+
+    scan_id: uuid.UUID
+    barcode: str
+    station_id: int
+    station: str
+    action: Literal["MULAI", "SELESAI"]
+    qty: int | None = Field(description="Pieces after the edits in Daftar Produksi (0: cancelled)")
+    original_qty: int | None = Field(description="Pieces as scanned")
+    edited: str | None = Field(description="Reason of the latest edit of this scan")
+    made_by_edit: str | None = Field(
+        description="Reason of the edit that made this row (pieces added, the right barcode)"
+    )
+    process_code: str | None
+    part: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    scanned_at: datetime
+    confirmed_at: datetime | None
+    status: Literal["ACCEPTED", "REJECTED", "FLAGGED"]
+    so_number: str | None = Field(
+        description="Typed by the leader at confirmation (kanban had none)"
+    )
+    started_at: str | None = Field(description="Jam Mulai typed by the leader at confirmation")
+    other_line: LineScanOtherLine | None
+    response: dict[str, Any]
+
+
+class TransferIn(BaseModel):
+    """Kirim ke ST5: the SELESAI scans (last production step) the leader sends to the warehouse."""
+
+    scan_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class TransferOut(BaseModel):
+    scan_id: uuid.UUID
+    barcode: str
+    qty: int
+    sent_at: datetime
+
+
+class IncomingOut(BaseModel):
+    """/st5 "Dikirim dari line": a job with pieces sent from the line, not received yet."""
+
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    line: str | None
+    total: int
+    sent: int
+    received: int
+    waiting: int
+    last_sent_at: datetime
+
+
+class ReceiptCorrectionIn(BaseModel):
+    """An edit of a saved receipt (/st5, report log). Every edit is a new event."""
+
+    correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
+    kind: Literal["CANCEL", "QTY", "BARCODE"]
+    qty: int | None = Field(default=None, ge=1, description="QTY: the receipt's right qty")
+    barcode: str | None = Field(
+        default=None, max_length=64, description="BARCODE: the job it really belongs to"
+    )
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class ReceiptCorrected(BaseModel):
+    scan_id: uuid.UUID
+    qty: int = Field(description="The receipt's pieces after the edit")
+    new_scan_id: uuid.UUID | None = Field(
+        description="The receipt that carries added pieces (higher qty, other barcode)"
+    )
+
+
+class FlagOut(BaseModel):
+    """A held receipt the ST5 operator still has to resolve."""
+
+    scan_id: uuid.UUID
+    barcode: str
+    qty: int
+    scanned_at: datetime
+    operator_badge: str | None
+    operator_name: str | None
+    reason: str | None
+    product: ProductBrief
+    receipts: list[ReceiptOut]
+
+
+class FlagResolveIn(BaseModel):
+    decision: Literal["ACCEPT", "DISCARD"] = Field(
+        description="ACCEPT counts the pieces (within qty and order); DISCARD drops the scan"
+    )
+    qty: int | None = Field(default=None, ge=1, description="ACCEPT only; empty = the held qty")
+    operator_badge: str | None = Field(
+        default=None, max_length=32, description="Who decided; empty on /st5 (no ID card there)"
+    )
+
+
+class FlagResolved(BaseModel):
+    scan_id: uuid.UUID
+    decision: Literal["ACCEPT", "DISCARD"]
+    qty: int
+    accepted_scan_id: uuid.UUID | None
+    product: ProductBrief
 
 
 class CardOut(BaseModel):
@@ -154,6 +384,7 @@ class CardOut(BaseModel):
     process_code: str
     process_name: str
     part: str | None
+    product_type: str | None = Field(description="Only for this product type; null = every type")
 
 
 class OpenLot(BaseModel):
@@ -203,11 +434,13 @@ class FeedProduct(BaseModel):
     size: str | None
     qty: int
     product_type: str
+    channel: str | None = Field(description="SY / Wholesale (kanban ACCOUNT)")
+    so_number: str | None
 
 
 class FeedItem(BaseModel):
     scan_id: str
-    status: Literal["ACCEPTED", "REJECTED"]
+    status: Literal["ACCEPTED", "REJECTED", "FLAGGED"]
     reason_code: str | None
     reason: str | None
     warnings: list[ScanWarning]
@@ -238,10 +471,10 @@ class StationStatus(BaseModel):
     line_code: str
     process_code: str | None
     process_name: str | None
-    active: bool
     paired: bool
     online: bool
     last_seen_at: datetime | None
+    device_count: int = Field(default=0, description="Devices that have it open right now")
     queue_length: int | None
     operator_badge: str | None
     operator_name: str | None
@@ -253,6 +486,26 @@ class StationStatus(BaseModel):
 class StationList(BaseModel):
     as_of: datetime
     stations: list[StationStatus]
+
+
+ChangeType = Literal["scan", "flag", "warehouse", "transfer", "shipment", "import", "master"]
+
+
+class Change(BaseModel):
+    """One committed change (spec 2026-12-10): a signal to fetch the affected data again."""
+
+    seq: int
+    type: ChangeType
+    line_code: str | None = Field(description="Line it concerns; null = every line")
+    keys: dict[str, str | int | None]
+    created_at: datetime
+
+
+class ChangeList(BaseModel):
+    changes: list[Change]
+    last_seq: int = Field(description="Send as `after` on the next call")
+    has_more: bool
+    reset: bool = Field(description="The cursor cannot be continued: fetch the data again")
 
 
 GroupBy = Literal["collection", "rep", "line", "so", "channel"]
@@ -413,6 +666,13 @@ class PartialItem(BaseModel):
     last_received_at: datetime | None
 
 
+class ReceivedItem(PartialItem):
+    """A product at the warehouse: received_qty / qty so far, period_qty the pieces received in
+    the report's period (net of corrections, 0 when none)."""
+
+    period_qty: int
+
+
 class Report(BaseModel):
     as_of: datetime
     from_: dt.date = Field(alias="from")
@@ -423,6 +683,15 @@ class Report(BaseModel):
     by_line: list[ReportGroup]
     by_collection: list[ReportGroup]
     by_day: list[ReportDay]
+    # Every season with a kanban, newest first (S27, F26, S26, ...): the season filter's choices.
+    seasons: list[str]
+    # Products with pieces received in the period.
+    received_products: int
+    # Products at the warehouse, complete or in part, newest receipt first, at most 200;
+    # products_total counts them all.
+    products: list[ReceivedItem]
+    products_total: int
+    # Products received in part (e.g. 4/8), newest receipt first, at most 200.
     partial: list[PartialItem]
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
@@ -444,7 +713,47 @@ CODE_PATTERN = r"^[A-Z0-9_]+$"
 
 
 class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=60)
     password: str = Field(min_length=1, max_length=200)
+
+
+UserRole = Literal["admin", "leader", "warehouse"]
+USERNAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,39}$"
+
+
+class AuthUser(BaseModel):
+    """Who is logged in, for the browser screens (which screens and lines they may open)."""
+
+    id: int
+    username: str
+    name: str
+    role: UserRole
+    line: LineRef | None
+
+
+class UserAdmin(BaseModel):
+    id: int
+    username: str
+    name: str
+    role: UserRole
+    line: LineRef | None
+    active: bool
+
+
+class UserCreate(BaseModel):
+    username: str = Field(pattern=USERNAME_PATTERN)
+    name: str = Field(min_length=1, max_length=100)
+    role: UserRole
+    line_id: int | None = None
+    password: str = Field(min_length=6, max_length=200)
+
+
+class UserPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    role: UserRole | None = None
+    line_id: int | None = None
+    active: bool | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=200)
 
 
 class LineIn(BaseModel):
@@ -463,42 +772,23 @@ class LineOut(BaseModel):
     name: str
 
 
-class StationIn(BaseModel):
-    line_id: int
-    process_code: str | None = Field(default=None, description="Default process (optional)")
-    default_action: Action | None = None
-    name: str = Field(min_length=1, max_length=60)
-    active: bool = True
-
-
-class StationPatch(BaseModel):
-    """Fields left out stay as they are; process_code/default_action may be set to null."""
-
-    line_id: int | None = None
-    process_code: str | None = None
-    default_action: Action | None = None
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    active: bool | None = None
-
-
-class AdminStation(BaseModel):
-    id: int
-    name: str
-    line_id: int
-    line_code: str
-    process_code: str | None
-    process_name: str | None
-    default_action: Action | None
-    active: bool
-    paired: bool
-    online: bool
-    last_seen_at: datetime | None
-
-
 class ProcessOut(BaseModel):
     code: str
     name: str
     sort_order: int
+
+
+class ProcessIn(BaseModel):
+    code: str = Field(pattern=CODE_PATTERN, max_length=30)
+    name: str = Field(min_length=1, max_length=40)
+    sort_order: int | None = Field(
+        default=None, ge=0, le=9999, description="Display order; empty = after the last one"
+    )
+
+
+class ProcessPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    sort_order: int | None = Field(default=None, ge=0, le=9999)
 
 
 class RouteStepIn(BaseModel):
@@ -521,6 +811,7 @@ class CardIn(BaseModel):
     code: str = Field(min_length=1, max_length=64)
     process_code: str
     part: str | None = Field(default=None, max_length=60)
+    product_type: str | None = Field(default=None, description="Only for this product type")
 
 
 class OperatorIn(BaseModel):
@@ -551,25 +842,6 @@ class TargetIn(BaseModel):
 
 class TargetOut(TargetIn):
     line_id: int
-
-
-class DailyPlanIn(BaseModel):
-    season: str = Field(min_length=1, max_length=10)
-    product_type: str = Field(pattern=CODE_PATTERN)
-    plan_date: dt.date
-    planned_qty: int | None = Field(ge=0, description="null deletes the plan for that day")
-
-
-class DailyPlanOut(BaseModel):
-    season: str
-    product_type: str
-    plan_date: dt.date
-    planned_qty: int
-
-
-class PlanUpsertResult(BaseModel):
-    upserted: int
-    deleted: int
 
 
 class ApiKeyIn(BaseModel):
@@ -615,6 +887,8 @@ class ProductImportReport(BaseModel):
     skipped: int = Field(description="Rows without a code, or outside family_prefix")
     duplicates: int = Field(description="Codes repeated in the file (the last row wins)")
     unknown_lines: dict[str, int] = Field(description="LINE values with no matching line")
+    no_target: int = Field(description="Jobs without a target day (HARI): in no daily target")
+    unreadable_dates: int = Field(description="KANBAN or HARI cells written but not a date")
 
 
 class OperatorImportReport(BaseModel):
@@ -643,3 +917,473 @@ class InitialStatusSkip(BaseModel):
 class InitialStatusReport(BaseModel):
     applied: int
     skipped: list[InitialStatusSkip]
+
+
+# ---- shipment -------------------------------------------------------------------------------
+
+
+class ShipmentSkip(BaseModel):
+    row: int
+    order: str
+    reason: str
+
+
+class ShipmentImportReport(BaseModel):
+    rows: int
+    inserted: int
+    updated: int
+    unchanged: int
+    skipped: list[ShipmentSkip]
+    skipped_count: int
+    orders: int
+    orders_with_kanban: int
+
+
+class ShipmentMetrics(BaseModel):
+    orders: int
+    order_qty: int
+    received: int
+    wip: int = Field(description="Order qty not yet received by the warehouse")
+    packed: int
+
+
+class ShipmentGroup(ShipmentMetrics):
+    key: str
+
+
+class ShipmentJob(BaseModel):
+    barcode: str
+    qty: int
+    received: int
+    line_code: str | None
+    channel: str | None
+
+
+class ShipmentOrder(BaseModel):
+    order_key: str
+    so_number: str
+    style: str
+    color: str | None
+    size: str | None
+    line_name: str | None
+    client: str | None
+    channel: str | None
+    category: str
+    basis: Literal["T", "K"] = Field(description="T: actual shipment date, K: target complete")
+    ship_date: dt.date | None
+    target_date: dt.date | None
+    order_qty: int
+    received: int
+    wip: int
+    packed: int
+    jobs: list[ShipmentJob]
+    issues: list[str]
+
+
+class ShipmentClosed(BaseModel):
+    box_count: int
+    actor: str
+    closed_at: datetime
+
+
+class ShipmentDate(BaseModel):
+    date: dt.date
+    orders: int
+    order_qty: int
+    closed: bool
+
+
+class ShipmentOutput(BaseModel):
+    today: int = Field(description="Pieces received today, net of corrections")
+    yesterday: int
+
+
+class ShipmentBoard(BaseModel):
+    as_of: datetime
+    date: dt.date
+    closed: ShipmentClosed | None
+    can_close: bool
+    totals: ShipmentMetrics
+    by_line: list[ShipmentGroup]
+    by_channel: list[ShipmentGroup]
+    by_category: list[ShipmentGroup]
+    by_basis: list[ShipmentGroup]
+    output: ShipmentOutput
+    orders: list[ShipmentOrder]
+    dates: list[ShipmentDate]
+
+
+Actor = Field(min_length=1, max_length=60, description="Who did it (name of the warehouse staff)")
+
+
+class PackIn(BaseModel):
+    event_id: uuid.UUID
+    order_key: str = Field(min_length=1, max_length=400)
+    qty: int = Field(ge=1, le=100000)
+    actor: str = Actor
+    reason: str = Field(default="", max_length=200)
+
+
+class UnpackIn(PackIn):
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class UnreceiveIn(BaseModel):
+    event_id: uuid.UUID
+    barcode: str = Field(min_length=1, max_length=64)
+    qty: int = Field(ge=1, le=100000)
+    reason: str = Field(min_length=5, max_length=200)
+    actor: str = Actor
+
+
+class CloseIn(BaseModel):
+    date: dt.date
+    box_count: int = Field(ge=1, le=100000)
+    docs_checked: Literal[True] = Field(
+        description="Shipment list, box contents and documents match"
+    )
+    actor: str = Actor
+
+
+class WarehouseResult(BaseModel):
+    ok: bool
+    order_key: str | None
+
+
+# ---- output report (/api/v1/report/output*) ------------------------------------------------
+
+
+class OutputCounts(BaseModel):
+    """Pieces received at the last step: SY, WH0 (Wholesale), SAMPLE (other accounts, e.g. rep
+    samples), SWATCH (product type), net of receipt corrections."""
+
+    sy: int
+    wh0: int
+    sample: int
+    swatch: int
+    total: int
+
+
+class OutputDayRow(OutputCounts):
+    date: dt.date
+    line: str
+
+
+class OutputLineRow(OutputCounts):
+    line: str
+
+
+class OutputDaily(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    rows: list[OutputDayRow]
+    by_line: list[OutputLineRow]
+    total: OutputCounts
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class WorkerOutputRow(BaseModel):
+    badge: str = Field(description="The worker's ID card (NIK)")
+    name: str | None = Field(description="Nickname, else name; null for an unknown card")
+    line: str = Field(description="Line of the station scanned at; '(kosong)' without one")
+    process_code: str
+    process_name: str
+    started_qty: int = Field(description="Pieces started (MULAI)")
+    finished_qty: int = Field(description="Pieces finished (SELESAI)")
+    jobs: int = Field(description="Distinct barcodes finished")
+    days: int = Field(description="Factory dates with a scan of this worker at this process")
+    work_seconds: int = Field(description="Work time of the worker's lots closed in the period")
+    timed_qty: int = Field(description="Pieces of those lots (minutes per piece = work / timed)")
+
+
+class WorkerOutput(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    rows: list[WorkerOutputRow]
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class OutputMonthRow(OutputCounts):
+    month: str = Field(description="YYYY-MM")
+    line: str
+
+
+class OutputMonthTotal(OutputCounts):
+    month: str
+
+
+class OutputMonthly(BaseModel):
+    as_of: datetime
+    year: int
+    rows: list[OutputMonthRow]
+    by_month: list[OutputMonthTotal]
+    total: OutputCounts
+
+
+class ReceiptLogRow(BaseModel):
+    scan_id: uuid.UUID | None = Field(description="The receipt (SCAN rows), for an edit")
+    barcode: str
+    at: datetime
+    kind: Literal["SCAN", "KOREKSI"] = Field(description="KOREKSI: a receipt correction (negative)")
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    account: str | None
+    category: Literal["sy", "wh0", "sample", "swatch"]
+    line: str
+    editable_qty: int = Field(description="SCAN rows: pieces left after edits (0: nothing to edit)")
+    note: str | None = Field(
+        description="Reason of a correction, or of the edit that made this row"
+    )
+
+
+class ReceiptPivotRow(BaseModel):
+    so_number: str
+    style: str
+    color: str
+    size: str
+    qty: int
+
+
+class ReceiptLog(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    rows: list[ReceiptLogRow]
+    truncated: bool
+    pivot: list[ReceiptPivotRow]
+    total: int
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+# ---- dashboard laporan, section 1 (spec 2026-12-10-production-report-design.md) -----------------
+
+
+class ProductionTotals(BaseModel):
+    target: int = Field(description="Kanban qty of the jobs shown")
+    not_started: int
+    in_line: int = Field(description="Started, not received at the last step yet")
+    received: int = Field(description="Finished at the last step (ST5)")
+    problems: int
+
+
+class ProductionStage(BaseModel):
+    process_code: str
+    label: str
+    is_optional: bool
+    target: int
+    done: int = Field(description="Pieces past this step (a later step counts too)")
+    in_progress: int
+    waiting: int = Field(description="Finished at the step before, not here yet")
+
+
+class LineMove(BaseModel):
+    planned: str = Field(description="Line of the kanban")
+    actual: str = Field(description="Line whose stations scanned the job")
+
+
+class ProductionSo(BaseModel):
+    """One order of an SO: style + color + size (several jobs may make it)."""
+
+    so_number: str
+    style: str | None
+    color: str | None
+    size: str | None
+    lines: list[str] = Field(description="Planned line of its jobs (kanban LINE when not known)")
+    line_moves: list[LineMove] = Field(
+        default_factory=list, description="Jobs another line worked on than the kanban's"
+    )
+    accounts: list[str]
+    jobs: int
+    target: int
+    stages: dict[str, int] = Field(description="Pieces past each step, by process code")
+    received: int
+    pct: float
+    problems: int
+
+
+class ProductionProblem(BaseModel):
+    kind: Literal["held", "qty_mismatch"]
+    so_number: str | None
+    line: str | None = Field(
+        default=None,
+        description="Line to handle it: the one that last worked on the job, else the kanban's",
+    )
+    barcode: str
+    product: str
+    qty: int
+    text: str
+    since: datetime | None
+
+
+class ProductionReport(BaseModel):
+    as_of: datetime
+    product_type: str
+    product_types: list[str]
+    accounts: list[str]
+    lines: list[str]
+    seasons: list[str]
+    totals: ProductionTotals
+    stages: list[ProductionStage]
+    sos: list[ProductionSo]
+    problems: list[ProductionProblem]
+
+
+# ---- kanban hari ini (app/kanban_today.py) ------------------------------------------------------
+
+
+class KanbanStep(BaseModel):
+    process_code: str
+    label: str
+    done: int = Field(description="Pieces done at this step (cumulative, like every summary)")
+
+
+class KanbanJob(BaseModel):
+    barcode: str
+    product_type: str
+    so_number: str | None
+    sku: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    account: str | None
+    line: str | None = Field(description="Planned line: a line known here, else the kanban LINE")
+    qty: int
+    kanban_date: dt.date | None = Field(description="KANBAN: the day the job goes to the line")
+    target_date: dt.date = Field(description="HARI: the day it must be finished")
+    overdue: bool = Field(description="Due before the day asked and not fully received yet")
+    current: KanbanStep | None = Field(description="The furthest step with any piece, or null")
+    received: int = Field(description="Pieces done at the route's last step (ST5)")
+    state: Literal["not_started", "in_progress", "line_done", "received"]
+
+
+class KanbanTodayTotals(BaseModel):
+    jobs: int
+    qty: int
+    received: int
+    overdue: int
+
+
+class KanbanToday(BaseModel):
+    as_of: datetime
+    day: dt.date
+    line: str | None = Field(description="The line shown; a leader always gets their own")
+    lines: list[str]
+    rows: list[KanbanJob]
+    totals: KanbanTodayTotals
+
+
+# ---- dashboard laporan, section 2 (spec 2026-12-10-production-analysis-design.md) ---------------
+
+
+class AnalysisOptions(BaseModel):
+    product_types: list[str]
+    lines: list[str]
+    seasons: list[str]
+    accounts: list[str]
+
+
+class AnalysisOutputRow(BaseModel):
+    process_code: str
+    label: str
+    per_day: list[int] = Field(description="Pieces finished per day of `days`")
+    total: int
+
+
+class AnalysisPlanDay(BaseModel):
+    date: dt.date
+    plan: int
+    cum_plan: int
+    actual: int = Field(description="Received at the last step, net of corrections")
+    cum_actual: int
+
+
+class AnalysisOutput(BaseModel):
+    as_of: datetime
+    days: list[dt.date]
+    rows: list[AnalysisOutputRow]
+    plan: list[AnalysisPlanDay] | None = Field(description="Only for one product type")
+
+
+class AnalysisProcess(BaseModel):
+    process_code: str
+    label: str
+    pcs: int
+    lots: int = Field(description="Worker lots finished in the period")
+    work_minutes_per_pcs: float | None
+    wait_hours_median: float | None = Field(
+        description="First scan here minus the first piece finished at the step before"
+    )
+    wait_jobs: int
+
+
+class AnalysisProcesses(BaseModel):
+    as_of: datetime
+    processes: list[AnalysisProcess]
+
+
+class AnalysisGroup(BaseModel):
+    key: str
+    target: int
+    not_started: int
+    in_line: int
+    received: int
+
+
+class AnalysisSo(BaseModel):
+    so_number: str
+    target: int
+    received: int
+    left: int
+    first_at: datetime | None
+
+
+class AnalysisProducts(BaseModel):
+    as_of: datetime
+    by_style: list[AnalysisGroup]
+    styles_total: int
+    by_type: list[AnalysisGroup]
+    by_account: list[AnalysisGroup]
+    top_sos: list[AnalysisSo]
+
+
+class AnalysisOpenLot(BaseModel):
+    operator_badge: str | None
+    operator_name: str | None
+    process_code: str
+    process_label: str
+    barcode: str
+    so_number: str | None
+    product: str
+    open_qty: int
+    started_at: datetime
+    paused: bool = Field(description="Started on an earlier day and still open")
+
+
+class AnalysisWorker(BaseModel):
+    badge: str
+    name: str
+    pcs: int
+    by_process: dict[str, int]
+    lots: int
+    work_hours: float
+    minutes_per_pcs: float | None
+
+
+class AnalysisProcessRef(BaseModel):
+    process_code: str
+    label: str
+
+
+class AnalysisWorkers(BaseModel):
+    as_of: datetime
+    open_lots: list[AnalysisOpenLot]
+    processes: list[AnalysisProcessRef]
+    workers: list[AnalysisWorker]

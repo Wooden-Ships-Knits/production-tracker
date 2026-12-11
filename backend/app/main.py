@@ -9,15 +9,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import changes
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
 from app.routers import (
     admin,
-    admin_auth,
     admin_import,
+    admin_shipment,
+    auth,
     health,
     read_v1,
+    receipts,
+    remote,
     scans,
     station,
     stream,
@@ -46,11 +50,12 @@ def _needs_csrf_header(request: Request) -> bool:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    task = None
+    tasks = []
     if settings.enable_broker:
-        task = asyncio.create_task(broker.run(conninfo_from_url(settings.database_url)))
+        tasks.append(asyncio.create_task(broker.run(conninfo_from_url(settings.database_url))))
+        tasks.append(asyncio.create_task(changes.prune_forever()))
     yield
-    if task is not None:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -111,12 +116,16 @@ def create_app() -> FastAPI:
     app.include_router(health.router)  # /health for container healthchecks
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(station.router)
+    app.include_router(remote.router)
     app.include_router(scans.router)
+    app.include_router(receipts.router)
+    app.include_router(receipts.scans_router)
     app.include_router(stream.router)
     app.include_router(read_v1.router)
-    app.include_router(admin_auth.router)
+    app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(admin_import.router)
+    app.include_router(admin_shipment.router)
     return app
 
 

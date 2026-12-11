@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { agoText, period, share, signed, typeName } from '../pages/production/format.ts'
+
+const NOW = Date.parse('2026-12-10T08:00:00Z')
+
+describe('agoText', () => {
+  it('says how long ago in minutes, hours, then days', () => {
+    expect(agoText('2026-12-10T07:59:40Z', NOW)).toBe('baru saja')
+    expect(agoText('2026-12-10T07:48:00Z', NOW)).toBe('12 mnt lalu')
+    expect(agoText('2026-12-10T05:00:00Z', NOW)).toBe('3 jam lalu')
+    expect(agoText('2026-12-05T07:00:00Z', NOW)).toBe('5 hari lalu')
+    expect(agoText(null, NOW)).toBeNull()
+  })
+})
+
+describe('typeName', () => {
+  it('writes a product type as the screens do', () => {
+    expect(typeName('SWATCH')).toBe('Swatch')
+    expect(typeName('SWEATER')).toBe('Sweater')
+  })
+})
+
+describe('period', () => {
+  it('counts back from today, both days included', () => {
+    expect(period(14, '2026-12-10')).toEqual({ from: '2026-11-27', to: '2026-12-10' })
+    expect(period(7, '2026-12-03')).toEqual({ from: '2026-11-27', to: '2026-12-03' })
+  })
+})
+
+describe('signed and share', () => {
+  it('writes a difference with its sign, and a part as a whole percent of its total', () => {
+    expect([signed(5), signed(0), signed(-3)]).toEqual(['+5', '0', '-3'])
+    expect([share(4, 10), share(1, 3), share(5, 0)]).toEqual(['40%', '33%', '–'])
+  })
+})

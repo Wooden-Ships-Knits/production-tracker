@@ -1,8 +1,10 @@
 """Scan → dashboard latency check (brief: < 1 second).
 
-Logs in as admin, makes a throwaway SIMULATOR station (never re-pairs a real kiosk), imports a
+Logs in as admin, makes a throwaway SIMULATOR station (never scans at a real one), imports a
 few SIM products, opens the SSE stream, sends scans and times each one until its `scan` event
-arrives. Exits non-zero when the slowest one takes a second or more.
+arrives, then removes the station and its test scans again. Exits non-zero when the slowest one
+takes a second or more. Stations have no admin API (and no "inactive" any more), so the station
+is made and removed straight in the database: run it inside the backend container (make simulate).
 
     python -m scripts.simulate_scans --base http://localhost:8000 --count 20
 """
@@ -19,6 +21,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
+
+from sqlalchemy import text
+
+from app import changes
+from app.db import session_factory
 
 CSRF = {"X-Requested-With": "fetch"}
 
@@ -70,22 +77,54 @@ def upload_csv(client: Client, path: str, name: str, text: str) -> Any:
     return data
 
 
-def simulator_station(client: Client, line: str) -> int:
-    _, lines = client.call("GET", "/api/admin/lines")
-    line_id = next(x["id"] for x in lines if x["code"] == line)
-    _, stations = client.call("GET", "/api/admin/stations")
-    found = next((s for s in stations if s["name"] == "SIMULATOR"), None)
-    if found is None:
-        status, found = client.call(
-            "POST",
-            "/api/admin/stations",
-            {"line_id": line_id, "process_code": "KNIT", "name": "SIMULATOR"},
+# Everything a run leaves behind: the station, its devices, its scans (append-only, so the trigger
+# is off for this one delete, inside the transaction) and the SIM jobs scanned nowhere else.
+# Migration 0017 removed an older SIMULATOR the same way.
+_REMOVE_SIMULATOR = [
+    "CREATE TEMP TABLE sim_stations ON COMMIT DROP AS"
+    " SELECT id FROM stations WHERE name = 'SIMULATOR'",
+    "CREATE TEMP TABLE sim_barcodes ON COMMIT DROP AS"
+    " SELECT DISTINCT e.barcode FROM scan_events e"
+    " WHERE e.station_id IN (SELECT id FROM sim_stations) AND NOT EXISTS ("
+    "   SELECT 1 FROM scan_events o WHERE o.barcode = e.barcode"
+    "   AND o.station_id NOT IN (SELECT id FROM sim_stations))",
+    "ALTER TABLE scan_events DISABLE TRIGGER scan_events_append_only",
+    "DELETE FROM scan_events WHERE station_id IN (SELECT id FROM sim_stations)",
+    "ALTER TABLE scan_events ENABLE TRIGGER scan_events_append_only",
+    "DELETE FROM work_lots WHERE station_id IN (SELECT id FROM sim_stations)",
+    "DELETE FROM operator_events WHERE station_id IN (SELECT id FROM sim_stations)",
+    "DELETE FROM process_progress WHERE barcode IN (SELECT barcode FROM sim_barcodes)",
+    "DELETE FROM products p WHERE p.barcode IN (SELECT barcode FROM sim_barcodes)"
+    " AND NOT EXISTS (SELECT 1 FROM warehouse_events w WHERE w.barcode = p.barcode)"
+    " AND NOT EXISTS (SELECT 1 FROM st5_transfers t WHERE t.barcode = p.barcode)",
+    "DELETE FROM stations WHERE id IN (SELECT id FROM sim_stations)",
+]
+
+
+def remove_simulator() -> None:
+    with session_factory()() as session:
+        for statement in _REMOVE_SIMULATOR:
+            session.execute(text(statement))
+        changes.record(session, "master", what="station")
+        session.commit()
+
+
+def simulator_station(line: str) -> int:
+    """A fresh SIMULATOR station on the line (one left by a run that broke off goes first)."""
+    remove_simulator()
+    with session_factory()() as session:
+        station_id = session.scalar(
+            text(
+                "INSERT INTO stations (line_id, process_code, name)"
+                " SELECT id, 'KNIT', 'SIMULATOR' FROM lines WHERE code = :line RETURNING id"
+            ),
+            {"line": line},
         )
-        if status != 201:
-            sys.exit(f"cannot create SIMULATOR station: {found!r}")
-    else:
-        client.call("PATCH", f"/api/admin/stations/{found['id']}", {"active": True})
-    return int(found["id"])
+        if station_id is None:
+            sys.exit(f"unknown line {line}")
+        changes.record(session, "master", what="station")
+        session.commit()
+        return int(station_id)
 
 
 def listen(client: Client, line: str, received: dict[str, float], ready: threading.Event) -> None:
@@ -123,11 +162,20 @@ def main() -> int:
     args = parser.parse_args()
 
     client = Client(args.base)
-    status, _ = client.call("POST", "/api/admin/login", {"password": args.password})
-    if status != 204:
+    status, _ = client.call(
+        "POST", "/api/auth/login", {"username": "admin", "password": args.password}
+    )
+    if status != 200:
         sys.exit("admin login failed (check --password / ADMIN_PASSWORD)")
 
-    station_id = simulator_station(client, args.line)
+    station_id = simulator_station(args.line)
+    try:
+        return run(client, args, station_id)
+    finally:
+        remove_simulator()
+
+
+def run(client: Client, args: argparse.Namespace, station_id: int) -> int:
     _, claimed = client.call("POST", f"/api/stations/{station_id}/claim")
     token = claimed["device_token"]
 
@@ -161,6 +209,7 @@ def main() -> int:
                 "barcode": barcode,
                 "station_id": station_id,
                 "action": "SELESAI",
+                "process_card": "KNITTING",
                 "scanned_at": datetime.now(UTC).isoformat(),
                 "operator_badge": None,
             },
@@ -173,7 +222,6 @@ def main() -> int:
     deadline = time.time() + 5
     while time.time() < deadline and len(received.keys() & sent.keys()) < len(sent):
         time.sleep(0.05)
-    client.call("PATCH", f"/api/admin/stations/{station_id}", {"active": False})
 
     latencies = sorted((received[k] - sent[k]) * 1000 for k in sent if k in received)
     missing = len(sent) - len(latencies)

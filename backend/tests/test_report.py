@@ -6,7 +6,15 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.factories import Stations, make_product, reader, scan, set_progress, t
+from tests.factories import (
+    Stations,
+    accept_flag,
+    make_product,
+    reader,
+    scan,
+    set_progress,
+    t,
+)
 
 DAY = "from=2026-12-06&to=2026-12-07"
 
@@ -19,9 +27,10 @@ def received(client: TestClient, st: Stations) -> None:
     make_product("200000104", "SWATCH", qty=1, channel="SY")
     for barcode in ["200000101", "200000102", "200000104"]:
         set_progress(barcode, "QC_FINAL", finished=8)
-    # The warehouse receives the 8 pieces in parts: 2, then 4 (2 still to come).
+    # The warehouse receives the 8 pieces in parts: 2, then 4 (2 still to come). The second
+    # receipt of the barcode is held until the ST5 operator accepts it.
     scan(client, st["ST5"], "200000101", "SELESAI", at=t(0), qty=2)
-    scan(client, st["ST5"], "200000101", "SELESAI", at=t(60), qty=4)
+    accept_flag(client, st["ST5"], scan(client, st["ST5"], "200000101", "SELESAI", at=t(60), qty=4))
     scan(client, st["ST5"], "200000102", "SELESAI", at=t(120))
     scan(client, st["ST5"], "200000104", "SELESAI", at=t(-24 * 60))
 
@@ -65,6 +74,60 @@ def test_partial_list_shows_received_of_total(client: TestClient, received: None
     assert (item["so_number"], item["channel"], item["line_code"]) == ("SO-1", "SY", "PARWATI")
 
 
+def test_product_list(client: TestClient, received: None) -> None:
+    body = client.get(f"/api/v1/report/st5?{DAY}", headers=reader()).json()
+    got = {i["barcode"]: i for i in body["products"]}
+    # Every product with pieces at the warehouse, complete or in part, with the period's pieces.
+    first = got["200000101"]
+    assert (first["period_qty"], first["received_qty"], first["qty"]) == (6, 6, 8)
+    assert {"200000102", "200000104"} <= set(got)
+    assert "200000103" not in got  # nothing received
+    assert body["products_total"] == len(body["products"])
+    assert sum(i["period_qty"] for i in body["products"]) == body["received_in_period"]
+    assert body["received_products"] == sum(1 for i in body["products"] if i["period_qty"] > 0)
+    assert [i["barcode"] for i in body["partial"]] == ["200000101"]
+    # The swatch came in the day before: still listed on 7 Dec, with nothing in that period.
+    url = "/api/v1/report/st5?from=2026-12-07&to=2026-12-07"
+    one_day = {i["barcode"]: i for i in client.get(url, headers=reader()).json()["products"]}
+    assert one_day["200000104"]["period_qty"] == 0
+
+
+def test_products_excel(client: TestClient, received: None) -> None:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    res = client.get(f"/api/v1/report/st5/products.xlsx?{DAY}&channel=SY", headers=reader())
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert "produk-di-gudang-" in res.headers["content-disposition"]
+    sheet = load_workbook(BytesIO(res.content)).active
+    assert sheet is not None
+    rows = list(sheet.iter_rows(values_only=True))
+    assert rows[0][:8] == (
+        "SO",
+        "Style",
+        "Warna",
+        "Ukuran",
+        "Line",
+        "Account",
+        "Status penerimaan",
+        "QTY Diterima",
+    )
+    by_barcode = {r[9]: r for r in rows[1:]}
+    # Only SY (the filter), complete and in part; quantities are numbers.
+    assert set(by_barcode) == {"200000101", "200000104"}
+    assert by_barcode["200000101"][6:9] == ("Belum lengkap", 6, 8)
+    assert by_barcode["200000104"][6] == "Lengkap"
+    # The row of a product not fully received is orange, a complete one is not.
+    fills = {
+        row[9].value: {c.fill.fgColor.rgb for c in row if c.fill.fill_type == "solid"}
+        for row in sheet.iter_rows(min_row=2)
+    }
+    assert fills["200000101"] == {"00FDE7C7"}
+    assert fills["200000104"] == set()
+
+
 def test_filters(client: TestClient, received: None) -> None:
     body = client.get(f"/api/v1/report/st5?{DAY}&channel=Wholesale", headers=reader()).json()
     assert body["total"]["kanban_qty"] == 5
@@ -74,6 +137,24 @@ def test_filters(client: TestClient, received: None) -> None:
     ).json()
     assert one_day["received_in_period"] == 8
     assert one_day["total"]["received_qty"] == 9  # the kanban totals ignore the period
+
+
+def test_several_seasons_and_the_season_list(client: TestClient, received: None) -> None:
+    make_product("200000201", qty=4, season="S27")
+    make_product("200000202", qty=5, season="F26")
+    make_product("200000203", qty=6, season="S26")
+    body = client.get(f"/api/v1/report/st5?{DAY}", headers=reader()).json()
+    # Newest first, fall after spring in a year; the list ignores the season filter.
+    assert body["seasons"] == ["F27", "S27", "F26", "S26"]
+    only = client.get(f"/api/v1/report/st5?{DAY}&season=S27", headers=reader()).json()
+    assert only["total"]["kanban_qty"] == 4
+    assert only["seasons"] == body["seasons"]
+    several = client.get(f"/api/v1/report/st5?{DAY}&season=S27, F26", headers=reader()).json()
+    assert several["total"]["kanban_qty"] == 9
+    assert several["received_in_period"] == 0
+    f27 = client.get(f"/api/v1/report/st5?{DAY}&season=F27,", headers=reader()).json()
+    assert f27["total"]["kanban_qty"] == 16
+    assert f27["received_in_period"] == 9
 
 
 def test_bad_range_is_refused(client: TestClient) -> None:

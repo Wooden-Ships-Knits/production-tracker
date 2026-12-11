@@ -1,0 +1,12 @@
+# Optional local HTTPS on :8443 (phones on the Wi-Fi use the camera on /hp without Chrome flags).
+# Needs a certificate in data/local/certs (make certs IP=<laptop-ip>). Turn it on by adding to .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+#   BIND_ADDR=0.0.0.0
+# Setup and the one-time step on the phone: deploy/kiosk-setup.md.
+services:
+  frontend:
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./data/local/certs:/etc/nginx/certs:ro
+      - ./deploy/https-local.conf:/etc/nginx/conf.d/https-local.conf:ro

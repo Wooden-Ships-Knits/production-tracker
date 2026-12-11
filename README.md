@@ -4,14 +4,32 @@ Pengganti macro scan Excel (file kerja line, mis. `Parwati 30 november 2026.xlsm
 langsung masuk database, tampil di dashboard line dalam < 1 detik, dan ringkasan rep sample (seperti
 tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 
-- **Stasiun scan** `/scan`: scanner USB mode keyboard. Worker scan NIK, barcode, kartu MULAI/SELESAI,
+- **Stasiun scan** `/scan`: scanner USB mode keyboard, atau HP Android lewat `/hp` (`deploy/kiosk-setup.md`).
+- **Scanner HP** `/hp`: kamera HP sebagai scanner untuk komputer stasiun; kode langsung muncul di
+  `/scan` komputer itu, qty dan konfirmasi tetap di komputer. Worker scan ID Karyawan, barcode, kartu MULAI/SELESAI,
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan gudang** `/laporan`: barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
-- **Admin** `/admin`: stasiun dan perangkatnya, alur proses, kartu proses, import produk dari Excel,
-  target, API key.
+  Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
+  bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
+- **Dashboard laporan** `/dashboard-laporan`: target kanban vs produksi di line, realtime, per tipe produk
+  (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
+  (pcs belum sampai ST5, penerimaan ditahan, job macet, qty kanban beda dengan order). Filter line,
+  season, ACCOUNT kanban. Data dari `/api/v1/report/production`. Tab **Analisis** (periode 7/14/30
+  hari atau tanggal sendiri), semuanya tabel: Tren output (pcs per proses × hari, diterima ST5 vs rencana harian),
+  Kinerja proses (menit kerja per pcs, median waktu tunggu), Barang, SO & tipe (belum mulai / di line /
+  diterima per style, tipe, ACCOUNT; SO paling tertinggal) dan Worker (sedang dikerjakan sekarang, pcs
+  per worker × proses, jam kerja, menit per pcs). Data dari `/api/v1/analysis/*`.
+- **Penerimaan ST5** `/st5`: layar gudang, tanpa ID Karyawan; satu scan tag = 1 qty, barcode
+  yang sudah pernah diterima ditahan di "Perlu dicek".
+- **Shipment** `/shipment`: per tanggal shipment (kolom T, atau K kalau T kosong) qty order, sudah
+  diterima gudang, belum diterima (WIP) dan dipacking, per line, SY / Wholesale dan klasifikasi.
+  Import rencana shipment, packing, koreksi penerimaan dan tutup shipment di Admin > Shipment.
+- **Pengaturan** `/admin`: alur proses, kartu proses, import produk dari Excel, target, API key.
+  Stasiun tidak diatur di sini: daftarnya dari master data (migration), dan perangkat memilih
+  stasiunnya sendiri di `/scan`.
 - **API** `/api/v1/*` untuk dashboard lain; dokumentasi di `/api/docs`.
 
 Desain dan aturan: `docs/superpowers/specs/2026-12-07-production-tracker-design.md` (dasar) dan
@@ -20,23 +38,42 @@ konfirmasi leader, jeda malam, laporan gudang).
 
 ## Alur di stasiun
 
-1. Worker scan **kartu NIK** (sekali per hari; tetap tersimpan sampai ganti orang atau kartu PULANG).
-   Kalau ada pekerjaannya yang belum selesai dari kemarin, layar menampilkan "Lanjutan dari kemarin"
-   dan waktu semalam otomatis dijeda.
+1. Worker scan **kartu ID Karyawan**, di awal **setiap** scan: begitu satu scan selesai masuk daftar
+   (tombol Simpan, lihat langkah 4), layar kosong lagi dan scan berikutnya mulai
+   dari kartu ID Karyawan.
+   Kalau ada pekerjaannya yang belum selesai dari kemarin, layar menampilkan pop-up "Informasi"
+   berisi pekerjaan itu, dan waktu semalam otomatis dijeda.
 2. Scan **barcode produk**: layar menampilkan produk dan progres per proses (mis. `KNIT 8/8`,
    `FIN 4/8`; kuning = baru sebagian).
-3. Scan kartu **MULAI** atau **SELESAI**, lalu (untuk MULAI) **kartu proses** seperti `RAJUT-BDN DPN`.
-   Untuk SELESAI proses diambil dari pekerjaan worker itu yang masih terbuka. Urutan scan bebas;
-   aksi dan kartu proses tetap dipakai untuk barcode berikutnya sampai diganti.
-4. **Qty** terisi otomatis dengan sisa; ubah dengan angka di layar. Tekan Tambah, atau langsung scan
-   barcode berikutnya.
-5. **Line leader** menekan Konfirmasi di stasiun (tanpa NIK), memeriksa daftar, mengubah qty atau
-   menghapus yang salah, lalu "Konfirmasi & simpan". Baru saat itu data dikirim ke server.
-6. Gudang (stasiun ST5, selalu SELESAI) cukup scan barcode + qty. Barang yang datang bertahap
+3. Scan **kartu proses** seperti `RAJUT-BDN DPN` (juga untuk SELESAI), lalu kartu **MULAI** atau
+   **SELESAI**. Produk, proses dan aksi selalu di-scan, setiap kali dan di setiap stasiun: tidak ada
+   isian otomatis dari stasiun atau dari scan sebelumnya. Layar meminta urutan barcode → proses →
+   aksi, tapi urutan lain tetap diterima.
+4. **Satu klik**: jumlah produk tampil di bawah nama produk. Begitu keempat scan lengkap, worker
+   menekan **Simpan** di kotak Aksi dan scan masuk daftar leader dengan qty = sisa. Worker tidak
+   mengisi qty; qty diubah leader saat konfirmasi (langkah 5).
+5. **Line leader** memeriksa **Daftar Produksi** di bawah kotak scan (tanpa ID Karyawan), mengubah qty
+   atau menghapus yang salah, lalu menekan **Konfirmasi (N)** di daftar itu dan menjawab pop-up
+   konfirmasi ("Ya, konfirmasi"): semua scan yang belum dikonfirmasi dikirim ke server. Baris yang sudah dikonfirmasi tetap tampil
+   hari itu (tanda "Terkonfirmasi"); scan berikutnya untuk barang yang sama (misalnya SELESAI) masuk
+   sebagai baris baru yang dikonfirmasi lagi. Scan tanpa SO, atau SELESAI tanpa Jam Mulai (tidak ada
+   MULAI yang di-scan), belum bisa dikonfirmasi: leader mengisinya dulu di pop-up "Lengkapi data
+   dulu". Isian itu hanya disimpan di scan tersebut; Jam Mulai yang diisi ikut dihitung sebagai waktu
+   kerja. Kiosk menolak SELESAI untuk produk yang prosesnya belum pernah di-MULAI (misalnya SO baru),
+   dengan pesan error; worker scan MULAI dulu. Stasiun yang hanya mencatat SELESAI (ST5) tidak kena
+   aturan ini.
+6. Gudang (stasiun ST5, hanya SELESAI) scan barcode, kartu SELESAI dan kartu proses `GUDANG`, lalu
+   qty. Barang yang datang bertahap
    (2, lalu 4, lalu 2 dari 8) tercatat semuanya dan tampil "belum lengkap" sampai 8/8.
 
+Gudang menerima per **order** (SO + style + warna + size), bukan per barcode: semua barcode kanban
+order itu, dari line mana pun, menambah satu saldo yang tidak boleh melebihi qty order (AM) dari rencana
+shipment. UPC boleh di-scan kalau hanya dipakai satu kanban. Setelah diterima: packing (tidak melebihi
+yang diterima), koreksi penerimaan dengan alasan, lalu tutup shipment (jumlah box, cek dokumen) setelah
+semua order dipacking penuh; tanggal yang ditutup terkunci.
+
 Jam pulang fleksibel: kartu PULANG mencatat jam pulang. Jeda = waktu antara aktivitas terakhir
-worker di satu hari dan aktivitas pertamanya di hari berikutnya (biasanya scan NIK); tanpa jadwal shift.
+worker di satu hari dan aktivitas pertamanya di hari berikutnya (biasanya scan ID Karyawan); tanpa jadwal shift.
 
 ## Menjalankan di komputer sendiri
 
@@ -66,10 +103,11 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
    STEAM, QC FINAL, ...). Tambahkan kartu yang belum ada; kartu yang tidak terdaftar ditolak.
 5. **Stasiun**: siapkan perangkat sesuai `deploy/kiosk-setup.md`, buka `/scan` lalu pilih stasiunnya
    (tanpa kode).
-   Proses bawaan stasiun dipakai kalau worker tidak scan kartu proses; ST5 selalu SELESAI.
+   Worker selalu scan kartu proses; ST5 hanya menerima SELESAI.
 6. **Kartu MULAI/SELESAI/PULANG**: kartu yang sudah ada di line terbaca; cetak yang kurang dari
-   Admin > Kartu MULAI/SELESAI.
-7. **Target**: Admin > Target dan rencana (target per jam per proses, rencana selesai per hari).
+   Admin > Semua kartu (semua kartu perintah dan kartu proses, dengan barcode atau sebagai daftar).
+7. **Target**: target harian datang dari kolom HARI di kanban (pcs yang harus selesai hari itu),
+   terisi saat kanban di-import; Admin > Target hanya untuk target per jam per proses (andon).
 8. Jalankan paralel dengan Excel 1–2 minggu. Mode urutan "Terima dengan catatan" (default) mencatat
    tahap yang terlewat tanpa menolak scan; ganti ke "Tolak" di Pengaturan setelah semua stasiun ikut.
 
@@ -77,10 +115,12 @@ Alur proses mengikuti dropdown STATUS Persection:
 
 - **Sweater**: KNIT, LINKING, FIN, EMBRO (boleh dilewati), QC, QC FINAL, ST5.
 - **Hanging swatch**: Created Header, Print Header, Header Received (tahap PPIC, boleh dilewati),
-  Knit, Attach Header, EMBRO (boleh dilewati), QC Final, Done.
+  Knit, Finishing, EMBRO (boleh dilewati), QC, STAMP, Attach Header, QC Final, ST5.
 
-Kartu FINISHING mencatat FIN untuk sweater dan Attach Header untuk swatch. Semua bisa diubah di
-Admin > Alur proses.
+Kartu proses berlaku untuk semua tipe produk, kecuali kartu khusus: SWATCH-KNIT, SWATCH-FINISHING,
+SWATCH-QC, SWATCH-STAMP, SWATCH-ATTACH HEADER dan SWATCH-QC FINAL hanya untuk swatch (di-scan untuk
+sweater ditolak). Proses, alur dan kartu bisa ditambah dan diubah di Admin > Alur proses dan Admin >
+Kartu proses (`docs/superpowers/specs/2026-12-10-swatch-processes-design.md`).
 
 ## API untuk dashboard lain
 
@@ -108,17 +148,46 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/summary/stages` | Per tahap alur: done / not_yet |
 | `/api/v1/summary/daily` | Per tanggal: plan, kumulatif, actual, selisih, sisa |
 | `/api/v1/items`, `/api/v1/items/{barcode}` | Status per produk (`status=queue|wip|done|partial`), progres per proses, pekerjaan terbuka, riwayat scan |
+| `/api/v1/shipment?date=&channel=` | Papan shipment: order, diterima, WIP, dipacking per order, line, kanal, klasifikasi (`channel=Wholesale` atau `SY`: hanya order kanal itu) |
+| `/api/v1/report/output`, `/report/output/monthly`, `/report/output/log` | Output ST5 per line per hari / bulan (SY, WH0, Sample, Swatch) dan log scan + pivot |
+| `/api/v1/report/production?product_type=` | Dashboard laporan: target kanban vs pcs per tahap, per SO, dan masalah (belum sampai ST5, ditahan, macet, qty tidak cocok) |
+| `/api/v1/analysis/output`, `/processes`, `/products`, `/workers`, `/options` | Analisis: pcs selesai per proses per hari + rencana, kinerja proses, posisi barang/SO/tipe, worker |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
-| `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon |
+| `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |
-| `/api/v1/stream` | Realtime (Server-Sent Events): event `scan` dan `station` |
+| `/api/v1/stream` | Realtime (Server-Sent Events): setiap perubahan (`scan`, `flag`, `warehouse`, `shipment`, `import`, `master`) dengan `id`, plus `station`; yang terlewat dikirim ulang setelah reconnect |
+| `/api/v1/changes?after=` | Perubahan yang sama untuk dashboard yang polling dari server |
 
-Realtime dari browser (EventSource tidak bisa mengirim header, jadi key lewat query):
+**Realtime** (`docs/superpowers/specs/2026-12-10-change-feed-design.md`): setiap perubahan data
+punya nomor urut (`seq`). Event adalah tanda untuk mengambil ulang endpoint di atas, bukan data untuk
+dihitung sendiri. Buka stream dulu, baru ambil data awal:
 
 ```js
+// EventSource tidak bisa mengirim header, jadi key lewat query.
 const events = new EventSource(`${BASE}/api/v1/stream?line=PARWATI&api_key=${KEY}`)
-events.addEventListener('scan', (e) => console.log(JSON.parse(e.data)))
+let timer
+const refresh = () => { clearTimeout(timer); timer = setTimeout(loadEverything, 1000) }
+for (const type of ['scan', 'flag', 'warehouse', 'shipment', 'import', 'master']) {
+  events.addEventListener(type, refresh)
+}
+events.addEventListener('reset', loadEverything)  // terlalu banyak yang terlewat: ambil ulang semua
+loadEverything()
 ```
+
+Event `scan` berisi baris feed (sama dengan `/scans/recent`), jenis lain berisi
+`{seq, type, line_code, keys, created_at}`. Kalau koneksi putus, browser otomatis menyambung lagi
+dengan `Last-Event-ID` dan server mengirim ulang yang terlewat (paling banyak 1000; lebih dari itu
+event `reset`).
+
+Dari server (tanpa koneksi terbuka), simpan `last_seq` lalu tanya lagi:
+
+```bash
+curl -H "X-API-Key: $KEY" "$BASE/api/v1/changes"            # {"changes": [], "last_seq": 1520, ...}
+curl -H "X-API-Key: $KEY" "$BASE/api/v1/changes?after=1520" # yang berubah sejak itu, urut seq
+```
+
+`reset: true` berarti kursor sudah terlalu lama (riwayat disimpan 30 hari) atau database di-reset:
+ambil ulang data, lalu lanjut dari `last_seq`.
 
 Definisi angka dalam pcs, dihitung per proses (satu barcode = satu baris kanban dengan `qty`):
 **queue** belum mulai di tahap wajib pertama; **wip** = total − queue; **qc_final** sudah sampai QC

@@ -1,0 +1,303 @@
+"""Dashboard laporan, section 1 (spec 2026-12-10-production-report-design.md): the kanban's target
+against the pieces at each step of one product type's route, per SO, and the problems a planner
+has to look at.
+
+Pieces use the same cumulative definitions as every summary (summary._cum_cte, app/progress.py):
+`done` at a step counts pieces seen at a later step too. Problems:
+
+- held: a receipt held at the final step for its operator (app/flags.py).
+- qty_mismatch: the kanban qty of all of an order's jobs is not the order qty of the plan.
+
+Only a mismatch is a problem, never time alone: pieces on their way to ST5 or a job with no scan
+for days are not (the user, 2026-12-11; there were `transit` and `stalled` rules before).
+"""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.clock import now_utc
+from app.errors import ApiError
+from app.routing import Step, load_route
+from app.summary import EMPTY_GROUP, _cum_cte, _where
+
+
+def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
+    where, params = _where(filters)
+    rows = session.execute(
+        text(
+            "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.account, p.order_key,"
+            # The planned line: a line known here, else the kanban's LINE text (scans.planned_line).
+            " coalesce(l.code, p.kanban_line) AS line, p.qty"
+            " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
+            f" WHERE {where} ORDER BY p.barcode"
+        ),
+        params,
+    ).all()
+    return {r.barcode: r for r in rows}
+
+
+def _product(job: Any) -> str:
+    return " · ".join(v for v in (job.style, job.color, job.size) if v)
+
+
+def _problem(kind: str, job: Any, qty: int, text_: str, since: datetime | None) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "so_number": job.so_number,
+        "barcode": job.barcode,
+        "product": _product(job),
+        "qty": qty,
+        "text": text_,
+        "since": since,
+    }
+
+
+def production_report(
+    session: Session, product_type: str, filters: dict[str, str | None]
+) -> dict[str, Any]:
+    route = load_route(session, product_type)
+    if route is None:
+        raise ApiError(422, "unknown_product_type", f"Tipe produk {product_type} tidak punya alur")
+    steps = route.steps
+    scope = {**filters, "product_type": product_type}
+    cte, params = _cum_cte(scope, "so")
+    rows = session.execute(
+        text(cte + " SELECT barcode, key, qty, process_code, st, fi, reached, done FROM cum"),
+        params,
+    ).all()
+    per_job: dict[str, dict[str, Any]] = defaultdict(dict)
+    for r in rows:
+        per_job[r.barcode][r.process_code] = r
+    jobs = _jobs(session, scope)
+    now = now_utc()
+    first = next(s for s in steps if not s.is_optional)
+    final = steps[-1]
+    totals = {"target": 0, "not_started": 0, "received": 0}
+    stage_done: dict[str, int] = defaultdict(int)
+    working: dict[str, int] = defaultdict(int)
+    waiting: dict[str, int] = defaultdict(int)
+    for barcode, at in per_job.items():
+        job = jobs[barcode]
+        qty = job.qty
+        received = at[final.process_code].done
+        started = any(r.st or r.fi for r in at.values())
+        totals["target"] += qty
+        totals["not_started"] += qty - at[first.process_code].reached
+        totals["received"] += received
+        available = qty
+        for s in steps:
+            r = at[s.process_code]
+            stage_done[s.process_code] += r.done
+            working[s.process_code] += max(0, r.st - r.fi)
+            if started and not s.is_optional:
+                waiting[s.process_code] += max(0, available - r.reached)
+                available = r.done
+
+    problems = _held(session, scope, jobs) + _qty_mismatch(session, jobs)
+    problems.sort(key=lambda p: (p["since"] is None, p["since"] or now))
+    # Who handles it: the line that last worked on the job (it may have taken it over from the
+    # kanban's line), else the kanban's line.
+    last_line = _last_worked_lines(session, list(jobs))
+    for p in problems:
+        job = jobs.get(p["barcode"])
+        p["line"] = last_line.get(p["barcode"]) or (job.line if job is not None else None)
+    totals["in_line"] = totals["target"] - totals["not_started"] - totals["received"]
+
+    return {
+        "as_of": now,
+        "product_type": product_type,
+        "product_types": list(
+            session.scalars(text("SELECT DISTINCT product_type FROM route_steps ORDER BY 1"))
+        ),
+        # The filters' choices, for this product type (not narrowed by the other filters).
+        **_choices(session, product_type),
+        "totals": {**totals, "problems": len(problems)},
+        "stages": [
+            {
+                "process_code": s.process_code,
+                "label": s.label,
+                "is_optional": s.is_optional,
+                "target": totals["target"],
+                "done": stage_done[s.process_code],
+                "in_progress": working[s.process_code],
+                "waiting": waiting[s.process_code],
+            }
+            for s in steps
+        ],
+        "sos": _per_so(
+            per_job, jobs, steps, final.process_code, problems, _worked_lines(session, list(jobs))
+        ),
+        "problems": problems,
+    }
+
+
+def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
+    def distinct(column: str) -> list[str]:
+        return list(
+            session.scalars(
+                text(
+                    f"SELECT DISTINCT {column} FROM products p"
+                    " LEFT JOIN lines l ON l.id = p.line_id"
+                    f" WHERE p.product_type = :t AND {column} IS NOT NULL ORDER BY 1"
+                ),
+                {"t": product_type},
+            )
+        )
+
+    return {
+        "accounts": distinct("p.account"),
+        "lines": distinct("l.code"),
+        "seasons": distinct("p.season"),
+    }
+
+
+def _last_worked_lines(session: Session, barcodes: list[str]) -> dict[str, str]:
+    """The line of each job's latest accepted scan at a line station (not the warehouse)."""
+    rows = session.execute(
+        text(
+            "SELECT DISTINCT ON (e.barcode) e.barcode, l.code FROM scan_events e"
+            " JOIN stations s ON s.id = e.station_id JOIN lines l ON l.id = s.line_id"
+            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL AND e.barcode = ANY(:b)"
+            " ORDER BY e.barcode, e.scanned_at DESC"
+        ),
+        {"b": barcodes},
+    ).tuples()
+    return dict(rows.all())  # not dict(rows): a result has keys(), so dict() reads it as a mapping
+
+
+def _worked_lines(session: Session, barcodes: list[str]) -> dict[str, set[str]]:
+    """The lines whose stations scanned each job (accepted scans). Warehouse stations (a fixed
+    action, ST5) receive every line, so they do not count, as in scans._other_line."""
+    rows = session.execute(
+        text(
+            "SELECT DISTINCT e.barcode, l.code FROM scan_events e"
+            " JOIN stations s ON s.id = e.station_id JOIN lines l ON l.id = s.line_id"
+            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL AND e.barcode = ANY(:b)"
+        ),
+        {"b": barcodes},
+    ).all()
+    worked: dict[str, set[str]] = defaultdict(set)
+    for barcode, code in rows:
+        worked[barcode].add(code)
+    return worked
+
+
+def _per_so(
+    per_job: dict[str, dict[str, Any]],
+    jobs: dict[str, Any],
+    steps: Sequence[Step],
+    final: str,
+    problems: list[dict[str, Any]],
+    worked_lines: dict[str, set[str]],
+) -> list[dict[str, Any]]:
+    """One row per order of an SO (style + color + size, as an order of the shipment plan), so
+    the products of one SO are not merged into one row. Rows of one SO stay together: the SO with
+    the most pieces still to arrive first, then its orders by style, color and size."""
+    by_order: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    order_of: dict[str, tuple[str, str, str, str]] = {}
+    for barcode, at in per_job.items():
+        job = jobs[barcode]
+        key = (job.so_number or EMPTY_GROUP, job.style or "", job.color or "", job.size or "")
+        order_of[barcode] = key
+        row = by_order.setdefault(
+            key,
+            {
+                "so_number": key[0],
+                "style": job.style,
+                "color": job.color,
+                "size": job.size,
+                "lines": set(),
+                "line_moves": set(),
+                "accounts": set(),
+                "jobs": 0,
+                "target": 0,
+                "stages": {s.process_code: 0 for s in steps},
+                "received": 0,
+                "problems": 0,
+            },
+        )
+        row["jobs"] += 1
+        row["target"] += job.qty
+        row["received"] += at[final].done
+        row["lines"].update([job.line] if job.line else [])
+        # Another line worked on it (IMA full, PARWATI takes the job): "IMA -> PARWATI".
+        for worked in worked_lines.get(barcode, set()):
+            if job.line and worked.upper() != job.line.upper():
+                row["line_moves"].add((job.line, worked))
+        row["accounts"].update([job.account] if job.account else [])
+        for s in steps:
+            row["stages"][s.process_code] += at[s.process_code].done
+    for p in problems:
+        order = order_of.get(p["barcode"])
+        if order is not None:
+            by_order[order]["problems"] += 1
+    left_per_so: dict[str, int] = defaultdict(int)
+    for row in by_order.values():
+        row["lines"], row["accounts"] = sorted(row["lines"]), sorted(row["accounts"])
+        row["line_moves"] = [
+            {"planned": planned, "actual": actual} for planned, actual in sorted(row["line_moves"])
+        ]
+        row["pct"] = round(row["received"] * 100 / row["target"], 1) if row["target"] else 0.0
+        left_per_so[row["so_number"]] += row["target"] - row["received"]
+    return [by_order[key] for key in sorted(by_order, key=lambda k: (-left_per_so[k[0]], *k))]
+
+
+def _held(
+    session: Session, filters: dict[str, str | None], jobs: dict[str, Any]
+) -> list[dict[str, Any]]:
+    where, params = _where(filters)
+    rows = session.execute(
+        text(
+            "SELECT e.barcode, e.qty, e.scanned_at FROM scan_events e"
+            " JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id"
+            " WHERE e.status = 'FLAGGED' AND NOT EXISTS"
+            " (SELECT 1 FROM scan_flag_resolutions r WHERE r.scan_id = e.scan_id)"
+            f" AND {where} ORDER BY e.scanned_at"
+        ),
+        params,
+    ).all()
+    return [
+        _problem(
+            "held",
+            jobs[r.barcode],
+            int(r.qty or 1),
+            "Ditahan di ST5: barcode diterima lagi, tunggu Terima atau Buang",
+            r.scanned_at,
+        )
+        for r in rows
+        if r.barcode in jobs
+    ]
+
+
+def _qty_mismatch(session: Session, jobs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Orders with a job on screen whose jobs (on any line) add up to another qty than the plan."""
+    first_job: dict[str, Any] = {}
+    for job in jobs.values():
+        if job.order_key:
+            first_job.setdefault(job.order_key, job)
+    if not first_job:
+        return []
+    rows = session.execute(
+        text(
+            "SELECT o.order_key, o.order_qty,"
+            " (SELECT sum(p.qty) FROM products p WHERE p.order_key = o.order_key) AS kanban"
+            " FROM orders o WHERE o.order_key = ANY(:k) ORDER BY o.order_key"
+        ),
+        {"k": list(first_job)},
+    ).all()
+    return [
+        _problem(
+            "qty_mismatch",
+            first_job[r.order_key],
+            abs(int(r.order_qty) - int(r.kanban or 0)),
+            f"Qty kanban {int(r.kanban or 0)} pcs, order {r.order_qty} pcs",
+            None,
+        )
+        for r in rows
+        if int(r.kanban or 0) != r.order_qty
+    ]

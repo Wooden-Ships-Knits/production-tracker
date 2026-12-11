@@ -1,7 +1,9 @@
 """Read models for the dashboards and the /api/v1 read API. Plain SQL over products,
 process_progress, work_lots and scan_events; definitions follow spec §8.2 and v2 §3."""
 
+import re
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -20,6 +22,13 @@ def local_day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+# A scan's pieces after its edits in Daftar Produksi (scan_corrections, migration 0020); `e` is
+# the scan_events alias.
+NET_SCAN_QTY = (
+    "(e.qty - coalesce((SELECT sum(c.qty) FROM scan_corrections c WHERE c.scan_id = e.scan_id), 0))"
+)
+
+
 # ---- scan feed ------------------------------------------------------------------------------
 
 _FEED_SQL = """
@@ -27,7 +36,7 @@ SELECT e.scan_id, e.status, e.reject_reason, e.detail, e.barcode, e.action, e.sc
        e.received_at, e.station_id, e.source, e.part, e.qty AS scan_qty,
        s.name AS station_name, l.code AS line_code,
        e.process_code, coalesce(rs.label, pr.name) AS process_label, o.name AS operator_name,
-       p.style, p.color, p.size, p.qty, p.product_type
+       p.style, p.color, p.size, p.qty, p.product_type, p.channel, p.so_number
 FROM scan_events e
 LEFT JOIN processes pr ON pr.code = e.process_code
 LEFT JOIN stations s ON s.id = e.station_id
@@ -67,19 +76,24 @@ def _feed_row(r: Any) -> dict[str, Any]:
             "size": r.size,
             "qty": r.qty,
             "product_type": r.product_type,
+            "channel": r.channel,
+            "so_number": r.so_number,
         },
     }
 
 
 def recent_scans(
-    session: Session, line: str | None = None, limit: int = 50
+    session: Session, line: str | None = None, limit: int = 50, channel: str | None = None
 ) -> list[dict[str, Any]]:
+    """Latest scans first. `channel` (SY / Wholesale, the kanban ACCOUNT) keeps only scans of
+    known products of that channel."""
     rows = session.execute(
         text(
             _FEED_SQL + " WHERE (CAST(:line AS text) IS NULL OR l.code = :line)"
+            " AND (CAST(:channel AS text) IS NULL OR p.channel = :channel)"
             " ORDER BY e.received_at DESC LIMIT :limit"
         ),
-        {"line": line, "limit": limit},
+        {"line": line, "limit": limit, "channel": channel},
     ).all()
     return [_feed_row(r) for r in rows]
 
@@ -91,19 +105,119 @@ def feed_item(session: Session, scan_id: str) -> dict[str, Any] | None:
     return _feed_row(row) if row else None
 
 
+def feed_items(session: Session, scan_ids: list[str]) -> dict[str, dict[str, Any]]:
+    rows = session.execute(
+        text(_FEED_SQL + " WHERE e.scan_id = ANY(CAST(:ids AS uuid[]))"), {"ids": scan_ids}
+    ).all()
+    return {str(r.scan_id): _feed_row(r) for r in rows}
+
+
+def station_receipts_today(session: Session, station_id: int) -> list[dict[str, Any]]:
+    """Today's receipts at a warehouse station (/st5), newest first, with the columns of the
+    OutputFinal sheet Menu: counted ones and those still held (a resolved flag shows as its
+    ACCEPTED event, or not at all when discarded)."""
+    start, end = local_day_bounds(today_local())
+    rows = session.execute(
+        text(
+            "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
+            " p.so_number, p.style, p.color, p.size, p.account, l.code AS line,"
+            " e.qty AS original_qty, e.detail ->> 'reason' AS made_by_edit,"
+            " e.qty - coalesce((SELECT sum(w.qty) FROM warehouse_events w"
+            "   WHERE w.scan_id = e.scan_id AND w.kind = 'UNRECEIVE'), 0) AS qty,"
+            " (SELECT w.reason FROM warehouse_events w WHERE w.scan_id = e.scan_id"
+            "   ORDER BY w.created_at DESC LIMIT 1) AS edited"
+            " FROM scan_events e JOIN stations s ON s.id = e.station_id"
+            " LEFT JOIN products p ON p.barcode = e.barcode"
+            " LEFT JOIN lines l ON l.id = p.line_id"
+            " WHERE e.station_id = :s AND e.action = 'SELESAI'"
+            " AND (e.status = 'ACCEPTED' OR (e.status = 'FLAGGED' AND NOT EXISTS"
+            " (SELECT 1 FROM scan_flag_resolutions r WHERE r.scan_id = e.scan_id)))"
+            " AND e.scanned_at >= :start AND e.scanned_at < :end"
+            " ORDER BY e.scanned_at DESC, e.received_at DESC"
+        ),
+        {"s": station_id, "start": start, "end": end},
+    ).all()
+    out = []
+    for r in rows:
+        note = (
+            f"Dikoreksi: {r.edited}"
+            if r.edited
+            else f"Hasil koreksi: {r.made_by_edit}"
+            if r.made_by_edit
+            else None
+        )
+        out.append(
+            {
+                **r._mapping,
+                "qty": int(r.qty or 0),
+                "original_qty": int(r.original_qty or 0),
+                "note": note,
+            }
+        )
+    return out
+
+
+def line_scans_today(session: Session, line_id: int) -> list[dict[str, Any]]:
+    """Today's scans at the line's own stations (not the warehouse, which receives every line),
+    oldest first, from every computer of the line: Daftar Produksi on /scan. Only scans with the
+    answer the station got (every scan from a station has one)."""
+    start, end = local_day_bounds(today_local())
+    rows = session.execute(
+        text(
+            "SELECT e.scan_id, e.barcode, e.station_id, s.name AS station, e.action,"
+            f" {NET_SCAN_QTY} AS qty, e.qty AS original_qty,"
+            " (SELECT c.reason FROM scan_corrections c WHERE c.scan_id = e.scan_id"
+            "   ORDER BY c.created_at DESC LIMIT 1) AS edited,"
+            " e.detail ->> 'reason' AS made_by_edit,"
+            " e.process_code, e.part, e.operator_badge,"
+            " coalesce(o.nickname, o.name) AS operator_name, e.scanned_at, e.confirmed_at,"
+            " e.status, e.detail ->> 'so_number' AS so_number,"
+            " e.detail ->> 'started_at' AS started_at, e.detail -> 'other_line' AS other_line,"
+            " e.detail -> 'response' AS response"
+            " FROM scan_events e JOIN stations s ON s.id = e.station_id"
+            " LEFT JOIN operators o ON o.id = e.operator_id"
+            " WHERE s.line_id = :line AND s.default_action IS NULL"
+            " AND e.detail ? 'response'"
+            " AND e.scanned_at >= :start AND e.scanned_at < :end"
+            " ORDER BY e.scanned_at, e.received_at"
+        ),
+        {"line": line_id, "start": start, "end": end},
+    ).all()
+    return [dict(r._mapping) for r in rows]
+
+
 # ---- stations -------------------------------------------------------------------------------
 
+# A station may have several devices (station_devices): it is online when one of them is; the
+# workers and modes of the online devices are listed together, and the queues of all devices add
+# up (a device that went offline with scans still queued keeps showing them).
 _STATIONS_SQL = """
-SELECT s.id, s.name, l.code AS line_code, s.process_code, pr.name AS process_name, s.active,
-       s.device_token_hash IS NOT NULL AS paired, s.last_seen_at, s.last_heartbeat,
-       o.name AS operator_name,
+SELECT s.id, s.name, l.code AS line_code, s.process_code, pr.name AS process_name,
+       dv.paired, dv.last_seen_at, dv.queue_length, dv.draft_count,
+       coalesce(onl.device_count, 0) AS device_count, onl.operator_badge, onl.operator_name,
+       onl.mode,
        (SELECT count(*) FROM scan_events e
          WHERE e.station_id = s.id AND e.status = 'ACCEPTED'
            AND e.scanned_at >= :day_start AND e.scanned_at < :day_end) AS scans_today
 FROM stations s
 JOIN lines l ON l.id = s.line_id
 LEFT JOIN processes pr ON pr.code = s.process_code
-LEFT JOIN operators o ON o.badge_code = s.last_heartbeat ->> 'operator_badge'
+CROSS JOIN LATERAL (
+    SELECT count(*) > 0 AS paired, max(d.last_seen_at) AS last_seen_at,
+           sum((d.last_heartbeat ->> 'queue_length')::int) AS queue_length,
+           sum((d.last_heartbeat ->> 'draft_count')::int) AS draft_count
+    FROM station_devices d WHERE d.station_id = s.id
+) dv
+LEFT JOIN LATERAL (
+    SELECT count(*) AS device_count,
+           string_agg(DISTINCT d.last_heartbeat ->> 'operator_badge', ', ') AS operator_badge,
+           string_agg(DISTINCT coalesce(o.name, d.last_heartbeat ->> 'operator_badge'), ', ')
+               AS operator_name,
+           string_agg(DISTINCT d.last_heartbeat ->> 'mode', ', ') AS mode
+    FROM station_devices d
+    LEFT JOIN operators o ON o.badge_code = d.last_heartbeat ->> 'operator_badge'
+    WHERE d.station_id = s.id AND d.last_seen_at >= :online_since
+) onl ON true
 WHERE (CAST(:line AS text) IS NULL OR l.code = :line)
   AND (CAST(:id AS int) IS NULL OR s.id = :id)
 ORDER BY l.code, coalesce(pr.sort_order, 999), s.id
@@ -118,11 +232,16 @@ def station_statuses(
     now = now_utc()
     rows = session.execute(
         text(_STATIONS_SQL),
-        {"line": line, "id": station_id, "day_start": day_start, "day_end": day_end},
+        {
+            "line": line,
+            "id": station_id,
+            "day_start": day_start,
+            "day_end": day_end,
+            "online_since": now - offline_after,
+        },
     ).all()
     result = []
     for r in rows:
-        beat = r.last_heartbeat or {}
         result.append(
             {
                 "id": r.id,
@@ -130,15 +249,15 @@ def station_statuses(
                 "line_code": r.line_code,
                 "process_code": r.process_code,
                 "process_name": r.process_name,
-                "active": r.active,
                 "paired": r.paired,
                 "online": r.last_seen_at is not None and now - r.last_seen_at < offline_after,
                 "last_seen_at": r.last_seen_at,
-                "queue_length": beat.get("queue_length"),
-                "draft_count": beat.get("draft_count"),
-                "operator_badge": beat.get("operator_badge"),
+                "device_count": int(r.device_count),
+                "queue_length": r.queue_length,
+                "draft_count": r.draft_count,
+                "operator_badge": r.operator_badge,
                 "operator_name": r.operator_name,
-                "mode": beat.get("mode"),
+                "mode": r.mode,
                 "scans_today": int(r.scans_today),
             }
         )
@@ -162,15 +281,23 @@ FILTER_COLUMNS = {
     "so_number": "p.so_number",
     "rep": "p.rep_name",
     "channel": "p.channel",
+    "account": "p.account",  # the kanban ACCOUNT as written (SY, WH0, SAMPLE WH0, a rep)
 }
 EMPTY_GROUP = "(kosong)"
 
+# A filter value is one value, or several (any of them matches, e.g. seasons F27 and S27).
+Filters = Mapping[str, str | list[str] | None]
 
-def _where(filters: dict[str, str | None], extra: str = "") -> tuple[str, dict[str, Any]]:
-    clauses, params = [], {}
+
+def _where(filters: Filters, extra: str = "") -> tuple[str, dict[str, Any]]:
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
     for name, column in FILTER_COLUMNS.items():
         value = filters.get(name)
-        if value is not None:
+        if isinstance(value, list):
+            clauses.append(f"{column} = ANY(:{name})")
+            params[name] = value
+        elif value is not None:
             clauses.append(f"{column} = :{name}")
             params[name] = value
     if extra:
@@ -334,21 +461,46 @@ JOIN (SELECT rs.product_type, rs.process_code FROM route_steps rs
 
 
 def _received_events(
-    session: Session, filters: dict[str, str | None], end: datetime, start: datetime | None = None
+    session: Session, filters: Filters, end: datetime, start: datetime | None = None
 ) -> list[Any]:
     where, params = _where(filters)
     return list(
         session.execute(
             text(
-                "SELECT e.scanned_at, e.qty FROM scan_events e"
+                "SELECT e.barcode, e.scanned_at, e.qty FROM scan_events e"
                 " JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id"
                 + _FINAL_STEP_JOIN
                 + " WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end"
-                " AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND " + where
+                " AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND "
+                + where
+                # Corrected receipts (shipment control) come off the day they were corrected.
+                + " UNION ALL SELECT w.barcode, w.created_at, -w.qty FROM warehouse_events w"
+                " JOIN products p ON p.barcode = w.barcode LEFT JOIN lines l ON l.id = p.line_id"
+                " WHERE w.kind = 'UNRECEIVE' AND w.created_at < :end"
+                " AND (CAST(:start AS timestamptz) IS NULL OR w.created_at >= :start) AND " + where
             ),
             {**params, "end": end, "start": start},
         ).all()
     )
+
+
+def kanban_plan(session: Session, filters: Filters, to_date: date) -> dict[date, int]:
+    """The daily plan up to `to_date`: per target day (the kanban's HARI), the pieces of the jobs
+    under the filters due that day. Every daily target comes from the kanban (the user, 2026-12-11);
+    a job without HARI is in none."""
+    where, params = _where(filters)
+    return {
+        day: int(qty)
+        for day, qty in session.execute(
+            text(
+                "SELECT p.target_date, sum(p.qty) FROM products p"
+                " LEFT JOIN lines l ON l.id = p.line_id"
+                f" WHERE p.target_date IS NOT NULL AND p.target_date <= :to AND {where}"
+                " GROUP BY p.target_date"
+            ),
+            {**params, "to": to_date},
+        ).tuples()
+    }
 
 
 def daily_summary(
@@ -356,8 +508,7 @@ def daily_summary(
 ) -> dict[str, Any]:
     """Per factory date: plan, cumulative plan, pieces received at the last step, variance, balance.
 
-    Plans come from daily_plans for the product type (and season when given); other filters narrow
-    the actual and the total only.
+    The plan is the pieces due that day (kanban_plan), under the same filters as the actual.
     """
     where, params = _where(filters)
     total = int(
@@ -374,19 +525,8 @@ def daily_summary(
     actual: dict[date, int] = defaultdict(int)
     for r in _received_events(session, filters, range_end):
         actual[r.scanned_at.astimezone(app_tz()).date()] += int(r.qty or 0)
-    planned = dict(
-        session.execute(
-            text(
-                "SELECT plan_date, sum(planned_qty) FROM daily_plans"
-                " WHERE product_type = :t AND (CAST(:season AS text) IS NULL OR season = :season)"
-                " AND plan_date <= :to GROUP BY plan_date"
-            ),
-            {"t": filters["product_type"], "season": filters.get("season"), "to": to_date},
-        )
-        .tuples()
-        .all()
-    )
-    cum_plan = sum(int(q) for d, q in planned.items() if d < from_date)
+    planned = kanban_plan(session, filters, to_date)
+    cum_plan = sum(q for d, q in planned.items() if d < from_date)
     cum_actual = sum(q for d, q in actual.items() if d < from_date)
     rows = []
     day = from_date
@@ -717,10 +857,10 @@ def output_hourly(session: Session, line: str | None, day: date) -> dict[str, An
     start, end = local_day_bounds(day)
     rows = session.execute(
         text(
-            """
+            f"""
             SELECT e.process_code,
                    CAST(extract(hour FROM e.scanned_at AT TIME ZONE :tz) AS int) AS hour,
-                   sum(coalesce(e.qty, 0)) AS qty
+                   sum(coalesce({NET_SCAN_QTY}, 0)) AS qty
             FROM scan_events e
             LEFT JOIN lines l ON l.id = e.line_id
             WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'
@@ -782,11 +922,36 @@ def dashboard(session: Session, line: str | None) -> dict[str, Any]:
 # ---- warehouse report (ST5) ------------------------------------------------------------------
 
 
+REPORT_LIST_MAX = 200
+_SEASON = re.compile(r"([A-Z]+)(\d{2})")
+
+
+def _season_order(code: str) -> tuple[int, int, int, str]:
+    """Newest first: S27, F26, S26, F25 (fall comes after spring in a year); other codes last."""
+    m = _SEASON.fullmatch(code)
+    if not m:
+        return (1, 0, 0, code)
+    return (0, -int(m[2]), {"F": 0, "S": 1}.get(m[1], 2), code)
+
+
+def seasons(session: Session) -> list[str]:
+    """Every season that has a kanban, newest first (the report's season choices)."""
+    found = session.execute(
+        text("SELECT DISTINCT season FROM products WHERE season IS NOT NULL AND season <> ''")
+    ).scalars()
+    return sorted(found, key=_season_order)
+
+
 def report_st5(
-    session: Session, filters: dict[str, str | None], from_date: date, to_date: date
+    session: Session,
+    filters: Filters,
+    from_date: date,
+    to_date: date,
+    list_max: int | None = REPORT_LIST_MAX,
 ) -> dict[str, Any]:
     """What the warehouse received: totals, per channel (SY / Wholesale), per line, per
-    collection, per day, and the barcodes not yet complete (e.g. 4/8)."""
+    collection, per day, and the barcodes not yet complete (e.g. 4/8). `season` may be several
+    (a list): any of them matches."""
     where, params = _where(filters)
     rows = session.execute(
         text(
@@ -827,18 +992,38 @@ def report_st5(
     start, _ = local_day_bounds(from_date)
     _, end = local_day_bounds(to_date)
     per_day: dict[date, int] = defaultdict(int)
+    # Pieces per product in the period, net of corrections.
+    in_period: dict[str, int] = defaultdict(int)
     for e in _received_events(session, filters, end, start):
         per_day[e.scanned_at.astimezone(app_tz()).date()] += int(e.qty or 0)
+        in_period[e.barcode] += int(e.qty or 0)
     days = []
     day = from_date
     while day <= to_date:
         days.append({"date": day, "received_qty": per_day.get(day, 0)})
         day += timedelta(days=1)
-    partial = sorted(
-        (r for r in rows if 0 < r.received < r.qty),
-        key=lambda r: r.last_finished_at or datetime.min.replace(tzinfo=app_tz()),
-        reverse=True,
-    )
+    never = datetime.min.replace(tzinfo=app_tz())
+    newest_first = lambda r: r.last_finished_at or never  # noqa: E731
+    partial = sorted((r for r in rows if 0 < r.received < r.qty), key=newest_first, reverse=True)
+    # Every product with pieces at the warehouse (complete or in part), whenever received.
+    at_warehouse = sorted((r for r in rows if r.received > 0), key=newest_first, reverse=True)
+    products = {r.barcode for r in rows}
+    received_products = sum(1 for b, pcs in in_period.items() if pcs > 0 and b in products)
+
+    def item(r: Any) -> dict[str, Any]:
+        return {
+            "barcode": r.barcode,
+            "so_number": r.so_number,
+            "style": r.style,
+            "color": r.color,
+            "size": r.size,
+            "line_code": r.line_code,
+            "channel": r.channel,
+            "received_qty": r.received,
+            "qty": r.qty,
+            "last_received_at": r.last_finished_at,
+        }
+
     totals = group(lambda r: "TOTAL")
     return {
         "as_of": now_utc(),
@@ -861,19 +1046,14 @@ def report_st5(
             lambda r: " ".join(x for x in (r.season, r.collection) if x) or EMPTY_GROUP
         ),
         "by_day": days,
-        "partial": [
-            {
-                "barcode": r.barcode,
-                "so_number": r.so_number,
-                "style": r.style,
-                "color": r.color,
-                "size": r.size,
-                "line_code": r.line_code,
-                "channel": r.channel,
-                "received_qty": r.received,
-                "qty": r.qty,
-                "last_received_at": r.last_finished_at,
-            }
-            for r in partial[:200]
+        "seasons": seasons(session),
+        "received_products": received_products,
+        # The products at the warehouse (the list under the headline numbers), newest receipt
+        # first, at most 200, with the pieces of the period; products_total counts them all.
+        "products": [
+            {**item(r), "period_qty": max(in_period.get(r.barcode, 0), 0)}
+            for r in at_warehouse[:list_max]
         ],
+        "products_total": len(at_warehouse),
+        "partial": [item(r) for r in partial[:list_max]],
     }

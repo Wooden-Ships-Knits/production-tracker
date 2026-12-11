@@ -1,40 +1,109 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import ScanPage from './pages/scan/ScanPage.tsx'
 import DashboardPage from './pages/dashboard/DashboardPage.tsx'
 import AdminApp from './pages/admin/AdminApp.tsx'
 import ReportPage from './pages/report/ReportPage.tsx'
+import ProductionReportPage from './pages/production/ProductionReportPage.tsx'
+import ShipmentPage from './pages/shipment/ShipmentPage.tsx'
+import RemoteScannerPage from './pages/remote/RemoteScannerPage.tsx'
+import KanbanTodayPage from './pages/today/KanbanTodayPage.tsx'
+import LoginPage from './pages/LoginPage.tsx'
+import RequireRole from './pages/shared/RequireRole.tsx'
+import { firstScreen, useAuth } from './lib/auth.ts'
 
-function Home() {
-  return (
-    <main className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-6 px-6 py-12">
-      <h1 className="font-display text-5xl font-bold">Production Tracker</h1>
-      <p className="text-lg text-muted">Pilih layar yang ingin dibuka di perangkat ini.</p>
-      <nav className="flex flex-col gap-3 text-lg">
-        <Link className="rounded-lg bg-navy px-5 py-4 font-semibold text-snow" to="/scan">
-          Stasiun scan
-        </Link>
-        <Link className="rounded-lg border border-line bg-paper px-5 py-4 font-semibold" to="/dashboard">
-          Dashboard line (TV)
-        </Link>
-        <Link className="rounded-lg border border-line bg-paper px-5 py-4 font-semibold" to="/laporan">
-          Laporan gudang
-        </Link>
-        <Link className="rounded-lg border border-line bg-paper px-5 py-4 font-semibold" to="/admin">
-          Admin
-        </Link>
-      </nav>
-    </main>
-  )
+/** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
+function FirstScreen() {
+  const { user } = useAuth()
+  if (!user) return null // RequireRole only renders this for a logged-in user
+  return <Navigate to={firstScreen(user)} replace />
 }
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/scan" element={<ScanPage />} />
-      <Route path="/dashboard" element={<DashboardPage />} />
-      <Route path="/laporan" element={<ReportPage />} />
-      <Route path="/admin/*" element={<AdminApp />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/"
+        element={
+          <RequireRole>
+            <FirstScreen />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/scan"
+        element={
+          <RequireRole screen="/scan">
+            {/* A key per screen: going from /st5 to /scan in the menu starts a fresh kiosk (its own
+                station and outbox), not the warehouse one with its state. */}
+            <ScanPage key="line" />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/st5"
+        element={
+          <RequireRole screen="/st5">
+            <ScanPage key="receiving" kind="receiving" />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/hp"
+        element={
+          <RequireRole screen="/hp">
+            <RemoteScannerPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/dashboard"
+        element={
+          <RequireRole screen="/dashboard" allowReadKey>
+            <DashboardPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/laporan"
+        element={
+          <RequireRole screen="/laporan">
+            <ReportPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/dashboard-laporan"
+        element={
+          <RequireRole screen="/dashboard-laporan">
+            <ProductionReportPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/hari-ini"
+        element={
+          <RequireRole screen="/hari-ini">
+            <KanbanTodayPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/shipment"
+        element={
+          <RequireRole screen="/shipment">
+            <ShipmentPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/admin/*"
+        element={
+          <RequireRole screen="/admin">
+            <AdminApp />
+          </RequireRole>
+        }
+      />
     </Routes>
   )
 }

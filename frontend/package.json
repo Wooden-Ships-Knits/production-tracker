@@ -11,13 +11,17 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/barlow": "^5.3.1",
-    "@fontsource/barlow-condensed": "^5.3.1",
+    "@base-ui/react": "^1.9.0",
+    "@fontsource/dm-sans": "^5.3.1",
+    "@fontsource/fira-code": "^5.3.1",
+    "@fontsource/red-hat-display": "^5.3.1",
+    "fflate": "^0.8.4",
     "idb": "^8.0.4",
     "jsbarcode": "^3.12.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "write-excel-file": "4.1.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

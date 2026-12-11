@@ -1,10 +1,53 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { adminApi, type ImportReport, type InitialStatusReport, type SoRepReport } from '../../lib/api.ts'
+import { adminApi, type ImportReport, type InitialStatusReport, type ItemRow, type SoRepReport } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
 
 const PAGE = 50
+/** The most rows the products list sends in one page (the export asks page by page). */
+const EXPORT_PAGE = 500
+
+const STATUS_LABEL: Record<string, string> = {
+  queue: 'Belum mulai',
+  wip: 'Sedang diproses',
+  partial: 'Diterima gudang sebagian',
+  done: 'Selesai',
+}
+
+/** Every product of the search and status filter, not only the page on screen. */
+async function allProducts(search: string | null, status: string | null): Promise<ItemRow[]> {
+  const rows: ItemRow[] = []
+  for (;;) {
+    const page = await adminApi.products({ search, status, limit: EXPORT_PAGE, offset: rows.length })
+    rows.push(...page.rows)
+    if (page.rows.length === 0 || rows.length >= page.total) return rows
+  }
+}
+
+async function productSheets(search: string | null, status: string | null) {
+  const rows = await allProducts(search, status)
+  return [
+    sheet<ItemRow>(
+      'Daftar produk',
+      [
+        { header: 'Barcode', value: (p) => p.barcode },
+        { header: 'Style', value: (p) => p.style },
+        { header: 'Warna', value: (p) => p.color },
+        { header: 'Ukuran', value: (p) => p.size },
+        { header: 'SO', value: (p) => p.so_number },
+        { header: 'Koleksi', value: (p) => [p.season, p.collection].filter(Boolean).join(' ') },
+        { header: 'Kanal', value: (p) => p.channel },
+        { header: 'Qty', value: (p) => p.qty, kind: 'number' },
+        { header: 'Diterima gudang', value: (p) => p.received_qty, kind: 'number' },
+        { header: 'Status', value: (p) => p.status_text },
+      ],
+      rows,
+    ),
+  ]
+}
 
 function ImportForm<T>({
   accept,
@@ -68,6 +111,9 @@ function describeProducts(r: ImportReport): string[] {
     const unknown = Object.entries(r.products.unknown_lines)
     if (unknown.length)
       lines.push(`LINE tidak dikenal (produk tanpa line): ${unknown.map(([k, n]) => `${k} (${n})`).join(', ')}.`)
+    if (r.products.no_target) lines.push(`${r.products.no_target} barcode tanpa HARI: tidak masuk target harian.`)
+    if (r.products.unreadable_dates)
+      lines.push(`${r.products.unreadable_dates} isi KANBAN/HARI bukan tanggal yang terbaca; cek format tanggalnya.`)
   }
   if (r.operators) lines.push(`Operator: ${r.operators.inserted} baru, ${r.operators.updated} diperbarui.`)
   return lines
@@ -115,17 +161,28 @@ function ProductList() {
             }}
           >
             <option value="">Semua</option>
-            <option value="queue">Belum mulai</option>
-            <option value="wip">Sedang diproses</option>
-            <option value="partial">Diterima gudang sebagian</option>
-            <option value="done">Selesai</option>
+            {Object.entries(STATUS_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </Field>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {data && (
         <>
-          <p className="mb-2 text-muted">{data.total.toLocaleString('id-ID')} produk</p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-muted">{data.total.toLocaleString('id-ID')} produk</p>
+            <ExportButton
+              fileName={excelFileName(
+                ['Daftar produk', search && `cari ${search}`, status && STATUS_LABEL[status]],
+                factoryToday(),
+              )}
+              sheets={() => productSheets(search || null, status || null)}
+              disabled={data.total === 0}
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
@@ -153,7 +210,7 @@ function ProductList() {
                     <td className={`${td} whitespace-nowrap font-semibold`}>
                       {p.status_text}
                       {p.received_qty > 0 && p.received_qty < p.qty && (
-                        <span className="ml-2 rounded-md bg-sun-soft px-2 py-0.5 text-sm text-navy">
+                        <span className="ml-2 rounded-sm bg-sun-soft px-2 py-0.5 text-caption text-sun-ink">
                           gudang {p.received_qty}/{p.qty}
                         </span>
                       )}

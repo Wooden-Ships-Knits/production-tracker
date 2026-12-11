@@ -10,6 +10,7 @@ from app.db import get_engine
 from tests.factories import (
     SWEATER,
     Stations,
+    accept_flag,
     make_product,
     reader,
     scan,
@@ -18,14 +19,12 @@ from tests.factories import (
 )
 
 
-def plan(day: date, qty: int, product_type: str = "SWATCH", season: str = "F27") -> None:
+def due(day: date, *codes: str) -> None:
+    """The jobs' target day (the kanban's HARI): the daily plan is their pieces on that day."""
     with get_engine().begin() as conn:
         conn.execute(
-            sa.text(
-                "INSERT INTO daily_plans (season, product_type, plan_date, planned_qty)"
-                " VALUES (:s, :t, :d, :q)"
-            ),
-            {"s": season, "t": product_type, "d": day, "q": qty},
+            sa.text("UPDATE products SET target_date = :d WHERE barcode = ANY(:c)"),
+            {"d": day, "c": list(codes)},
         )
 
 
@@ -62,8 +61,8 @@ def daily(client: TestClient, query: str) -> list[tuple[Any, ...]]:
 
 def test_daily_plan_vs_received(client: TestClient, st: Stations) -> None:
     codes = swatches(9)  # + the swatch from the st fixture = 10 F27 swatches
-    plan(date(2026, 11, 24), 3)
-    plan(date(2026, 11, 25), 2)
+    due(date(2026, 11, 24), *codes[:3])
+    due(date(2026, 11, 25), *codes[3:5])
     received(client, st, codes[0], datetime(2026, 11, 24, 2, 0, tzinfo=UTC))  # 10:00 WITA
     received(client, st, codes[1], datetime(2026, 11, 25, 1, 0, tzinfo=UTC))
     received(client, st, codes[2], datetime(2026, 11, 25, 3, 0, tzinfo=UTC))
@@ -78,7 +77,11 @@ def test_daily_plan_vs_received(client: TestClient, st: Stations) -> None:
 def test_daily_counts_partial_deliveries_as_pieces(client: TestClient, st: Stations) -> None:
     (code,) = swatches(1, qty=8)
     received(client, st, code, datetime(2026, 11, 24, 2, 0, tzinfo=UTC), qty=2)
-    received(client, st, code, datetime(2026, 11, 25, 2, 0, tzinfo=UTC), qty=4)
+    # The second delivery of the barcode is held; once accepted it counts on the day scanned.
+    again = scan(
+        client, st["ST5"], code, "SELESAI", at=datetime(2026, 11, 25, 2, 0, tzinfo=UTC), qty=4
+    )
+    accept_flag(client, st["ST5"], again)
     rows = daily(client, "product_type=SWATCH&from=2026-11-24&to=2026-11-25")
     assert [(r[0], r[3]) for r in rows] == [("2026-11-24", 2), ("2026-11-25", 4)]
 
@@ -93,11 +96,25 @@ def test_daily_counts_by_factory_date(client: TestClient, st: Stations) -> None:
 
 def test_daily_carries_what_happened_before_the_range(client: TestClient, st: Stations) -> None:
     codes = swatches(4)  # 5 swatches with the fixture one
-    plan(date(2026, 11, 23), 1)
-    plan(date(2026, 11, 24), 2)
+    due(date(2026, 11, 23), codes[1])
+    due(date(2026, 11, 24), *codes[2:4])
     received(client, st, codes[0], datetime(2026, 11, 23, 2, 0, tzinfo=UTC))
     rows = daily(client, "product_type=SWATCH&from=2026-11-24&to=2026-11-24")
     assert rows == [("2026-11-24", 2, 3, 0, 1, -2, 4)]
+
+
+def test_the_plan_follows_the_filters(client: TestClient, st: Stations) -> None:
+    # The plan comes from the jobs themselves, so a channel or line narrows it as it narrows the
+    # actual (the old daily plan was one number per season and product type).
+    make_product("WS-1", "SWATCH", qty=4, channel="Wholesale", account="WH0")
+    make_product("SY-1", "SWATCH", qty=3, channel="SY", account="SY")
+    make_product("SY-2", "SWATCH", qty=5, channel="SY", account="SY", season="F26")
+    due(date(2026, 11, 24), "WS-1", "SY-1", "SY-2")
+    days = "from=2026-11-24&to=2026-11-24"
+    assert daily(client, f"product_type=SWATCH&{days}")[0][1] == 12
+    assert daily(client, f"product_type=SWATCH&channel=SY&{days}")[0][1] == 8
+    assert daily(client, f"product_type=SWATCH&season=F27&channel=Wholesale&{days}")[0][1] == 4
+    assert daily(client, f"product_type=SWEATER&{days}")[0][1] == 0
 
 
 def test_daily_needs_a_product_type(client: TestClient) -> None:
