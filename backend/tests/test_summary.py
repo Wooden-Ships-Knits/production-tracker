@@ -91,12 +91,15 @@ def test_stages_for_swatches(client: TestClient, sample: None) -> None:
         "KNIT",
         "FIN",
         "EMBRO",
+        "QC",
+        "STAMP",
+        "ATTACH_HEADER",
         "QC_FINAL",
         "ST5",
     ]
     assert body["stages"][4] == {
         "process_code": "FIN",
-        "label": "Attach Header",
+        "label": "Finishing",
         "seq": 5,
         "is_optional": False,
     }
@@ -110,6 +113,9 @@ def test_stages_for_swatches(client: TestClient, sample: None) -> None:
         "KNIT": (2, 3),
         "FIN": (2, 3),
         "EMBRO": (1, 4),
+        "QC": (1, 4),
+        "STAMP": (1, 4),
+        "ATTACH_HEADER": (1, 4),
         "QC_FINAL": (1, 4),
         "ST5": (1, 4),
     }

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app import changes
@@ -50,7 +50,9 @@ from app.schemas import (
     OperatorIn,
     OperatorPatch,
     PlanUpsertResult,
+    ProcessIn,
     ProcessOut,
+    ProcessPatch,
     RouteStepIn,
     RouteStepOut,
     RouteUpdate,
@@ -218,8 +220,41 @@ def unpair_station(station_id: int, session: Session = Depends(get_session)) -> 
 
 @router.get("/processes", response_model=list[ProcessOut])
 def list_processes(session: Session = Depends(get_session)) -> list[ProcessOut]:
-    rows = session.scalars(select(Process).order_by(Process.sort_order))
+    rows = session.scalars(select(Process).order_by(Process.sort_order, Process.code))
     return [ProcessOut(code=p.code, name=p.name, sort_order=p.sort_order) for p in rows]
+
+
+@router.post("/processes", response_model=ProcessOut, status_code=201)
+def create_process(body: ProcessIn, session: Session = Depends(get_session)) -> ProcessOut:
+    """A new process (swatch STAMP, say): then put it in a route and on a card. Its code is in
+    every scan of it, so it cannot change later."""
+    if session.get(Process, body.code) is not None:
+        raise ApiError(409, "process_exists", f"Proses {body.code} sudah ada")
+    order = body.sort_order
+    if order is None:
+        order = int(session.scalar(select(func.max(Process.sort_order))) or 0) + 10
+    process = Process(code=body.code, name=body.name.strip(), sort_order=order)
+    session.add(process)
+    _changed(session, "process")
+    session.commit()
+    return ProcessOut(code=process.code, name=process.name, sort_order=process.sort_order)
+
+
+@router.patch("/processes/{code}", response_model=ProcessOut)
+def update_process(
+    code: str, body: ProcessPatch, session: Session = Depends(get_session)
+) -> ProcessOut:
+    """Rename a process or move it in the display order (andon, admin). The code stays."""
+    process = session.get(Process, code)
+    if process is None:
+        raise ApiError(404, "process_not_found", "Proses tidak ditemukan")
+    if body.name is not None:
+        process.name = body.name.strip()
+    if body.sort_order is not None:
+        process.sort_order = body.sort_order
+    _changed(session, "process")
+    session.commit()
+    return ProcessOut(code=process.code, name=process.name, sort_order=process.sort_order)
 
 
 def _route_out(session: Session, product_type: str) -> list[RouteStepOut]:
@@ -293,6 +328,7 @@ def _card_out(session: Session, card: ProcessCard) -> CardOut:
         process_code=card.process_code,
         process_name=process.name if process else card.process_code,
         part=card.part,
+        product_type=card.product_type,
     )
 
 
@@ -306,12 +342,19 @@ def list_cards(session: Session = Depends(get_session)) -> list[CardOut]:
 
 @router.put("/cards", response_model=CardOut)
 def save_card(body: CardIn, session: Session = Depends(get_session)) -> CardOut:
-    """Add or change a card. The code is stored as the scanner reads it, normalised."""
+    """Add or change a card. The code is stored as the scanner reads it, normalised. With a
+    product type (SWATCH-QC), the card is refused for products of another type."""
     _require_process(session, body.process_code)
+    product_type = (body.product_type or "").strip().upper() or None
+    if product_type is not None and not session.scalar(
+        select(RouteStepRow.product_type).where(RouteStepRow.product_type == product_type).limit(1)
+    ):
+        raise ApiError(422, "unknown_product_type", f"Tipe produk {product_type} tidak punya alur")
     code = normalize_card(body.code)
     card = session.get(ProcessCard, code) or ProcessCard(code=code)
     card.process_code = body.process_code
     card.part = (body.part or "").strip() or None
+    card.product_type = product_type
     session.merge(card)
     _changed(session, "card")
     session.commit()

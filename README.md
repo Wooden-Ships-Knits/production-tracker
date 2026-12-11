@@ -105,10 +105,12 @@ Alur proses mengikuti dropdown STATUS Persection:
 
 - **Sweater**: KNIT, LINKING, FIN, EMBRO (boleh dilewati), QC, QC FINAL, ST5.
 - **Hanging swatch**: Created Header, Print Header, Header Received (tahap PPIC, boleh dilewati),
-  Knit, Attach Header, EMBRO (boleh dilewati), QC Final, Done.
+  Knit, Finishing, EMBRO (boleh dilewati), QC, STAMP, Attach Header, QC Final, ST5.
 
-Kartu FINISHING mencatat FIN untuk sweater dan Attach Header untuk swatch. Semua bisa diubah di
-Admin > Alur proses.
+Kartu proses berlaku untuk semua tipe produk, kecuali kartu khusus: SWATCH-KNIT, SWATCH-FINISHING,
+SWATCH-QC, SWATCH-STAMP, SWATCH-ATTACH HEADER dan SWATCH-QC FINAL hanya untuk swatch (di-scan untuk
+sweater ditolak). Proses, alur dan kartu bisa ditambah dan diubah di Admin > Alur proses dan Admin >
+Kartu proses (`docs/superpowers/specs/2026-12-10-swatch-processes-design.md`).
 
 ## API untuk dashboard lain
 

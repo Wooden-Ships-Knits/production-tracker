@@ -124,9 +124,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `warehouse_events` (corrections need a reason, never below packed); a closed shipment date
   (`shipment_closings`, only when every order is fully packed) locks receiving, packing and corrections.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
-  `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`. Editing
-  that file does not change an existing database; use the admin pages or a new migration. Tests
-  reset it with `reset_master_data`.
+  `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
+  processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`. Editing
+  that file does not change an existing database; use the admin pages (processes can be added and
+  renamed there, their code never changes) or a new migration. Tests reset it with
+  `reset_master_data`. Migrations 0002/0003 call `master_data` functions, so a new column must not
+  be used by them: put rows that need it in a list a later migration inserts (as `TYPED_CARDS`).
+- **A card may be for one product type** (`process_cards.product_type`, spec
+  `docs/superpowers/specs/2026-12-10-swatch-processes-design.md`): SWATCH-QC scanned for a sweater is
+  `CARD_WRONG_TYPE`, checked in `scans._resolve_process` before the route and mirrored in
+  `lib/slot.ts` `resolveProcess`. NULL = every type.
 - **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migration `0006`): users log in with

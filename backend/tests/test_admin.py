@@ -89,7 +89,7 @@ def test_stations_and_devices(admin: TestClient) -> None:
 def test_routes_read_and_validation(admin: TestClient) -> None:
     routes = admin.get("/api/admin/routes").json()
     assert [s["process_code"] for s in routes["SWEATER"]][:3] == ["KNIT", "LINKING", "FIN"]
-    assert routes["SWATCH"][4]["label"] == "Attach Header"
+    assert routes["SWATCH"][4]["label"] == "Finishing"
     dup = admin.put(
         "/api/admin/routes/SWEATER",
         json=[{"process_code": "KNIT", "label": "KNIT"}, {"process_code": "KNIT", "label": "X"}],
@@ -136,6 +136,7 @@ def test_process_cards(admin: TestClient) -> None:
         "process_code": "KNIT",
         "process_name": "KNIT",
         "part": "Badan depan",
+        "product_type": None,
     }
     saved = admin.put(
         "/api/admin/cards",
@@ -329,3 +330,46 @@ def test_master_data_edits_are_changes(admin: TestClient) -> None:
         ("master", None, "daily_plan"),
         ("master", None, "setting"),
     ]
+
+
+def test_processes_can_be_added_and_renamed(admin: TestClient) -> None:
+    res = admin.post("/api/admin/processes", json={"code": "PRESS", "name": "Press"}, headers=CSRF)
+    assert res.status_code == 201, res.text
+    # No sort order given: after the last one.
+    assert res.json() == {"code": "PRESS", "name": "Press", "sort_order": 80}
+    dup = admin.post("/api/admin/processes", json={"code": "PRESS", "name": "x"}, headers=CSRF)
+    assert (dup.status_code, dup.json()["error"]["code"]) == (409, "process_exists")
+    bad = admin.post("/api/admin/processes", json={"code": "press 2", "name": "x"}, headers=CSRF)
+    assert bad.status_code == 422
+    renamed = admin.patch(
+        "/api/admin/processes/PRESS", json={"name": "PRESS IRON", "sort_order": 57}, headers=CSRF
+    )
+    assert renamed.json() == {"code": "PRESS", "name": "PRESS IRON", "sort_order": 57}
+    assert (
+        admin.patch("/api/admin/processes/NOPE", json={"name": "x"}, headers=CSRF).status_code
+        == 404
+    )
+    codes = [p["code"] for p in admin.get("/api/admin/processes").json()]
+    assert codes.index("PRESS") == codes.index("ATTACH_HEADER") + 1  # 55 < 57 < 60
+    # A new process can go into a route and onto a card straight away.
+    card = {"code": "PRESS", "process_code": "PRESS", "product_type": "SWATCH"}
+    assert admin.put("/api/admin/cards", json=card, headers=CSRF).status_code == 200
+    assert [c["keys"]["what"] for c in changes("master")] == ["process", "process", "card"]
+
+
+def test_a_card_can_be_for_one_product_type(admin: TestClient) -> None:
+    card = {"code": "swatch-press", "process_code": "FIN", "product_type": "SWATCH"}
+    saved = admin.put("/api/admin/cards", json=card, headers=CSRF).json()
+    assert saved == {
+        "code": "SWATCH-PRESS",
+        "process_code": "FIN",
+        "process_name": "FINISHING",
+        "part": None,
+        "product_type": "SWATCH",
+    }
+    shared = admin.put(
+        "/api/admin/cards", json={"code": "SWATCH-PRESS", "process_code": "FIN"}, headers=CSRF
+    )
+    assert shared.json()["product_type"] is None
+    unknown = admin.put("/api/admin/cards", json={**card, "product_type": "HAT"}, headers=CSRF)
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (422, "unknown_product_type")

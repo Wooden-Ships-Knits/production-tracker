@@ -189,8 +189,8 @@ def test_process_not_in_route(client: TestClient, st: Stations) -> None:
 def test_label_depends_on_product_type(client: TestClient, st: Stations) -> None:
     ok(scan(client, st["SWOTCH"], SWATCH, "SELESAI", at=t(0)))
     res = ok(scan(client, st["FINISHING"], SWATCH, "SELESAI", at=t(10)))
-    assert res["process"]["label"] == "Attach Header"
-    assert res["product"]["status_text"] == "Attach Header 1/1"
+    assert res["process"]["label"] == "Finishing"  # FIN for a sweater
+    assert res["product"]["status_text"] == "Finishing 1/1"
 
 
 def test_unknown_barcode_upc_and_format(client: TestClient, st: Stations) -> None:
@@ -330,3 +330,37 @@ def test_typed_start_must_be_before_the_finish(
     reason = "Jam Mulai 07 Dec 09.50 harus sebelum Jam Selesai 07 Dec 09.40"
     rejected(res, "START_AFTER_FINISH", reason)
     assert lots(eight) == []
+
+
+# ---- swatch processes and cards (spec 2026-12-10-swatch-processes-design.md) --------------------
+
+
+def test_swatch_cards_record_the_swatch_processes(client: TestClient, st: Stations) -> None:
+    started = scan(client, st["QC"], SWATCH, "MULAI", card="SWATCH-STAMP", at=t(0))
+    assert started["result"] == "OK", started
+    assert started["process"] == {"code": "STAMP", "label": "STAMP", "part": None}
+    done = scan(client, st["QC"], SWATCH, "SELESAI", card="swatch - attach header", at=t(10))
+    assert (done["result"], done["process"]["code"]) == ("OK", "ATTACH_HEADER")
+    assert done["process"]["label"] == "Attach Header"
+
+
+def test_a_swatch_card_is_refused_for_a_sweater(client: TestClient, st: Stations) -> None:
+    res = scan(client, st["QC"], SWEATER, "MULAI", card="SWATCH-QC", at=t(0))
+    assert (res["result"], res["reason_code"], res["reason"]) == (
+        "REJECTED",
+        "CARD_WRONG_TYPE",
+        "Kartu SWATCH-QC khusus swatch",
+    )
+    # Checked before the route: a sweater has no STAMP step, but the card is the mistake.
+    stamp = scan(client, st["QC"], SWEATER, "MULAI", card="SWATCH-STAMP", at=t(5))
+    assert stamp["reason_code"] == "CARD_WRONG_TYPE"
+    # The shared cards still read for every product type.
+    assert scan(client, st["QC"], SWEATER, "MULAI", card="QC", at=t(10))["result"] == "OK"
+    assert scan(client, st["QC"], SWATCH, "MULAI", card="QC", at=t(15))["result"] == "OK"
+
+
+def test_the_kiosk_gets_each_cards_product_type(client: TestClient, st: Stations) -> None:
+    _, token = st["QC"]
+    cards = {c["code"]: c for c in client.get("/api/station/cards", headers=auth(token)).json()}
+    assert cards["SWATCH-QC"]["product_type"] == "SWATCH"
+    assert cards["QC"]["product_type"] is None

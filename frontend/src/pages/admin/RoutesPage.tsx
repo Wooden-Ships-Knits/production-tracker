@@ -1,9 +1,112 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { adminApi, type ProcessOut, type RouteStep } from '../../lib/api.ts'
-import { Notice, PageHeader, Section } from './ui.tsx'
-import { btn, td, th } from './styles.ts'
+import { Field, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, td, th } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+
+const NEW_PROCESS = { code: '', name: '', sort_order: '', editing: false }
+
+/** The processes a route and a card can use: add one (swatch STAMP, say) or rename it. The code
+ * is in every scan of it, so it never changes; a process no longer used is taken off its routes. */
+function ProcessEditor({ processes, onSaved }: { processes: ProcessOut[]; onSaved: () => void }) {
+  const [form, setForm] = useState(NEW_PROCESS)
+  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    const order = form.sort_order.trim() === '' ? null : Number(form.sort_order)
+    try {
+      const saved = form.editing
+        ? await adminApi.updateProcess(form.code, { name: form.name, ...(order === null ? {} : { sort_order: order }) })
+        : await adminApi.createProcess({ code: form.code.trim().toUpperCase(), name: form.name, sort_order: order })
+      setMessage({ tone: 'ok', text: `Proses ${saved.code} disimpan` })
+      setForm(NEW_PROCESS)
+      onSaved()
+    } catch (e) {
+      setMessage({ tone: 'error', text: errorText(e) })
+    }
+  }
+
+  return (
+    <Section
+      title="Proses"
+      intro="Proses baru langsung bisa dipakai di alur dan di kartu proses. Kode tidak bisa diubah karena tercatat di setiap scan; urutan menentukan posisi di andon (di bawah 10 = tahap PPIC, tidak tampil di WIP)."
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full max-w-3xl border-collapse">
+          <thead>
+            <tr>
+              <th className={th}>Kode</th>
+              <th className={th}>Nama</th>
+              <th className={th}>Urutan</th>
+              <th className={th}>
+                <span className="sr-only">Aksi</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {processes.map((p) => (
+              <tr key={p.code}>
+                <td className={`${td} font-semibold`}>{p.code}</td>
+                <td className={td}>{p.name}</td>
+                <td className={`${td} tabular-nums text-muted`}>{p.sort_order}</td>
+                <td className={`${td} text-right`}>
+                  <button
+                    type="button"
+                    className={btn.small}
+                    onClick={() => setForm({ code: p.code, name: p.name, sort_order: String(p.sort_order), editing: true })}
+                  >
+                    Ubah
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <form onSubmit={save} className="mt-4 grid max-w-3xl gap-4 sm:grid-cols-[1fr_2fr_1fr_auto] sm:items-end">
+        <Field label="Kode" hint={form.editing ? 'Kode tetap' : 'Huruf besar, angka, _'}>
+          <input
+            className={input}
+            value={form.code}
+            disabled={form.editing}
+            onChange={(e) => setForm({ ...form, code: e.target.value })}
+            placeholder="Contoh: STAMP"
+            required
+          />
+        </Field>
+        <Field label="Nama">
+          <input className={input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Contoh: STAMP" required />
+        </Field>
+        <Field label="Urutan (opsional)">
+          <input
+            className={input}
+            inputMode="numeric"
+            value={form.sort_order}
+            onChange={(e) => setForm({ ...form, sort_order: e.target.value.replace(/\D/g, '') })}
+            placeholder="Paling akhir"
+          />
+        </Field>
+        <span className="flex gap-2">
+          <button type="submit" className={btn.primary}>
+            {form.editing ? 'Simpan proses' : 'Tambah proses'}
+          </button>
+          {form.editing && (
+            <button type="button" className={btn.secondary} onClick={() => setForm(NEW_PROCESS)}>
+              Batal
+            </button>
+          )}
+        </span>
+      </form>
+      {message && (
+        <div className="mt-3 max-w-3xl">
+          <Notice tone={message.tone}>{message.text}</Notice>
+        </div>
+      )}
+    </Section>
+  )
+}
 
 function RouteEditor({ productType, initial, processes }: { productType: string; initial: RouteStep[]; processes: ProcessOut[] }) {
   const [steps, setSteps] = useState(initial)
@@ -127,7 +230,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
 }
 
 export default function RoutesPage() {
-  const { data, error } = useLoad(() => Promise.all([adminApi.routes(), adminApi.processes()]))
+  const { data, error, reload } = useLoad(() => Promise.all([adminApi.routes(), adminApi.processes()]))
   if (error) return <Notice tone="error">{error}</Notice>
   if (!data) return <Loading />
   const [routes, processes] = data
@@ -140,6 +243,7 @@ export default function RoutesPage() {
       {Object.entries(routes).map(([type, steps]) => (
         <RouteEditor key={type} productType={type} initial={steps} processes={processes} />
       ))}
+      <ProcessEditor processes={processes} onSaved={reload} />
     </>
   )
 }

@@ -6,6 +6,7 @@ REJECT_MESSAGES: dict[str, str] = {
     "UPC_AMBIGUOUS": "UPC ini dipakai {count} kanban — scan barcode kanban",
     "UNKNOWN_BARCODE": "Barcode tidak terdaftar",
     "UNKNOWN_CARD": "Kartu proses {card} tidak dikenal",
+    "CARD_WRONG_TYPE": "Kartu {card} khusus {product_type}",
     "NEED_PROCESS": "{why}",
     "NOT_IN_ROUTE": "{process} tidak ada di alur {product_type}",
     "BAD_QTY": "Qty harus 1 atau lebih",

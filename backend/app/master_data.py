@@ -20,6 +20,8 @@ PROCESSES: list[tuple[str, str, int]] = [
     ("FIN", "FINISHING", 30),
     ("EMBRO", "EMBRO", 40),
     ("QC", "QC", 50),
+    ("STAMP", "STAMP", 52),  # swatch (migration 0016)
+    ("ATTACH_HEADER", "ATTACH HEADER", 55),  # swatch: the knitted swatch onto its header
     ("QC_FINAL", "QC FINAL", 60),
     ("ST5", "ST5", 70),
 ]
@@ -35,17 +37,20 @@ ROUTES: dict[str, list[tuple[str, str, bool]]] = {
         ("QC_FINAL", "QC FINAL", False),
         ("ST5", "ST5", False),
     ],
+    # Spec 2026-12-10-swatch-processes-design.md (migration 0016): its own processes since then.
     "SWATCH": [
         # Header steps happen at PPIC; optional so the line can start at Knit.
         ("HDR_CREATE", "Created Header", True),
         ("HDR_PRINT", "Print Header", True),
         ("HDR_RECEIVED", "Header Received", True),
         ("KNIT", "Knit", False),
-        # Finishing operators attach the knitted swatch to its header.
-        ("FIN", "Attach Header", False),
+        ("FIN", "Finishing", False),
         ("EMBRO", "EMBRO", True),
+        ("QC", "QC", False),
+        ("STAMP", "STAMP", False),
+        ("ATTACH_HEADER", "Attach Header", False),
         ("QC_FINAL", "QC Final", False),
-        ("ST5", "Done", False),
+        ("ST5", "ST5", False),
     ],
 }
 
@@ -109,6 +114,19 @@ PROCESS_CARDS: list[tuple[str, str, str | None]] = [
 ]
 
 
+# Cards for one product type only (process_cards.product_type, migration 0016, which inserts them:
+# the column does not exist yet when 0003 inserts PROCESS_CARDS). A card scanned for a product of
+# another type is refused (CARD_WRONG_TYPE).
+TYPED_CARDS: list[tuple[str, str, str]] = [
+    ("SWATCH-KNIT", "KNIT", "SWATCH"),
+    ("SWATCH-FINISHING", "FIN", "SWATCH"),
+    ("SWATCH-QC", "QC", "SWATCH"),
+    ("SWATCH-STAMP", "STAMP", "SWATCH"),
+    ("SWATCH-ATTACH HEADER", "ATTACH_HEADER", "SWATCH"),
+    ("SWATCH-QC FINAL", "QC_FINAL", "SWATCH"),
+]
+
+
 def normalize_card(raw: str) -> str:
     """Card text as stored: upper case, dots at the ends dropped, single spaces, no spaces
     around '-' (the Excel log has 'RAJUT - RIBS', 'RAJUT-RIBS' and '.SELESAI')."""
@@ -147,7 +165,7 @@ def _upsert_settings(conn: Connection) -> None:
         )
 
 
-def insert_master_data(conn: Connection) -> None:
+def insert_processes(conn: Connection) -> None:
     for code, name, order in PROCESSES:
         conn.execute(
             sa.text(
@@ -156,6 +174,34 @@ def insert_master_data(conn: Connection) -> None:
             ),
             {"c": code, "n": name, "o": order},
         )
+
+
+def replace_route(conn: Connection, product_type: str) -> None:
+    """Put one product type's route back to ROUTES (migration 0016 for SWATCH)."""
+    conn.execute(sa.text("DELETE FROM route_steps WHERE product_type = :t"), {"t": product_type})
+    for seq, (process_code, label, optional) in enumerate(ROUTES[product_type], start=1):
+        conn.execute(
+            sa.text(
+                "INSERT INTO route_steps (product_type, process_code, seq, label, is_optional)"
+                " VALUES (:t, :p, :s, :l, :o)"
+            ),
+            {"t": product_type, "p": process_code, "s": seq, "l": label, "o": optional},
+        )
+
+
+def insert_typed_cards(conn: Connection) -> None:
+    for code, process_code, product_type in TYPED_CARDS:
+        conn.execute(
+            sa.text(
+                "INSERT INTO process_cards (code, process_code, product_type) VALUES (:c, :p, :t)"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"c": normalize_card(code), "p": process_code, "t": product_type},
+        )
+
+
+def insert_master_data(conn: Connection) -> None:
+    insert_processes(conn)
     _insert_routes(conn)
     for code, name in LINES:
         conn.execute(
@@ -215,5 +261,16 @@ def reset_master_data(conn: Connection) -> None:
         )
     conn.execute(sa.text("DELETE FROM route_steps"))
     conn.execute(sa.text("DELETE FROM process_cards"))
+    # Processes added or renamed in Admin go back too (nothing refers to them any more).
+    conn.execute(
+        sa.text("DELETE FROM processes WHERE code <> ALL(:codes)"),
+        {"codes": [code for code, _, _ in PROCESSES]},
+    )
+    for code, name, order in PROCESSES:
+        conn.execute(
+            sa.text("UPDATE processes SET name = :n, sort_order = :o WHERE code = :c"),
+            {"c": code, "n": name, "o": order},
+        )
     insert_master_data(conn)
     insert_cards_and_defaults(conn)
+    insert_typed_cards(conn)

@@ -27,7 +27,7 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
     make_product("S3")
     set_progress("S3", "FIN", finished=1)  # EMBRO is optional: waits for QC
     make_product("W1", "SWATCH")
-    set_progress("W1", "KNIT", finished=1)  # waits for Attach Header (FIN)
+    set_progress("W1", "KNIT", finished=1)  # waits for Finishing (FIN)
     make_product("W2", "SWATCH")
     set_progress("W2", "FIN", started=1)
     make_product("DONE")
@@ -43,6 +43,8 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
         "FIN",
         "EMBRO",
         "QC",
+        "STAMP",
+        "ATTACH_HEADER",
         "QC_FINAL",
         "ST5",
     ]
@@ -54,11 +56,13 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
         "FIN": (1, 1),
         "EMBRO": (0, 0),
         "QC": (1, 0),
+        "STAMP": (0, 0),
+        "ATTACH_HEADER": (0, 0),
         "QC_FINAL": (0, 0),
         "ST5": (0, 0),
     }
     assert [code for code, p in procs.items() if p["is_bottleneck"]] == ["FIN"]
-    assert procs["FIN"]["labels"] == {"SWEATER": "FIN", "SWATCH": "Attach Header"}
+    assert procs["FIN"]["labels"] == {"SWEATER": "FIN", "SWATCH": "Finishing"}
 
 
 def test_average_minutes_today(client: TestClient, st: Stations) -> None:

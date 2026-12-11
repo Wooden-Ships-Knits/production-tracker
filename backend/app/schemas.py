@@ -348,6 +348,7 @@ class CardOut(BaseModel):
     process_code: str
     process_name: str
     part: str | None
+    product_type: str | None = Field(description="Only for this product type; null = every type")
 
 
 class OpenLot(BaseModel):
@@ -775,6 +776,19 @@ class ProcessOut(BaseModel):
     sort_order: int
 
 
+class ProcessIn(BaseModel):
+    code: str = Field(pattern=CODE_PATTERN, max_length=30)
+    name: str = Field(min_length=1, max_length=40)
+    sort_order: int | None = Field(
+        default=None, ge=0, le=9999, description="Display order; empty = after the last one"
+    )
+
+
+class ProcessPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    sort_order: int | None = Field(default=None, ge=0, le=9999)
+
+
 class RouteStepIn(BaseModel):
     process_code: str
     label: str = Field(min_length=1, max_length=60)
@@ -795,6 +809,7 @@ class CardIn(BaseModel):
     code: str = Field(min_length=1, max_length=64)
     process_code: str
     part: str | None = Field(default=None, max_length=60)
+    product_type: str | None = Field(default=None, description="Only for this product type")
 
 
 class OperatorIn(BaseModel):
