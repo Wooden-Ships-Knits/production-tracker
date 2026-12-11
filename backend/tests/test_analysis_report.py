@@ -75,12 +75,10 @@ def test_output_per_process_and_day(client: TestClient, day: Stations) -> None:
 
 
 def test_received_against_the_plan_for_one_product_type(client: TestClient, day: Stations) -> None:
+    make_product("DUE-6", qty=6)  # a job due on 8 Dec (its HARI): the plan of that day
     with get_engine().begin() as conn:
         conn.execute(
-            sa.text(
-                "INSERT INTO daily_plans (season, product_type, plan_date, planned_qty)"
-                " VALUES ('F27', 'SWEATER', '2026-12-08', 6)"
-            )
+            sa.text("UPDATE products SET target_date = '2026-12-08' WHERE barcode = 'DUE-6'")
         )
     body = get(client, "output", product_type="SWEATER", **PERIOD)
     assert [r["process_code"] for r in body["rows"]] == [

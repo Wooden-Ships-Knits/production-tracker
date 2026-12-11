@@ -138,6 +138,8 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
         "skipped": 0,
         "duplicates": 1,
         "unknown_lines": {"PARWATI - SRI": 1},
+        "no_target": 4,  # this workbook has no HARI column
+        "unreadable_dates": 0,
     }
     assert report["operators"] == {"inserted": 2, "updated": 0}
     swatch = product("7627409969")
@@ -159,6 +161,28 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
     with get_engine().connect() as conn:
         names = dict(conn.execute(sa.text("SELECT badge_code, name FROM operators")).tuples().all())
     assert names == {"2450": "Maksimilian Narjo", "16": "Ni Nyoman Parwati"}
+
+
+def test_kanban_production_and_target_days(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """KANBAN is the day the job goes to the line, HARI the day it must be finished (the user,
+    2026-12-11): every daily target comes from HARI."""
+    monkeypatch.setattr("app.importer.today_local", lambda: date(2026, 12, 11))
+    csv_text = (
+        "GENERATE CODE,Product Code,Product: Product Name,Qty,LINE,ACCOUNT,KANBAN,HARI\n"
+        '1001,K1,MERRY CREW,2,PARWATI,WH0,21-Nov,"SENIN, 23 NOV 2026"\n'
+        '1002,K1,MERRY CREW,1,PARWATI,WH0,1-Oct,"JUMAT (2), 2 OKT"\n'
+        "1003,SWATCH1,MERRY CREW,1,PARWATI,WH0,21-Nov,\n"
+        "1004,K1,MERRY CREW,1,PARWATI,WH0,ASAP,FAF\n"
+    )
+    report = upload(admin, "/api/admin/import/products", "kanban.csv", csv_text.encode())
+    assert (report["products"]["no_target"], report["products"]["unreadable_dates"]) == (2, 2)
+    first = product("1001")
+    assert (first.kanban_date, first.target_date) == (date(2026, 11, 21), date(2026, 11, 23))
+    assert product("1002").target_date == date(2026, 10, 2)  # the year of its kanban day
+    assert product("1003").target_date is None
+    assert (product("1004").kanban_date, product("1004").target_date) == (None, None)
 
 
 def test_family_prefix_filter(admin: TestClient) -> None:

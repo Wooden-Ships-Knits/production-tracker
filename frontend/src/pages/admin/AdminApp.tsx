@@ -19,7 +19,7 @@ const NAV = [
   { to: 'produk', label: 'Produk dan import' },
   { to: 'operator', label: 'Operator' },
   { to: 'pengguna', label: 'Pengguna dan login' },
-  { to: 'rencana', label: 'Target dan rencana' },
+  { to: 'rencana', label: 'Target' },
   { to: 'shipment', label: 'Shipment' },
   { to: 'api-key', label: 'API key' },
   { to: 'pengaturan', label: 'Pengaturan' },

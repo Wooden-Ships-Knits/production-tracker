@@ -160,47 +160,10 @@ def test_hourly_targets(admin: TestClient) -> None:
     assert [(x["process_code"], x["qty_per_hour"]) for x in got] == [("KNIT", 32)]
 
 
-def test_daily_plans(admin: TestClient) -> None:
-    res = admin.put(
-        "/api/admin/daily-plans",
-        json=[
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-24",
-                "planned_qty": 34,
-            },
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-25",
-                "planned_qty": 216,
-            },
-        ],
-        headers=CSRF,
-    )
-    assert res.json() == {"upserted": 2, "deleted": 0}
-    res = admin.put(
-        "/api/admin/daily-plans",
-        json=[
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-24",
-                "planned_qty": None,
-            },
-            {
-                "season": "F27",
-                "product_type": "SWATCH",
-                "plan_date": "2026-11-25",
-                "planned_qty": 200,
-            },
-        ],
-        headers=CSRF,
-    )
-    assert res.json() == {"upserted": 1, "deleted": 1}
-    got = admin.get("/api/admin/daily-plans?season=F27&product_type=SWATCH").json()
-    assert [(p["plan_date"], p["planned_qty"]) for p in got] == [("2026-11-25", 200)]
+def test_daily_plans_are_not_typed_in(admin: TestClient) -> None:
+    # Every daily target comes from the kanban (HARI, the user 2026-12-11): nothing to type in.
+    assert admin.get("/api/admin/daily-plans").status_code == 404
+    assert admin.put("/api/admin/daily-plans", json=[], headers=CSRF).status_code == 404
 
 
 def test_api_keys(admin: TestClient) -> None:
@@ -260,8 +223,6 @@ def test_master_data_edits_are_changes(admin: TestClient) -> None:
             headers=CSRF,
         )
     )
-    plan = {"season": "F27", "product_type": "SWATCH", "plan_date": "2026-12-10", "planned_qty": 5}
-    ok(admin.put("/api/admin/daily-plans", json=[plan], headers=CSRF))
     ok(admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF))
     # Accounts and API keys are not dashboard data.
     user = {"username": "rince", "name": "Rince", "role": "admin", "password": "rahasia-123"}
@@ -276,7 +237,6 @@ def test_master_data_edits_are_changes(admin: TestClient) -> None:
         ("master", None, "operator"),
         ("master", None, "operator"),
         ("master", None, "target"),
-        ("master", None, "daily_plan"),
         ("master", None, "setting"),
     ]
 

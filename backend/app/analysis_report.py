@@ -24,6 +24,7 @@ from app.summary import (
     _cum_cte,
     _production_processes,
     _where,
+    kanban_plan,
     local_day_bounds,
     open_lots_view,
 )
@@ -125,26 +126,16 @@ def _plan(
     day_to: date,
     end: datetime,
 ) -> list[dict[str, Any]]:
-    """Received at the last step against the daily plan, both cumulative from the first one."""
+    """Received at the last step against the daily plan (the pieces due per day, from the kanban's
+    HARI), both cumulative from the first one."""
     route = load_route(session, product_type)
     final = route.steps[-1].process_code if route else ""
     actual: dict[date, int] = defaultdict(int)
     for r in _finished(session, filters, None, end):
         if r.process_code == final:
             actual[_day(r.at)] += int(r.qty or 0)
-    planned = dict(
-        session.execute(
-            text(
-                "SELECT plan_date, sum(planned_qty) FROM daily_plans"
-                " WHERE product_type = :t AND (CAST(:season AS text) IS NULL OR season = :season)"
-                " AND plan_date <= :to GROUP BY plan_date"
-            ),
-            {"t": product_type, "season": filters.get("season"), "to": day_to},
-        )
-        .tuples()
-        .all()
-    )
-    cum_plan = sum(int(q) for d, q in planned.items() if d < day_from)
+    planned = kanban_plan(session, {**filters, "product_type": product_type}, day_to)
+    cum_plan = sum(q for d, q in planned.items() if d < day_from)
     cum_actual = sum(q for d, q in actual.items() if d < day_from)
     out = []
     for day in _days(day_from, day_to):

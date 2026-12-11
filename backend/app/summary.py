@@ -473,13 +473,31 @@ def _received_events(
     )
 
 
+def kanban_plan(session: Session, filters: Filters, to_date: date) -> dict[date, int]:
+    """The daily plan up to `to_date`: per target day (the kanban's HARI), the pieces of the jobs
+    under the filters due that day. Every daily target comes from the kanban (the user, 2026-12-11);
+    a job without HARI is in none."""
+    where, params = _where(filters)
+    return {
+        day: int(qty)
+        for day, qty in session.execute(
+            text(
+                "SELECT p.target_date, sum(p.qty) FROM products p"
+                " LEFT JOIN lines l ON l.id = p.line_id"
+                f" WHERE p.target_date IS NOT NULL AND p.target_date <= :to AND {where}"
+                " GROUP BY p.target_date"
+            ),
+            {**params, "to": to_date},
+        ).tuples()
+    }
+
+
 def daily_summary(
     session: Session, filters: dict[str, str | None], from_date: date, to_date: date
 ) -> dict[str, Any]:
     """Per factory date: plan, cumulative plan, pieces received at the last step, variance, balance.
 
-    Plans come from daily_plans for the product type (and season when given); other filters narrow
-    the actual and the total only.
+    The plan is the pieces due that day (kanban_plan), under the same filters as the actual.
     """
     where, params = _where(filters)
     total = int(
@@ -496,19 +514,8 @@ def daily_summary(
     actual: dict[date, int] = defaultdict(int)
     for r in _received_events(session, filters, range_end):
         actual[r.scanned_at.astimezone(app_tz()).date()] += int(r.qty or 0)
-    planned = dict(
-        session.execute(
-            text(
-                "SELECT plan_date, sum(planned_qty) FROM daily_plans"
-                " WHERE product_type = :t AND (CAST(:season AS text) IS NULL OR season = :season)"
-                " AND plan_date <= :to GROUP BY plan_date"
-            ),
-            {"t": filters["product_type"], "season": filters.get("season"), "to": to_date},
-        )
-        .tuples()
-        .all()
-    )
-    cum_plan = sum(int(q) for d, q in planned.items() if d < from_date)
+    planned = kanban_plan(session, filters, to_date)
+    cum_plan = sum(q for d, q in planned.items() if d < from_date)
     cum_actual = sum(q for d, q in actual.items() if d < from_date)
     rows = []
     day = from_date

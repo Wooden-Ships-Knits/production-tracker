@@ -839,25 +839,6 @@ class TargetOut(TargetIn):
     line_id: int
 
 
-class DailyPlanIn(BaseModel):
-    season: str = Field(min_length=1, max_length=10)
-    product_type: str = Field(pattern=CODE_PATTERN)
-    plan_date: dt.date
-    planned_qty: int | None = Field(ge=0, description="null deletes the plan for that day")
-
-
-class DailyPlanOut(BaseModel):
-    season: str
-    product_type: str
-    plan_date: dt.date
-    planned_qty: int
-
-
-class PlanUpsertResult(BaseModel):
-    upserted: int
-    deleted: int
-
-
 class ApiKeyIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
@@ -901,6 +882,8 @@ class ProductImportReport(BaseModel):
     skipped: int = Field(description="Rows without a code, or outside family_prefix")
     duplicates: int = Field(description="Codes repeated in the file (the last row wins)")
     unknown_lines: dict[str, int] = Field(description="LINE values with no matching line")
+    no_target: int = Field(description="Jobs without a target day (HARI): in no daily target")
+    unreadable_dates: int = Field(description="KANBAN or HARI cells written but not a date")
 
 
 class OperatorImportReport(BaseModel):

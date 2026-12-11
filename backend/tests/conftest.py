@@ -52,7 +52,6 @@ TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "products",
     "operators",
     "api_keys",
-    "daily_plans",
     "hourly_targets",
 )
 
