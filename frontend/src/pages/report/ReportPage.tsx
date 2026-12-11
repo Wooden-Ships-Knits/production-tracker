@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import ExportButton from '../../components/ExportButton.tsx'
-import { ApiError, readApi, type PartialItem, type Report, type ReportGroup } from '../../lib/api.ts'
-import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet } from '../../lib/excel.ts'
+import { ApiError, readApi, type Report } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
-import DailyColumns from './DailyColumns.tsx'
-import GroupMeters from './GroupMeters.tsx'
-import PartialTable from './PartialTable.tsx'
-import { Card, Kpi } from './Card.tsx'
+import ProductTable from './ProductTable.tsx'
+import SeasonFilter from './SeasonFilter.tsx'
+import { Kpi } from './Card.tsx'
 import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { toast } from '../../components/ui/toast-manager.ts'
 
 /** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
 const TABS = [
@@ -25,7 +23,8 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['key']
 
-const PRESETS = [7, 14, 30] as const
+// Periods ending today, in days; 1 is "Hari ini", the default.
+const PRESETS = [1, 7, 14, 30] as const
 const EMPTY = '(kosong)'
 
 function isoDay(date: Date): string {
@@ -42,94 +41,6 @@ function daysAgo(n: number): string {
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
 
-const channelName = (key: string) => (key === EMPTY ? 'Tanpa kanal' : key)
-const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
-
-/** SY first, then Wholesale, then anything else the kanban ACCOUNT column holds. */
-function channelOrder(rows: ReportGroup[]): ReportGroup[] {
-  const rank = (key: string) => (key === 'SY' ? 0 : key === 'Wholesale' ? 1 : key === EMPTY ? 3 : 2)
-  return [...rows].sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key))
-}
-
-/** One meter list of the Ringkasan as a sheet: the group, its pieces against the kanban, barcodes. */
-function groupSheet(name: string, header: string, rows: ReportGroup[], nameOf: (key: string) => string = (k) => k) {
-  return sheet<ReportGroup>(
-    name,
-    [
-      { header, value: (r) => nameOf(r.key) },
-      { header: 'Diterima', value: (r) => r.received_qty, kind: 'number' },
-      { header: 'Qty kanban', value: (r) => r.kanban_qty, kind: 'number' },
-      { header: 'Terpenuhi (%)', value: (r) => r.received_pct, kind: 'number' },
-      { header: 'Barcode lengkap', value: (r) => r.complete, kind: 'number' },
-      { header: 'Barcode belum lengkap', value: (r) => r.partial, kind: 'number' },
-    ],
-    rows,
-  )
-}
-
-const PARTIAL_COLUMNS: ExcelColumn<PartialItem>[] = [
-  { header: 'Diterima', value: (r) => r.received_qty, kind: 'number' },
-  { header: 'Qty kanban', value: (r) => r.qty, kind: 'number' },
-  { header: 'SO', value: (r) => r.so_number },
-  { header: 'Style', value: (r) => r.style },
-  { header: 'Barcode', value: (r) => r.barcode },
-  { header: 'Warna', value: (r) => r.color },
-  { header: 'Ukuran', value: (r) => r.size },
-  { header: 'Line', value: (r) => r.line_code },
-  { header: 'Kanal', value: (r) => r.channel },
-  { header: 'Terakhir diterima', value: (r) => r.last_received_at, kind: 'datetime' },
-]
-
-interface SummaryRow {
-  label: string
-  value?: number
-  note?: string
-}
-
-/** Tab Ringkasan as a workbook: the headline numbers with the filters, then every list on screen. */
-function ringkasanSheets(report: Report, filters: { channel: string; line: string; season: string }): ExcelSheet[] {
-  const t = report.total
-  const summary: SummaryRow[] = [
-    { label: 'Periode diterima', note: `${longDate(report.from)} sampai ${longDate(report.to)}` },
-    { label: 'Kanal', note: filters.channel || 'SY dan Wholesale' },
-    { label: 'Line', note: filters.line || 'Semua line' },
-    { label: 'Season', note: filters.season || 'Semua' },
-    { label: 'Diterima gudang (pcs)', value: report.received_in_period },
-    { label: 'Qty kanban (pcs)', value: t.kanban_qty },
-    { label: 'Diterima dari kanban (pcs)', value: t.received_qty },
-    { label: 'Terpenuhi dari kanban (%)', value: t.received_pct },
-    { label: 'Barcode lengkap', value: t.complete, note: 'semua pcs sudah di gudang' },
-    { label: 'Barcode belum lengkap', value: t.partial, note: 'sebagian sudah diterima, mis. 4/8' },
-    {
-      label: 'Data per',
-      note: new Date(report.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
-    },
-  ]
-  return [
-    sheet<SummaryRow>(
-      'Ringkasan',
-      [
-        { header: 'Keterangan', value: (r) => r.label },
-        { header: 'Nilai', value: (r) => r.value, kind: 'number' },
-        { header: 'Catatan', value: (r) => r.note },
-      ],
-      summary,
-    ),
-    groupSheet('SY dan Wholesale', 'Kanal', channelOrder(report.by_channel), channelName),
-    sheet<Report['by_day'][number]>(
-      'Diterima per hari',
-      [
-        { header: 'Tanggal', value: (d) => d.date, kind: 'date' },
-        { header: 'Diterima', value: (d) => d.received_qty, kind: 'number' },
-      ],
-      report.by_day,
-    ),
-    groupSheet('Per line', 'Line', report.by_line, lineName),
-    groupSheet('Per koleksi', 'Koleksi', report.by_collection),
-    sheet('Belum lengkap', PARTIAL_COLUMNS, report.partial),
-  ]
-}
-
 function Select({
   label,
   value,
@@ -144,17 +55,28 @@ function Select({
   return (
     <label className="grid gap-1 text-body-sm font-semibold text-muted">
       {label}
-      <select
-        className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      {/* The browser's own arrow sits against the edge; this one matches the Season button's
+          (px-3 inside the 1px border: 13px from the edge). */}
+      <span className="relative">
+        <select
+          className="w-full appearance-none rounded-lg border border-line bg-paper py-2 pr-10 pl-3 text-body font-normal text-ink hover:border-blue"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-[13px] size-4 -translate-y-1/2 text-muted"
+        >
+          <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
     </label>
   )
 }
@@ -164,7 +86,7 @@ export default function ReportPage() {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const to = params.get('to') ?? daysAgo(0)
-  const from = params.get('from') ?? daysAgo(13)
+  const from = params.get('from') ?? daysAgo(0)
   const channel = params.get('channel') ?? ''
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
@@ -226,7 +148,7 @@ export default function ReportPage() {
   }, [from, to, channel, line, season, apiKey, tab])
 
   // New warehouse scans and other changes (corrections, imports) arrive over the stream: refresh
-  // a moment later.
+  // a moment later. The page still updates by itself; it just shows no "Update otomatis" badge.
   function scheduleLoad() {
     if (reload.current) clearTimeout(reload.current)
     reload.current = setTimeout(() => {
@@ -234,7 +156,7 @@ export default function ReportPage() {
       setTick((n) => n + 1)
     }, 1500)
   }
-  const stream = useEventStream(needKey ? null : readApi.streamUrl(line || null, apiKey), {
+  useEventStream(needKey ? null : readApi.streamUrl(line || null, apiKey), {
     scan: scheduleLoad,
     change: scheduleLoad,
     reconnect: scheduleLoad,
@@ -249,28 +171,36 @@ export default function ReportPage() {
     })
   const periodProps = { from, to, line, apiKey, tick, onAuth: askForKey, onLines: addLines }
 
+  // Export Excel of Produk di gudang: the page's filters, every product.
+  async function exportProducts() {
+    try {
+      await readApi.reportProductsExcel(
+        { from, to, channel: channel || null, line: line || null, season: season || null },
+        apiKey,
+      )
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) askForKey()
+      else toast.add({ title: 'Export gagal', description: e instanceof Error ? e.message : undefined, type: 'error' })
+    }
+  }
+
   const span = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
   const preset = to === daysAgo(0) ? PRESETS.find((n) => n === span) : undefined
   const total = report?.total
+  // Ringkasan and Output per line fit the browser window: the page does not scroll, the last table
+  // (Produk di gudang, Output per worker) takes the height left and scrolls inside (on a very short
+  // window it keeps a minimum and the main area scrolls).
+  const fit = tab === 'ringkasan' || tab === 'output'
 
   return (
-    <div className="min-h-full bg-snow text-ink">
+    <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className="sticky top-0 z-30 border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10"
+        className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <AppMenu />
-            <div>
-              <h1 className="font-display text-h2">Laporan gudang</h1>
-              <p className="text-body text-muted">Penerimaan ST5: kanban, output per line, log scan, sisa shipment</p>
-            </div>
-          </div>
-          <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
-            <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
-            {stream === 'live' ? 'Update otomatis' : 'Menyambung…'}
-          </p>
+        <div className="flex items-center gap-4">
+          <AppMenu />
+          <h1 className="font-display text-h2">Laporan gudang</h1>
         </div>
         <nav aria-label="Jenis laporan" className="mt-4 flex gap-1 overflow-x-auto">
           {TABS.map((t) => (
@@ -291,11 +221,14 @@ export default function ReportPage() {
         </nav>
       </header>
 
-      <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
-        {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. */}
+      <main
+        className={`min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'}`}
+      >
+        {/* The filters stay in view while long tables scroll, 12px under the pinned title bar (in
+            Ringkasan the main area is what scrolls, so 12px from its top). */}
         <div
-          style={{ top: headerHeight + 12 }}
-          className="sticky z-20 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
+          style={{ top: fit ? 12 : headerHeight + 12 }}
+          className="sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (
@@ -321,8 +254,12 @@ export default function ReportPage() {
             </label>
           )}
           {(tab === 'ringkasan' || tab === 'output' || tab === 'log') && (
-            <fieldset className="grid gap-1">
-              <legend className="text-body-sm font-semibold text-muted">Periode diterima</legend>
+            // A group with a plain title, not fieldset + legend: a legend is laid out outside the grid
+            // and sat lower than the Account / Line / Season labels.
+            <div role="group" aria-labelledby="report-period" className="grid gap-1">
+              <span id="report-period" className="text-body-sm font-semibold text-muted">
+                Periode
+              </span>
               <div className="flex flex-wrap items-center gap-2">
                 {PRESETS.map((n) => (
                   <button
@@ -336,7 +273,7 @@ export default function ReportPage() {
                         : 'border-line bg-paper hover:border-blue'
                     }`}
                   >
-                    {n} hari
+                    {n === 1 ? 'Hari ini' : `${n} hari`}
                   </button>
                 ))}
                 <label className="sr-only" htmlFor="report-from">
@@ -363,11 +300,11 @@ export default function ReportPage() {
                   onChange={(e) => e.target.value && set({ to: e.target.value })}
                 />
               </div>
-            </fieldset>
+            </div>
           )}
           {tab === 'ringkasan' && (
             <Select
-              label="Kanal"
+              label="Account"
               value={channel}
               onChange={(v) => set({ channel: v })}
               options={[
@@ -386,37 +323,12 @@ export default function ReportPage() {
             />
           )}
           {tab === 'ringkasan' && (
-            <label className="grid gap-1 text-body-sm font-semibold text-muted">
-              Season
-              <input
-                className="w-28 rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
-                defaultValue={season}
-                placeholder="Semua"
-                onBlur={(e) => set({ season: e.target.value.trim().toUpperCase() })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') set({ season: e.currentTarget.value.trim().toUpperCase() })
-                }}
-              />
-            </label>
-          )}
-          {tab === 'ringkasan' && (
-            <div className="ml-auto">
-              <ExportButton
-                fileName={excelFileName(
-                  [
-                    'Laporan gudang',
-                    'Ringkasan',
-                    channel,
-                    line && `line ${line}`,
-                    season && `season ${season}`,
-                    `${report?.from ?? from} ${report?.to ?? to}`,
-                  ],
-                  factoryToday(),
-                )}
-                sheets={() => (report ? ringkasanSheets(report, { channel, line, season }) : [])}
-                disabled={!report || !total}
-              />
-            </div>
+            // Several seasons travel comma-separated in the link and to the API (season=F27,S27).
+            <SeasonFilter
+              seasons={report?.seasons ?? []}
+              value={season ? season.split(',') : []}
+              onChange={(picked) => set({ season: picked.join(',') })}
+            />
           )}
         </div>
 
@@ -439,53 +351,33 @@ export default function ReportPage() {
           )
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
-          <div className={`grid min-w-0 gap-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-            <section aria-label="Ringkasan" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+            <section aria-label="Ringkasan" className="grid shrink-0 gap-4 sm:grid-cols-3">
               <Kpi
-                label="Diterima gudang"
+                label="Sudah diterima"
                 value={num(report.received_in_period)}
                 unit="pcs"
-                hint={`${longDate(report.from)} sampai ${longDate(report.to)}`}
+                hint={`${num(report.received_products)} produk · ${
+                  report.from === report.to ? longDate(report.from) : `${longDate(report.from)} sampai ${longDate(report.to)}`
+                }`}
               />
+              <Kpi label="Produk lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
               <Kpi
-                label="Terpenuhi dari kanban"
-                value={`${total.received_pct}%`}
-                hint={`${num(total.received_qty)} dari ${num(total.kanban_qty)} pcs`}
-              />
-              <Kpi label="Barcode lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
-              <Kpi
-                label="Barcode belum lengkap"
+                label="Produk belum lengkap"
                 value={total.partial > 0 ? `◐ ${num(total.partial)}` : num(total.partial)}
                 tone={total.partial > 0 ? 'sun' : 'ink'}
                 hint="sebagian sudah diterima, mis. 4/8"
               />
             </section>
 
-            <div className="grid min-w-0 gap-6 xl:grid-cols-2">
-              <Card>
-                <GroupMeters
-                  title="SY dan Wholesale"
-                  rows={channelOrder(report.by_channel)}
-                  nameOf={channelName}
-                />
-              </Card>
-              <Card title="Diterima per hari (pcs)">
-                <DailyColumns days={report.by_day} />
-              </Card>
-              <Card>
-                <GroupMeters title="Per line" rows={report.by_line} nameOf={lineName} />
-              </Card>
-              <Card>
-                <GroupMeters title="Per koleksi" rows={report.by_collection} />
-              </Card>
-            </div>
+            {/* The products behind the numbers: every product at the warehouse, newest receipt first. */}
+            <section className="flex min-h-80 min-w-0 flex-1 flex-col rounded-xl border border-line bg-paper p-5 shadow-md sm:p-6">
+              <ProductTable items={report.products} total={report.products_total} onExport={exportProducts} />
+            </section>
 
-            <Card>
-              <PartialTable items={report.partial} total={total.partial} />
-            </Card>
-            <p className="text-body-sm text-muted">
-              Angka kanban (terpenuhi, lengkap, belum lengkap) dihitung sampai saat ini; periode hanya mengatur diterima
-              gudang dan grafik per hari. Data per{' '}
+            <p className="shrink-0 text-body-sm text-muted">
+              Produk lengkap dan belum lengkap dihitung sampai saat ini; periode hanya mengatur sudah diterima.
+              Data per{' '}
               {new Date(report.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}.
             </p>
           </div>
