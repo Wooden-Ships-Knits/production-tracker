@@ -241,7 +241,14 @@ export interface LineScan {
   station_id: number
   station: string
   action: Action
+  /** Pieces after the edits in Daftar Produksi (0: cancelled). */
   qty: number | null
+  /** Pieces as scanned. */
+  original_qty: number | null
+  /** Reason of the latest edit of this scan. */
+  edited: string | null
+  /** Reason of the edit that made this row (pieces added, the right barcode). */
+  made_by_edit: string | null
   process_code: string | null
   part: string | null
   operator_badge: string | null
@@ -296,6 +303,9 @@ export interface ReceiptCorrected {
 export const receiptApi = {
   correct: (scanId: string, body: ReceiptCorrectionIn) =>
     request<ReceiptCorrected>(`/api/receipts/${scanId}/correct`, { method: 'POST', body }),
+  /** A confirmed production scan in Daftar Produksi (the line's leader or an admin). Same edits. */
+  correctScan: (scanId: string, body: ReceiptCorrectionIn) =>
+    request<ReceiptCorrected>(`/api/scans/${scanId}/correct`, { method: 'POST', body }),
 }
 
 /** An earlier receipt of the barcode at its last step, shown next to a flag. */

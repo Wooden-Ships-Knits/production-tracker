@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { num } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
-import { ActionChip } from './DraftList.tsx'
+import { ActionChip } from '../../components/ActionChip.tsx'
 
 interface SendSheetProps {
   /** Finished rows not sent yet (confirmed SELESAI at QC FINAL), oldest first. */

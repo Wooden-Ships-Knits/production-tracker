@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import ExportButton from '../../components/ExportButton.tsx'
-import type { Action, TransferOut } from '../../lib/api.ts'
+import { ActionChip } from '../../components/ActionChip.tsx'
+import type { TransferOut } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { dayTime, num, productTypeLabel, shortDate } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
@@ -21,12 +22,6 @@ import {
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
-
-/** MULAI is work still open (warning tone), SELESAI is work done (success tone); the word carries it too. */
-const ACTION_CHIP: Record<Action, string> = {
-  MULAI: 'bg-sun-soft text-sun-ink',
-  SELESAI: 'bg-kale-soft text-kale-ink',
-}
 
 /** Status is never colour alone: each state has a glyph and a word. */
 const CONFIRM_TONE: Record<Confirmation, { mark: string; className: string }> = {
@@ -59,6 +54,9 @@ interface DraftListProps {
   sent?: ReadonlyMap<string, TransferOut>
   /** Kirim ke ST5 in the footer: opens the pop-up where the leader checks the finished goods. */
   onSend?: () => void
+  /** Daftar Produksi: Edit a confirmed scan (cancel, qty, other barcode, with a reason; like /st5).
+   * Absent = read only. */
+  onCorrect?: (item: ScanItem) => void
   /** The device's list is still being read: a loading ring instead of the empty text. */
   loading?: boolean
 }
@@ -197,6 +195,17 @@ const stepper =
 function Qty({ row, onQty }: { row: Row; onQty?: (id: string, qty: number | null) => void }) {
   const { item, qty, max } = row
   if (!row.draft || !onQty) {
+    const original = item.info?.edited ? (item.info.original_qty ?? null) : null
+    if (original !== null && original !== qty) {
+      return (
+        <span className="block w-[6.75rem] text-center">
+          <span className={`font-display text-h3 tabular-nums ${qty === 0 ? 'text-muted line-through' : ''}`}>
+            {qty === 0 ? original : (qty ?? 'sisa')}
+          </span>
+          {qty !== 0 && <span className="block text-caption text-muted">dari {original}</span>}
+        </span>
+      )
+    }
     return <span className="block w-[6.75rem] text-center font-display text-h3 tabular-nums">{qty ?? 'sisa'}</span>
   }
   return (
@@ -277,13 +286,6 @@ function OtherLineNote({ item }: { item: ScanItem }) {
 }
 
 /** MULAI / SELESAI as a chip (also in the Kirim ke ST5 pop-up). */
-export function ActionChip({ action }: { action: Action }) {
-  return (
-    <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${ACTION_CHIP[action]}`}>
-      {action}
-    </span>
-  )
-}
 
 /** The worker's name; their ID only stands in while the name is unknown. */
 function Worker({ item }: { item: ScanItem }) {
@@ -296,8 +298,19 @@ function Worker({ item }: { item: ScanItem }) {
 function Status({ row }: { row: Row }) {
   const { state } = row
   const tone = CONFIRM_TONE[state.kind]
+  const info = row.item.info
+  const note = info?.edited ? `Diedit: ${info.edited}` : info?.made_by_edit ? `Dari edit: ${info.made_by_edit}` : null
+  if (!row.draft && row.qty === 0) {
+    return (
+      <div className="grid min-w-0 gap-0.5">
+        <span className="font-semibold text-muted">Dibatalkan</span>
+        {note && <span className="text-caption text-muted">{note}</span>}
+      </div>
+    )
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {note && <span className="order-last basis-full text-caption text-muted">{note}</span>}
       <span
         className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
       >
@@ -360,6 +373,30 @@ function DraftActions({
   )
 }
 
+/** Edit of a confirmed row (Daftar Produksi), the same button as /st5 "Sudah disimpan hari ini":
+ * only rows the server counted, still with pieces, and not sent to ST5 yet. */
+function CorrectButton({
+  item,
+  sent,
+  onCorrect,
+}: {
+  item: ScanItem
+  sent: ReadonlyMap<string, TransferOut>
+  onCorrect?: (item: ScanItem) => void
+}) {
+  const r = item.response
+  if (!onCorrect || item.state !== 'done' || r?.result !== 'OK' || r.qty === 0 || sent.has(item.id)) return null
+  return (
+    <button
+      type="button"
+      onClick={() => onCorrect(item)}
+      className="h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft"
+    >
+      Edit
+    </button>
+  )
+}
+
 /** One label and value of a card (narrow screens). */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -418,6 +455,7 @@ export default function DraftList({
   editingId = null,
   sent = NO_SENT,
   onSend,
+  onCorrect,
   loading = false,
 }: DraftListProps) {
   const fresh = variant === 'new'
@@ -525,9 +563,8 @@ export default function DraftList({
                   <th className={`${th} text-right`}>{title('menit', 'Menit/pcs')}</th>
                   <th className={`${th} ${wide} text-right`}>{title('total_menit', 'Total menit')}</th>
                   <th className={th}>{title('status', 'Status')}</th>
-                  <th className={th}>
-                    <span className="sr-only">Edit / Hapus</span>
-                  </th>
+                  {/* Edit (and Hapus for a draft), like the Aksi column of /st5 "Sudah disimpan hari ini". */}
+                  <th className={th}>Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -593,8 +630,10 @@ export default function DraftList({
                         <Status row={row} />
                       </td>
                       <td className={`${td} text-right`}>
-                        {row.draft && (
+                        {row.draft ? (
                           <DraftActions id={item.id} editingId={editingId} onEdit={onEdit} onRemove={onRemove} />
+                        ) : (
+                          <CorrectButton item={item} sent={sent} onCorrect={onCorrect} />
                         )}
                       </td>
                     </tr>
@@ -637,8 +676,10 @@ export default function DraftList({
                       <ActionChip action={item.body.action} />
                       <Status row={row} />
                     </div>
-                    {row.draft && (
+                    {row.draft ? (
                       <DraftActions id={item.id} editingId={editingId} onEdit={onEdit} onRemove={onRemove} />
+                    ) : (
+                      <CorrectButton item={item} sent={sent} onCorrect={onCorrect} />
                     )}
                   </div>
                 </li>

@@ -87,6 +87,7 @@ export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | 
 export function sendable(item: ScanItem): boolean {
   const r = item.response
   if (!r || r.result !== 'OK' || r.action !== 'SELESAI' || !r.process || !r.product) return false
+  if (r.qty === 0) return false // cancelled in Daftar Produksi
   return r.product.steps.at(-2)?.process_code === r.process.code
 }
 
@@ -171,7 +172,11 @@ export function lineScanItem(row: LineScan): ScanItem {
       line_code: product?.line_code ?? null,
       product_type: product?.product_type ?? null,
       ...(other ? { planned_line: other.planned, worked_line: other.line } : {}),
+      original_qty: row.original_qty,
+      edited: row.edited,
+      made_by_edit: row.made_by_edit,
     },
-    response: answer,
+    // The pieces after its edits (the server's answer keeps the qty as scanned).
+    response: { ...answer, qty: row.qty },
   }
 }

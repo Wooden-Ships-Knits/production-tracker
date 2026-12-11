@@ -31,6 +31,11 @@ export interface DraftInfo {
   /** A job of another line the leader said Ya to: the line the kanban planned it for, and this line. */
   planned_line?: string | null
   worked_line?: string | null
+  /** Daftar Produksi from the server: the qty as scanned, and why it was edited (Edit, like /st5);
+   * `made_by_edit`: this row holds pieces an edit added or moved here. */
+  original_qty?: number | null
+  edited?: string | null
+  made_by_edit?: string | null
 }
 
 interface Delivery {

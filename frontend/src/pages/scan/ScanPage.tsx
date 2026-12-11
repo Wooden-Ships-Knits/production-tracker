@@ -314,8 +314,13 @@ function Kiosk({
   const [asking, setAsking] = useState(false)
   // Scans that lack an SO or a Jam Mulai: the leader fills them in before confirming.
   const [completing, setCompleting] = useState<Gap[] | null>(null)
-  // /st5: a saved receipt being edited; `scanned` is a product tag the scanner read meanwhile.
-  const [editing, setEditing] = useState<{ receipt: EditableReceipt; scanned: string | null } | null>(null)
+  // A saved receipt (/st5) or a confirmed production scan (Daftar Produksi) being edited; `scanned`
+  // is a product tag the scanner read meanwhile.
+  const [editing, setEditing] = useState<{
+    receipt: EditableReceipt
+    scanned: string | null
+    production?: boolean
+  } | null>(null)
   // Produksi: a job the kanban planned for another line; the leader confirms before it is worked
   // on here. Jobs already confirmed today on this device are not asked again (MULAI, then SELESAI).
   const [otherLineAsk, setOtherLineAsk] = useState<OtherLineAsk | null>(null)
@@ -1486,6 +1491,27 @@ function Kiosk({
                   loading={!outboxLoaded}
                   sent={sentToSt5}
                   onSend={openSend}
+                  onCorrect={(item) => {
+                    sheetHistory.open()
+                    setEditing({
+                      scanned: null,
+                      production: true,
+                      receipt: {
+                        scan_id: item.id,
+                        barcode: item.response?.product?.barcode ?? item.body.barcode,
+                        qty: item.response?.qty ?? item.body.qty ?? 0,
+                        at: item.body.scanned_at,
+                        action: item.body.action,
+                        // "LINKING - DEMO CREW CHUNKY PURE SNOW M/L": the process, then the job.
+                        product: [
+                          item.info?.process_label,
+                          [item.info?.style, item.info?.color, item.info?.size].filter(Boolean).join(' '),
+                        ]
+                          .filter(Boolean)
+                          .join(' - '),
+                      },
+                    })
+                  }}
                 />
               </div>
             )}
@@ -1591,6 +1617,7 @@ function Kiosk({
         <ReceiptEditDialog
           receipt={editing.receipt}
           scannedCode={editing.scanned}
+          production={editing.production}
           onClose={() => {
             sheetHistory.close()
             setEditing(null)
@@ -1604,7 +1631,8 @@ function Kiosk({
               text: result.qty === 0 ? `Scan ${code} dikoreksi` : `${code} dikoreksi: ${result.qty} pcs`,
             })
             void loadFlags()
-            void lookUp(code)
+            // /st5 shows the job again in the Produk box; on /scan the boxes are the next scan's.
+            if (!editing.production) void lookUp(code)
           }}
         />
       )}

@@ -277,7 +277,12 @@ class LineScan(BaseModel):
     station_id: int
     station: str
     action: Literal["MULAI", "SELESAI"]
-    qty: int | None
+    qty: int | None = Field(description="Pieces after the edits in Daftar Produksi (0: cancelled)")
+    original_qty: int | None = Field(description="Pieces as scanned")
+    edited: str | None = Field(description="Reason of the latest edit of this scan")
+    made_by_edit: str | None = Field(
+        description="Reason of the edit that made this row (pieces added, the right barcode)"
+    )
     process_code: str | None
     part: str | None
     operator_badge: str | None

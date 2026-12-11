@@ -16,13 +16,13 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.clock import app_tz, now_utc
-from app.summary import EMPTY_GROUP, local_day_bounds
+from app.summary import EMPTY_GROUP, NET_SCAN_QTY, local_day_bounds
 
-_SCANS_SQL = """
+_SCANS_SQL = f"""
 SELECT e.operator_badge AS badge, e.process_code, coalesce(l.code, :empty) AS line,
-       coalesce(sum(e.qty) FILTER (WHERE e.action = 'MULAI'), 0) AS started_qty,
-       coalesce(sum(e.qty) FILTER (WHERE e.action = 'SELESAI'), 0) AS finished_qty,
-       count(DISTINCT e.barcode) FILTER (WHERE e.action = 'SELESAI') AS jobs,
+       coalesce(sum({NET_SCAN_QTY}) FILTER (WHERE e.action = 'MULAI'), 0) AS started_qty,
+       coalesce(sum({NET_SCAN_QTY}) FILTER (WHERE e.action = 'SELESAI'), 0) AS finished_qty,
+       count(DISTINCT e.barcode) FILTER (WHERE e.action = 'SELESAI' AND {NET_SCAN_QTY} > 0) AS jobs,
        count(DISTINCT (e.scanned_at AT TIME ZONE :tz)::date) AS days
 FROM scan_events e
 LEFT JOIN lines l ON l.id = e.line_id

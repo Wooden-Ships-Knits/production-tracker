@@ -57,13 +57,23 @@ def send_to_st5(
             raise ApiError(
                 422, "not_finished", f"Hanya SELESAI di {label} yang bisa dikirim ke ST5"
             )
+        # The scan's pieces after its edits in Daftar Produksi; a cancelled scan sends nothing.
+        qty = (event.qty or 0) - int(
+            session.scalar(
+                text("SELECT coalesce(sum(qty), 0) FROM scan_corrections WHERE scan_id = :s"),
+                {"s": event.scan_id},
+            )
+            or 0
+        )
+        if qty <= 0:
+            raise ApiError(409, "cancelled", "Scan ini sudah dibatalkan")
         transfer = St5Transfer(
             transfer_id=uuid.uuid4(),
             scan_id=event.scan_id,
             barcode=event.barcode,
             line_id=event.line_id,
             station_id=station.id,
-            qty=event.qty or 0,
+            qty=qty,
             sent_by=user.username,
         )
         session.add(transfer)

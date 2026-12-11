@@ -647,6 +647,95 @@ def receive_pieces(
     return event
 
 
+def add_pieces(
+    session: Session,
+    *,
+    station: Station,
+    product: Product,
+    step: Step,
+    action: str,
+    qty: int,
+    at: datetime,
+    confirmed_at: datetime | None,
+    operator_badge: str | None,
+    part: str | None,
+    detail: dict[str, Any],
+) -> ScanEvent:
+    """Count `qty` more pieces of a MULAI or SELESAI at a line step outside a scan (an edit in
+    Daftar Produksi): the job's qty limits it like a scan; MULAI opens a lot for the worker and
+    SELESAI closes theirs. The ACCEPTED event (source 'admin') carries the answer a station would
+    have got, so Daftar Produksi lists it. Raises Rejected. The caller holds the barcode lock and
+    commits."""
+    route = load_route(session, product.product_type)
+    here = load_progress(session, product.barcode).get(step.process_code, Counts())
+    done = here.started if action == "MULAI" else here.finished
+    if done + qty > product.qty:
+        verb = "dimulai" if action == "MULAI" else "selesai"
+        raise Rejected("OVER_QTY", why=_over(verb, done, product.qty, step.label))
+    operator = (
+        session.scalar(select(Operator).where(Operator.badge_code == operator_badge))
+        if operator_badge
+        else None
+    )
+    req = ScanRequest(
+        scan_id=uuid.uuid4(),
+        barcode=product.barcode,
+        station_id=station.id,
+        action=action,
+        qty=qty,
+        scanned_at=at,
+        confirmed_at=confirmed_at,
+        operator_badge=operator_badge,
+    )
+    closed: list[WorkLot] = []
+    lot_id = _apply(
+        session, req, at, station, product, step, part, qty, operator, operator_badge, closed
+    )
+    warnings: list[dict[str, str]] = []
+    other = _other_line(session, product, station)
+    if other is not None:
+        warnings.append(warning("OTHER_LINE", planned=other[0], line=other[1]))
+        moved = {"planned": other[0], "line": other[1], "confirmed": True}
+        detail = {**detail, "other_line": moved}
+    session.flush()
+    response = ScanResponse(
+        scan_id=req.scan_id,
+        result="OK",
+        reason_code=None,
+        reason=None,
+        warnings=warnings,
+        action=action,
+        qty=qty,
+        process={"code": step.process_code, "label": step.label, "part": part},
+        product=product_brief(session, product, route),
+        work=_work_done(closed),
+        server_time=now_utc(),
+    ).model_dump(mode="json")
+    event = ScanEvent(
+        scan_id=req.scan_id,
+        barcode=product.barcode,
+        station_id=station.id,
+        line_id=station.line_id,
+        process_code=step.process_code,
+        part=part,
+        action=action,
+        operator_id=operator.id if operator else None,
+        operator_badge=operator_badge,
+        qty=qty,
+        scanned_at=at,
+        confirmed_at=confirmed_at,
+        status="ACCEPTED",
+        warnings=[w["code"] for w in warnings] or None,
+        lot_id=lot_id,
+        detail={"response": response, **detail},
+        source="admin",
+    )
+    session.add(event)
+    session.flush()
+    record_scan(session, event)
+    return event
+
+
 def accept_held(session: Session, held: ScanEvent, qty: int, resolved_by: str | None) -> ScanEvent:
     """Count the pieces of a FLAGGED receipt the ST5 operator accepted, at the time they were
     scanned (receive_pieces). Raises Rejected. The caller holds the barcode lock and commits."""

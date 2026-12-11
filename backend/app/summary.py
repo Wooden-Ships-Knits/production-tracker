@@ -22,6 +22,13 @@ def local_day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+# A scan's pieces after its edits in Daftar Produksi (scan_corrections, migration 0020); `e` is
+# the scan_events alias.
+NET_SCAN_QTY = (
+    "(e.qty - coalesce((SELECT sum(c.qty) FROM scan_corrections c WHERE c.scan_id = e.scan_id), 0))"
+)
+
+
 # ---- scan feed ------------------------------------------------------------------------------
 
 _FEED_SQL = """
@@ -157,7 +164,11 @@ def line_scans_today(session: Session, line_id: int) -> list[dict[str, Any]]:
     start, end = local_day_bounds(today_local())
     rows = session.execute(
         text(
-            "SELECT e.scan_id, e.barcode, e.station_id, s.name AS station, e.action, e.qty,"
+            "SELECT e.scan_id, e.barcode, e.station_id, s.name AS station, e.action,"
+            f" {NET_SCAN_QTY} AS qty, e.qty AS original_qty,"
+            " (SELECT c.reason FROM scan_corrections c WHERE c.scan_id = e.scan_id"
+            "   ORDER BY c.created_at DESC LIMIT 1) AS edited,"
+            " e.detail ->> 'reason' AS made_by_edit,"
             " e.process_code, e.part, e.operator_badge,"
             " coalesce(o.nickname, o.name) AS operator_name, e.scanned_at, e.confirmed_at,"
             " e.status, e.detail ->> 'so_number' AS so_number,"
@@ -846,10 +857,10 @@ def output_hourly(session: Session, line: str | None, day: date) -> dict[str, An
     start, end = local_day_bounds(day)
     rows = session.execute(
         text(
-            """
+            f"""
             SELECT e.process_code,
                    CAST(extract(hour FROM e.scanned_at AT TIME ZONE :tz) AS int) AS hour,
-                   sum(coalesce(e.qty, 0)) AS qty
+                   sum(coalesce({NET_SCAN_QTY}, 0)) AS qty
             FROM scan_events e
             LEFT JOIN lines l ON l.id = e.line_id
             WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'

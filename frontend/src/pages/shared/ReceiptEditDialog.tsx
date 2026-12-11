@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { ApiError, receiptApi, type ReceiptCorrected, type ReceiptCorrectionIn } from '../../lib/api.ts'
+import { ActionChip } from '../../components/ActionChip.tsx'
+import { ApiError, receiptApi, type Action, type ReceiptCorrected, type ReceiptCorrectionIn } from '../../lib/api.ts'
 import { dayTime, num } from '../../lib/format.ts'
 import { newScanId } from '../../lib/stationStore.ts'
 
@@ -12,30 +13,36 @@ export interface EditableReceipt {
   at: string
   /** Style color size, space separated ("DEMO CREW CHUNKY RED GINGER S/M"): what the operator recognises. */
   product: string
+  /** A production scan: MULAI or SELESAI, shown as its chip after the product. */
+  action?: Action
 }
 
 type Kind = ReceiptCorrectionIn['kind']
 
 const REASONS = ['Salah scan', 'Tag salah tempel', 'Qty salah', 'Ter-scan dua kali'] as const
 
-const KINDS: { kind: Kind; title: string; hint: string }[] = [
-  { kind: 'CANCEL', title: 'Batalkan scan ini', hint: 'Semua qty dari scan ini dikeluarkan dari penerimaan' },
+const kinds = (cancelHint: string): { kind: Kind; title: string; hint: string }[] => [
+  { kind: 'CANCEL', title: 'Batalkan scan ini', hint: cancelHint },
   { kind: 'QTY', title: 'Ubah qty', hint: 'Qty yang benar untuk scan ini' },
   { kind: 'BARCODE', title: 'Ganti barcode', hint: 'Barang ini sebenarnya milik barcode lain' },
 ]
 
 /** Edit a saved receipt in case it was wrong: cancel it, change its qty, or move it to the right
  * barcode, always with a reason. Nothing is overwritten: the server records each edit as a new
- * event, and the lists show the receipt with its new qty and why. */
+ * event, and the lists show the receipt with its new qty and why. Daftar Produksi on /scan edits a
+ * confirmed production scan with the same dialog (`production`). */
 export default function ReceiptEditDialog({
   receipt,
   scannedCode = null,
+  production = false,
   onClose,
   onDone,
 }: {
   receipt: EditableReceipt
-  /** /st5: a product code the scanner read while this is open (fills "Ganti barcode"). */
+  /** /st5 and /scan: a product code the scanner read while this is open (fills "Ganti barcode"). */
   scannedCode?: string | null
+  /** A MULAI / SELESAI in Daftar Produksi instead of a receipt at ST5. */
+  production?: boolean
   onClose: () => void
   onDone: (result: ReceiptCorrected) => void
 }) {
@@ -83,7 +90,8 @@ export default function ReceiptEditDialog({
     setBusy(true)
     setError(null)
     try {
-      const result = await receiptApi.correct(receipt.scan_id, {
+      const send = production ? receiptApi.correctScan : receiptApi.correct
+      const result = await send(receipt.scan_id, {
         correction_id: correctionId.current,
         kind,
         qty: kind === 'QTY' ? qty : null,
@@ -113,20 +121,36 @@ export default function ReceiptEditDialog({
       >
         <header className="border-b border-line px-6 py-4">
           <h2 id="edit-title" className="font-display text-h2">
-            Edit penerimaan
+            {production ? 'Edit produksi' : 'Edit penerimaan'}
           </h2>
           <p className="mt-1 text-body-lg">
-            <span className="font-semibold tabular-nums">{receipt.barcode}</span> {receipt.product}
+            {/* Daftar Produksi shows no barcode column, so the production edit names the job without it. */}
+            {!production && <span className="font-semibold tabular-nums">{receipt.barcode} </span>}
+            {receipt.product}
+            {receipt.action && (
+              <>
+                {' '}
+                {/* 5px more than the space before the chip. */}
+                <span className="ml-[5px]">
+                  <ActionChip action={receipt.action} />
+                </span>
+              </>
+            )}
           </p>
           <p className="text-body text-muted">
-            {num(receipt.qty)} pcs tersimpan, di-scan {dayTime(receipt.at)}
+            {num(receipt.qty)} pcs tersimpan, di-scan pada {dayTime(receipt.at)}
           </p>
         </header>
 
         <div className="grid min-h-0 gap-5 overflow-y-auto px-6 py-5">
           <fieldset className="grid gap-2">
-            <legend className="mb-1 text-body font-semibold">Yang salah</legend>
-            {KINDS.map((k) => (
+            {/* A legend is not a grid item: its own margin gives the 12px Alasan gets from mb-1 + gap-2. */}
+            <legend className="mb-3 text-body font-semibold">Aksi</legend>
+            {kinds(
+              production
+                ? 'Semua qty dari scan ini dikeluarkan dari produksi'
+                : 'Semua qty dari scan ini dikeluarkan dari penerimaan',
+            ).map((k) => (
               <label
                 key={k.kind}
                 className={`flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 ${
@@ -226,7 +250,7 @@ export default function ReceiptEditDialog({
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-snow px-6 py-4">
           <p className="text-body text-muted">
-            {problem ?? 'Koreksi dicatat atas nama Anda, data lama tetap tersimpan.'}
+            {problem}
           </p>
           <div className="flex gap-2">
             <button

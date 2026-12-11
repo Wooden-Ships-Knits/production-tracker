@@ -186,6 +186,9 @@ describe('Daftar Produksi from the server (every computer of the line)', () => {
       station: 'LINKING',
       action: 'SELESAI',
       qty: 6,
+      original_qty: 6,
+      edited: null,
+      made_by_edit: null,
       process_code: 'LINKING',
       part: null,
       operator_badge: '1002',
@@ -215,5 +218,39 @@ describe('Daftar Produksi from the server (every computer of the line)', () => {
     // The leader already said Ya to the other line: no warning on the row, like on the computer that scanned it.
     expect(confirmation(row)).toEqual({ kind: 'ok', text: 'Terkonfirmasi' })
     expect(minutesOf(row).totalMinutes).toBe('30')
+  })
+
+  it('shows the pieces after an edit, and a cancelled row is never sent to ST5', () => {
+    const base = {
+      scan_id: 'x2',
+      barcode: '9900000000071',
+      station_id: 7,
+      station: 'QC FINAL',
+      action: 'SELESAI' as const,
+      process_code: 'QC_FINAL',
+      part: null,
+      operator_badge: '1002',
+      operator_name: 'Operator 2',
+      scanned_at: '2026-12-11T02:59:00Z',
+      confirmed_at: '2026-12-11T03:00:00Z',
+      status: 'ACCEPTED' as const,
+      so_number: null,
+      started_at: null,
+      other_line: null,
+      made_by_edit: null,
+    }
+    const finished = {
+      ...answer,
+      process: { code: 'QC_FINAL', label: 'QC FINAL', part: null },
+      product: {
+        ...answer.product!,
+        steps: [{ process_code: 'QC_FINAL' }, { process_code: 'ST5' }],
+      },
+    } as unknown as ScanResponse
+    const lowered = lineScanItem({ ...base, qty: 4, original_qty: 6, edited: 'Qty salah', response: finished })
+    expect([lowered.response?.qty, lowered.info?.original_qty, lowered.info?.edited]).toEqual([4, 6, 'Qty salah'])
+    expect(sendable(lowered)).toBe(true)
+    const cancelled = lineScanItem({ ...base, qty: 0, original_qty: 6, edited: 'Salah scan', response: finished })
+    expect(sendable(cancelled)).toBe(false)
   })
 })

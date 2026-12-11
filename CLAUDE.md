@@ -67,6 +67,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `scans.receive_pieces` (same limits as a scan). Lists show the receipt's qty after its edits;
   reports count a linked UNRECEIVE on the receipt's day. Edit from `/st5` "Sudah disimpan" or the
   `/laporan` log (`pages/shared/ReceiptEditDialog.tsx`).
+- **Editing a confirmed production scan** (`app/scan_corrections.py`, `POST /api/scans/{scan_id}/correct`,
+  migration `0020`, `scan_corrections`, append-only; Edit in Daftar Produksi, the same
+  `ReceiptEditDialog.tsx` with `production`): the line's leader or an admin, reason required,
+  CANCEL / QTY / BARCODE like a receipt. Pieces taken back are a `scan_corrections` row (process_progress
+  and the worker's lots give them back: a MULAI only while its pieces are still open, a SELESAI
+  reopens the lots it closed); pieces added are a new ACCEPTED event (`scans.add_pieces`, source
+  `admin`, `detail.corrects`) at the original time. Not for a RESUMED MULAI or a scan sent to ST5.
+  Readers that sum scan qty use `summary.NET_SCAN_QTY` (Daftar Produksi, hourly board, worker report,
+  Analisis, Kirim ke ST5).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.

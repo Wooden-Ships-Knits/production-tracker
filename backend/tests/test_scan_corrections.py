@@ -1,0 +1,215 @@
+"""Edits of a confirmed production scan (Daftar Produksi on /scan): cancel, qty, other barcode,
+like a receipt at ST5. Every edit is a new row with a reason; nothing changes in place."""
+
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from app.clock import now_utc, today_local
+from app.db import get_engine
+from tests.factories import (
+    USER_PASSWORD,
+    Stations,
+    auth,
+    login,
+    make_line,
+    make_operator,
+    make_product,
+    make_user,
+    pair_all,
+    scan,
+)
+
+CSRF = {"X-Requested-With": "fetch"}
+START = now_utc().replace(second=0, microsecond=0) - timedelta(minutes=45)
+
+
+def t(minutes: float) -> datetime:
+    """Today (Daftar Produksi lists today's scans), `minutes` after a start 45 minutes ago."""
+    return START + timedelta(minutes=minutes)
+
+
+EIGHT, FOUR = "1000000008", "1000000004"
+
+
+@pytest.fixture
+def st() -> Stations:
+    make_operator("1001", "Operator Satu")
+    make_product(EIGHT, qty=8, so_number="SO-8")
+    make_product(FOUR, qty=4, so_number="SO-4", style="OTHER STYLE")
+    return pair_all()
+
+
+def progress(barcode: str, process: str) -> tuple[int, int]:
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            sa.text(
+                "SELECT started_qty, finished_qty FROM process_progress"
+                " WHERE barcode = :b AND process_code = :p"
+            ),
+            {"b": barcode, "p": process},
+        ).one_or_none()
+    return (row.started_qty, row.finished_qty) if row else (0, 0)
+
+
+def lots(barcode: str) -> list[tuple[int, int]]:
+    """(qty, open_qty) of the job's lots, oldest first."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            sa.text(
+                "SELECT qty, open_qty FROM work_lots WHERE barcode = :b ORDER BY started_at, qty"
+            ),
+            {"b": barcode},
+        ).all()
+    return [(r.qty, r.open_qty) for r in rows]
+
+
+def ok(res: dict[str, Any]) -> str:
+    assert res["result"] == "OK", res
+    return str(res["scan_id"])
+
+
+def correct(client: TestClient, scan_id: str, **body: Any) -> Any:
+    payload = {"correction_id": str(uuid.uuid4()), "reason": "Salah scan", **body}
+    return client.post(f"/api/scans/{scan_id}/correct", json=payload, headers=CSRF)
+
+
+def listed(client: TestClient, st: Stations, scan_id: str) -> dict[str, Any]:
+    res = client.get("/api/station/scans", headers=auth(st["RAJUT"][1]))
+    assert res.status_code == 200, res.text
+    return next(r for r in res.json() if r["scan_id"] == scan_id)
+
+
+def test_cancel_mulai_takes_the_pieces_and_the_lot_back(client: TestClient, st: Stations) -> None:
+    sid = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    login(client)
+    res = correct(client, sid, kind="CANCEL")
+    assert res.status_code == 200, res.text
+    assert res.json()["qty"] == 0
+    assert progress(EIGHT, "KNIT") == (0, 0)
+    assert lots(EIGHT) == []
+    row = listed(client, st, sid)
+    assert (row["qty"], row["original_qty"], row["edited"]) == (0, 5, "Salah scan")
+    with get_engine().connect() as conn:
+        c = conn.execute(sa.text("SELECT * FROM scan_corrections")).one()
+    assert (c.kind, c.qty, str(c.scan_id), c.actor) == ("CANCEL", 5, sid, "Admin")
+    again = correct(client, sid, kind="CANCEL")
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "already_cancelled")
+
+
+def test_a_finished_mulai_is_edited_after_its_selesai(client: TestClient, st: Stations) -> None:
+    mulai = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    ok(scan(client, st["RAJUT"], EIGHT, "SELESAI", qty=3, at=t(30)))
+    login(client)
+    res = correct(client, mulai, kind="CANCEL")
+    assert (res.status_code, res.json()["error"]["code"]) == (409, "already_finished")
+    # The 2 pieces still open can go.
+    res = correct(client, mulai, kind="QTY", qty=3)
+    assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (3, 3)
+    assert lots(EIGHT) == [(3, 0)]
+
+
+def test_selesai_qty_down_reopens_the_lot_and_up_closes_it(
+    client: TestClient, st: Stations
+) -> None:
+    ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    selesai = ok(scan(client, st["RAJUT"], EIGHT, "SELESAI", qty=5, at=t(30)))
+    assert lots(EIGHT) == [(5, 0)]
+    login(client)
+    res = correct(client, selesai, kind="QTY", qty=3, reason="Qty salah")
+    assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (5, 3)
+    assert lots(EIGHT) == [(5, 2)]
+    assert listed(client, st, selesai)["qty"] == 3
+    # Back up to 4: a new SELESAI (source admin) at the original time closes one piece.
+    res = correct(client, selesai, kind="QTY", qty=4, reason="Qty salah")
+    assert res.status_code == 200, res.text
+    new_id = res.json()["new_scan_id"]
+    assert progress(EIGHT, "KNIT") == (5, 4)
+    assert lots(EIGHT) == [(5, 1)]
+    added = listed(client, st, new_id)
+    assert (added["qty"], added["action"], added["made_by_edit"]) == (1, "SELESAI", "Qty salah")
+    assert added["scanned_at"] == listed(client, st, selesai)["scanned_at"]
+    # Never above the job's qty.
+    over = correct(client, selesai, kind="QTY", qty=9)
+    assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+
+
+def test_barcode_moves_the_pieces_to_the_right_job(client: TestClient, st: Stations) -> None:
+    sid = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=3, at=t(0)))
+    login(client)
+    res = correct(client, sid, kind="BARCODE", barcode=FOUR, reason="Tag salah tempel")
+    assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (0, 0)
+    assert progress(FOUR, "KNIT") == (3, 0)
+    assert lots(FOUR) == [(3, 3)]
+    moved = listed(client, st, res.json()["new_scan_id"])
+    assert (moved["barcode"], moved["qty"], moved["action"]) == (FOUR, 3, "MULAI")
+    same = correct(client, res.json()["new_scan_id"], kind="BARCODE", barcode=FOUR)
+    assert (same.status_code, same.json()["error"]["code"]) == (422, "same_barcode")
+    unknown = correct(client, res.json()["new_scan_id"], kind="BARCODE", barcode="1999999999")
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (422, "unknown_barcode")
+
+
+def test_the_same_correction_id_changes_nothing_twice(client: TestClient, st: Stations) -> None:
+    sid = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    login(client)
+    body = {"correction_id": str(uuid.uuid4()), "kind": "QTY", "qty": 2, "reason": "Qty salah"}
+    for _ in range(2):
+        res = client.post(f"/api/scans/{sid}/correct", json=body, headers=CSRF)
+        assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (2, 0)
+
+
+def test_only_the_lines_leader_and_admins_edit(client: TestClient, st: Stations) -> None:
+    sid = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    make_line("SARI", "Line Sari", [("SARI RAJUT", "KNIT")])
+    make_user("sari", line_code="SARI")
+    make_user("gudang", role="warehouse", line_code=None)
+    make_user("parwati")
+    for username in ("sari", "gudang"):
+        login(client, username, USER_PASSWORD)
+        res = correct(client, sid, kind="CANCEL")
+        assert (res.status_code, res.json()["error"]["code"]) == (403, "other_line")
+    login(client, "parwati", USER_PASSWORD)
+    res = correct(client, sid, kind="CANCEL")
+    assert res.status_code == 200, res.text
+    client.cookies.clear()
+    res = correct(client, sid, kind="CANCEL")
+    assert res.status_code == 401
+
+
+def test_a_scan_sent_to_st5_is_not_edited(client: TestClient, st: Stations) -> None:
+    sent = ok(scan(client, st["QC FINAL"], EIGHT, "SELESAI", qty=2, at=t(0), badge="1001"))
+    cancelled = ok(scan(client, st["QC FINAL"], FOUR, "SELESAI", qty=2, at=t(5), badge="1001"))
+    login(client)
+    token = st["QC FINAL"][1]
+    res = client.post(
+        "/api/station/transfers", json={"scan_ids": [sent]}, headers={**auth(token), **CSRF}
+    )
+    assert res.status_code == 200, res.text
+    res = correct(client, sent, kind="CANCEL")
+    assert (res.status_code, res.json()["error"]["code"]) == (409, "already_sent")
+    # A cancelled scan is not sent; a lowered one sends its pieces now.
+    assert correct(client, cancelled, kind="CANCEL").status_code == 200
+    res = client.post(
+        "/api/station/transfers", json={"scan_ids": [cancelled]}, headers={**auth(token), **CSRF}
+    )
+    assert (res.status_code, res.json()["error"]["code"]) == (409, "cancelled")
+
+
+def test_reports_count_the_pieces_after_the_edit(client: TestClient, st: Stations) -> None:
+    ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    selesai = ok(scan(client, st["RAJUT"], EIGHT, "SELESAI", qty=5, at=t(30)))
+    login(client)
+    assert correct(client, selesai, kind="QTY", qty=2).status_code == 200
+    day = today_local().isoformat()
+    res = client.get(f"/api/v1/report/workers?from={day}&to={day}")
+    assert res.status_code == 200, res.text
+    row = next(r for r in res.json()["rows"] if r["process_code"] == "KNIT")
+    assert row["finished_qty"] == 2

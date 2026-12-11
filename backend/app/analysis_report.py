@@ -21,6 +21,7 @@ from app.routing import load_route
 from app.shipment import FINAL_STEP_CTE
 from app.summary import (
     EMPTY_GROUP,
+    NET_SCAN_QTY,
     _cum_cte,
     _production_processes,
     _where,
@@ -37,8 +38,9 @@ TOP_SOS = 10
 _FINISHED_SQL = (
     "WITH "
     + FINAL_STEP_CTE
-    + """
-SELECT e.process_code, e.scanned_at AS at, e.qty, e.operator_badge
+    + "\nSELECT e.process_code, e.scanned_at AS at, "
+    + NET_SCAN_QTY
+    + """ AS qty, e.operator_badge
 FROM scan_events e JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id
 WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end
   AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND {where}

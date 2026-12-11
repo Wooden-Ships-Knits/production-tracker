@@ -318,6 +318,23 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ScanCorrection(Base):
+    """An edit of a confirmed production scan (migration 0020): the pieces taken back from it.
+    Append-only; pieces added are a new ACCEPTED scan event."""
+
+    __tablename__ = "scan_corrections"
+
+    correction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class St5Transfer(Base):
     """Kirim ke ST5 (migration 0013): a finished SELESAI scan the line leader sent. Append-only."""
 
