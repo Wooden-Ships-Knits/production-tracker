@@ -76,7 +76,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
   a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
-  lists Dikirim dari line and Sudah disimpan hari ini, and on /laporan Belum lengkap di gudang;
+  lists Dikirim dari line and Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
   leader fills them in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`); they travel
   on that scan only (`so_number`, `started_at` in `detail`, the product is unchanged), and a typed
@@ -110,7 +110,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`importer.channel_of`). The OutputFinal reports on `/laporan` (output per line per day / month,
   receipt log + pivot) are in `app/output_report.py`: ST5 receipts by the job's kanban line, split
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
-  manpower, capacity or minutes.
+  manpower, capacity or minutes. Output per worker on that tab is `app/worker_report.py`
+  (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, per
+  process, and minutes from the `work_lots` they opened that closed in the period.
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +

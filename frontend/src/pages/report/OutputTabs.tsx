@@ -1,6 +1,7 @@
 // The OutputFinal Excel reports on /laporan: output per line per day (sheet Manpower), per month
 // (sheet Monhtly), the receipt log with its pivot (sheet Report Output), and what each shipment
-// date still needs (SOP "Monitoring Ship per day"). Manpower, capacity and minutes are left out.
+// date still needs (SOP "Monitoring Ship per day"), and output per worker of a line (pieces and
+// work minutes from the line's own scans, WorkerOutput.tsx).
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -12,13 +13,15 @@ import {
   type ReceiptLog,
   type ShipmentBoard,
   type ShipmentGroup,
+  type WorkerOutput,
 } from '../../lib/api.ts'
 import { hhmm, num } from '../../lib/format.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import { Card, Kpi } from './Card.tsx'
-import LineOutputChart from './LineOutputChart.tsx'
+import WorkerOutputSection from './WorkerOutput.tsx'
 import { SERIES_COLOR } from './series.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+import { toast } from '../../components/ui/toast-manager.ts'
 
 const EMPTY = '(kosong)'
 const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
@@ -189,96 +192,48 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
     onAuth,
     (d) => onLines(d.by_line.map((r) => r.line)),
   )
-  const days = [...new Set((data?.rows ?? []).map((r) => r.date))].reverse()
+  // Who made it: the workers of the line in the same period (shown also before ST5 received any).
+  const workers = useReport<WorkerOutput>(
+    () => readApi.workers({ from, to, line: line || null }, apiKey),
+    `${from}|${to}|${line}|${apiKey ?? ''}`,
+    tick,
+    onAuth,
+  )
   return (
-    <section aria-label="Output per line" className="grid gap-6">
+    // Fills the window's height (ReportPage `fit`); Output per worker takes what is left.
+    <section aria-label="Output per line" className="flex min-h-0 min-w-0 flex-1 flex-col gap-6">
       <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
-        {data && (
-          <div className="grid gap-6">
-            <OutputKpis total={data.total} hint={`${shortDate(data.from)} sampai ${shortDate(data.to)}`} />
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-              <Card title="ST 5: output per line">
-                <LineOutputChart rows={data.by_line} label={`Output ST5 per line, ${from} sampai ${to}`} />
-              </Card>
-              <Card title="Total periode per line">
-                <Table label="Total per line" narrow>
-                  <thead className="bg-subtle">
-                    <tr>
-                      <th className={th}>Line</th>
-                      {COLS.map((c) => (
-                        <th key={c.key} className={thNum}>
-                          {c.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.by_line.map((r) => (
-                      <tr key={r.line} className="border-t border-line">
-                        <td className={`${td} font-semibold`}>{lineName(r.line)}</td>
-                        <CountCells row={r} />
-                      </tr>
-                    ))}
-                    <tr className="border-t-2 border-line-strong bg-snow">
-                      <td className={`${td} font-semibold`}>Total</td>
-                      <CountCells row={data.total} strong />
-                    </tr>
-                  </tbody>
-                </Table>
-              </Card>
-            </div>
-            <Card title="Per tanggal">
-              <Table label="Output per tanggal dan line" tall>
-                <thead className="bg-subtle">
-                  <tr>
-                    <th className={th}>Tanggal</th>
-                    <th className={th}>Line</th>
-                    {COLS.map((c) => (
-                      <th key={c.key} className={thNum}>
-                        {c.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {days.map((day) => {
-                    const rows = data.rows.filter((r) => r.date === day)
-                    const sum = rows.reduce<OutputCounts>(
-                      (acc, r) => ({
-                        sy: acc.sy + r.sy,
-                        wh0: acc.wh0 + r.wh0,
-                        sample: acc.sample + r.sample,
-                        swatch: acc.swatch + r.swatch,
-                        total: acc.total + r.total,
-                      }),
-                      { sy: 0, wh0: 0, sample: 0, swatch: 0, total: 0 },
-                    )
-                    return (
-                      <Fragment key={day}>
-                        {rows.map((r, i) => (
-                          <tr key={r.line} className="border-t border-line">
-                            <td className={`${td} whitespace-nowrap text-muted`}>{i === 0 ? shortDate(day) : ''}</td>
-                            <td className={`${td} font-semibold`}>{lineName(r.line)}</td>
-                            <CountCells row={r} />
-                          </tr>
-                        ))}
-                        {rows.length > 1 && (
-                          <tr className="border-t border-line bg-snow">
-                            <td className={td} />
-                            <td className={`${td} font-semibold`}>Total {shortDate(day)}</td>
-                            <CountCells row={sum} strong />
-                          </tr>
-                        )}
-                      </Fragment>
-                    )
-                  })}
-                </tbody>
-              </Table>
-            </Card>
-            {note}
-          </div>
-        )}
+        {data && <OutputKpis total={data.total} hint={`${shortDate(data.from)} sampai ${shortDate(data.to)}`} />}
       </State>
+      <div className="flex min-h-80 min-w-0 flex-1 flex-col rounded-xl border border-line bg-paper p-5 shadow-md sm:p-6">
+        {workers.problem && (
+          <p role="alert" className="mb-4 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
+            {workers.problem}
+          </p>
+        )}
+        {workers.data ? (
+          <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
+            <WorkerOutputSection
+              rows={workers.data.rows}
+              onExport={async () => {
+                try {
+                  await readApi.workersExcel({ from, to, line: line || null }, apiKey)
+                } catch (e) {
+                  if (e instanceof ApiError && e.status === 401) onAuth()
+                  else
+                    toast.add({
+                      title: 'Export gagal',
+                      description: e instanceof Error ? e.message : undefined,
+                      type: 'error',
+                    })
+                }
+              }}
+            />
+          </div>
+        ) : (
+          <Loading text="Memuat output per worker…" />
+        )}
+      </div>
     </section>
   )
 }

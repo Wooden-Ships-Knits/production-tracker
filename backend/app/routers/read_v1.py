@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app import changes
@@ -12,6 +12,7 @@ from app.db import get_session
 from app.deps import read_access
 from app.errors import ApiError
 from app.output_report import output_by_day, output_by_month, receipt_log
+from app.report_export import products_xlsx, workers_xlsx
 from app.schemas import (
     ChangeList,
     CollectionSummary,
@@ -30,9 +31,11 @@ from app.schemas import (
     StageSummary,
     StationList,
     WipSummary,
+    WorkerOutput,
 )
 from app.shipment import shipment_board
 from app.summary import (
+    Filters,
     collections_summary,
     daily_summary,
     dashboard,
@@ -45,6 +48,7 @@ from app.summary import (
     station_statuses,
     wip_summary,
 )
+from app.worker_report import worker_output
 
 router = APIRouter(prefix="/api/v1", tags=["read"], dependencies=[Depends(read_access)])
 
@@ -258,13 +262,53 @@ def report(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Warehouse report: pieces received at the last step (ST5) against the kanban, per channel
-    (SY / Wholesale), line, collection and day, plus barcodes received only in part (4/8)."""
+    (SY / Wholesale), line, collection and day, plus barcodes received only in part (4/8).
+    `season` takes one season or several, comma-separated (`?season=F27,S27`)."""
+    filters, from_date, to_date = _report_args(channel, line, season, collection, from_, to)
+    return report_st5(session, filters, from_date, to_date)
+
+
+@router.get("/report/st5/products.xlsx", response_class=Response)
+def report_products_xlsx(
+    channel: str | None = None,
+    line: str | None = None,
+    season: str | None = None,
+    collection: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> Response:
+    """The report's "Produk di gudang" list as an Excel file: every product (no 200-row limit),
+    same filters as /report/st5."""
+    filters, from_date, to_date = _report_args(channel, line, season, collection, from_, to)
+    products = report_st5(session, filters, from_date, to_date, list_max=None)["products"]
+    return Response(
+        products_xlsx(products),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="produk-di-gudang-{today_local()}.xlsx"'
+        },
+    )
+
+
+def _report_args(
+    channel: str | None,
+    line: str | None,
+    season: str | None,
+    collection: str | None,
+    from_: date | None,
+    to: date | None,
+) -> tuple[Filters, date, date]:
     to_date = to or today_local()
     from_date = from_ or to_date - timedelta(days=13)
     if from_date > to_date or (to_date - from_date).days > 366:
         raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
-    filters = _filters(channel=channel, line=line, season=season, collection=collection)
-    return report_st5(session, filters, from_date, to_date)
+    picked = [s.strip() for s in (season or "").split(",") if s.strip()]
+    filters: Filters = {
+        **_filters(channel=channel, line=line, collection=collection),
+        "season": picked or None,
+    }
+    return filters, from_date, to_date
 
 
 @router.get("/shipment", response_model=ShipmentBoard)
@@ -299,6 +343,38 @@ def output_daily(
     sheet Manpower, without manpower), net of receipt corrections."""
     from_date, to_date = _period(from_, to)
     return output_by_day(session, from_date, to_date, line or None)
+
+
+@router.get("/report/workers", response_model=WorkerOutput)
+def report_workers(
+    line: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Output per worker and process in a period: pieces started and finished at the line, jobs,
+    days, and the work time of the lots they closed (for minutes per piece). `line` is the line
+    the worker scanned at."""
+    from_date, to_date = _period(from_, to)
+    return worker_output(session, from_date, to_date, line or None)
+
+
+@router.get("/report/workers.xlsx", response_class=Response)
+def report_workers_xlsx(
+    line: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> Response:
+    """Output per worker as an Excel file, same period and line as /report/workers."""
+    from_date, to_date = _period(from_, to)
+    rows = worker_output(session, from_date, to_date, line or None)["rows"]
+    name = f"output-per-worker-{from_date}" + ("" if from_date == to_date else f"-{to_date}")
+    return Response(
+        workers_xlsx(rows),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'},
+    )
 
 
 @router.get("/report/output/monthly", response_model=OutputMonthly)
