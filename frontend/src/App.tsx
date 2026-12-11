@@ -3,6 +3,7 @@ import ScanPage from './pages/scan/ScanPage.tsx'
 import DashboardPage from './pages/dashboard/DashboardPage.tsx'
 import AdminApp from './pages/admin/AdminApp.tsx'
 import ReportPage from './pages/report/ReportPage.tsx'
+import ProductionReportPage from './pages/production/ProductionReportPage.tsx'
 import ShipmentPage from './pages/shipment/ShipmentPage.tsx'
 import RemoteScannerPage from './pages/remote/RemoteScannerPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
@@ -65,6 +66,14 @@ export default function App() {
         element={
           <RequireRole screen="/laporan">
             <ReportPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/dashboard-laporan"
+        element={
+          <RequireRole screen="/dashboard-laporan">
+            <ProductionReportPage />
           </RequireRole>
         }
       />

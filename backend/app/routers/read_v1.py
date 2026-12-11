@@ -12,6 +12,7 @@ from app.db import get_session
 from app.deps import read_access
 from app.errors import ApiError
 from app.output_report import output_by_day, output_by_month, receipt_log
+from app.production_report import production_report
 from app.report_export import products_xlsx, workers_xlsx
 from app.schemas import (
     ChangeList,
@@ -24,6 +25,7 @@ from app.schemas import (
     OutputDaily,
     OutputHourly,
     OutputMonthly,
+    ProductionReport,
     ReceiptLog,
     RecentScans,
     Report,
@@ -309,6 +311,22 @@ def _report_args(
         "season": picked or None,
     }
     return filters, from_date, to_date
+
+
+@router.get("/report/production", response_model=ProductionReport)
+def production(
+    product_type: str = "SWEATER",
+    line: str | None = None,
+    season: str | None = None,
+    account: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Dashboard laporan: the kanban's target against the pieces at each step of one product
+    type's route, per SO, and the problems (pieces not at ST5 yet, held receipts, stalled jobs,
+    kanban qty unlike the order's)."""
+    return production_report(
+        session, product_type, _filters(line=line, season=season, account=account)
+    )
 
 
 @router.get("/shipment", response_model=ShipmentBoard)

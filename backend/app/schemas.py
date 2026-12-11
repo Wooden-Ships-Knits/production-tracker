@@ -1176,3 +1176,60 @@ class ReceiptLog(BaseModel):
     total: int
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+# ---- dashboard laporan, section 1 (spec 2026-12-10-production-report-design.md) -----------------
+
+
+class ProductionTotals(BaseModel):
+    target: int = Field(description="Kanban qty of the jobs shown")
+    not_started: int
+    in_line: int = Field(description="Started, not received at the last step yet")
+    received: int = Field(description="Finished at the last step (ST5)")
+    problems: int
+
+
+class ProductionStage(BaseModel):
+    process_code: str
+    label: str
+    is_optional: bool
+    target: int
+    done: int = Field(description="Pieces past this step (a later step counts too)")
+    in_progress: int
+    waiting: int = Field(description="Finished at the step before, not here yet")
+
+
+class ProductionSo(BaseModel):
+    so_number: str
+    styles: list[str]
+    accounts: list[str]
+    jobs: int
+    target: int
+    stages: dict[str, int] = Field(description="Pieces past each step, by process code")
+    received: int
+    pct: float
+    problems: int
+
+
+class ProductionProblem(BaseModel):
+    kind: Literal["transit", "held", "stalled", "qty_mismatch"]
+    level: Literal["red", "amber"]
+    so_number: str | None
+    barcode: str
+    product: str
+    qty: int
+    text: str
+    since: datetime | None
+
+
+class ProductionReport(BaseModel):
+    as_of: datetime
+    product_type: str
+    product_types: list[str]
+    accounts: list[str]
+    lines: list[str]
+    seasons: list[str]
+    totals: ProductionTotals
+    stages: list[ProductionStage]
+    sos: list[ProductionSo]
+    problems: list[ProductionProblem]
