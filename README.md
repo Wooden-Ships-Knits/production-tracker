@@ -106,7 +106,8 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
    Worker selalu scan kartu proses; ST5 hanya menerima SELESAI.
 6. **Kartu MULAI/SELESAI/PULANG**: kartu yang sudah ada di line terbaca; cetak yang kurang dari
    Admin > Semua kartu (semua kartu perintah dan kartu proses, dengan barcode atau sebagai daftar).
-7. **Target**: Admin > Target dan rencana (target per jam per proses, rencana selesai per hari).
+7. **Target**: target harian datang dari kolom HARI di kanban (pcs yang harus selesai hari itu),
+   terisi saat kanban di-import; Admin > Target hanya untuk target per jam per proses (andon).
 8. Jalankan paralel dengan Excel 1–2 minggu. Mode urutan "Terima dengan catatan" (default) mencatat
    tahap yang terlewat tanpa menolak scan; ganti ke "Tolak" di Pengaturan setelah semua stasiun ikut.
 

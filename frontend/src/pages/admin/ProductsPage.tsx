@@ -111,6 +111,9 @@ function describeProducts(r: ImportReport): string[] {
     const unknown = Object.entries(r.products.unknown_lines)
     if (unknown.length)
       lines.push(`LINE tidak dikenal (produk tanpa line): ${unknown.map(([k, n]) => `${k} (${n})`).join(', ')}.`)
+    if (r.products.no_target) lines.push(`${r.products.no_target} barcode tanpa HARI: tidak masuk target harian.`)
+    if (r.products.unreadable_dates)
+      lines.push(`${r.products.unreadable_dates} isi KANBAN/HARI bukan tanggal yang terbaca; cek format tanggalnya.`)
   }
   if (r.operators) lines.push(`Operator: ${r.operators.inserted} baru, ${r.operators.updated} diperbarui.`)
   return lines

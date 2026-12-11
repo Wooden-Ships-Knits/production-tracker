@@ -160,7 +160,9 @@ function TrenPanel({ data }: { data: AnalysisOutput }) {
             rowKey={(p) => p.date}
           />
         ) : (
-          <p className={`${panelBody} text-muted`}>Rencana harian dibuat per tipe produk: pilih Sweater atau Swatch di filter.</p>
+          <p className={`${panelBody} text-muted`}>
+            Rencana harian (pcs yang HARI-nya jatuh di tanggal itu, dari kanban) dihitung per tipe produk: pilih Sweater atau Swatch di filter.
+          </p>
         )}
       </Card>
     </div>

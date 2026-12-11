@@ -335,8 +335,7 @@ def production(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Dashboard laporan: the kanban's target against the pieces at each step of one product
-    type's route, per SO, and the problems (pieces not at ST5 yet, held receipts, stalled jobs,
-    kanban qty unlike the order's)."""
+    type's route, per SO, and the problems (held receipts, kanban qty unlike the order's)."""
     return production_report(
         session, product_type, _filters(line=line, season=season, account=account)
     )

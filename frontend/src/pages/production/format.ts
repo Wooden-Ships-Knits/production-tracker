@@ -16,9 +16,7 @@ export const typeName = (type: string) => type.charAt(0) + type.slice(1).toLower
 
 /** The kind of a problem, as a short label beside it. */
 export const PROBLEM_LABEL: Record<ProblemKind, string> = {
-  transit: 'Belum sampai',
   held: 'Ditahan di ST5',
-  stalled: 'Macet',
   qty_mismatch: 'Qty tidak cocok',
 }
 

@@ -905,12 +905,11 @@ export interface ProductionSo {
   problems: number
 }
 
-export type ProblemKind = 'transit' | 'held' | 'stalled' | 'qty_mismatch'
+/** Only a mismatch is a problem, never time alone (no scan for days, pieces on the way to ST5). */
+export type ProblemKind = 'held' | 'qty_mismatch'
 
 export interface ProductionProblem {
   kind: ProblemKind
-  /** red: act now (pieces on the way for more than 2 hours); amber: look at it. */
-  level: 'red' | 'amber'
   so_number: string | null
   /** Line to handle it: the one that last worked on the job, else the kanban's line. */
   line: string | null
@@ -947,7 +946,8 @@ export interface AnalysisOutput {
   days: string[]
   /** Pieces finished per process per day of `days`; the last step net of receipt corrections. */
   rows: { process_code: string; label: string; per_day: number[]; total: number }[]
-  /** Only for one product type: received at the last step against the daily plan. */
+  /** Only for one product type: received at the last step against the daily plan (pieces due per day, the
+   * kanban's HARI). */
   plan: { date: string; plan: number; cum_plan: number; actual: number; cum_actual: number }[] | null
 }
 
@@ -1127,13 +1127,6 @@ export interface TargetOut {
   qty_per_hour: number
 }
 
-export interface DailyPlan {
-  season: string
-  product_type: string
-  plan_date: string
-  planned_qty: number | null
-}
-
 export interface ApiKeyOut {
   id: number
   name: string
@@ -1157,6 +1150,10 @@ export interface ImportReport {
     skipped: number
     duplicates: number
     unknown_lines: Record<string, number>
+    /** jobs without a target day (HARI): in no daily target */
+    no_target: number
+    /** KANBAN or HARI cells written but not a date */
+    unreadable_dates: number
   } | null
   operators: { inserted: number; updated: number } | null
   sheets: string[]
@@ -1232,10 +1229,6 @@ export const adminApi = {
   targets: (lineId: number) => request<TargetOut[]>(`/api/admin/targets?line_id=${lineId}`),
   saveTargets: (lineId: number, body: { process_code: string; qty_per_hour: number }[]) =>
     request<TargetOut[]>(`/api/admin/targets/${lineId}`, { method: 'PUT', body }),
-  dailyPlans: (params: Record<string, string | null>) =>
-    request<DailyPlan[]>(`/api/admin/daily-plans${query(params)}`),
-  saveDailyPlans: (body: DailyPlan[]) =>
-    request<{ upserted: number; deleted: number }>('/api/admin/daily-plans', { method: 'PUT', body }),
 
   apiKeys: () => request<ApiKeyOut[]>('/api/admin/api-keys'),
   createApiKey: (name: string) =>

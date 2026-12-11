@@ -115,6 +115,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`tests.factories.changes`). Kept 30 days (`changes.prune_forever`).
 - **The JSON contract is hand-mirrored** in `frontend/src/lib/api.ts`. Change a response in
   `app/schemas.py` → change the type there.
+- **Every daily target comes from the kanban** (the user, 2026-12-11; spec
+  `docs/superpowers/specs/2026-12-11-kanban-target-design.md`): the import keeps KANBAN (the day the
+  job goes to the line, `products.kanban_date`) and HARI (the day it must be finished,
+  `products.target_date`, migration `0019`), read by `importer.kanban_day` (`SENIN, 2 NOV 2026`,
+  `KAMIS, NOV 12 2026`, `SELASA (2), 17 NOV`, `21-Nov`, Excel dates; "(2)" means nothing; no year:
+  the nearest). The plan of a day is the pieces of the jobs due that day under the same filters as
+  the actual (`summary.kanban_plan`, used by `/summary/daily` and Analisis); a job without HARI is in
+  no target. Nothing is typed in: `daily_plans` and its admin page are gone. Target per jam (andon)
+  stays an admin setting.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
@@ -128,10 +137,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
-  pieces from `summary._cum_cte` like every summary. Problems: `transit` (finished at the last mandatory
-  step before the final one, not at the final step yet; red after `TRANSIT_ALERT`), `held`, `stalled`
-  (`STALLED_AFTER`), `qty_mismatch` (all of an order's jobs vs its order qty). A "kirim ke ST5" step put
-  before ST5 in the route is read by `transit` as is.
+  pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
+  time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
+  receipt held at ST5) and `qty_mismatch` (all of an order's jobs vs its order qty).
 - **Dashboard laporan, Analisis** (`app/analysis_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
   are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also

@@ -1,6 +1,6 @@
 """Dashboard laporan, section 1 (spec 2026-12-10-production-report-design.md): the kanban's target
-against the pieces at each step, and the problems: pieces not yet at ST5, receipts held there,
-stalled jobs, kanban qty unlike the order's."""
+against the pieces at each step, and the problems: only a mismatch after a scan (a receipt held at
+ST5) and kanban qty unlike the order's, never time alone (the user, 2026-12-11)."""
 
 from datetime import timedelta
 from typing import Any
@@ -59,7 +59,7 @@ def test_target_against_the_pieces_at_each_step(client: TestClient, line: None) 
         "not_started": 8,
         "in_line": 15,
         "received": 15,
-        "problems": 2,
+        "problems": 0,  # 5 pcs on the way and a job quiet for 5 days are not problems
     }
     stages = {s["process_code"]: s for s in body["stages"]}
     assert [s["process_code"] for s in body["stages"]] == [
@@ -97,14 +97,14 @@ def test_per_so_one_row_per_order(client: TestClient, line: None) -> None:
         (SO_A, "MERRY CREW", "S/M"),
     ]
     c, b, a = sos
-    assert (a["jobs"], a["target"], a["received"], a["pct"], a["problems"]) == (1, 20, 15, 75.0, 1)
+    assert (a["jobs"], a["target"], a["received"], a["pct"], a["problems"]) == (1, 20, 15, 75.0, 0)
     assert (a["color"], a["lines"], a["accounts"]) == (
         "NIGHT NAVY/RED PAPRIKA",
         ["PARWATI"],
         ["WH0"],
     )
     assert a["stages"]["QC_FINAL"] == 20 and a["stages"]["ST5"] == 15
-    assert (b["jobs"], b["target"], b["received"], b["pct"], b["problems"]) == (1, 10, 0, 0.0, 1)
+    assert (b["jobs"], b["target"], b["received"], b["pct"], b["problems"]) == (1, 10, 0, 0.0, 0)
     assert b["stages"] == {
         "KNIT": 10, "LINKING": 4, "FIN": 0, "EMBRO": 0, "QC": 0, "QC_FINAL": 0, "ST5": 0
     }  # fmt: skip
@@ -141,50 +141,35 @@ def test_per_so_line_moved(client: TestClient) -> None:
 
 
 def test_problem_names_the_line_to_handle_it(client: TestClient) -> None:
-    """The line that last worked on the job (PARWATI took over IMA's job), else the kanban's."""
+    """The line that last worked on the job (PARWATI took over IMA's job), else the kanban's; the
+    warehouse (ST5) is no line working on it."""
     make_operator()
-    old = now_utc() - timedelta(days=5)
     make_product(
-        "PR-M0001", qty=2, so_number=SO_A, style="MOVED CREW", line=None, kanban_line="IMA"
+        "PR-M0001", qty=4, so_number=SO_A, style="MOVED CREW", line=None, kanban_line="IMA"
     )
     make_product(
-        "PR-N0001", qty=2, so_number=SO_A, style="NEVER SCANNED", line=None, kanban_line="IMA"
+        "PR-N0001", qty=4, so_number=SO_A, style="NEVER SCANNED", line=None, kanban_line="IMA"
     )
-    set_progress("PR-N0001", "KNIT", finished=2, at=old)
     st: Stations = pair_all()
-    scan(client, st["RAJUT"], "PR-M0001", "MULAI", qty=2, at=old, extra={"other_line_ok": True})
+    scan(client, st["RAJUT"], "PR-M0001", "MULAI", qty=2, extra={"other_line_ok": True})
+    for barcode in ("PR-M0001", "PR-N0001"):  # received, then received again: held
+        scan(client, st["ST5"], barcode, "SELESAI", qty=1)
+        scan(client, st["ST5"], barcode, "SELESAI", qty=1)
     lines = {(p["barcode"], p["kind"]): p["line"] for p in report(client)["problems"]}
-    assert lines == {("PR-M0001", "stalled"): "PARWATI", ("PR-N0001", "stalled"): "IMA"}
+    assert lines == {("PR-M0001", "held"): "PARWATI", ("PR-N0001", "held"): "IMA"}
 
 
-def test_problems_red_first(client: TestClient, line: None) -> None:
-    transit, stalled = report(client)["problems"]
-    assert {k: transit[k] for k in ("kind", "level", "so_number", "barcode", "qty")} == {
-        "kind": "transit",
-        "level": "red",  # QC FINAL finished 3 hours ago: more than 2 hours on the way
-        "so_number": SO_A,
-        "barcode": "PR-A0001",
-        "qty": 5,
-    }
-    assert transit["text"] == "20 selesai QC FINAL, ST5 baru 15: 5 pcs belum sampai"
-    assert transit["product"] == "MERRY CREW · NIGHT NAVY/RED PAPRIKA · S/M"
-    assert {k: stalled[k] for k in ("kind", "level", "so_number", "barcode", "qty")} == {
-        "kind": "stalled",
-        "level": "amber",
-        "so_number": SO_B,
-        "barcode": "PR-B0001",
-        "qty": 10,
-    }
-    assert stalled["text"] == "Tidak ada scan 5 hari (terakhir di LINKING)"
-
-
-def test_pieces_on_the_way_for_less_than_two_hours_are_amber(client: TestClient) -> None:
+def test_time_alone_is_no_problem(client: TestClient) -> None:
+    """Pieces finished at QC FINAL hours ago and not at ST5 yet, or a job with no scan for days,
+    are no problem: only a mismatch after a scan is (the user, 2026-12-11)."""
     now = now_utc()
     make_product("PR-T0001", qty=20)
-    set_progress("PR-T0001", "QC_FINAL", finished=20, at=now - timedelta(minutes=30))
-    set_progress("PR-T0001", "ST5", finished=15, at=now)
-    [problem] = report(client)["problems"]
-    assert (problem["kind"], problem["level"], problem["qty"]) == ("transit", "amber", 5)
+    set_progress("PR-T0001", "QC_FINAL", finished=20, at=now - timedelta(days=2))
+    set_progress("PR-T0001", "ST5", finished=15, at=now - timedelta(days=2))
+    make_product("PR-S0001", qty=10)
+    set_progress("PR-S0001", "KNIT", finished=10, at=now - timedelta(days=30))
+    body = report(client)
+    assert body["problems"] == [] and body["totals"]["problems"] == 0
 
 
 def test_a_held_receipt_is_a_problem(client: TestClient) -> None:
@@ -195,9 +180,9 @@ def test_a_held_receipt_is_a_problem(client: TestClient) -> None:
     held = scan(client, st["ST5"], "PR-H0001", "SELESAI", qty=1)
     assert held["result"] == "FLAGGED"
     [problem] = report(client)["problems"]
-    assert {k: problem[k] for k in ("kind", "level", "barcode", "qty")} == {
+    assert "level" not in problem  # one kind of urgency only, since time alone is no problem
+    assert {k: problem[k] for k in ("kind", "barcode", "qty")} == {
         "kind": "held",
-        "level": "amber",
         "barcode": "PR-H0001",
         "qty": 1,
     }
@@ -215,9 +200,9 @@ def test_kanban_qty_unlike_the_order(client: TestClient, line: None) -> None:
         )
     problems = report(client)["problems"]
     [mismatch] = [p for p in problems if p["kind"] == "qty_mismatch"]
-    assert (mismatch["level"], mismatch["so_number"], mismatch["qty"]) == ("amber", SO_A, 10)
+    assert (mismatch["so_number"], mismatch["qty"]) == (SO_A, 10)
     assert mismatch["text"] == "Qty kanban 20 pcs, order 30 pcs"
-    assert report(client)["totals"]["problems"] == 3
+    assert report(client)["totals"]["problems"] == 1
 
 
 def test_filters(client: TestClient, line: None) -> None:

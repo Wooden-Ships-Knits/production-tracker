@@ -1,9 +1,8 @@
 """Admin API (admin login): lines, routes, process cards, operators,
-user accounts, products, targets, daily plans, API keys, settings."""
+user accounts, products, hourly targets, API keys, settings."""
 
 import json
 import re
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -18,7 +17,6 @@ from app.errors import ApiError
 from app.master_data import DEFAULT_SETTINGS, normalize_card
 from app.models import (
     ApiKey,
-    DailyPlan,
     HourlyTarget,
     Line,
     Operator,
@@ -35,8 +33,6 @@ from app.schemas import (
     ApiKeyOut,
     CardIn,
     CardOut,
-    DailyPlanIn,
-    DailyPlanOut,
     ItemList,
     LineIn,
     LineOut,
@@ -45,7 +41,6 @@ from app.schemas import (
     OperatorAdmin,
     OperatorIn,
     OperatorPatch,
-    PlanUpsertResult,
     ProcessIn,
     ProcessOut,
     ProcessPatch,
@@ -454,64 +449,6 @@ def replace_targets(
     _changed(session, "target")
     session.commit()
     return list_targets(line_id, session)
-
-
-@router.get("/daily-plans", response_model=list[DailyPlanOut])
-def list_daily_plans(
-    season: str | None = None,
-    product_type: str | None = None,
-    from_: date | None = Query(default=None, alias="from"),
-    to: date | None = None,
-    session: Session = Depends(get_session),
-) -> list[DailyPlanOut]:
-    query = select(DailyPlan).order_by(DailyPlan.plan_date, DailyPlan.product_type)
-    if season:
-        query = query.where(DailyPlan.season == season)
-    if product_type:
-        query = query.where(DailyPlan.product_type == product_type)
-    if from_:
-        query = query.where(DailyPlan.plan_date >= from_)
-    if to:
-        query = query.where(DailyPlan.plan_date <= to)
-    return [
-        DailyPlanOut(
-            season=p.season,
-            product_type=p.product_type,
-            plan_date=p.plan_date,
-            planned_qty=p.planned_qty,
-        )
-        for p in session.scalars(query)
-    ]
-
-
-@router.put("/daily-plans", response_model=PlanUpsertResult)
-def upsert_daily_plans(
-    plans: list[DailyPlanIn], session: Session = Depends(get_session)
-) -> PlanUpsertResult:
-    upserted = deleted = 0
-    for plan in plans:
-        key = (plan.season, plan.product_type, plan.plan_date)
-        if plan.planned_qty is None:
-            row = session.get(DailyPlan, key)
-            if row is not None:
-                session.delete(row)
-                deleted += 1
-            continue
-        session.merge(
-            DailyPlan(
-                season=plan.season,
-                product_type=plan.product_type,
-                plan_date=plan.plan_date,
-                planned_qty=plan.planned_qty,
-            )
-        )
-        upserted += 1
-    _changed(session, "daily_plan")
-    session.commit()
-    return PlanUpsertResult(upserted=upserted, deleted=deleted)
-
-
-# ---- API keys ---------------------------------------------------------------------------------
 
 
 @router.get("/api-keys", response_model=list[ApiKeyOut])

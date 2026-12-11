@@ -87,7 +87,10 @@ class Product(Base):
     sku: Mapped[str | None] = mapped_column(Text)
     account: Mapped[str | None] = mapped_column(Text)
     channel: Mapped[str | None] = mapped_column(Text)
+    # The kanban's KANBAN (the day the job goes to the line) and HARI (the day it must be finished,
+    # migration 0019): every daily target is the pieces due that day.
     kanban_date: Mapped[date | None] = mapped_column(Date)
+    target_date: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
     # Product photo shown on /st5 (migration 0011); nothing fills it yet.
     image_url: Mapped[str | None] = mapped_column(Text)
@@ -220,15 +223,6 @@ class HourlyTarget(Base):
     line_id: Mapped[int] = mapped_column(Integer, ForeignKey("lines.id"), primary_key=True)
     process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"), primary_key=True)
     qty_per_hour: Mapped[int] = mapped_column(Integer)
-
-
-class DailyPlan(Base):
-    __tablename__ = "daily_plans"
-
-    season: Mapped[str] = mapped_column(Text, primary_key=True)
-    product_type: Mapped[str] = mapped_column(Text, primary_key=True)
-    plan_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    planned_qty: Mapped[int] = mapped_column(Integer)
 
 
 class ApiKey(Base):

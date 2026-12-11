@@ -1,7 +1,8 @@
 """Demo data for a local walkthrough: `python -m app.seed demo`.
 
-Dummy F27 products (both types, SY and Wholesale), operators 1001-1010, hourly targets, daily
-plans and a few hundred confirmed scans pushed through the real scan engine: process cards,
+Dummy F27 products (both types, SY and Wholesale) with a kanban target day (HARI, the daily plan)
+from a week ago to two weeks ahead, operators 1001-1010, hourly targets and a few hundred
+confirmed scans pushed through the real scan engine: process cards,
 quantities, warehouse deliveries in parts (e.g. 6/8) and one worker's unfinished work from
 yesterday (paused overnight). Plus one API key printed once, and a login for the line leader of
 PARWATI (username and password below). Real data comes from the admin import instead. Running it
@@ -21,7 +22,6 @@ from app.db import session_factory
 from app.importer import channel_of
 from app.models import (
     ApiKey,
-    DailyPlan,
     HourlyTarget,
     Line,
     Operator,
@@ -110,21 +110,14 @@ def seed_demo() -> None:
                             collection=collection,
                             rep_name=REPS[rep_index],
                             line_id=line.id,
+                            # the kanban's HARI: every daily target is the pieces due that day
+                            target_date=today_local() + timedelta(days=n % 22 - 7),
                         )
                     )
         session.add_all(products)
 
         for process, qty in (("KNIT", 40), ("FIN", 35), ("QC_FINAL", 30), ("ST5", 30)):
             session.merge(HourlyTarget(line_id=line.id, process_code=process, qty_per_hour=qty))
-        today = today_local()
-        for offset in range(-7, 15):
-            day = today + timedelta(days=offset)
-            if day.weekday() == 6:  # Sunday
-                continue
-            for kind, qty in (("SWATCH", 12), ("SWEATER", 6)):
-                session.merge(
-                    DailyPlan(season="F27", product_type=kind, plan_date=day, planned_qty=qty)
-                )
         key = new_api_key()
         session.add(
             ApiKey(name="demo dashboard", key_prefix=key_prefix(key), key_hash=hash_token(key))
