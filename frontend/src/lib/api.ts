@@ -821,13 +821,18 @@ export interface OutputCounts {
   total: number
 }
 
-/** One worker at one process in a period (mirrors WorkerOutputRow in app/schemas.py). */
+/** One worker at one process and card part in a period, like the line's Excel pivot (mirrors
+ * WorkerOutputRow in app/schemas.py). */
 export interface WorkerOutputRow {
   badge: string
   name: string | null
   line: string
   process_code: string
   process_name: string
+  /** Part of the scanned card ("Badan depan", "Repair lengan"); null for a card without part. */
+  part: string | null
+  /** A repair card: timed, adds no garment pieces. */
+  repair: boolean
   started_qty: number
   finished_qty: number
   jobs: number

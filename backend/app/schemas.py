@@ -1102,6 +1102,10 @@ class WorkerOutputRow(BaseModel):
     line: str = Field(description="Line of the station scanned at; '(kosong)' without one")
     process_code: str
     process_name: str
+    part: str | None = Field(
+        description="Part of the scanned card (Badan depan, Repair, ...); null for a card without"
+    )
+    repair: bool = Field(description="A repair card: timed, adds no garment pieces")
     started_qty: int = Field(description="Pieces started (MULAI)")
     finished_qty: int = Field(description="Pieces finished (SELESAI)")
     jobs: int = Field(description="Distinct barcodes finished")

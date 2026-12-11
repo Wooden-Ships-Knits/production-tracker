@@ -107,9 +107,14 @@ def _one(value: float | None) -> float | None:
     return None if value is None else round(value, 1)
 
 
+def part_label(process: str, part: str | None) -> str:
+    """The process with the scanned card's part, "KNIT · Badan depan"; alone without part."""
+    return f"{process} · {part}" if part else process
+
+
 def workers_xlsx(rows: list[dict[str, Any]]) -> bytes:
-    """Output per worker, one row per worker and process, as on the page. Hours worked (two
-    decimals), minutes per piece and pieces per hour (one decimal) are numbers, empty when
+    """Output per worker, one row per worker, process and card part, as on the page. Hours worked
+    (two decimals), minutes per piece and pieces per hour (one decimal) are numbers, empty when
     nothing was timed."""
     book = Workbook()
     sheet = book.active
@@ -122,7 +127,7 @@ def workers_xlsx(rows: list[dict[str, Any]]) -> bytes:
             [
                 r["name"] or "Tidak terdaftar",
                 "Tanpa line" if r["line"] == EMPTY_GROUP else r["line"],
-                r["process_name"],
+                part_label(r["process_name"], r["part"]),
                 r["started_qty"],
                 r["finished_qty"],
                 r["days"],

@@ -159,8 +159,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   moved from `/laporan` on 2026-12-11; per month, receipt log + pivot on `/laporan`) are in `app/output_report.py`: ST5 receipts by the job's kanban line, split
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
   manpower, capacity or minutes. Output per worker on that tab is `app/worker_report.py`
-  (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, per
-  process, and minutes from the `work_lots` they opened that closed in the period.
+  (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, one
+  row per process × card `part` like the Excel pivot ("KNIT · Badan depan", repairs their own row,
+  `repair`), and minutes from the `work_lots` they opened that closed in the period, grouped the same
+  way. A worker's pieces are effort (the sum of their rows), not garment pieces.
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec
@@ -172,7 +174,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
   are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also
   for the plan line; `summary.daily_summary` (`/summary/daily`) still counts every correction on the
-  day it was made. The tab is plain tables, no charts (the user, 2026-12-10).
+  day it was made. Below the last step, pieces per process (Tren output, Per proses) are garment
+  pieces: `_step_finished` replays each job's SELESAI per lane in time order (history before the
+  period included) and a day gets what `combine` went up by (never down); repairs add nothing. Pcs
+  per worker stay effort (every part), repairs left out. The tab is plain tables, no charts (the
+  user, 2026-12-10).
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
   `so_key` matches `SO-261119-0074124` with the kanban's `74124`). The plan (sheet RAW Master Updated,

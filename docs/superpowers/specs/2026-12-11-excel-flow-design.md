@@ -70,6 +70,21 @@ menutupnya (menit kerja tercatat), tapi tidak mengubah `part_progress` maupun `p
 di `frontend/src/lib/api.ts`. `lib/slot.ts` `remainingQty` memakai bagian kartu yang di-scan (dan draft dengan
 kartu yang bagiannya sama), kartu repair memakai qty job.
 
+## 6. Laporan: output per worker dan Analisis
+
+- Output per worker (`/laporan`, `app/worker_report.py`) mengikuti pivot Excel (Sum of QTY per WORKER × STATION ×
+  STYLE): satu baris per worker × proses × bagian kartu × line, `part` null untuk kartu tanpa bagian, repair baris
+  sendiri (`repair`). Label "KNIT · Badan depan" / "FINISHING · Repair" di tabel dan Excel. Menit kerja dari
+  `work_lots` dengan pengelompokan yang sama. Total worker = jumlah barisnya (usaha, seperti Excel).
+- Analisis (`app/analysis_report.py`): pcs per proses per hari (Tren output) dan pcs Per proses di tahap selain
+  tahap terakhir adalah pcs garmen seperti `process_progress`: SELESAI tiap job diputar ulang per bagian menurut
+  waktu (riwayat sebelum periode ikut, scan repair tidak), dan hari scan itu mendapat kenaikan
+  `max(bagian '', min bagian bernama)` (paling banyak qty job). Kalau bagian baru masih di belakang (angkanya
+  turun), tidak ada yang dikurangi; hari itu mendapat 0. Tahap terakhir tetap penerimaan dikurangi koreksi.
+  Pcs per worker di Analisis tetap usaha (semua bagian), tanpa repair.
+- Catatan: tanpa daftar bagian per job, badan depan 2 saja sudah membuat Knit selesai 2 (`combine`); badan
+  belakang 2 keesokan harinya tidak menambah apa-apa.
+
 ## Belum (menunggu jawaban line)
 
 - QTY 7 / 14 pada swatch 1 pcs (diubah leader di Excel): tetap ditolak `OVER_QTY`.

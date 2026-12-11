@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { WorkerOutputRow } from '../../lib/api.ts'
-import { num } from '../../lib/format.ts'
+import { num, processPartLabel } from '../../lib/format.ts'
 import { cellX, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
@@ -18,11 +18,12 @@ const shown = (value: number | null) => (value === null ? '–' : one(value))
 const key = (value: number | null) => (value === null ? '' : String(Math.round(value * 100)).padStart(14, '0'))
 const workerName = (r: WorkerOutputRow) => r.name ?? 'Tidak terdaftar'
 const lineName = (line: string) => (line === '(kosong)' ? 'Tanpa line' : line)
+const processName = (r: WorkerOutputRow) => processPartLabel(r.process_name, r.part)
 
 const COLUMNS: FilterColumn<WorkerOutputRow>[] = [
   { key: 'worker', label: 'Worker', value: workerName },
   { key: 'line', label: 'Line', value: (r) => lineName(r.line) },
-  { key: 'process', label: 'Proses', value: (r) => r.process_name },
+  { key: 'process', label: 'Proses', value: processName },
   { key: 'started', label: 'Pcs mulai', value: (r) => num(r.started_qty), sortBy: (r) => key(r.started_qty) },
   { key: 'finished', label: 'Pcs selesai', value: (r) => num(r.finished_qty), sortBy: (r) => key(r.finished_qty) },
   { key: 'days', label: 'Hari kerja', value: (r) => num(r.days), sortBy: (r) => key(r.days) },
@@ -36,7 +37,8 @@ const COLUMNS: FilterColumn<WorkerOutputRow>[] = [
   { key: 'perHour', label: 'Pcs/jam', value: (r) => shown(perHour(r)), sortBy: (r) => key(perHour(r)) },
 ]
 
-/** Output per worker: per worker and process in the period, at the line they scanned at. */
+/** Output per worker: per worker, process and card part in the period (like the line's Excel pivot),
+ * at the line they scanned at. */
 export default function WorkerOutput({
   rows: all,
   onExport,
@@ -121,10 +123,10 @@ export default function WorkerOutput({
                 </tr>
               )}
               {rows.map((r) => (
-                <tr key={`${r.badge}|${r.line}|${r.process_code}`}>
+                <tr key={`${r.badge}|${r.line}|${r.process_code}|${r.part ?? ''}`}>
                   <td className={`${td} font-semibold`}>{workerName(r)}</td>
                   <td className={td}>{lineName(r.line)}</td>
-                  <td className={td}>{r.process_name}</td>
+                  <td className={td}>{processName(r)}</td>
                   <td className={tdNum}>{num(r.started_qty)}</td>
                   <td className={`${tdNum} font-semibold`}>{num(r.finished_qty)}</td>
                   <td className={tdNum}>{num(r.days)}</td>
@@ -138,7 +140,8 @@ export default function WorkerOutput({
         </div>
       )}
       <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>
-        Pcs dari scan MULAI / SELESAI worker di stasiun line itu, per proses. Jam kerja dari lot yang dia mulai dan
+        Pcs dari scan MULAI / SELESAI worker di stasiun line itu, per proses dan bagian kartu, seperti pivot Excel
+        (badan depan dan badan belakang masing-masing satu baris, repair baris sendiri). Jam kerja dari lot yang dia mulai dan
         selesai di periode ini (jeda pulang tidak dihitung); Menit/pcs dan Pcs/jam hanya memakai pcs yang punya waktu
         dari MULAI sampai SELESAI.
       </p>
