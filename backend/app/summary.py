@@ -150,6 +150,31 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
     return out
 
 
+def line_scans_today(session: Session, line_id: int) -> list[dict[str, Any]]:
+    """Today's scans at the line's own stations (not the warehouse, which receives every line),
+    oldest first, from every computer of the line: Daftar Produksi on /scan. Only scans with the
+    answer the station got (every scan from a station has one)."""
+    start, end = local_day_bounds(today_local())
+    rows = session.execute(
+        text(
+            "SELECT e.scan_id, e.barcode, e.station_id, s.name AS station, e.action, e.qty,"
+            " e.process_code, e.part, e.operator_badge,"
+            " coalesce(o.nickname, o.name) AS operator_name, e.scanned_at, e.confirmed_at,"
+            " e.status, e.detail ->> 'so_number' AS so_number,"
+            " e.detail ->> 'started_at' AS started_at, e.detail -> 'other_line' AS other_line,"
+            " e.detail -> 'response' AS response"
+            " FROM scan_events e JOIN stations s ON s.id = e.station_id"
+            " LEFT JOIN operators o ON o.id = e.operator_id"
+            " WHERE s.line_id = :line AND s.default_action IS NULL"
+            " AND e.detail ? 'response'"
+            " AND e.scanned_at >= :start AND e.scanned_at < :end"
+            " ORDER BY e.scanned_at, e.received_at"
+        ),
+        {"line": line_id, "start": start, "end": end},
+    ).all()
+    return [dict(r._mapping) for r in rows]
+
+
 # ---- stations -------------------------------------------------------------------------------
 
 # A station may have several devices (station_devices): it is online when one of them is; the

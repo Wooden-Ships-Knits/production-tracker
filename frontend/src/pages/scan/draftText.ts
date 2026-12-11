@@ -1,3 +1,4 @@
+import type { LineScan } from '../../lib/api.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 
 /** "KNIT": the process of a draft or a sent scan, from the server's answer when there is one. */
@@ -128,5 +129,49 @@ export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: str
     perPiece: minutesFormat.format(total / work.pieces),
     totalMinutes: minutesFormat.format(total),
     noMinutes: null,
+  }
+}
+
+/** A scan of the line from the server (any computer of the line, GET /api/station/scans) as a row of
+ * Daftar Produksi: the same shape as a confirmed scan of this computer, so the list reads both alike. */
+export function lineScanItem(row: LineScan): ScanItem {
+  const answer = row.response
+  const product = answer.product
+  const other = row.other_line
+  return {
+    kind: 'scan',
+    id: row.scan_id,
+    state: 'done',
+    attempts: 0,
+    created_at: Date.parse(row.confirmed_at ?? row.scanned_at),
+    body: {
+      scan_id: row.scan_id,
+      barcode: row.barcode,
+      station_id: row.station_id,
+      action: row.action,
+      qty: row.qty,
+      process_code: row.process_code,
+      scanned_at: row.scanned_at,
+      confirmed_at: row.confirmed_at,
+      operator_badge: row.operator_badge,
+      ...(row.so_number ? { so_number: row.so_number } : {}),
+      ...(row.started_at ? { started_at: row.started_at } : {}),
+      ...(other?.confirmed ? { other_line_ok: true } : {}),
+    },
+    info: {
+      operator_name: row.operator_name,
+      style: product?.style ?? null,
+      color: product?.color ?? null,
+      size: product?.size ?? null,
+      product_qty: product?.qty ?? null,
+      process_label: answer.process?.label ?? null,
+      part: row.part ?? answer.process?.part ?? null,
+      so_number: product?.so_number ?? null,
+      account: product?.account ?? null,
+      line_code: product?.line_code ?? null,
+      product_type: product?.product_type ?? null,
+      ...(other ? { planned_line: other.planned, worked_line: other.line } : {}),
+    },
+    response: answer,
   }
 }

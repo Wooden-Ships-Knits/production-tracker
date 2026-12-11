@@ -33,7 +33,9 @@ export default function App() {
         path="/scan"
         element={
           <RequireRole screen="/scan">
-            <ScanPage />
+            {/* A key per screen: going from /st5 to /scan in the menu starts a fresh kiosk (its own
+                station and outbox), not the warehouse one with its state. */}
+            <ScanPage key="line" />
           </RequireRole>
         }
       />
@@ -41,7 +43,7 @@ export default function App() {
         path="/st5"
         element={
           <RequireRole screen="/st5">
-            <ScanPage kind="receiving" />
+            <ScanPage key="receiving" kind="receiving" />
           </RequireRole>
         }
       />

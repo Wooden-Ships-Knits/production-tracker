@@ -1,11 +1,27 @@
 """Login for admins and line leaders, what each role may open, and the admin's user accounts."""
 
+from datetime import timedelta
+
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
+from app.clock import now_utc
 from app.db import get_engine
-from tests.factories import CSRF, USER_PASSWORD, login, make_line, make_user, station_id
+from app.security import hash_token, new_device_token
+from tests.factories import (
+    CSRF,
+    USER_PASSWORD,
+    auth,
+    login,
+    make_line,
+    make_operator,
+    make_product,
+    make_user,
+    pair,
+    scan,
+    station_id,
+)
 
 SARI_STATIONS = [("RAJUT", "KNIT"), ("LINKING", "LINKING")]
 
@@ -176,3 +192,56 @@ def test_promoting_a_leader_to_admin_drops_the_line(client: TestClient) -> None:
     res = admin.patch(f"/api/admin/users/{uid}", json={"role": "admin"}, headers=CSRF)
     assert res.status_code == 200
     assert res.json()["role"] == "admin" and res.json()["line"] is None
+
+
+def sari_token(name: str) -> tuple[int, str]:
+    """A device at a station of line SARI (pair() goes by name, and both lines have a RAJUT)."""
+    sid, token = sari_station(name), new_device_token()
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("INSERT INTO station_devices (station_id, token_hash) VALUES (:s, :h)"),
+            {"s": sid, "h": hash_token(token)},
+        )
+    return sid, token
+
+
+def test_leader_daftar_produksi_is_their_line_and_what_it_took_over(leader: TestClient) -> None:
+    """Parwati sees what was scanned at PARWATI's stations: its own jobs and an IMA job it took
+    over. A PARWATI job that line SARI took over was scanned at SARI, so it is SARI's."""
+    make_operator("1001", "Operator Satu")
+    make_product("4000000001", qty=2)  # planned for PARWATI
+    make_product("4000000002", qty=2, line=None, kanban_line="IMA")
+    make_product("4000000003", qty=2)  # planned for PARWATI, worked at SARI
+    qc = pair("QC")
+    sari = sari_token("RAJUT")
+    now = now_utc()  # today's list
+    scan(leader, qc, "4000000001", "MULAI", at=now - timedelta(minutes=3))
+    scan(
+        leader,
+        qc,
+        "4000000002",
+        "MULAI",
+        at=now - timedelta(minutes=2),
+        extra={"other_line_ok": True},
+    )
+    scan(
+        leader,
+        sari,
+        "4000000003",
+        "MULAI",
+        at=now - timedelta(minutes=1),
+        card="KNITTING",
+        extra={"other_line_ok": True},
+    )
+    res = leader.get("/api/station/scans", headers=auth(qc[1]))
+    assert res.status_code == 200, res.text
+    rows = sorted(res.json(), key=lambda r: r["barcode"])
+    assert [(r["barcode"], r["station"]) for r in rows] == [
+        ("4000000001", "QC"),
+        ("4000000002", "QC"),
+    ]
+    assert rows[1]["other_line"] == {"planned": "IMA", "line": "PARWATI", "confirmed": True}
+    # A browser still holding a token of SARI's station shows Parwati nothing of SARI.
+    other = leader.get("/api/station/scans", headers=auth(sari[1]))
+    assert other.status_code == 403
+    assert other.json()["error"]["code"] == "other_line"

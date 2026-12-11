@@ -8,7 +8,6 @@ const th = 'px-3 py-2 text-left text-caption font-semibold uppercase tracking-wi
 const td = 'h-[53px] px-3 py-2'
 
 const COLUMNS: FilterColumn<IncomingOut>[] = [
-  { key: 'barcode', label: 'Barcode', value: (r) => r.barcode },
   { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
   { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
   { key: 'color', label: 'Color', value: (r) => r.color ?? '–' },
@@ -21,7 +20,7 @@ const COLUMNS: FilterColumn<IncomingOut>[] = [
 ]
 
 /** /st5 "Dikirim dari line": goods a line leader sent (Kirim ke ST5) that ST5 has not scanned
- * yet, newest first. Scanning a tag here receives it; the row goes once every sent piece is in. */
+ * yet, newest first, by SO, style, color and size (no barcode column; the user, 2026-12-11). Scanning a tag here receives it; the row goes once every sent piece is in. */
 export default function IncomingList({ items }: { items: IncomingOut[] }) {
   const waiting = items.reduce((sum, i) => sum + i.waiting, 0)
   const { rows, title, filtered, sorted, clear } = useColumnFilters(items, COLUMNS)
@@ -46,7 +45,6 @@ export default function IncomingList({ items }: { items: IncomingOut[] }) {
         <table className="w-full border-collapse text-body">
           <thead className="border-b border-line">
             <tr>
-              <th className={th}>{title('barcode', 'Barcode')}</th>
               <th className={th}>{title('so', 'SO')}</th>
               <th className={th}>{title('style', 'Style')}</th>
               <th className={th}>{title('color', 'Color')}</th>
@@ -61,14 +59,13 @@ export default function IncomingList({ items }: { items: IncomingOut[] }) {
           <tbody className="divide-y divide-line">
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-3 py-4 text-body text-muted">
+                <td colSpan={9} className="px-3 py-4 text-body text-muted">
                   Tidak ada barang yang cocok dengan filter.
                 </td>
               </tr>
             )}
             {rows.map((r) => (
               <tr key={r.barcode}>
-                <td className={`${td} font-semibold tabular-nums`}>{r.barcode}</td>
                 <td className={`${td} whitespace-nowrap`}>{r.so_number ?? '–'}</td>
                 <td className={td}>{r.style ?? '–'}</td>
                 <td className={td}>{r.color ?? '–'}</td>

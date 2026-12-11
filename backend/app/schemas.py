@@ -3,7 +3,7 @@
 import datetime as dt
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -260,6 +260,37 @@ class StationReceipt(BaseModel):
     station: str
     status: Literal["ACCEPTED", "FLAGGED"]
     note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+
+
+class LineScanOtherLine(BaseModel):
+    planned: str
+    line: str
+    confirmed: bool | None = None
+
+
+class LineScan(BaseModel):
+    """A confirmed scan at one of the line's stations today, for Daftar Produksi on every
+    computer of the line. `response` is the answer the scanning computer got (ScanResponse)."""
+
+    scan_id: uuid.UUID
+    barcode: str
+    station_id: int
+    station: str
+    action: Literal["MULAI", "SELESAI"]
+    qty: int | None
+    process_code: str | None
+    part: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    scanned_at: datetime
+    confirmed_at: datetime | None
+    status: Literal["ACCEPTED", "REJECTED", "FLAGGED"]
+    so_number: str | None = Field(
+        description="Typed by the leader at confirmation (kanban had none)"
+    )
+    started_at: str | None = Field(description="Jam Mulai typed by the leader at confirmation")
+    other_line: LineScanOtherLine | None
+    response: dict[str, Any]
 
 
 class TransferIn(BaseModel):

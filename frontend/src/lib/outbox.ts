@@ -230,6 +230,17 @@ export async function createOutbox(options: OutboxOptions) {
     emit({ type: 'change' })
   }
 
+  /** Edit in "Baru di-scan": the leader scanned a part again (worker, product, process, MULAI/SELESAI).
+   * The draft keeps its place and id; only drafts change. */
+  async function replaceDraft(id: string, body: ScanRequest, info?: DraftInfo): Promise<void> {
+    const item = await find(id)
+    if (!item || item.kind !== 'scan' || item.state !== 'draft') return
+    item.body = { ...body, scan_id: item.body.scan_id }
+    item.info = info
+    await db.put(STORE, item)
+    emit({ type: 'change' })
+  }
+
   async function removeDraft(id: string): Promise<void> {
     const item = await find(id)
     if (!item || item.state !== 'draft' || item.seq === undefined) return
@@ -301,6 +312,7 @@ export async function createOutbox(options: OutboxOptions) {
     draftCount,
     drafts,
     updateDraft,
+    replaceDraft,
     removeDraft,
     confirm,
     recent,

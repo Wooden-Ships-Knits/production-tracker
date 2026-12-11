@@ -12,8 +12,8 @@ interface SlotPanelProps {
   slot: Slot
   status: SlotStatus
   station: StationConfig
-  /** "Simpan": the complete scan goes into the leader's list. */
-  onSave: () => void
+  /** Above the boxes: what is being edited (Edit in Baru di-scan), with its buttons. */
+  banner?: ReactNode
   /** Clear one box after a wrong scan, so the worker scans it again. */
   onRescan: (part: SlotPart) => void
   /** Shown under the boxes: 20px (the scan list), on /st5 25px and 25px apart. */
@@ -42,7 +42,7 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
     }
   }
   if (status.ready) {
-    return { text: 'Tekan Simpan', tone: 'ready' }
+    return { text: 'Scan lengkap, masuk ke Baru di-scan', tone: 'ready' }
   }
   if (status.need === 'operator') {
     return {
@@ -242,14 +242,13 @@ function FlowArrow() {
 }
 
 /** One box of the scan; the box the worker should scan next has a blue border. Centred (title,
- * what to scan, what was scanned) with "Scan ulang" at the bottom, and `save` (the primary
- * "Simpan" button) above it in the Aksi box. */
+ * what to scan, what was scanned) with "Scan ulang" at the bottom, and in the Aksi box why the
+ * scan cannot go into Baru di-scan yet above it. */
 function Field({
   label,
   need,
   wanted,
   onRescan,
-  save,
   problem = null,
   className = '',
   children,
@@ -259,8 +258,7 @@ function Field({
   wanted: Need
   /** Shown when the box is filled: clears it so the worker scans it again. */
   onRescan?: () => void
-  save?: { onClick: () => void; disabled: boolean }
-  /** Why the finished scan cannot be saved yet (shown above Simpan). */
+  /** Why the finished scan cannot go into Baru di-scan yet (shown above Scan ulang). */
   problem?: string | null
   className?: string
   children: ReactNode
@@ -272,7 +270,7 @@ function Field({
       {/* Box titles use the headline's font and size ("Siapa yang bekerja di stasiun ini?": H1). */}
       <p className={`font-display text-h1 ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
       <div className="flex w-full min-w-0 flex-1 flex-col justify-center">{children}</div>
-      {(onRescan || save) && (
+      {onRescan && (
         <div className="mt-auto grid w-full gap-2 pt-3">
           {problem && (
             <p className="text-body font-semibold text-red">
@@ -280,24 +278,14 @@ function Field({
               {problem}
             </p>
           )}
-          {save && (
-            <button
-              type="button"
-              onClick={save.onClick}
-              disabled={save.disabled}
-              className="h-12 w-full rounded-lg bg-blue px-4 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Simpan
-            </button>
-          )}
-          {onRescan && <button
+          <button
             type="button"
             onClick={onRescan}
             aria-label={`Scan ulang ${label.toLowerCase()}`}
             className="flex h-10 w-full shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-paper px-3 text-body-sm font-semibold text-ink shadow-sm hover:border-blue hover:text-blue"
           >
             <span aria-hidden="true">↺</span> Scan ulang
-          </button>}
+          </button>
         </div>
       )}
     </div>
@@ -332,8 +320,8 @@ function ReceivedSoFar({ product, pending }: { product: { qty: number; steps: St
 
 /** The scan being built: the operator's ID card, then product, process card and MULAI/SELESAI (in any order).
  * The boxes only show what was scanned; nothing is picked by tapping, but a wrong scan can be
- * cleared with the box's "Scan ulang" button and scanned again. Once complete, "Simpan" in the Aksi
- * box puts it in the leader's list (no qty to set: the leader changes it when confirming). */
+ * cleared with the box's "Scan ulang" button and scanned again. Once complete it goes into Baru
+ * di-scan by itself (no qty to set: the leader changes it there before Konfirmasi). */
 export default function SlotPanel(props: SlotPanelProps) {
   const {
     operator,
@@ -341,7 +329,7 @@ export default function SlotPanel(props: SlotPanelProps) {
     slot,
     status,
     station,
-    onSave,
+    banner,
     onRescan,
     children,
     receiving = false,
@@ -359,13 +347,14 @@ export default function SlotPanel(props: SlotPanelProps) {
   const processText = processName ? `proses ${processName}${slot.card?.part ? ` (${slot.card.part.toLowerCase()})` : ''}` : 'proses ini'
   return (
     <section aria-label="Scan" className="flex flex-1 flex-col gap-4">
-      {/* No headline on screen: the boxes say what to scan next and a problem shows above Simpan.
+      {/* No headline on screen: the boxes say what to scan next and a problem shows in the Aksi box.
           Screen readers still hear each step. The scan list (children) is 32px under the boxes
           and the /st5 lists 32px apart, so the md shadow (about 30px deep) fades out before the next card. The boxes are in scan order with arrows between them; in a
           row (1280px and up) they take about half of the height under the header (50dvh - 7rem -
           5px) and grow when the content needs it. Stacked on narrow screens, each box as tall as
           its content. */}
       <div className="flex flex-col">
+        {banner}
         <p aria-live="polite" className="sr-only">
           {title.text}
           {title.hint ? `. ${title.hint}` : ''}
@@ -483,11 +472,6 @@ export default function SlotPanel(props: SlotPanelProps) {
             need={status.need}
             wanted="action"
             onRescan={slot.action ? () => onRescan('action') : undefined}
-            save={
-              slot.action
-                ? { onClick: onSave, disabled: !status.ready || slot.lookup?.state === 'loading' }
-                : undefined
-            }
             problem={slot.action && title.tone === 'problem' ? title.text : null}
           >
             {slot.action ? (

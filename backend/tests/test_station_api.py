@@ -237,3 +237,41 @@ def test_operator_event_for_another_station_is_forbidden(client: TestClient) -> 
         f"/api/stations/{station_id('RAJUT')}/operator-events", json=event, headers=auth(token)
     )
     assert res.status_code == 403
+
+
+def test_daftar_produksi_lists_every_scan_of_the_line_today(
+    client: TestClient, st: Stations
+) -> None:
+    """Every computer of the line sees the same list: today's scans at all the line's stations,
+    rejected ones too (with the answer that says why), not the warehouse and not another day."""
+    now = now_utc()
+    scan(client, st["RAJUT"], SWEATER, "MULAI", at=now - timedelta(minutes=3), card="RAJUT-BDN DPN")
+    rejected = scan(client, st["LINKING"], "9999999999", "SELESAI", at=now - timedelta(minutes=2))
+    assert rejected["result"] == "REJECTED"
+    scan(client, st["ST5"], "9999999999", "SELESAI", qty=1, at=now - timedelta(minutes=1))
+    scan(client, st["RAJUT"], SWEATER, "SELESAI", at=local(1, 10), card="RAJUT-BDN DPN")
+    # Asked from a computer at another station of the same line.
+    res = client.get("/api/station/scans", headers=auth(st["QC"][1]))
+    assert res.status_code == 200, res.text
+    rows = res.json()
+    assert [(r["station"], r["action"], r["status"]) for r in rows] == [
+        ("RAJUT", "MULAI", "ACCEPTED"),
+        ("LINKING", "SELESAI", "REJECTED"),
+    ]
+    first = rows[0]
+    assert (first["barcode"], first["operator_badge"], first["operator_name"]) == (
+        SWEATER,
+        "1001",
+        "Operator Satu",
+    )
+    assert (first["process_code"], first["part"], first["other_line"]) == (
+        "KNIT",
+        "Badan depan",
+        None,
+    )
+    # The answer the scanning computer got: process, product and result, for the list's columns.
+    assert first["response"]["result"] == "OK"
+    assert first["response"]["process"]["label"] == "KNIT"
+    assert first["response"]["product"]["style"] == "MERRY CREW CHUNKY"
+    assert rows[1]["response"]["reason_code"] == rejected["reason_code"]
+    assert client.get("/api/station/scans").status_code == 401  # a station token is needed

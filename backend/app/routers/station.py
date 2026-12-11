@@ -39,6 +39,7 @@ from app.schemas import (
     HeartbeatRequest,
     IncomingOut,
     LineRef,
+    LineScan,
     OpenLot,
     OperatorEventIn,
     OperatorEventOut,
@@ -56,7 +57,7 @@ from app.schemas import (
 )
 from app.security import hash_token, new_device_token
 from app.shipment import find_product
-from app.summary import open_lots_view, station_receipts_today
+from app.summary import line_scans_today, open_lots_view, station_receipts_today
 from app.transfers import incoming, line_transfers_today, send_to_st5
 
 router = APIRouter(prefix="/api", tags=["station"])
@@ -306,6 +307,19 @@ def station_receipts(
 ) -> list[dict[str, Any]]:
     """What this station received today (counted and held), for the /st5 screen."""
     return station_receipts_today(session, station.id)
+
+
+@router.get("/station/scans", response_model=list[LineScan])
+def station_line_scans(
+    station: Station = Depends(current_station),
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> list[dict[str, Any]]:
+    """Daftar Produksi: every confirmed scan of this station's line today, all its computers:
+    the line's own jobs and the jobs it took over from another line, never what another line
+    scanned. A leader reads only their own line, whatever token the browser still holds."""
+    check_line_access(user, station.line_id)
+    return line_scans_today(session, station.line_id)
 
 
 @router.post("/station/transfers", response_model=list[TransferOut])

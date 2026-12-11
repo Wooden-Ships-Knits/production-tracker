@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Action, ScanResponse } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
-import { minutesOf, missing, sendable, workTimes } from '../pages/scan/draftText.ts'
+import { confirmation, lineScanItem, minutesOf, missing, sendable, workTimes } from '../pages/scan/draftText.ts'
 
 function item(
   id: string,
@@ -149,5 +149,71 @@ describe('Menit/pcs and Total menit', () => {
     expect(minutesOf(item('b', 'SELESAI', '2026-12-09T07:00:00Z')).noMinutes).toBe('Dihitung setelah Konfirmasi')
     const part = { ...item('b', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done' }), response: answered(null) }
     expect(minutesOf(part)).toEqual({ perPiece: '–', totalMinutes: '–', noMinutes: 'Dihitung saat semua pcs dari MULAI-nya selesai' })
+  })
+})
+
+describe('Daftar Produksi from the server (every computer of the line)', () => {
+  const answer = {
+    scan_id: 'x1',
+    result: 'OK',
+    reason_code: null,
+    reason: null,
+    warnings: [{ code: 'OTHER_LINE', message: 'Job line IMA' }],
+    action: 'SELESAI',
+    qty: 6,
+    process: { code: 'LINKING', label: 'LINKING', part: null },
+    product: {
+      barcode: '9900000000071',
+      style: 'DEMO CREW CHUNKY',
+      color: 'PURE SNOW',
+      size: 'M/L',
+      qty: 8,
+      so_number: 'SO-DEMO-0009',
+      account: 'WH0',
+      line_code: 'IMA',
+      product_type: 'SWEATER',
+      steps: [],
+    },
+    work: { seconds: 1800, pieces: 6 },
+    server_time: '2026-12-11T03:00:00Z',
+  } as unknown as ScanResponse
+
+  it('reads a server row like a confirmed scan of this computer', () => {
+    const row = lineScanItem({
+      scan_id: 'x1',
+      barcode: '9900000000071',
+      station_id: 3,
+      station: 'LINKING',
+      action: 'SELESAI',
+      qty: 6,
+      process_code: 'LINKING',
+      part: null,
+      operator_badge: '1002',
+      operator_name: 'Operator 2',
+      scanned_at: '2026-12-11T02:59:00Z',
+      confirmed_at: '2026-12-11T03:00:00Z',
+      status: 'ACCEPTED',
+      so_number: null,
+      started_at: '2026-12-11T02:00:00Z',
+      other_line: { planned: 'IMA', line: 'PARWATI', confirmed: true },
+      response: answer,
+    })
+    expect([row.id, row.state, row.body.qty, row.body.started_at, row.body.other_line_ok]).toEqual([
+      'x1',
+      'done',
+      6,
+      '2026-12-11T02:00:00Z',
+      true,
+    ])
+    expect([row.info?.operator_name, row.info?.style, row.info?.process_label, row.info?.account]).toEqual([
+      'Operator 2',
+      'DEMO CREW CHUNKY',
+      'LINKING',
+      'WH0',
+    ])
+    expect([row.info?.planned_line, row.info?.worked_line]).toEqual(['IMA', 'PARWATI'])
+    // The leader already said Ya to the other line: no warning on the row, like on the computer that scanned it.
+    expect(confirmation(row)).toEqual({ kind: 'ok', text: 'Terkonfirmasi' })
+    expect(minutesOf(row).totalMinutes).toBe('30')
   })
 })

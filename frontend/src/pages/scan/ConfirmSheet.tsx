@@ -9,7 +9,7 @@ interface ConfirmSheetProps {
   onClose: () => void
 }
 
-/** Asked when the leader presses Konfirmasi in Daftar Produksi: confirming sends the scans to the
+/** Asked when the leader presses Konfirmasi in Baru di-scan: confirming sends the scans to the
  * server and they can no longer be changed, so it is asked once. No NIK. */
 export default function ConfirmSheet({ count, pieces, onConfirm, onClose }: ConfirmSheetProps) {
   const confirmButton = useRef<HTMLButtonElement>(null)
@@ -69,19 +69,13 @@ export default function ConfirmSheet({ count, pieces, onConfirm, onClose }: Conf
           </h2>
         </header>
         <div id="confirm-text" className="grid gap-2 px-6 py-5 text-body-lg">
+          {/* The pieces; the scans only stand in when no qty is known yet (offline, "sisa"). */}
           <p>
-            Konfirmasi <strong className="tabular-nums">{num(count)} scan</strong>
-            {pieces > 0 && (
-              <>
-                {' '}
-                (<strong className="tabular-nums">{num(pieces)} pcs</strong>)
-              </>
-            )}{' '}
-            di Daftar Produksi?
+            Masukkan{' '}
+            <strong className="tabular-nums">{pieces > 0 ? `${num(pieces)} pcs` : `${num(count)} scan`}</strong> ke
+            Daftar Produksi?
           </p>
-          <p className="text-body text-muted">
-            Data dikirim ke server. Setelah dikonfirmasi, qty tidak bisa diubah dan scan tidak bisa dihapus.
-          </p>
+          <p className="text-body text-muted">Setelah dikonfirmasi, data produksi tidak bisa diubah dan dihapus.</p>
         </div>
         <footer className="flex items-center justify-end gap-3 border-t border-line bg-snow px-6 py-4">
           <button

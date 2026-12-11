@@ -233,6 +233,30 @@ export interface ScanResponse {
   server_time: string
 }
 
+/** A confirmed scan at one of the line's stations today (GET /api/station/scans), from any
+ * computer of the line: Daftar Produksi. `response` is the answer the scanning computer got. */
+export interface LineScan {
+  scan_id: string
+  barcode: string
+  station_id: number
+  station: string
+  action: Action
+  qty: number | null
+  process_code: string | null
+  part: string | null
+  operator_badge: string | null
+  operator_name: string | null
+  scanned_at: string
+  confirmed_at: string | null
+  status: 'ACCEPTED' | 'REJECTED' | 'FLAGGED'
+  /** Typed by the leader at confirmation (the kanban had none). */
+  so_number: string | null
+  /** Jam Mulai typed by the leader at confirmation. */
+  started_at: string | null
+  other_line: { planned: string; line: string; confirmed?: boolean | null } | null
+  response: ScanResponse
+}
+
 /** A receipt at a warehouse station, with the columns of the OutputFinal sheet Menu. */
 export interface StationReceipt {
   scan_id: string
@@ -403,6 +427,8 @@ export const stationApi = {
   flags: (token: string) => request<FlagOut[]>('/api/station/flags', { token }),
   /** What a warehouse station received today (counted and held), for /st5. */
   receipts: (token: string) => request<StationReceipt[]>('/api/station/receipts', { token }),
+  /** Daftar Produksi: every confirmed scan of the station's line today. */
+  lineScans: (token: string) => request<LineScan[]>('/api/station/scans', { token }),
   /** Kirim ke ST5 (the logged-in leader): finished SELESAI scans at the last production step. */
   sendToSt5: (token: string, scanIds: string[]) =>
     request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),

@@ -72,11 +72,20 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
   A SELESAI that closes lots returns their time (`work`: seconds, pieces; `scans._work_done`), shown
   as Menit/pcs and Total menit in Daftar Produksi (`minutesOf` in `draftText.ts`); part of a lot has none.
-- **Leader confirmation happens on the device**: scans are drafts in the kiosk outbox (IndexedDB,
-  state `draft`) until Konfirmasi in the Daftar Produksi list (`DraftList.tsx`, then a yes/no
-  pop-up, `ConfirmSheet.tsx`) flips all of them to `pending` in one transaction. Confirmed rows
-  stay in that list for the day (read-only, from `outbox.recent`); a later scan of the same job is
-  a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
+- **Leader confirmation happens on the device**: there is no Simpan: once worker, product, process
+  card and MULAI/SELESAI are scanned (product known, another line's job answered) the scan becomes a
+  draft in the kiosk outbox (IndexedDB, state `draft`) by itself and lands in "Baru di-scan" above
+  Daftar Produksi (both `DraftList.tsx`, `variant` new / list, same columns). There the leader
+  changes the qty, removes a draft, or presses Edit: the draft goes back into the scan boxes and
+  scanning a code again replaces that part (`outbox.replaceDraft`, same scan_id; no LOGIN/LOGOUT for
+  another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Baru di-scan (then a
+  yes/no pop-up, `ConfirmSheet.tsx`) flips all drafts to `pending` in one transaction. Daftar
+  Produksi lists today's scans of the whole line from the server (`GET /api/station/scans`,
+  `summary.line_scans_today`: scanned at the line's stations, so its own jobs and the ones it took
+  over, not the warehouse; a leader only their own line, `check_line_access`; rows from `detail.response`
+  via `lineScanItem`), reloaded on the line's `scan` events of `/api/v1/stream?line=` and every
+  30 s, plus this computer's confirmed scans the server does not have yet (`outbox.recent`); a later
+  scan of the same job is a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
   lists Dikirim dari line and Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the

@@ -37,21 +37,32 @@ const CONFIRM_TONE: Record<Confirmation, { mark: string; className: string }> = 
 }
 
 interface DraftListProps {
-  /** Today's scans on this device, drafts and confirmed ones, oldest first. */
+  /** "new": Baru di-scan, the drafts waiting for the leader (Konfirmasi, Edit, Hapus, qty).
+   * "list": Daftar Produksi, today's confirmed scans (Unduh Excel, Kirim ke ST5). */
+  variant: 'new' | 'list'
+  /** The rows of this section, oldest first. */
   items: ScanItem[]
-  /** Scans the Konfirmasi button would confirm (the drafts, plus a ready scan on screen). */
-  confirmCount: number
-  confirming: boolean
-  onConfirm: () => void
-  onQty: (id: string, qty: number | null) => void
-  onRemove: (id: string) => void
+  /** Every scan of today on this device (Jam Mulai and notes read across both sections). */
+  all: ScanItem[]
+  /** Scans the Konfirmasi button would confirm. */
+  confirmCount?: number
+  confirming?: boolean
+  onConfirm?: () => void
+  onQty?: (id: string, qty: number | null) => void
+  onRemove?: (id: string) => void
+  /** Edit: the draft goes back into the scan boxes; scanning a code again replaces that part. */
+  onEdit?: (id: string) => void
+  /** The draft being edited in the scan boxes. */
+  editingId?: string | null
   /** Scans the line already sent to ST5 today, by scan_id. */
-  sent: ReadonlyMap<string, TransferOut>
+  sent?: ReadonlyMap<string, TransferOut>
   /** Kirim ke ST5 in the footer: opens the pop-up where the leader checks the finished goods. */
-  onSend: () => void
+  onSend?: () => void
   /** The device's list is still being read: a loading ring instead of the empty text. */
   loading?: boolean
 }
+
+const NO_SENT: ReadonlyMap<string, TransferOut> = new Map()
 
 /** A field the leader has to fill in before Konfirmasi (glyph and word, not colour alone). */
 function Lacking({ text = 'Belum diisi' }: { text?: string }) {
@@ -182,9 +193,9 @@ const stepper =
   'grid size-8 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
 
 /** Drafts: − qty + (the leader corrects it before Konfirmasi); confirmed scans: the number, as wide. */
-function Qty({ row, onQty }: { row: Row; onQty: (id: string, qty: number | null) => void }) {
+function Qty({ row, onQty }: { row: Row; onQty?: (id: string, qty: number | null) => void }) {
   const { item, qty, max } = row
-  if (!row.draft) {
+  if (!row.draft || !onQty) {
     return <span className="block w-[6.75rem] text-center font-display text-h3 tabular-nums">{qty ?? 'sisa'}</span>
   }
   return (
@@ -303,15 +314,48 @@ function Status({ row }: { row: Row }) {
   )
 }
 
-function RemoveButton({ onClick }: { onClick: () => void }) {
+/** Edit and Hapus of a draft; the draft being edited says so instead. */
+function DraftActions({
+  id,
+  editingId,
+  onEdit,
+  onRemove,
+}: {
+  id: string
+  editingId: string | null
+  onEdit?: (id: string) => void
+  onRemove?: (id: string) => void
+}) {
+  if (editingId === id) {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-blue-soft px-2.5 py-0.5 text-body-sm font-medium text-blue">
+        <span aria-hidden="true">✎</span> Sedang diedit
+      </span>
+    )
+  }
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="h-9 rounded-lg px-3 text-body font-semibold text-red hover:bg-red-soft"
-    >
-      Hapus
-    </button>
+    <span className="inline-flex items-center justify-end gap-1">
+      {onEdit && (
+        <button
+          type="button"
+          onClick={() => onEdit(id)}
+          disabled={editingId !== null}
+          className="h-9 rounded-lg px-3 text-body font-semibold text-blue enabled:hover:bg-blue-soft disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Edit
+        </button>
+      )}
+      {onRemove && (
+        <button
+          type="button"
+          onClick={() => onRemove(id)}
+          disabled={editingId !== null}
+          className="h-9 rounded-lg px-3 text-body font-semibold text-red enabled:hover:bg-red-soft disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Hapus
+        </button>
+      )}
+    </span>
   )
 }
 
@@ -353,24 +397,32 @@ const FILTERS: FilterColumn<Row>[] = [
   { key: 'status', label: 'Status', value: (r) => r.state.text },
 ]
 
-/** The station's scans of today, under the scan boxes. The columns follow the line's scan sheet
+/** The station's scans of today, under the scan boxes, in two sections with the same columns:
+ * "Baru di-scan" (variant new: a complete scan lands there by itself, the leader checks, edits or
+ * removes it, then Konfirmasi) and "Daftar Produksi" (variant list: what was confirmed). The columns follow the line's scan sheet
  * (DATE, TIME as Jam: when the MULAI or SELESAI was scanned, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT, LINE, STATUS, MINUTE PRODUCE, TOTAL
  * MINUTE) plus the process (with the sweater part its card names), the worker and whether the leader confirmed it. Konfirmasi sends every draft at
  * once; confirmed rows stay in the list (read-only), and a new scan of the same job (e.g. its
  * SELESAI) is a new row the leader confirms again. Qty and Hapus are only for drafts. */
 export default function DraftList({
+  variant,
   items,
-  confirmCount,
-  confirming,
+  all,
+  confirmCount = 0,
+  confirming = false,
   onConfirm,
   onQty,
   onRemove,
-  sent,
+  onEdit,
+  editingId = null,
+  sent = NO_SENT,
   onSend,
   loading = false,
 }: DraftListProps) {
+  const fresh = variant === 'new'
+  const titleId = fresh ? 'new-scans-title' : 'drafts-title'
   // Column filters and the sort; Konfirmasi and Kirim ke ST5 still cover every row.
-  const allRows = items.map((item) => rowOf(item, items))
+  const allRows = items.map((item) => rowOf(item, all))
   const { rows, title, filtered, sorted, clear } = useColumnFilters(allRows, FILTERS)
   const countOf = (list: Row[]) =>
     list.reduce((sum, { item }) => {
@@ -380,7 +432,7 @@ export default function DraftList({
   const pieces = countOf(allRows)
   const shownPieces = countOf(rows)
   // Finished rows (SELESAI at QC FINAL, confirmed) not sent yet: Kirim ke ST5 in the footer.
-  const toSend = items.filter((item) => sendable(item) && !sent.has(item.id)).length
+  const toSend = fresh || !onSend ? 0 : items.filter((item) => sendable(item) && !sent.has(item.id)).length
   // Jobs the line sent to ST5 today: barcode -> the last time.
   const jobs = new Map<string, string>()
   for (const t of sent.values()) {
@@ -391,15 +443,15 @@ export default function DraftList({
     // overflow-hidden keeps the grey header row and footer inside the rounded corners; the shadow is
     // drawn outside the box, so it is not cut.
     <section
-      aria-labelledby="drafts-title"
+      aria-labelledby={titleId}
       className="min-w-0 overflow-hidden rounded-xl border border-line bg-paper shadow-md"
     >
       {/* min-h keeps the header the same height when the button is hidden. */}
       <header className="flex min-h-17 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">
         {/* Same font as the scan headline ("Siapa yang bekerja di stasiun ini?"), at the h2 size. */}
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id="drafts-title" className="font-display text-h2">
-            Daftar Produksi
+          <h2 id={titleId} className="font-display text-h2">
+            {fresh ? 'Baru di-scan' : 'Daftar Produksi'}
           </h2>
           <FilterSummary
             shown={rows.length}
@@ -414,18 +466,20 @@ export default function DraftList({
           {/* The rows on screen as an Excel file, with the column filters (drafts too: they live only on
               this device). Scan-safe: it never takes focus by itself, and useScanner cancels the
               scanner's keys, so a scan never presses it. */}
-          <ExportButton
-            fileName={excelFileName(['Daftar produksi'], factoryToday())}
-            sheets={() => [listSheet(rows.map((r) => r.item), items)]}
-            disabled={rows.length === 0}
-          />
+          {!fresh && (
+            <ExportButton
+              fileName={excelFileName(['Daftar produksi'], factoryToday())}
+              sheets={() => [listSheet(rows.map((r) => r.item), all)]}
+              disabled={rows.length === 0}
+            />
+          )}
           {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
               Only shown while something waits for confirmation. */}
-          {(confirmCount > 0 || confirming) && (
+          {fresh && onConfirm && (confirmCount > 0 || confirming) && (
             <button
               type="button"
               onClick={onConfirm}
-              disabled={confirming}
+              disabled={confirming || editingId !== null}
               className="h-11 rounded-lg bg-blue px-6 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {confirming ? 'Menyimpan…' : `Konfirmasi (${confirmCount})`}
@@ -434,9 +488,13 @@ export default function DraftList({
         </div>
       </header>
       {loading && items.length === 0 ? (
-        <Loading text="Memuat daftar produksi…" size="sm" className="px-5 py-6" />
+        <Loading text={fresh ? 'Memuat scan baru…' : 'Memuat daftar produksi…'} size="sm" className="px-5 py-6" />
       ) : items.length === 0 ? (
-        <p className="px-5 py-6 text-body text-muted">Scan yang disimpan hari ini muncul di sini.</p>
+        <p className="px-5 py-6 text-body text-muted">
+          {fresh
+            ? 'Scan yang lengkap masuk ke sini. Cek dan edit bila perlu, lalu Konfirmasi.'
+            : 'Scan yang sudah dikonfirmasi hari ini muncul di sini.'}
+        </p>
       ) : (
         <>
           {/* Never scrolls sideways; the layout follows the screen width instead. From 1680px every
@@ -467,7 +525,7 @@ export default function DraftList({
                   <th className={`${th} ${wide} text-right`}>{title('total_menit', 'Total menit')}</th>
                   <th className={th}>{title('status', 'Status')}</th>
                   <th className={th}>
-                    <span className="sr-only">Hapus</span>
+                    <span className="sr-only">Edit / Hapus</span>
                   </th>
                 </tr>
               </thead>
@@ -483,7 +541,7 @@ export default function DraftList({
                   const { item } = row
                   const info = item.info
                   return (
-                    <tr key={item.id}>
+                    <tr key={item.id} className={editingId === item.id ? 'bg-blue-soft' : undefined}>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{shortDate(item.body.scanned_at)}</td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{row.time}</td>
                       <td className={`${td} whitespace-nowrap`}>{row.so}</td>
@@ -534,7 +592,9 @@ export default function DraftList({
                         <Status row={row} />
                       </td>
                       <td className={`${td} text-right`}>
-                        {row.draft && <RemoveButton onClick={() => onRemove(item.id)} />}
+                        {row.draft && (
+                          <DraftActions id={item.id} editingId={editingId} onEdit={onEdit} onRemove={onRemove} />
+                        )}
                       </td>
                     </tr>
                   )
@@ -547,7 +607,7 @@ export default function DraftList({
               const { item } = row
               const info = item.info
               return (
-                <li key={item.id} className="grid gap-3 px-5 py-4">
+                <li key={item.id} className={`grid gap-3 px-5 py-4 ${editingId === item.id ? 'bg-blue-soft' : ''}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold break-words">{info?.style ?? item.body.barcode}</p>
@@ -576,7 +636,9 @@ export default function DraftList({
                       <ActionChip action={item.body.action} />
                       <Status row={row} />
                     </div>
-                    {row.draft && <RemoveButton onClick={() => onRemove(item.id)} />}
+                    {row.draft && (
+                      <DraftActions id={item.id} editingId={editingId} onEdit={onEdit} onRemove={onRemove} />
+                    )}
                   </div>
                 </li>
               )

@@ -10,15 +10,17 @@ import {
   type IncomingOut,
   type OpenLot,
   type RemoteCode,
+  type ScanRequest,
   type StationClaim,
   type StationReceipt,
   type TransferOut,
 } from '../../lib/api.ts'
-import { cardIndex, classifyScan } from '../../lib/classify.ts'
+import { cardIndex, classifyScan, normalizeCard } from '../../lib/classify.ts'
 import {
   createOutbox,
   operatorItem,
   scanItem,
+  type DraftInfo,
   type Outbox,
   type OutboxItem,
   type ScanItem,
@@ -60,7 +62,7 @@ import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
-import { missing, processName, sendable, workTimes } from './draftText.ts'
+import { lineScanItem, missing, processName, sendable, workTimes } from './draftText.ts'
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
@@ -109,6 +111,63 @@ function showToast({ tone, text, detail }: Toast) {
 }
 
 /** /scan (kind 'line') and /st5 (kind 'receiving'): the same kiosk, each with its own station. */
+/** Edit in Baru di-scan: the draft in the boxes, the draft as it was (Batal), and what the boxes
+ * showed before (back after Selesai or Batal). */
+interface DraftEdit {
+  id: string
+  original: ScanItem
+  stash: { slot: Slot; operator: StoredOperator | null }
+}
+
+/** Above the scan boxes while a draft of Baru di-scan is edited. */
+function EditBanner({
+  item,
+  ready,
+  onDone,
+  onCancel,
+}: {
+  item: ScanItem
+  ready: boolean
+  onDone: () => void
+  onCancel: () => void
+}) {
+  const what = [item.info?.style ?? item.body.barcode, item.body.action, item.info?.process_label].filter(Boolean).join(' · ')
+  return (
+    <div
+      role="status"
+      className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-blue bg-blue-soft px-5 py-3"
+    >
+      <div className="min-w-0">
+        <p className="text-body-lg font-semibold text-ink">
+          <span aria-hidden="true">✎ </span>Mengedit scan: {what}
+        </p>
+        <p className="text-body text-muted">
+          Scan ulang kartu ID Karyawan, barcode produk, kartu proses, atau MULAI/SELESAI yang ingin diubah. Perubahan
+          langsung masuk ke Baru di-scan.
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="h-10 rounded-lg border border-line-strong bg-paper px-4 text-body font-semibold text-ink shadow-sm hover:border-blue hover:text-blue"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          onClick={onDone}
+          disabled={!ready}
+          title={ready ? undefined : 'Lengkapi semua kotak dulu'}
+          className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Selesai
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function ScanPage({ kind = 'line' }: { kind?: KioskKind }) {
   const [stored, setStored] = useState<StoredStation | null>(() => stationStore.station(kind))
   const [previousId, setPreviousId] = useState<number | null>(null)
@@ -236,14 +295,19 @@ function Kiosk({
   const [cards, setCards] = useState<CardOut[]>(() => stationStore.cards())
   const [slot, setSlot] = useState<Slot>(() => emptySlot())
   const [drafts, setDrafts] = useState<ScanItem[]>([])
+  // Edit in Baru di-scan: the draft is back in the boxes; what was on screen before comes back after.
+  const [edit, setEdit] = useState<DraftEdit | null>(null)
   const [pending, setPending] = useState(0)
   // Connection state is not shown in the header for now; it is still tracked for later.
   const [, setOnline] = useState(() => navigator.onLine)
   const [overlay, setOverlay] = useState<OverlayContent | null>(null)
   const [authProblem, setAuthProblem] = useState(false)
   const [overnight, setOvernight] = useState<{ lots: OpenLot[]; at: string } | null>(null)
-  // Today's confirmed scans of this device, kept in the list under the drafts (read-only).
+  // Today's confirmed scans of this device (still on their way, or sent): Daftar Produksi until the
+  // server's list has them.
   const [confirmed, setConfirmed] = useState<ScanItem[]>([])
+  // Daftar Produksi: today's scans of the whole line from the server (every computer of the line).
+  const [lineScans, setLineScans] = useState<ScanItem[]>([])
   const [confirming, setConfirming] = useState(false)
   // The "are you sure" pop-up after Konfirmasi is pressed.
   const [asking, setAsking] = useState(false)
@@ -251,6 +315,13 @@ function Kiosk({
   const [completing, setCompleting] = useState<Gap[] | null>(null)
   // /st5: a saved receipt being edited; `scanned` is a product tag the scanner read meanwhile.
   const [editing, setEditing] = useState<{ receipt: EditableReceipt; scanned: string | null } | null>(null)
+  // Produksi: a job the kanban planned for another line; the leader confirms before it is worked
+  // on here. Jobs already confirmed today on this device are not asked again (MULAI, then SELESAI).
+  const [otherLineAsk, setOtherLineAsk] = useState<OtherLineAsk | null>(null)
+  const otherLineOk = useRef(new Set<string>())
+  // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
+  const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
+  const [sendList, setSendList] = useState<ScanItem[] | null>(null)
   // The phone's back gesture closes the pop-up on top (confirm, complete, edit), not the page.
   const sheetHistory = useSheetHistory(() => {
     setAsking(false)
@@ -260,13 +331,6 @@ function Kiosk({
     // Back on the "line lain" question is the same as Batal: the product is not taken.
     if (otherLineAsk) answerOtherLine(false)
   })
-  // Produksi: a job the kanban planned for another line; the leader confirms before it is worked
-  // on here. Jobs already confirmed today on this device are not asked again (MULAI, then SELESAI).
-  const [otherLineAsk, setOtherLineAsk] = useState<OtherLineAsk | null>(null)
-  const otherLineOk = useRef(new Set<string>())
-  // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
-  const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
-  const [sendList, setSendList] = useState<ScanItem[] | null>(null)
   // /st5: what the lines sent that is not received yet.
   const [incoming, setIncoming] = useState<IncomingOut[]>([])
   // Receipts held at a station (a barcode received again) until the ST5 operator decides.
@@ -299,11 +363,25 @@ function Kiosk({
       own[0] ?? { code: '', process_code: process.code, process_name: process.name, part: null }
     )
   }, [cards, station.process])
-  const status = slotStatus(slot, station, operator?.badge ?? null, drafts)
-  // What the leader would confirm now: the list, plus the scan on screen when it is ready
-  // (openConfirm adds it to the list first).
-  const confirmCount = drafts.length + (status.ready ? 1 : 0)
-  const confirmPieces = drafts.reduce((sum, d) => sum + (d.body.qty ?? 0), 0) + (status.ready ? (status.qty ?? 0) : 0)
+  // While a draft is edited its own pieces do not count against what is left.
+  const otherDrafts = edit ? drafts.filter((d) => d.id !== edit.id) : drafts
+  const status = slotStatus(slot, station, operator?.badge ?? null, otherDrafts)
+  // What the leader confirms: every scan in Baru di-scan (a complete scan goes there by itself).
+  const confirmCount = drafts.length
+  const confirmPieces = drafts.reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
+  // Today's scans on this device, oldest first (Jam Mulai and notes read across both lists).
+  // Daftar Produksi: the line's scans from the server, plus this computer's confirmed scans the
+  // server list does not have yet (offline, or just sent).
+  const produced = useMemo(() => {
+    const known = new Set(lineScans.map((item) => item.id))
+    return [...lineScans, ...confirmed.filter((item) => !known.has(item.id))].sort((a, b) =>
+      a.body.scanned_at.localeCompare(b.body.scanned_at),
+    )
+  }, [lineScans, confirmed])
+  const todays = useMemo(
+    () => [...produced, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at)),
+    [produced, drafts],
+  )
 
   // Outbox: open it, keep the lists fresh, retry every 2 s and as soon as the network returns.
   useEffect(() => {
@@ -393,18 +471,20 @@ function Kiosk({
   async function loadFlags() {
     try {
       const day = localDay()
-      const [held, today, output, sent, coming] = await Promise.all([
+      const [held, today, output, sent, coming, line] = await Promise.all([
         stationApi.flags(token),
         receiving ? stationApi.receipts(token) : Promise.resolve(null),
         receiving ? readApi.outputDaily({ from: day, to: day }).catch(() => null) : Promise.resolve(null),
         receiving ? Promise.resolve(null) : stationApi.transfers(token).catch(() => null),
         receiving ? stationApi.incoming(token).catch(() => null) : Promise.resolve(null),
+        receiving ? Promise.resolve(null) : stationApi.lineScans(token).catch(() => null),
       ])
       setFlags(held)
       if (today) setReceipts(today)
       if (output) setTodayOutput(output.by_line)
       if (sent) setSentToSt5(new Map(sent.map((t) => [t.scan_id, t])))
       if (coming) setIncoming(coming)
+      if (line) setLineScans(line.map(lineScanItem))
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
       // offline: keep the list we have
@@ -430,7 +510,9 @@ function Kiosk({
     if (outputReload.current) clearTimeout(outputReload.current)
     outputReload.current = setTimeout(() => void loadFlags(), 800)
   }
-  const outputStream = useEventStream(receiving ? readApi.streamUrl(null) : null, {
+  // Produksi: the line's change feed, so a scan confirmed on another computer of the line shows
+  // in Daftar Produksi right away (and the 30 s refresh catches up when the feed is down).
+  const outputStream = useEventStream(readApi.streamUrl(receiving ? null : station.line.code), {
     scan: scheduleFlags,
     change: (change) => {
       // transfer: a line sent goods (Kirim ke ST5), so "Dikirim dari line" shows them right away.
@@ -441,7 +523,7 @@ function Kiosk({
 
   /** Kirim ke ST5 (Daftar Produksi footer): the pop-up lists every finished row not sent yet, all ticked. */
   function openSend() {
-    const ready = confirmed
+    const ready = produced
       .filter((item) => sendable(item) && !sentToSt5.has(item.id))
       .sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))
     if (ready.length === 0) return
@@ -579,17 +661,15 @@ function Kiosk({
     return eventId
   }
 
-  /** The scan being built goes into the leader's list (only when it is complete). */
-  async function addDraft(current: Slot, st: SlotStatus, op: StoredOperator | null): Promise<boolean> {
-    const box = outbox.current
-    if (!box || !op || !st.ready || !st.process || !current.barcode || !current.action) return false
+  /** The scan in the boxes as a draft (body and what the list shows), or null while it is not complete. */
+  function draftOf(current: Slot, st: SlotStatus, op: StoredOperator | null): { body: ScanRequest; info: DraftInfo } | null {
+    if (!op || !st.ready || !st.process || !current.barcode || !current.action) return null
     const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
     // A job of another line the leader said Ya to: the scan carries it, so the server logs it.
     const planned = product ? otherLine(product, station.line.code) : null
     const otherOk = planned !== null && otherLineOk.current.has(`${localDay()}|${current.barcode}`)
-    await box.add(
-      scanItem(
-        {
+    return {
+      body: {
           ...(otherOk ? { other_line_ok: true } : {}),
           scan_id: newScanId(),
           barcode: current.barcode,
@@ -601,7 +681,7 @@ function Kiosk({
           scanned_at: current.scannedAt ?? serverNowIso(),
           operator_badge: op.badge,
         },
-        {
+      info: {
           operator_name: op.nickname ?? op.name,
           style: product?.style ?? null,
           color: product?.color ?? null,
@@ -616,9 +696,15 @@ function Kiosk({
           started_at: current.action === 'SELESAI' ? openedAt(current, st.process.code, st.process.part, op.badge) : null,
           ...(otherOk ? { planned_line: planned, worked_line: station.line.code } : {}),
         },
-      ),
-      { draft: true },
-    )
+    }
+  }
+
+  /** The scan being built goes into Baru di-scan (only when it is complete). */
+  async function addDraft(current: Slot, st: SlotStatus, op: StoredOperator | null): Promise<boolean> {
+    const box = outbox.current
+    const draft = draftOf(current, st, op)
+    if (!box || !draft) return false
+    await box.add(scanItem(draft.body, draft.info), { draft: true })
     return true
   }
 
@@ -627,27 +713,127 @@ function Kiosk({
   async function settleSlot(): Promise<boolean> {
     if (!slot.barcode) return false
     if (await addDraft(slot, status, operator)) {
-      showToast({ tone: 'info', text: `Ditambahkan ke daftar: ${slot.barcode}` })
+      showToast({ tone: 'info', text: `Masuk ke Baru di-scan: ${slot.barcode}` })
       return true
     }
     showToast({ tone: 'warn', text: `Scan ${slot.barcode} belum lengkap, tidak dicatat` })
     return false
   }
 
-  // "Simpan" in the Aksi box: the complete scan goes into the leader's list and the next scan
-  // starts again from the worker's ID card. The qty is what is left; the leader can change it when
-  // confirming. A double tap adds it once.
-  const saving = useRef(false)
-  async function saveScan() {
-    if (saving.current || !status.ready || slot.lookup?.state === 'loading') return
-    saving.current = true
-    try {
-      if (!(await addDraft(slot, status, operator))) return
-      finishScan()
-      showToast({ tone: 'info', text: `Tersimpan: ${slot.barcode}. Scan berikutnya mulai dari kartu ID Karyawan.` })
-    } finally {
-      saving.current = false
+  // No Simpan: once worker, product, process and MULAI/SELESAI are scanned (and the product is
+  // known, and another line's job was answered), the scan goes into Baru di-scan by itself and the
+  // next scan starts again from the worker's ID card. The qty is what is left; the leader can change
+  // it there before Konfirmasi. The ref keeps it from being added twice.
+  const autoAdding = useRef(false)
+  useEffect(() => {
+    if (receiving || edit || otherLineAsk || autoAdding.current) return
+    if (!status.ready || slot.lookup?.state === 'loading') return
+    autoAdding.current = true
+    const current = slot
+    void (async () => {
+      try {
+        if (!(await addDraft(current, status, operator))) return
+        finishScan()
+        const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
+        showToast({
+          tone: 'info',
+          text: `Masuk ke Baru di-scan: ${product?.style ?? current.barcode}`,
+          detail: 'Scan berikutnya mulai dari kartu ID Karyawan.',
+        })
+      } finally {
+        autoAdding.current = false
+      }
+    })()
+  })
+
+  /** Edit in Baru di-scan: the draft goes back into the boxes (what was on screen is kept aside),
+   * and scanning a code again replaces that part. */
+  function startEdit(id: string) {
+    const item = drafts.find((d) => d.id === id)
+    if (!item || edit) return
+    const body = item.body
+    const card =
+      (body.process_card ? cardMap.get(normalizeCard(body.process_card)) : undefined) ??
+      cards.find((c) => c.process_code === body.process_code && (c.part ?? null) === (item.info?.part ?? null)) ?? {
+        code: body.process_card ?? body.process_code ?? '',
+        process_code: body.process_code ?? '',
+        process_name: item.info?.process_label ?? body.process_code ?? '',
+        part: item.info?.part ?? null,
+      }
+    setEdit({ id, original: item, stash: { slot, operator } })
+    setOperatorState({
+      badge: body.operator_badge ?? '',
+      name: item.info?.operator_name ?? null,
+      nickname: null,
+      day: localDay(),
+    })
+    setOvernight(null)
+    setSlot({
+      barcode: body.barcode,
+      scannedAt: body.scanned_at,
+      lookup: { state: 'loading' },
+      action: body.action,
+      card,
+      qty: body.qty ?? null,
+    })
+    lastProduct.current = null
+    void lookUp(body.barcode)
+  }
+
+  // While editing, every complete state of the boxes is written to the draft right away (it keeps
+  // its place in the list); what the leader filled in before (SO, Jam Mulai) stays while it still fits.
+  useEffect(() => {
+    if (!edit || otherLineAsk || !status.ready || slot.lookup?.state === 'loading') return
+    const draft = draftOf({ ...slot, scannedAt: edit.original.body.scanned_at }, status, operator)
+    const now = drafts.find((d) => d.id === edit.id)
+    if (!draft || !now) return
+    const before = edit.original.body
+    const sameJob = draft.body.barcode === before.barcode
+    const sameWork =
+      sameJob &&
+      draft.body.process_code === before.process_code &&
+      draft.body.action === before.action &&
+      draft.body.operator_badge === before.operator_badge
+    const body: ScanRequest = {
+      ...draft.body,
+      ...(sameJob && before.so_number ? { so_number: before.so_number } : {}),
+      ...(sameWork && before.started_at ? { started_at: before.started_at } : {}),
     }
+    const changed =
+      JSON.stringify({ ...body, scan_id: '' }) !== JSON.stringify({ ...now.body, scan_id: '' }) ||
+      JSON.stringify(draft.info) !== JSON.stringify(now.info ?? null)
+    if (changed) void outbox.current?.replaceDraft(edit.id, body, draft.info)
+  })
+
+  /** Selesai (keep the changes) or Batal (the draft as it was): the boxes show what was there before. */
+  async function endEdit(keep: boolean) {
+    const current = edit
+    if (!current) return
+    if (!keep) await outbox.current?.replaceDraft(current.id, current.original.body, current.original.info)
+    setEdit(null)
+    setSlot(current.stash.slot)
+    setOperatorState(current.stash.operator)
+    lastProduct.current = null
+    showToast({ tone: 'info', text: keep ? 'Perubahan disimpan di Baru di-scan' : 'Edit dibatalkan' })
+  }
+
+  /** While editing: another worker's ID card replaces the worker of this draft (no LOGIN/LOGOUT:
+   * nobody arrives or leaves the station). */
+  async function editOperator(badge: string) {
+    let name: string | null = null
+    let nickname: string | null = null
+    try {
+      const found = await stationApi.operatorByBadge(token, badge)
+      name = found.name
+      nickname = found.nickname
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        showToast({ tone: 'error', text: `ID Karyawan ${badge} tidak terdaftar` })
+        return
+      }
+      if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
+    }
+    setOperatorState({ badge, name, nickname, day: localDay() })
   }
 
   /** A scan went into the leader's list: the next one starts again from the worker's ID card
@@ -875,6 +1061,11 @@ function Kiosk({
    * so the right operator's ID card picks it up. */
   function rescanOperator() {
     if (!operator) return
+    if (edit) {
+      setOperatorState(null)
+      showToast({ tone: 'info', text: 'Scan ulang kartu ID Karyawan' })
+      return
+    }
     queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
     setOperator(null)
     setOvernight(null)
@@ -918,7 +1109,7 @@ function Kiosk({
   /** SELESAI for a product nobody has started at this process (no MULAI yet, e.g. a new SO): the
    * scan that would make it so (the SELESAI card, or the process card after it) is refused. */
   function refuseUnstarted(next: Slot): boolean {
-    const why = finishWithoutStart(next, station, drafts)
+    const why = finishWithoutStart(next, station, otherDrafts)
     if (!why) return false
     const product = next.lookup?.state === 'found' ? next.lookup.data.product : null
     const name = [product?.style, product?.size].filter(Boolean).join(', ') || next.barcode
@@ -934,7 +1125,7 @@ function Kiosk({
     if (!box || confirming) return
     if (slot.barcode && status.ready && (await addDraft(slot, status, operator))) finishScan()
     const current = await box.drafts()
-    const all = [...confirmed, ...current]
+    const all = [...produced, ...current]
     const gaps = current
       .map((item) => ({ item, need: missing(item, all), start: workTimes(item, all).start }))
       .filter((gap) => gap.need.length > 0)
@@ -1022,6 +1213,30 @@ function Kiosk({
     }
     if (asking || completing || otherLineAsk) {
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
+      return
+    }
+    if (edit && !receiving) {
+      // Edit in Baru di-scan: the code scanned replaces that part of the draft.
+      const code = classifyScan(raw, cardMap)
+      if (code.kind === 'invalid') {
+        setOverlay({ tone: 'reject', title: 'Kode tidak dikenali', lines: [], barcode: code.raw, product: null })
+        return
+      }
+      if (code.kind === 'operator') return void editOperator(code.badge)
+      if (code.kind === 'logout') {
+        showToast({ tone: 'warn', text: 'Selesaikan edit dulu (Selesai atau Batal)' })
+        return
+      }
+      if (code.kind === 'action') return setAction(code.action)
+      if (code.kind === 'card') {
+        if (!code.card) {
+          showToast({ tone: 'error', text: `Kartu proses ${code.code} tidak dikenal` })
+          return
+        }
+        return setCard(code.card)
+      }
+      setSlot({ ...slot, barcode: code.barcode, lookup: { state: 'loading' }, qty: null })
+      void lookUp(code.barcode)
       return
     }
     const current = dropYesterdaysOperator() ? null : operator
@@ -1226,58 +1441,83 @@ function Kiosk({
             slot={slot}
             status={status}
             station={station}
-            onSave={() => void saveScan()}
+            banner={
+              edit ? (
+                <EditBanner
+                  item={edit.original}
+                  ready={status.ready && slot.lookup?.state !== 'loading'}
+                  onDone={() => void endEdit(true)}
+                  onCancel={() => void endEdit(false)}
+                />
+              ) : null
+            }
             onRescan={rescan}
             receiving={receiving}
             pendingPieces={pendingPieces}
             aside={outputAside}
           >
-            {/* Today's scans: drafts (qty, Hapus) and confirmed ones; Konfirmasi is here. */}
+            {/* Baru di-scan: complete scans waiting for the leader (qty, Edit, Hapus, Konfirmasi);
+                Daftar Produksi under it: what was confirmed today. Same columns, 15px apart. */}
             {!receiving && (
-              <DraftList
-                items={[...confirmed, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))}
-                loading={!outboxLoaded}
-                confirmCount={confirmCount}
-                confirming={confirming}
-                onConfirm={() => void startConfirm()}
-                onQty={(id, qty) => void outbox.current?.updateDraft(id, { qty })}
-                onRemove={(id) => void outbox.current?.removeDraft(id)}
-                sent={sentToSt5}
-                onSend={openSend}
-              />
+              <div className="flex min-w-0 flex-col gap-[15px]">
+                <DraftList
+                  variant="new"
+                  items={drafts}
+                  all={todays}
+                  loading={!outboxLoaded}
+                  confirmCount={confirmCount}
+                  confirming={confirming}
+                  onConfirm={() => void startConfirm()}
+                  // The draft being edited takes its qty from the boxes.
+                  onQty={(id, qty) =>
+                    id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void outbox.current?.updateDraft(id, { qty })
+                  }
+                  onRemove={(id) => void outbox.current?.removeDraft(id)}
+                  onEdit={startEdit}
+                  editingId={edit?.id ?? null}
+                />
+                <DraftList
+                  variant="list"
+                  items={produced}
+                  all={todays}
+                  loading={!outboxLoaded}
+                  sent={sentToSt5}
+                  onSend={openSend}
+                />
+              </div>
             )}
-            {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
-                under the boxes, 32px apart. */}
+            {/* /st5: what was just scanned (problems solved in their row, then Simpan), what the lines sent,
+                then what is saved; 15px apart, like Baru di-scan and Daftar Produksi on /scan. */}
             {receiving && (
-              <RecentScans
-                rows={receivingRows}
-                saving={storing}
-                onAccept={acceptRow}
-                onDiscard={discardRow}
-                onQty={(row, qty) => void outbox.current?.updateDraft(row.id, { qty })}
-                onSave={() => void saveReceiving()}
-              />
-            )}
-            {receiving && incoming.length > 0 && <IncomingList items={incoming} />}
-            {receiving && (
-              <TodayReceipts
-                items={receipts.filter((r) => r.status === 'ACCEPTED')}
-                loading={!serverLoaded}
-                highlight={decideBarcodes}
-                onEdit={(r) => {
-                  sheetHistory.open()
-                  setEditing({
-                    scanned: null,
-                    receipt: {
-                      scan_id: r.scan_id,
-                      barcode: r.barcode,
-                      qty: r.qty,
-                      at: r.scanned_at,
-                      product: [r.style, r.color, r.size].filter(Boolean).join(' '),
-                    },
-                  })
-                }}
-              />
+              <div className="flex min-w-0 flex-col gap-[15px]">
+                <RecentScans
+                  rows={receivingRows}
+                  saving={storing}
+                  onAccept={acceptRow}
+                  onDiscard={discardRow}
+                  onQty={(row, qty) => void outbox.current?.updateDraft(row.id, { qty })}
+                  onSave={() => void saveReceiving()}
+                />
+                {incoming.length > 0 && <IncomingList items={incoming} />}
+                <TodayReceipts
+                  items={receipts.filter((r) => r.status === 'ACCEPTED')}
+                  loading={!serverLoaded}
+                  highlight={decideBarcodes}
+                  onEdit={(r) => {
+                    sheetHistory.open()
+                    setEditing({
+                      scanned: null,
+                      receipt: {
+                        scan_id: r.scan_id,
+                        barcode: r.barcode,
+                        qty: r.qty,
+                        at: r.scanned_at,
+                        product: [r.style, r.color, r.size].filter(Boolean).join(' '),
+                      },
+                    })
+                  }}
+                />
+              </div>
             )}
           </SlotPanel>
         </section>
