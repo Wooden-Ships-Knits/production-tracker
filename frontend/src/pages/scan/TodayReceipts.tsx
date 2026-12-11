@@ -46,7 +46,6 @@ const receiptSheet = (items: StationReceipt[]) =>
   )
 
 const COLUMNS: FilterColumn<StationReceipt>[] = [
-  { key: 'code', label: 'Code', value: (r) => r.barcode },
   { key: 'date', label: 'Date', value: (r) => date(r.scanned_at), sortBy: (r) => r.scanned_at },
   { key: 'time', label: 'Time', value: (r) => hhmm(r.scanned_at), sortBy: (r) => r.scanned_at },
   { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
@@ -130,7 +129,6 @@ export default function TodayReceipts({
           <table className="w-full min-w-4xl border-collapse text-body">
             <thead className={panelThead}>
               <tr>
-                <th className={th}>{column('code', 'Code')}</th>
                 <th className={th}>{column('date', 'Date')}</th>
                 <th className={th}>{column('time', 'Time')}</th>
                 <th className={th}>{column('so', 'SO')}</th>
@@ -147,7 +145,7 @@ export default function TodayReceipts({
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={onEdit ? 12 : 11} className={`${cellX} py-4 text-body text-muted`}>
+                  <td colSpan={onEdit ? 11 : 10} className={`${cellX} py-4 text-body text-muted`}>
                     Tidak ada scan yang cocok dengan filter.
                   </td>
                 </tr>
@@ -157,12 +155,12 @@ export default function TodayReceipts({
                   key={r.scan_id}
                   className={`border-t border-line ${r.qty === 0 ? 'text-muted' : ROW_MARK[highlight.get(r.barcode) ?? 'none']}`}
                 >
-                  <td className={`${td} font-semibold tabular-nums`}>
+                  {/* No Code column (the operator does not need it); a marked row keeps its glyph here. */}
+                  <td className={`${td} tabular-nums whitespace-nowrap`}>
                     {highlight.get(r.barcode) === 'repeat' && <span aria-hidden="true">! </span>}
                     {highlight.get(r.barcode) === 'over' && <span aria-hidden="true">✕ </span>}
-                    {r.barcode}
+                    {date(r.scanned_at)}
                   </td>
-                  <td className={`${td} tabular-nums whitespace-nowrap`}>{date(r.scanned_at)}</td>
                   <td className={`${td} tabular-nums`}>{hhmm(r.scanned_at)}</td>
                   <td className={`${td} whitespace-nowrap`}>{r.so_number ?? '–'}</td>
                   <td className={td}>{r.style ?? '–'}</td>

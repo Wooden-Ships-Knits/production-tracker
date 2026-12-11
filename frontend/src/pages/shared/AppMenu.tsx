@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { initials, screensFor, useAuth } from '../../lib/auth.ts'
 
 /** The drawer's sections, top to bottom (the first has no heading); a section the user may open
@@ -31,13 +31,18 @@ function isCurrent(path: string, to: string): boolean {
 
 /** Hamburger button that opens a side drawer with every screen this user may open, grouped, and
  * who is logged in at the bottom. The drawer slides in from the left over the dimmed page and
- * slides back out when closed (×, Escape, a click outside or picking a screen). A native modal
- * <dialog>: focus stays inside while it is open. */
+ * slides back out when closed (×, Escape, a click outside or picking a screen). Picking another
+ * screen waits for the slide out before going there: every screen has its own menu, so navigating
+ * at once would remove the drawer mid-way. A native modal <dialog>: focus stays inside while it is
+ * open. */
 export default function AppMenu({ floating = false }: { floating?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [closing, setClosing] = useState(false)
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const { user, logout } = useAuth()
+  // The screen picked in the drawer: opened once the slide out has ended.
+  const goTo = useRef<string | null>(null)
   // Start the slide out; the dialog really closes when it ends (onAnimationEnd).
   const close = () => {
     if (dialog.current?.open) setClosing(true)
@@ -80,6 +85,9 @@ export default function AppMenu({ floating = false }: { floating?: boolean }) {
           if (e.target !== e.currentTarget || e.pseudoElement || !closing) return
           dialog.current?.close()
           setClosing(false)
+          const to = goTo.current
+          goTo.current = null
+          if (to) navigate(to)
         }}
         className={`m-0 h-full max-h-none w-80 max-w-[85vw] border-r border-line bg-paper p-0 text-ink shadow-lg backdrop:bg-ink/40 backdrop:backdrop-blur-[2px] ${
           closing
@@ -118,7 +126,13 @@ export default function AppMenu({ floating = false }: { floating?: boolean }) {
                       >
                         <Link
                           to={s.to}
-                          onClick={close}
+                          onClick={(e) => {
+                            // Ctrl/Cmd/Shift/middle click opens a new tab or window as usual.
+                            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                            e.preventDefault()
+                            if (pathname !== s.to) goTo.current = s.to
+                            close()
+                          }}
                           title={s.note}
                           aria-current={current ? 'page' : undefined}
                           className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-body-lg font-medium ${
