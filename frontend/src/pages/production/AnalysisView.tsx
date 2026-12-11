@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import {
   ApiError,
@@ -120,11 +121,12 @@ function Table<T>({
 const num = (n: number) => (n ? pcs(n) : <span className="text-muted">0</span>)
 const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : n.toLocaleString('id-ID'))
 
-function TrenPanel({ data }: { data: AnalysisOutput }) {
+/** `action` sits in the first card's title band (Export Excel of the whole panel; the user, 2026-12-11). */
+function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode }) {
   const totals = data.days.map((_, i) => data.rows.reduce((n, r) => n + (r.per_day[i] ?? 0), 0))
   return (
-    <div className="grid gap-6">
-      <Card title="Pcs selesai per proses per hari" aside={<p className="text-body-sm text-muted">ST5 sudah dikurangi koreksi</p>}>
+    <div className="grid gap-[15px]">
+      <Card title="Pcs selesai per proses per hari" aside={action}>
         <Table
           columns={[
             { header: 'Proses', cell: (r: AnalysisOutput['rows'][number]) => r.label },
@@ -208,12 +210,12 @@ function GroupTable({ groups, label }: { groups: AnalysisGroup[]; label: string 
 
 function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-[15px]">
       <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
       <Card title="Per style" aside={<p className="text-body-sm text-muted">{data.by_style.length} dari {data.styles_total} style, pcs belum diterima terbanyak</p>}>
         <GroupTable groups={data.by_style} label="Style" />
       </Card>
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-[15px] xl:grid-cols-2">
         <Card title="Per tipe produk">
           <GroupTable groups={data.by_type.map((g) => ({ ...g, key: typeName(g.key) }))} label="Tipe" />
         </Card>
@@ -244,7 +246,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
   type Worker = AnalysisWorkers['workers'][number]
   type Lot = AnalysisWorkers['open_lots'][number]
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-[15px]">
       <Card title="Sedang dikerjakan sekarang" aside={<p className="text-body-sm text-muted">Lot MULAI yang belum SELESAI, live</p>}>
         <Table
           columns={[
@@ -284,7 +286,6 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
         <Table
           columns={[
             { header: 'Worker', cell: (w: Worker) => w.name },
-            { header: 'ID', cell: (w) => <span className="font-mono text-muted">{w.badge}</span> },
             { header: 'Pcs selesai', numeric: true, cell: (w) => num(w.pcs) },
             { header: 'Lot selesai', numeric: true, cell: (w) => num(w.lots) },
             { header: 'Jam kerja', numeric: true, cell: (w) => w.work_hours.toLocaleString('id-ID') },
@@ -313,6 +314,8 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
   const [options, setOptions] = useState<AnalysisOptions | null>(null)
+  // Right of the panel buttons: where a panel puts its Export Excel (the user, 2026-12-11).
+  const [exportSlot, setExportSlot] = useState<HTMLElement | null>(null)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -344,7 +347,25 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
   const key = `${panel}|${JSON.stringify(ranged)}|${apiKey ?? ''}|${tick}`
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-[15px]">
+      {/* Which panel first, above the filters (the user, 2026-12-11). */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Panel analisis" className="flex flex-wrap gap-2">
+          {PANELS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              aria-current={panel === p.key ? 'page' : undefined}
+              onClick={() => set({ panel: p.key === 'tren' ? '' : p.key })}
+              className={`rounded-full px-4 py-2 text-body font-semibold ${panel === p.key ? 'bg-blue text-paper' : 'bg-paper text-muted ring-1 ring-line hover:text-ink'}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </nav>
+        <div ref={setExportSlot} className="flex" />
+      </div>
+
       <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter analisis">
         <fieldset className="grid gap-1">
           <legend className="text-body-sm font-semibold text-muted">Periode</legend>
@@ -376,39 +397,24 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
         <FilterSelect label="Account (kanban)" value={account} options={[ALL, ...asOptions(options?.accounts ?? [])]} onChange={(v) => set({ account: v })} />
       </div>
 
-      <nav aria-label="Panel analisis" className="flex flex-wrap gap-2">
-        {PANELS.map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            aria-current={panel === p.key ? 'page' : undefined}
-            onClick={() => set({ panel: p.key === 'tren' ? '' : p.key })}
-            className={`rounded-full px-4 py-2 text-body font-semibold ${panel === p.key ? 'bg-blue text-paper' : 'bg-paper text-muted ring-1 ring-line hover:text-ink'}`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </nav>
-
       {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
-      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
-      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
-      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
+      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
+      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
+      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
     </div>
   )
 }
 
-type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void; fileName: string }
+type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void; fileName: string; slot?: HTMLElement | null }
 
-/** The panel with its "Export Excel" above, on the right: every table of the panel, one sheet each. */
-function WithExport({ fileName, sheets, children }: { fileName: string; sheets: () => ExcelSheet[]; children: ReactNode }) {
+/** The panel, with its "Export Excel" (every table of the panel, one sheet each) put right of the
+ * panel buttons through `slot`. */
+function WithExport({ fileName, sheets, slot, children }: { fileName: string; sheets: () => ExcelSheet[]; slot?: HTMLElement | null; children: ReactNode }) {
   return (
-    <div className="grid gap-3">
-      <div className="flex justify-end">
-        <ExportButton fileName={fileName} sheets={sheets} />
-      </div>
+    <>
+      {slot && createPortal(<ExportButton fileName={fileName} sheets={sheets} />, slot)}
       {children}
-    </div>
+    </>
   )
 }
 
@@ -418,21 +424,19 @@ function TrenSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   return (
     <Loading state={state}>
       {data && (
-        <WithExport fileName={fileName} sheets={() => trenSheets(data)}>
-          <TrenPanel data={data} />
-        </WithExport>
+        <TrenPanel data={data} action={<ExportButton fileName={fileName} sheets={() => trenSheets(data)} />} />
       )}
     </Loading>
   )
 }
 
-function ProsesSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
+function ProsesSection({ params, apiKey, k, onAuth, fileName, slot }: SectionProps) {
   const state = usePanel(() => readApi.analysisProcesses(params, apiKey), k, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
       {data && (
-        <WithExport fileName={fileName} sheets={() => prosesSheets(data.processes)}>
+        <WithExport fileName={fileName} slot={slot} sheets={() => prosesSheets(data.processes)}>
           <ProsesPanel processes={data.processes} />
         </WithExport>
       )}
@@ -440,13 +444,13 @@ function ProsesSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   )
 }
 
-function BarangSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
+function BarangSection({ params, apiKey, k, onAuth, fileName, slot }: SectionProps) {
   const state = usePanel(() => readApi.analysisProducts(params, apiKey), k, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
       {data && (
-        <WithExport fileName={fileName} sheets={() => barangSheets(data)}>
+        <WithExport fileName={fileName} slot={slot} sheets={() => barangSheets(data)}>
           <BarangPanel data={data} now={state.at} />
         </WithExport>
       )}
@@ -454,13 +458,13 @@ function BarangSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   )
 }
 
-function WorkerSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
+function WorkerSection({ params, apiKey, k, onAuth, fileName, slot }: SectionProps) {
   const state = usePanel(() => readApi.analysisWorkers(params, apiKey), k, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
       {data && (
-        <WithExport fileName={fileName} sheets={() => workerSheets(data)}>
+        <WithExport fileName={fileName} slot={slot} sheets={() => workerSheets(data)}>
           <WorkerPanel data={data} now={state.at} />
         </WithExport>
       )}

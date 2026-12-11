@@ -12,6 +12,7 @@ import {
 import { excelFileName, factoryToday, sheet, type ExcelStyle } from '../../lib/excel.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import AppMenu from '../shared/AppMenu.tsx'
+import UserChip from '../shared/UserChip.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
@@ -210,10 +211,14 @@ export default function ProductionReportPage() {
             <AppMenu />
             <h1 className="font-display text-h2">Laporan</h1>
           </div>
-          <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
-            <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
-            {stream === 'live' ? 'Live' : 'Menyambung…'}
-          </p>
+          {/* Live, then who is logged in with Keluar, like the Produksi header. */}
+          <div className="flex shrink-0 items-center gap-6">
+            <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
+              <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
+              {stream === 'live' ? 'Live' : 'Menyambung…'}
+            </p>
+            <UserChip />
+          </div>
         </div>
         <nav aria-label="Bagian dashboard" className="mt-4 -mb-5 flex gap-1">
           {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (

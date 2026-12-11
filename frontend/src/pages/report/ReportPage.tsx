@@ -176,10 +176,12 @@ export default function ReportPage() {
       <main
         className={`min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'}`}
       >
-        {/* The filters stay in view while long tables scroll, 12px under the pinned title bar (in
-            Ringkasan the main area is what scrolls, so 12px from its top). */}
+        {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
+            Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
+            place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
+            Penerimaan ST5). */}
         <div
-          style={{ top: fit ? 12 : headerHeight + 12 }}
+          style={{ top: fit ? 0 : headerHeight + 12 }}
           className="sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
           aria-label="Filter laporan"
         >
