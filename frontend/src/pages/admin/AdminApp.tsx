@@ -55,9 +55,6 @@ export default function AdminApp() {
           <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/laporan">
             Buka laporan gudang
           </a>
-          <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/shipment">
-            Buka papan shipment
-          </a>
           {user && <p className="px-3 pt-2 text-muted">{whoText(user)}</p>}
           <button
             type="button"

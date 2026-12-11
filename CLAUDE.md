@@ -168,6 +168,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   A UPC used by exactly one job counts as that job. Packing and receipt corrections are append-only
   `warehouse_events` (corrections need a reason, never below packed); a closed shipment date
   (`shipment_closings`, only when every order is fully packed) locks receiving, packing and corrections.
+  There is no /shipment screen any more (the user, 2026-12-11; `/shipment` redirects to the first
+  screen): the board is Admin > Shipment, and /laporan "Sisa shipment" shows what a date still needs.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
   processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`. Editing
@@ -186,9 +188,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
   account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
-  everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard, /shipment and only the line
+  everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
-  /st5, /hp, /dashboard, /laporan, /shipment and only ST5 stations (`default_action = SELESAI`), and
+  /st5, /hp, /dashboard, /laporan and only ST5 stations (`default_action = SELESAI`), and
   edits receipts. Stations go through `check_station_access` (choices, claim, remote-scan, receipt
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
