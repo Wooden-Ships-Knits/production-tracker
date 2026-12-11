@@ -6,7 +6,9 @@ import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 
 const one = (value: number) => value.toLocaleString('id-ID', { maximumFractionDigits: 1 })
-const minutes = (r: WorkerOutputRow) => r.work_seconds / 60
+/** Hours worked, up to two decimals (10 minutes is 0,17). */
+const hours = (r: WorkerOutputRow) => r.work_seconds / 3600
+const twoDecimals = (value: number) => value.toLocaleString('id-ID', { maximumFractionDigits: 2 })
 /** Minutes per piece and pieces per hour over the pieces that were timed (a lot from MULAI to
  * SELESAI); null when none was. */
 const perPiece = (r: WorkerOutputRow) => (r.timed_qty > 0 ? r.work_seconds / 60 / r.timed_qty : null)
@@ -23,13 +25,12 @@ const COLUMNS: FilterColumn<WorkerOutputRow>[] = [
   { key: 'process', label: 'Proses', value: (r) => r.process_name },
   { key: 'started', label: 'Pcs mulai', value: (r) => num(r.started_qty), sortBy: (r) => key(r.started_qty) },
   { key: 'finished', label: 'Pcs selesai', value: (r) => num(r.finished_qty), sortBy: (r) => key(r.finished_qty) },
-  { key: 'jobs', label: 'Jumlah kanban', value: (r) => num(r.jobs), sortBy: (r) => key(r.jobs) },
   { key: 'days', label: 'Hari kerja', value: (r) => num(r.days), sortBy: (r) => key(r.days) },
   {
-    key: 'minutes',
-    label: 'Menit kerja',
-    value: (r) => shown(r.work_seconds ? minutes(r) : null),
-    sortBy: (r) => key(minutes(r)),
+    key: 'hours',
+    label: 'Jam kerja',
+    value: (r) => (r.work_seconds ? twoDecimals(hours(r)) : '–'),
+    sortBy: (r) => key(hours(r)),
   },
   { key: 'perPiece', label: 'Menit/pcs', value: (r) => shown(perPiece(r)), sortBy: (r) => key(perPiece(r)) },
   { key: 'perHour', label: 'Pcs/jam', value: (r) => shown(perHour(r)), sortBy: (r) => key(perHour(r)) },
@@ -105,9 +106,8 @@ export default function WorkerOutput({
                 <th className={th}>{title('process', 'Proses')}</th>
                 <th className={thNum}>{title('started', 'Pcs mulai')}</th>
                 <th className={thNum}>{title('finished', 'Pcs selesai')}</th>
-                <th className={thNum}>{title('jobs', 'Jumlah kanban')}</th>
                 <th className={thNum}>{title('days', 'Hari kerja')}</th>
-                <th className={thNum}>{title('minutes', 'Menit kerja')}</th>
+                <th className={thNum}>{title('hours', 'Jam kerja')}</th>
                 <th className={thNum}>{title('perPiece', 'Menit/pcs')}</th>
                 <th className={thNum}>{title('perHour', 'Pcs/jam')}</th>
               </tr>
@@ -115,7 +115,7 @@ export default function WorkerOutput({
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-5 py-6 text-center text-muted">
+                  <td colSpan={9} className="px-5 py-6 text-center text-muted">
                     Tidak ada baris yang cocok dengan filter.
                   </td>
                 </tr>
@@ -127,9 +127,8 @@ export default function WorkerOutput({
                   <td className={td}>{r.process_name}</td>
                   <td className={tdNum}>{num(r.started_qty)}</td>
                   <td className={`${tdNum} font-semibold`}>{num(r.finished_qty)}</td>
-                  <td className={tdNum}>{num(r.jobs)}</td>
                   <td className={tdNum}>{num(r.days)}</td>
-                  <td className={tdNum}>{shown(r.work_seconds ? minutes(r) : null)}</td>
+                  <td className={tdNum}>{r.work_seconds ? twoDecimals(hours(r)) : '–'}</td>
                   <td className={tdNum}>{shown(perPiece(r))}</td>
                   <td className={tdNum}>{shown(perHour(r))}</td>
                 </tr>
@@ -139,7 +138,7 @@ export default function WorkerOutput({
         </div>
       )}
       <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>
-        Pcs dari scan MULAI / SELESAI worker di stasiun line itu, per proses. Menit kerja dari lot yang dia mulai dan
+        Pcs dari scan MULAI / SELESAI worker di stasiun line itu, per proses. Jam kerja dari lot yang dia mulai dan
         selesai di periode ini (jeda pulang tidak dihitung); Menit/pcs dan Pcs/jam hanya memakai pcs yang punya waktu
         dari MULAI sampai SELESAI.
       </p>

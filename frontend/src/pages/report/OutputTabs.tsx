@@ -279,7 +279,7 @@ export interface PeriodProps {
 
 /** Sheet Manpower without manpower: per date, one row per line and a total row. */
 export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }: PeriodProps) {
-  const { data, loading, problem } = useReport<OutputDaily>(
+  const { problem } = useReport<OutputDaily>(
     () => readApi.outputDaily({ from, to, line: line || null }, apiKey),
     `${from}|${to}|${line}|${apiKey ?? ''}`,
     tick,
@@ -294,11 +294,14 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
     onAuth,
   )
   return (
-    // Fills the window's height (ReportPage `fit`); Output per worker takes what is left.
-    <section aria-label="Output per line" className="flex min-h-0 min-w-0 flex-1 flex-col gap-6">
-      <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
-        {data && <OutputKpis total={data.total} hint={`${shortDate(data.from)} sampai ${shortDate(data.to)}`} />}
-      </State>
+    // Fills the window's height (Laporan > Output per line); Output per worker takes what is left.
+    // No number cards on top (the user, 2026-12-11): the receipts are only read for the Line filter.
+    <section aria-label="Output per line" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px]">
+      {problem && (
+        <p role="alert" className="shrink-0 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
+          {problem}
+        </p>
+      )}
       <div className={`${panel} flex min-h-80 flex-1 flex-col`}>
         {workers.problem && (
           <div className={`${panelBody} shrink-0`}>

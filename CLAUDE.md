@@ -111,7 +111,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft). "Sudah
   disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`).
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, also on
-  `/laporan` Output per line; on `/st5` right of the scan box): per line, SY and WH0 side by side
+  `/dashboard-laporan` Output per line; on `/st5` right of the scan box): per line, SY and WH0 side by side
   (Sample / Swatch only when the data has them), from
   `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
@@ -136,8 +136,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
-  (`importer.channel_of`). The OutputFinal reports on `/laporan` (output per line per day / month,
-  receipt log + pivot) are in `app/output_report.py`: ST5 receipts by the job's kanban line, split
+  (`importer.channel_of`). The OutputFinal reports (output per line per day on Laporan `/dashboard-laporan?view=output`,
+  moved from `/laporan` on 2026-12-11; per month, receipt log + pivot on `/laporan`) are in `app/output_report.py`: ST5 receipts by the job's kanban line, split
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
   manpower, capacity or minutes. Output per worker on that tab is `app/worker_report.py`
   (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, per

@@ -19,6 +19,8 @@ import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { OutputDailyTab } from '../report/OutputTabs.tsx'
+import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
@@ -137,7 +139,14 @@ export default function ProductionReportPage() {
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
-  const view = params.get('view') === 'analisis' ? 'analisis' : 'realtime'
+  const VIEWS = { realtime: 'Laporan Realtime', output: 'Output per line', analisis: 'Analisis' } as const
+  const asked = params.get('view')
+  const view: keyof typeof VIEWS = asked === 'analisis' || asked === 'output' ? asked : 'realtime'
+  // Output per line (moved here from Laporan gudang): the period, Hari ini by default.
+  const from = params.get('from') ?? daysAgo(0)
+  const to = params.get('to') ?? daysAgo(0)
+  // Lines seen in Output per line, for its Line filter.
+  const [outputLines, setOutputLines] = useState<string[]>([])
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
@@ -194,7 +203,7 @@ export default function ProductionReportPage() {
   return (
     // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
     // window it keeps a minimum height and the page scrolls instead.
-    <div className={view === 'realtime' ? 'flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
+    <div className={view !== 'analisis' ? 'flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
       <header className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 py-5 shadow-sm sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -207,7 +216,7 @@ export default function ProductionReportPage() {
           </p>
         </div>
         <nav aria-label="Bagian dashboard" className="mt-4 -mb-5 flex gap-1">
-          {(['realtime', 'analisis'] as const).map((v) => (
+          {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
             <button
               key={v}
               type="button"
@@ -217,7 +226,7 @@ export default function ProductionReportPage() {
                 view === v ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
               }`}
             >
-              {v === 'realtime' ? 'Laporan Realtime' : 'Analisis'}
+              {VIEWS[v]}
             </button>
           ))}
         </nav>
@@ -226,6 +235,33 @@ export default function ProductionReportPage() {
       {view === 'analisis' ? (
         <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
+        </main>
+      ) : view === 'output' ? (
+        // Fits the window like Laporan Realtime: Output per worker takes the height left and scrolls.
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">
+          <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+            <PeriodFilter from={from} to={to} onChange={set} />
+            <FilterSelect
+              label="Line"
+              value={line}
+              onChange={(v) => set({ line: v })}
+              options={[{ value: '', label: 'Semua line' }, ...outputLines.map((l) => ({ value: l, label: l }))]}
+            />
+          </div>
+          <OutputDailyTab
+            from={from}
+            to={to}
+            line={line}
+            apiKey={apiKey}
+            tick={tick}
+            onAuth={askForKey}
+            onLines={(seen) =>
+              setOutputLines((current) => {
+                const next = [...new Set([...current, ...seen])].filter((k) => k !== '(kosong)').sort()
+                return next.length === current.length ? current : next
+              })
+            }
+          />
         </main>
       ) : (
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">

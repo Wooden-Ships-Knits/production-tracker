@@ -92,4 +92,5 @@ def test_workers_excel(client: TestClient, st: Stations) -> None:
     assert sheet is not None
     header, row = (list(r) for r in sheet.iter_rows(values_only=True))
     assert header[:3] == ["Worker", "Line", "Proses"] and "NIK" not in header
-    assert row == ["Operator Satu", "PARWATI", "KNIT", 4, 4, 1, 1, 30, 7.5, 8]
+    assert "Jam kerja" in header and "Jumlah kanban" not in header and "Menit kerja" not in header
+    assert row == ["Operator Satu", "PARWATI", "KNIT", 4, 4, 1, 0.5, 7.5, 8]  # 30 minutes = 0.5 jam

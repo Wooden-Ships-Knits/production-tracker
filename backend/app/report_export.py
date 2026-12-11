@@ -96,9 +96,8 @@ WORKER_COLUMNS = [
     ("Proses", 18),
     ("Pcs mulai", 11),
     ("Pcs selesai", 12),
-    ("Jumlah kanban", 15),
     ("Hari kerja", 11),
-    ("Menit kerja", 12),
+    ("Jam kerja", 11),
     ("Menit/pcs", 11),
     ("Pcs/jam", 10),
 ]
@@ -109,9 +108,9 @@ def _one(value: float | None) -> float | None:
 
 
 def workers_xlsx(rows: list[dict[str, Any]]) -> bytes:
-    """Output per worker, one row per worker and process, as on the page. Minutes,
-    minutes per piece and pieces per hour are numbers with one decimal, empty when nothing was
-    timed."""
+    """Output per worker, one row per worker and process, as on the page. Hours worked (two
+    decimals), minutes per piece and pieces per hour (one decimal) are numbers, empty when
+    nothing was timed."""
     book = Workbook()
     sheet = book.active
     assert sheet is not None
@@ -126,14 +125,14 @@ def workers_xlsx(rows: list[dict[str, Any]]) -> bytes:
                 r["process_name"],
                 r["started_qty"],
                 r["finished_qty"],
-                r["jobs"],
                 r["days"],
-                _one(seconds / 60) if seconds else None,
+                round(seconds / 3600, 2) if seconds else None,
                 _one(seconds / 60 / timed) if timed else None,
                 _one(timed / (seconds / 3600)) if seconds else None,
             ]
         )
-    for row in sheet.iter_rows(min_row=2, min_col=8, max_col=10):
+    # Jam kerja (column 7) with two decimals, Menit/pcs and Pcs/jam with one.
+    for row in sheet.iter_rows(min_row=2, min_col=7, max_col=9):
         for cell in row:
-            cell.number_format = "0.0"
+            cell.number_format = "0.00" if cell.column == 7 else "0.0"
     return _finish(book, WORKER_COLUMNS)

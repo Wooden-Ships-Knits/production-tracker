@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type Report } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
@@ -10,7 +10,8 @@ import ProductTable from './ProductTable.tsx'
 import SeasonFilter from './SeasonFilter.tsx'
 import { Kpi } from './Card.tsx'
 import { panel } from '../../components/panel.ts'
-import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
+import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
+import PeriodFilter, { daysAgo } from './PeriodFilter.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
@@ -18,27 +19,13 @@ import FilterSelect from '../../components/FilterSelect.tsx'
 /** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
 const TABS = [
   { key: 'ringkasan', label: 'Ringkasan' },
-  { key: 'output', label: 'Output per line' },
   { key: 'bulanan', label: 'Rekap bulanan' },
   { key: 'log', label: 'Log scan ST5' },
   { key: 'sisa', label: 'Sisa shipment' },
 ] as const
 type Tab = (typeof TABS)[number]['key']
 
-// Periods ending today, in days; 1 is "Hari ini", the default.
-const PRESETS = [1, 7, 14, 30] as const
 const EMPTY = '(kosong)'
-
-function isoDay(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
-function daysAgo(n: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() - n)
-  return isoDay(d)
-}
 
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -124,6 +111,12 @@ export default function ReportPage() {
     reconnect: scheduleLoad,
   })
 
+  // Output per line moved to Laporan (the user, 2026-12-11): an old link opens it there.
+  if (params.get('tab') === 'output') {
+    const next = new URLSearchParams({ view: 'output' })
+    for (const k of ['from', 'to', 'line']) if (params.get(k)) next.set(k, params.get(k)!)
+    return <Navigate to={`/dashboard-laporan?${next}`} replace />
+  }
   if (needKey) return <KeyPrompt title="Laporan gudang" onKey={acceptKey} />
 
   const addLines = (seen: string[]) =>
@@ -146,13 +139,10 @@ export default function ReportPage() {
     }
   }
 
-  const span = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
-  const preset = to === daysAgo(0) ? PRESETS.find((n) => n === span) : undefined
   const total = report?.total
-  // Ringkasan and Output per line fit the browser window: the page does not scroll, the last table
-  // (Produk di gudang, Output per worker) takes the height left and scrolls inside (on a very short
-  // window it keeps a minimum and the main area scrolls).
-  const fit = tab === 'ringkasan' || tab === 'output'
+  // Ringkasan fits the browser window: the page does not scroll, Produk di gudang takes the height
+  // left and scrolls inside (on a very short window it keeps a minimum and the main area scrolls).
+  const fit = tab === 'ringkasan'
 
   return (
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
@@ -215,55 +205,7 @@ export default function ReportPage() {
               />
             </label>
           )}
-          {(tab === 'ringkasan' || tab === 'output' || tab === 'log') && (
-            // A group with a plain title, not fieldset + legend: a legend is laid out outside the grid
-            // and sat lower than the Account / Line / Season labels.
-            <div role="group" aria-labelledby="report-period" className="grid gap-1">
-              <span id="report-period" className="text-body-sm font-semibold text-muted">
-                Periode
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {PRESETS.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={preset === n}
-                    onClick={() => set({ from: daysAgo(n - 1), to: '' })}
-                    className={`rounded-lg border px-3 py-2 font-semibold ${
-                      preset === n
-                        ? 'border-blue bg-blue text-paper shadow-sm'
-                        : 'border-line bg-paper hover:border-blue'
-                    }`}
-                  >
-                    {n === 1 ? 'Hari ini' : `${n} hari`}
-                  </button>
-                ))}
-                <label className="sr-only" htmlFor="report-from">
-                  Dari tanggal
-                </label>
-                <input
-                  id="report-from"
-                  type="date"
-                  className="rounded-lg border border-line bg-paper px-3 py-2"
-                  value={from}
-                  max={to}
-                  onChange={(e) => e.target.value && set({ from: e.target.value })}
-                />
-                <span className="text-muted">sampai</span>
-                <label className="sr-only" htmlFor="report-to">
-                  Sampai tanggal
-                </label>
-                <input
-                  id="report-to"
-                  type="date"
-                  className="rounded-lg border border-line bg-paper px-3 py-2"
-                  value={to}
-                  min={from}
-                  onChange={(e) => e.target.value && set({ to: e.target.value })}
-                />
-              </div>
-            </div>
-          )}
+          {(tab === 'ringkasan' || tab === 'log') && <PeriodFilter from={from} to={to} onChange={set} />}
           {tab === 'ringkasan' && (
             <FilterSelect
               label="Account"
@@ -294,7 +236,6 @@ export default function ReportPage() {
           )}
         </div>
 
-        {tab === 'output' && <OutputDailyTab {...periodProps} />}
         {tab === 'bulanan' && <OutputMonthlyTab year={year} {...periodProps} />}
         {tab === 'log' && <ReceiptLogTab {...periodProps} />}
         {tab === 'sisa' && <RemainingShipmentTab date={shipDate} apiKey={apiKey} tick={tick} onAuth={askForKey} />}
