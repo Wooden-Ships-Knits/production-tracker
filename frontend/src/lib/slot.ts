@@ -1,4 +1,4 @@
-// The scan a worker is building at the station: barcode, process card, MULAI/SELESAI, qty.
+// The scan a worker is building at the station: process card, MULAI/SELESAI, barcode, qty.
 // The order is free; this decides what is still missing and what qty is left, using the same
 // rules as the server (process resolution, limits per process), so most mistakes show up
 // before the line leader confirms. The server still has the last word.
@@ -164,9 +164,16 @@ export function slotStatus(
   }
   // The warehouse (/st5) scans products straight away, without an ID card.
   if (!badge && !countsPieces(station)) return { ...base, need: 'operator' }
+  // Produksi asks in this order: ID card, process card, MULAI/SELESAI, product last (any order is
+  // still accepted). The checks that need the product (card type, route, qty) run once it is known.
+  if (!countsPieces(station) && !slot.barcode) {
+    if (!slot.card) return { ...base, need: 'card' }
+    const early = resolveProcess(slot, station)
+    const process = 'process' in early ? early.process : null
+    return { ...base, process, need: slot.action ? 'barcode' : 'action' }
+  }
   if (!slot.barcode) return { ...base, need: 'barcode' }
   if (slot.lookup?.state === 'missing') return { ...base, problem: 'Barcode tidak terdaftar' }
-  // Asked in this order: barcode, process card, MULAI/SELESAI (any order is still accepted).
   const resolved = resolveProcess(slot, station)
   if ('why' in resolved) return { ...base, need: 'card', problem: resolved.why }
   const process = resolved.process

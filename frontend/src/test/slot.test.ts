@@ -99,9 +99,14 @@ function draft(action: 'MULAI' | 'SELESAI', code: string, qty: number, badge = '
 const SWEATER = [step('KNIT', 1), step('LINKING', 2), step('FIN', 3), step('ST5', 7)]
 
 describe('slotStatus', () => {
-  it('asks for barcode, then process card, then action; accepts them in any order', () => {
+  it('asks for process card, then action, then barcode; accepts them in any order', () => {
     expect(slotStatus(emptySlot(), RAJUT, null, []).need).toBe('operator')
-    expect(slotStatus(emptySlot(), RAJUT, '1001', []).need).toBe('barcode')
+    expect(slotStatus(emptySlot(), RAJUT, '1001', []).need).toBe('card')
+    const cardOnly = slotStatus({ ...emptySlot(), card: FRONT_CARD }, RAJUT, '1001', [])
+    expect([cardOnly.need, cardOnly.process?.part]).toEqual(['action', 'Badan depan'])
+    const noProduct = slotStatus({ ...emptySlot(), card: FRONT_CARD, action: 'MULAI' }, RAJUT, '1001', [])
+    expect([noProduct.need, noProduct.process?.code, noProduct.ready]).toEqual(['barcode', 'KNIT', false])
+    // A product scanned before the cards is kept; the cards are still asked for.
     expect(slotStatus(slot({ action: null }), RAJUT, '1001', []).need).toBe('card')
     const cardFirst = slotStatus(slot({ action: null, card: FRONT_CARD }), RAJUT, '1001', [])
     expect([cardFirst.need, cardFirst.process?.part, cardFirst.ready]).toEqual(['action', 'Badan depan', false])

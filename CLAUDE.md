@@ -23,7 +23,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   later step counts), see `app/progress.py`; order of arrival does not matter, so late offline scans
   simply add up.
 - **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
-  ID card + barcode + MULAI/SELESAI card + process card, every time, at every station (ST5 too): a
+  ID card, process card, MULAI/SELESAI card and the product barcode last (the order the kiosk asks
+  and lays out its boxes; any order is still accepted), every time, at every station (ST5 too): a
   finished scan (added to the list) clears the worker too (`finishScan` in `ScanPage.tsx`; no LOGOUT
   unless another ID card or PULANG follows, and the same worker's card sends no new LOGIN). Process =
   process card → explicit `process_code` (machine clients) → `NEED_PROCESS`; no fallback to open lots
@@ -81,8 +82,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
   A SELESAI that closes lots returns their time (`work`: seconds, pieces; `scans._work_done`), shown
   as Menit/pcs and Total menit in Daftar Produksi (`minutesOf` in `draftText.ts`); part of a lot has none.
-- **Leader confirmation happens on the device**: there is no Simpan: once worker, product, process
-  card and MULAI/SELESAI are scanned (product known, another line's job answered) the scan becomes a
+- **Leader confirmation happens on the device**: there is no Simpan: once worker, process card,
+  MULAI/SELESAI and product are scanned (product known, another line's job answered) the scan becomes a
   draft in the kiosk outbox (IndexedDB, state `draft`) by itself and lands in "Menunggu Konfirmasi" above
   Daftar Produksi (both `DraftList.tsx`, `variant` new / list, same columns). There the leader
   changes the qty, removes a draft, or presses Edit: the draft goes back into the scan boxes and

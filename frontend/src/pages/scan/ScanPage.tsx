@@ -143,7 +143,7 @@ function EditBanner({
           <span aria-hidden="true">✎ </span>Mengedit scan: {what}
         </p>
         <p className="text-body text-muted">
-          Scan ulang kartu ID Karyawan, barcode produk, kartu proses, atau MULAI/SELESAI yang ingin diubah. Perubahan
+          Scan ulang kartu ID Karyawan, kartu proses, MULAI/SELESAI, atau barcode produk yang ingin diubah. Perubahan
           langsung masuk ke Menunggu Konfirmasi.
         </p>
       </div>
@@ -726,7 +726,7 @@ function Kiosk({
     return false
   }
 
-  // No Simpan: once worker, product, process and MULAI/SELESAI are scanned (and the product is
+  // No Simpan: once worker, process, MULAI/SELESAI and product are scanned (and the product is
   // known, and another line's job was answered), the scan goes into Baru di-scan by itself and the
   // next scan starts again from the worker's ID card. The qty is what is left; the leader can change
   // it there before Konfirmasi. The ref keeps it from being added twice.
@@ -843,7 +843,7 @@ function Kiosk({
   }
 
   /** A scan went into the leader's list: the next one starts again from the worker's ID card
-   * (ID Karyawan → produk → proses → MULAI/SELESAI), every time. */
+   * (ID Karyawan → proses → MULAI/SELESAI → produk), every time. */
   function finishScan() {
     if (operator) {
       const name = operator.nickname ?? operator.name ?? `ID Karyawan ${operator.badge}`
@@ -998,18 +998,18 @@ function Kiosk({
       return
     }
     lastProduct.current = { code: barcode, at: now }
-    // Cards scanned before the barcode belong to this scan; after a finished scan everything is
-    // scanned again (product, action and process card every time).
-    const carried = slot.barcode ? {} : { action: slot.action, card: slot.card }
-    if (await settleSlot()) {
-      // The previous scan was complete and is now in the list: this barcode belongs to the next
-      // scan, which starts with the worker's ID card.
+    // The product is scanned last: the process card and MULAI/SELESAI already in the boxes belong
+    // to it. A complete scan still on screen (its product was loading) goes into the list first;
+    // this barcode then belongs to the next scan, which starts with the worker's ID card.
+    if (slot.barcode && (await addDraft(slot, status, operator))) {
+      showToast({ tone: 'info', text: `Masuk ke Menunggu Konfirmasi: ${slot.barcode}` })
       finishScan()
       lastProduct.current = null
       showToast({ tone: 'warn', text: 'Scan sebelumnya sudah masuk daftar. Scan kartu ID Karyawan dulu.' })
       return
     }
-    setSlot({ ...emptySlot(), ...carried, barcode, scannedAt: serverNowIso(), lookup: { state: 'loading' } })
+    // Otherwise a wrong product is simply replaced; the card and MULAI/SELESAI stay.
+    setSlot({ ...slot, barcode, scannedAt: serverNowIso(), lookup: { state: 'loading' }, qty: null })
     void lookUp(barcode)
   }
 
