@@ -1,5 +1,29 @@
-import type { OutputHourly } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import type { OutputHourly, OutputProcess } from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { hourLabel, num } from './format.ts'
+
+/** The board as a sheet: per process the target, the pieces of each hour (blank for hours still to
+ * come, as on screen) and the day's total. */
+function hourlySheet(output: OutputHourly, currentHour: number) {
+  return sheet<OutputProcess>(
+    'Output per jam',
+    [
+      { header: 'Proses', value: (p) => p.name },
+      { header: 'Target per jam', value: (p) => p.target_per_hour, kind: 'number' },
+      ...output.hours.map((h) => ({
+        header: `${hourLabel(h)}:00`,
+        value: (p: OutputProcess) => {
+          const qty = p.by_hour[String(h)] ?? 0
+          return h > currentHour && qty === 0 ? null : qty
+        },
+        kind: 'number' as const,
+      })),
+      { header: 'Total', value: (p) => p.total_qty, kind: 'number' },
+    ],
+    output.processes,
+  )
+}
 
 /** Hour-by-hour production board: SELESAI per process per hour against the hourly target. */
 export default function HourlyBoard({ output, currentHour }: { output: OutputHourly; currentHour: number }) {
@@ -8,9 +32,16 @@ export default function HourlyBoard({ output, currentHour }: { output: OutputHou
   const firstActiveHour = active.length ? Math.min(...active) : currentHour
   return (
     <section aria-labelledby="hourly-title" className="min-w-0 rounded-xl border border-line bg-paper p-5 shadow-md">
-      <h2 id="hourly-title" className="font-display text-3xl font-bold">
-        Output per jam hari ini
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id="hourly-title" className="font-display text-3xl font-bold">
+          Output per jam hari ini
+        </h2>
+        <ExportButton
+          fileName={excelFileName(['Dashboard line', 'Output per jam', output.line && `Line ${output.line}`], factoryToday())}
+          sheets={() => [hourlySheet(output, currentHour)]}
+          disabled={output.processes.length === 0}
+        />
+      </div>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-lg tabular-nums">
           <thead>

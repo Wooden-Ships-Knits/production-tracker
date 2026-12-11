@@ -10,7 +10,10 @@ import {
   type AnalysisProducts,
   type AnalysisWorkers,
 } from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, type ExcelSheet } from '../../lib/excel.ts'
 import { Card } from '../report/Card.tsx'
+import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysisExport.ts'
 import { agoText, period, share, signed, typeName } from './format.ts'
 
 const PANELS = [
@@ -336,6 +339,18 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
 
   const filters = { product_type: type || null, line: line || null, season: season || null, account: account || null }
   const ranged = { ...filters, from, to }
+  // File names: the panel, its filters and (except the "now" panel) the period.
+  const label = PANELS.find((p) => p.key === panel)?.label ?? panel
+  const named = [
+    'Dashboard laporan',
+    'Analisis',
+    label,
+    type ? typeName(type) : 'Semua tipe',
+    line && `line ${line}`,
+    season && `season ${season}`,
+    account && `account ${account}`,
+  ]
+  const fileName = excelFileName(panel === 'barang' ? named : [...named, `${from} sd ${to}`], factoryToday())
   const key = `${panel}|${JSON.stringify(ranged)}|${apiKey ?? ''}|${tick}`
 
   return (
@@ -385,32 +400,80 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
         ))}
       </nav>
 
-      {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} />}
-      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} />}
-      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} onAuth={onAuth} />}
-      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} />}
+      {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
+      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
+      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
+      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
     </div>
   )
 }
 
-type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void }
+type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void; fileName: string }
 
-function TrenSection({ params, apiKey, k, onAuth }: SectionProps) {
+/** The panel with its "Unduh Excel" above, on the right: every table of the panel, one sheet each. */
+function WithExport({ fileName, sheets, children }: { fileName: string; sheets: () => ExcelSheet[]; children: ReactNode }) {
+  return (
+    <div className="grid gap-3">
+      <div className="flex justify-end">
+        <ExportButton fileName={fileName} sheets={sheets} />
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function TrenSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   const state = usePanel(() => readApi.analysisOutput(params, apiKey), k, onAuth)
-  return <Loading state={state}>{state.data && <TrenPanel data={state.data} />}</Loading>
+  const data = state.data
+  return (
+    <Loading state={state}>
+      {data && (
+        <WithExport fileName={fileName} sheets={() => trenSheets(data)}>
+          <TrenPanel data={data} />
+        </WithExport>
+      )}
+    </Loading>
+  )
 }
 
-function ProsesSection({ params, apiKey, k, onAuth }: SectionProps) {
+function ProsesSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   const state = usePanel(() => readApi.analysisProcesses(params, apiKey), k, onAuth)
-  return <Loading state={state}>{state.data && <ProsesPanel processes={state.data.processes} />}</Loading>
+  const data = state.data
+  return (
+    <Loading state={state}>
+      {data && (
+        <WithExport fileName={fileName} sheets={() => prosesSheets(data.processes)}>
+          <ProsesPanel processes={data.processes} />
+        </WithExport>
+      )}
+    </Loading>
+  )
 }
 
-function BarangSection({ params, apiKey, k, onAuth }: SectionProps) {
+function BarangSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   const state = usePanel(() => readApi.analysisProducts(params, apiKey), k, onAuth)
-  return <Loading state={state}>{state.data && <BarangPanel data={state.data} now={state.at} />}</Loading>
+  const data = state.data
+  return (
+    <Loading state={state}>
+      {data && (
+        <WithExport fileName={fileName} sheets={() => barangSheets(data)}>
+          <BarangPanel data={data} now={state.at} />
+        </WithExport>
+      )}
+    </Loading>
+  )
 }
 
-function WorkerSection({ params, apiKey, k, onAuth }: SectionProps) {
+function WorkerSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   const state = usePanel(() => readApi.analysisWorkers(params, apiKey), k, onAuth)
-  return <Loading state={state}>{state.data && <WorkerPanel data={state.data} now={state.at} />}</Loading>
+  const data = state.data
+  return (
+    <Loading state={state}>
+      {data && (
+        <WithExport fileName={fileName} sheets={() => workerSheets(data)}>
+          <WorkerPanel data={data} now={state.at} />
+        </WithExport>
+      )}
+    </Loading>
+  )
 }

@@ -1,14 +1,19 @@
 import type { ReactNode } from 'react'
+import ExportButton from '../../components/ExportButton.tsx'
 import type { Action, TransferOut } from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { dayTime, num, productTypeLabel, shortDate } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 import {
   confirmation,
   missing,
+  processLabel,
   processName,
+  processPart,
   productType,
   sendable,
   soNumber,
+  workTimes,
   type Confirmation,
   minutesOf,
 } from './draftText.ts'
@@ -93,7 +98,7 @@ function rowOf(item: ScanItem, items: ScanItem[]): Row {
   return {
     item,
     draft,
-    qty: draft ? (item.body.qty ?? null) : (item.response?.qty ?? item.body.qty ?? null),
+    qty: rowQty(item),
     max: info?.product_qty ?? null,
     state: confirmation(item),
     // A SELESAI without a known start still needs its Jam Mulai (Lengkapi data) before Konfirmasi.
@@ -111,6 +116,66 @@ function rowOf(item: ScanItem, items: ScanItem[]): Row {
     details: [kind, info?.color, info?.size].filter(Boolean).join(' · '),
     ...minutesOf(item),
   }
+}
+
+/** Qty as the list shows it: a draft's typed qty, else what the server applied; null = "sisa". */
+function rowQty(item: ScanItem): number | null {
+  if (item.state === 'draft') return item.body.qty ?? null
+  return item.response?.qty ?? item.body.qty ?? null
+}
+
+/** What the Status chip says beyond Draft / Terkonfirmasi: what a draft still lacks, or the
+ * server's answer (waiting, rejected, warning). */
+function statusNote(item: ScanItem, items: ScanItem[]): string | null {
+  if (item.state === 'draft') {
+    const lacks = missing(item, items).map((m) => (m === 'so' ? 'SO' : 'Jam Mulai'))
+    return lacks.length ? `Belum diisi: ${lacks.join(', ')}` : null
+  }
+  const state = confirmation(item)
+  if (state.kind === 'waiting') return 'Menunggu terkirim'
+  if (state.kind === 'reject') return state.reason ? `${state.text}: ${state.reason}` : state.text
+  return state.reason ?? null
+}
+
+/** The work minutes of a SELESAI (per piece, or in all) as numbers for Excel, one decimal; null when the screen
+ * shows none (minutesOf says why). */
+function workMinutes(item: ScanItem, perPiece: boolean): number | null {
+  const work = item.response?.work
+  if (item.body.action !== 'SELESAI' || !work || work.pieces < 1) return null
+  const minutes = work.seconds / 60 / (perPiece ? work.pieces : 1)
+  return Math.round(minutes * 10) / 10
+}
+
+/** Daftar Produksi as a file: the rows on screen (`shown`, after the column filters), drafts on this device and
+ * confirmed scans; times and notes read the whole list (`items`), as on screen. */
+function listSheet(shown: ScanItem[], items: ScanItem[]) {
+  return sheet<ScanItem>(
+    'Daftar produksi',
+    [
+      { header: 'Jam scan', value: (item) => item.body.scanned_at, kind: 'datetime' },
+      { header: 'Jam Mulai', value: (item) => workTimes(item, items).start, kind: 'datetime' },
+      { header: 'Jam Selesai', value: (item) => workTimes(item, items).finish, kind: 'datetime' },
+      { header: 'Barcode', value: (item) => item.body.barcode },
+      { header: 'SO', value: (item) => soNumber(item) },
+      { header: 'Jenis', value: (item) => productTypeLabel(productType(item)) },
+      { header: 'Style', value: (item) => item.info?.style },
+      { header: 'Warna', value: (item) => item.info?.color },
+      { header: 'Size', value: (item) => item.info?.size },
+      { header: 'Qty', value: rowQty, kind: 'number' },
+      { header: 'Account', value: (item) => item.info?.account },
+      { header: 'Line', value: (item) => item.info?.line_code },
+      { header: 'Aksi', value: (item) => item.body.action },
+      { header: 'Proses', value: processLabel },
+      { header: 'Bagian', value: processPart },
+      { header: 'Karyawan', value: (item) => item.info?.operator_name },
+      { header: 'ID Karyawan', value: (item) => item.body.operator_badge },
+      { header: 'Menit/pcs', value: (item) => workMinutes(item, true), kind: 'number' },
+      { header: 'Total menit', value: (item) => workMinutes(item, false), kind: 'number' },
+      { header: 'Status', value: (item) => (item.state === 'draft' ? 'Draft' : 'Terkonfirmasi') },
+      { header: 'Keterangan', value: (item) => statusNote(item, items) },
+    ],
+    shown,
+  )
 }
 
 const stepper =
@@ -345,18 +410,28 @@ export default function DraftList({
             onClear={clear}
           />
         </div>
-        {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
-            Only shown while something waits for confirmation. */}
-        {(confirmCount > 0 || confirming) && (
-        <button
-          type="button"
-          onClick={onConfirm}
-          disabled={confirming}
-          className="h-11 rounded-lg bg-blue px-6 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {confirming ? 'Menyimpan…' : `Konfirmasi (${confirmCount})`}
-        </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* The rows on screen as an Excel file, with the column filters (drafts too: they live only on
+              this device). Scan-safe: it never takes focus by itself, and useScanner cancels the
+              scanner's keys, so a scan never presses it. */}
+          <ExportButton
+            fileName={excelFileName(['Daftar produksi'], factoryToday())}
+            sheets={() => [listSheet(rows.map((r) => r.item), items)]}
+            disabled={rows.length === 0}
+          />
+          {/* The line leader confirms here, without an ID card; drafts stay on the device until then.
+              Only shown while something waits for confirmation. */}
+          {(confirmCount > 0 || confirming) && (
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={confirming}
+              className="h-11 rounded-lg bg-blue px-6 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {confirming ? 'Menyimpan…' : `Konfirmasi (${confirmCount})`}
+            </button>
+          )}
+        </div>
       </header>
       {loading && items.length === 0 ? (
         <Loading text="Memuat daftar produksi…" size="sm" className="px-5 py-6" />

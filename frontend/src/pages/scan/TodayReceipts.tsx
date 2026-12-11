@@ -1,4 +1,6 @@
+import ExportButton from '../../components/ExportButton.tsx'
 import type { StationReceipt } from '../../lib/api.ts'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { hhmm, num } from '../../lib/format.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
@@ -15,6 +17,32 @@ const ROW_MARK = {
 
 const date = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
+
+/** A moment as factory wall time (WITA, UTC+8, no daylight saving): '2026-12-10T09:30:00.000Z'. */
+const factoryAt = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString()
+
+/** The receipts in the table's columns: Date and Time in factory time, Qty after edits (0 =
+ * cancelled) next to the qty first scanned. */
+const receiptSheet = (items: StationReceipt[]) =>
+  sheet<StationReceipt>(
+    'Sudah disimpan',
+    [
+      { header: 'Code', value: (r) => r.barcode },
+      { header: 'Date', value: (r) => factoryAt(r.scanned_at).slice(0, 10), kind: 'date' },
+      { header: 'Time', value: (r) => factoryAt(r.scanned_at).slice(11, 16) },
+      { header: 'SO', value: (r) => r.so_number },
+      { header: 'Style', value: (r) => r.style },
+      { header: 'Color', value: (r) => r.color },
+      { header: 'Size', value: (r) => r.size },
+      { header: 'Qty', value: (r) => r.qty, kind: 'number' },
+      { header: 'Qty awal', value: (r) => r.original_qty, kind: 'number' },
+      { header: 'Account', value: (r) => r.account },
+      { header: 'Line', value: (r) => r.line },
+      { header: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
+      { header: 'Catatan', value: (r) => r.note },
+    ],
+    items,
+  )
 
 const COLUMNS: FilterColumn<StationReceipt>[] = [
   { key: 'code', label: 'Code', value: (r) => r.barcode },
@@ -65,9 +93,18 @@ export default function TodayReceipts({
           </h2>
           <FilterSummary shown={rows.length} total={items.length} unit="scan" filtered={filtered} sorted={sorted} onClear={clear} />
         </div>
-        <p className="text-body-lg">
-          <strong className="tabular-nums">{num(pieces)} pcs</strong>
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="text-body-lg">
+            <strong className="tabular-nums">{num(pieces)} pcs</strong>
+          </p>
+          {/* The rows on screen, with the column filters. Scan-safe: never focused by itself, and
+              useScanner cancels the scanner's keys. */}
+          <ExportButton
+            fileName={excelFileName(['ST5', title], factoryToday())}
+            sheets={() => [receiptSheet(rows)]}
+            disabled={rows.length === 0}
+          />
+        </div>
       </header>
       {marks.has('repeat') && (
         <p className="text-body font-semibold text-sun-ink">

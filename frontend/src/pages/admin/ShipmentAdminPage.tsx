@@ -1,7 +1,16 @@
 import { useState, type FormEvent } from 'react'
-import { adminApi, readApi, type ShipmentBoard, type ShipmentImportReport, type ShipmentOrder } from '../../lib/api.ts'
+import {
+  adminApi,
+  readApi,
+  type ShipmentBoard,
+  type ShipmentImportReport,
+  type ShipmentJob,
+  type ShipmentOrder,
+} from '../../lib/api.ts'
+import ExportButton from '../../components/ExportButton.tsx'
+import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { num } from '../../lib/format.ts'
-import { dateLabel, orderName, todayIso } from '../shipment/format.ts'
+import { basisLabel, dateLabel, orderName, orderStatus, todayIso } from '../shipment/format.ts'
 import { DateChooser, ShipmentSummary, StatusBadge } from '../shipment/ShipmentParts.tsx'
 import { errorText, useLoad } from './helpers.ts'
 import { btn, input, td, th } from './styles.ts'
@@ -9,6 +18,48 @@ import { Field, Notice, PageHeader, Section } from './ui.tsx'
 
 const ACTOR_KEY = 'shipment-actor'
 type Act = (run: (actor: string) => Promise<unknown>, done: string) => Promise<boolean>
+
+/** The orders of the shipment date as the table shows them, and their kanban barcodes. */
+function boardSheets(board: ShipmentBoard) {
+  const jobs = board.orders.flatMap((order) => order.jobs.map((job) => ({ order, job })))
+  return [
+    sheet<ShipmentOrder>(
+      'Order',
+      [
+        { header: 'SO', value: (o) => o.so_number },
+        { header: 'Style', value: (o) => o.style },
+        { header: 'Warna', value: (o) => o.color },
+        { header: 'Size', value: (o) => o.size },
+        { header: 'Kategori', value: (o) => o.category },
+        { header: 'Kanal', value: (o) => o.channel },
+        { header: 'Client', value: (o) => o.client },
+        { header: 'Line', value: (o) => o.line_name },
+        { header: basisLabel('T'), value: (o) => o.ship_date, kind: 'date' },
+        { header: basisLabel('K'), value: (o) => o.target_date, kind: 'date' },
+        { header: 'Order', value: (o) => o.order_qty, kind: 'number' },
+        { header: 'Diterima', value: (o) => o.received, kind: 'number' },
+        { header: 'Dipacking', value: (o) => o.packed, kind: 'number' },
+        { header: 'Status', value: (o) => orderStatus(o).text },
+        { header: 'Jumlah barcode', value: (o) => o.jobs.length, kind: 'number' },
+        { header: 'Masalah', value: (o) => o.issues.join('; ') },
+      ],
+      board.orders,
+    ),
+    sheet<{ order: ShipmentOrder; job: ShipmentJob }>(
+      'Barcode kanban',
+      [
+        { header: 'SO', value: (r) => r.order.so_number },
+        { header: 'Style / warna / size', value: (r) => orderName(r.order) },
+        { header: 'Barcode', value: (r) => r.job.barcode },
+        { header: 'Line', value: (r) => r.job.line_code },
+        { header: 'Kanal', value: (r) => r.job.channel },
+        { header: 'Kanban', value: (r) => r.job.qty, kind: 'number' },
+        { header: 'Diterima', value: (r) => r.job.received, kind: 'number' },
+      ],
+      jobs,
+    ),
+  ]
+}
 
 /** Warehouse staff: import the shipment plan, pack orders, correct receipts, close a date. */
 export default function ShipmentAdminPage() {
@@ -66,7 +117,15 @@ export default function ShipmentAdminPage() {
           {board && board.orders.length > 0 && (
             <>
               <ShipmentSummary board={board} />
-              <OrderTable board={board} open={open} onToggle={(k) => setOpen(open === k ? null : k)} act={act} />
+              <div className="grid gap-3">
+                <div className="flex justify-end">
+                  <ExportButton
+                    fileName={excelFileName(['Shipment', board.date], factoryToday())}
+                    sheets={() => boardSheets(board)}
+                  />
+                </div>
+                <OrderTable board={board} open={open} onToggle={(k) => setOpen(open === k ? null : k)} act={act} />
+              </div>
               <CloseForm board={board} act={act} />
             </>
           )}
@@ -114,24 +173,42 @@ function ImportPlan({ onDone }: { onDone: () => void }) {
         </Notice>
       )}
       {report && report.skipped.length > 0 && (
-        <table className="w-full text-left">
-          <thead>
-            <tr>
-              <th className={th}>Baris</th>
-              <th className={th}>Order</th>
-              <th className={th}>Alasan dilewati</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.skipped.map((s) => (
-              <tr key={`${s.row}-${s.reason}`}>
-                <td className={`${td} tabular-nums`}>{s.row}</td>
-                <td className={td}>{s.order}</td>
-                <td className={td}>{s.reason}</td>
+        <div className="grid gap-2">
+          <div className="flex justify-end">
+            <ExportButton
+              fileName={excelFileName(['Import rencana shipment', 'dilewati'], factoryToday())}
+              sheets={() => [
+                sheet<ShipmentImportReport['skipped'][number]>(
+                  'Dilewati',
+                  [
+                    { header: 'Baris', value: (r) => r.row, kind: 'number' },
+                    { header: 'Order', value: (r) => r.order },
+                    { header: 'Alasan dilewati', value: (r) => r.reason },
+                  ],
+                  report.skipped,
+                ),
+              ]}
+            />
+          </div>
+          <table className="w-full text-left">
+            <thead>
+              <tr>
+                <th className={th}>Baris</th>
+                <th className={th}>Order</th>
+                <th className={th}>Alasan dilewati</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {report.skipped.map((s) => (
+                <tr key={`${s.row}-${s.reason}`}>
+                  <td className={`${td} tabular-nums`}>{s.row}</td>
+                  <td className={td}>{s.order}</td>
+                  <td className={td}>{s.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </form>
   )
