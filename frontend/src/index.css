@@ -62,6 +62,9 @@
   --color-sun: #d97706;
   --color-sun-ink: #b45309;
   --color-sun-soft: #d9770618;
+  /* Yellow: a job not finished yet (Per SO on the Dashboard laporan). Ink is 4.9:1 on soft. */
+  --color-yellow-ink: #a16207;
+  --color-yellow-soft: #fef9c3;
   --color-red: #dc2626;
   --color-red-hover: #b91c1c;
   --color-red-soft: #dc262618;

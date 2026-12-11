@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
@@ -9,103 +9,46 @@ import {
   type ProductionSo,
   type ProductionStage,
 } from '../../lib/api.ts'
-import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
+import { excelFileName, factoryToday, sheet, type ExcelStyle } from '../../lib/excel.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import AnalysisView from './AnalysisView.tsx'
-import { agoText, PROBLEM_LABEL, typeName } from './format.ts'
+import { PROBLEM_LABEL, typeName } from './format.ts'
+import FilterSelect from '../../components/FilterSelect.tsx'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
 
-function Select({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: string
-  options: string[]
-  onChange: (value: string) => void
-}) {
-  return (
-    <label className="grid gap-1 text-body-sm font-semibold text-muted">
-      {label}
-      <select
-        className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">Semua</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
+/** Target to ST5 of a row: yellow while any piece is not received at the last step yet, light gray
+ * once all are (the % column says it in words: 100%). */
+const finished = (so: ProductionSo) => so.target > 0 && so.received >= so.target
+const rangeBg = (so: ProductionSo) => (finished(so) ? 'bg-subtle' : 'bg-yellow-soft text-yellow-ink')
+/** The same in the Excel file (colours of --color-subtle, --color-yellow-soft / -ink). */
+const rangeExcel = (so: ProductionSo): ExcelStyle =>
+  finished(so) ? { backgroundColor: '#f3f4f6' } : { backgroundColor: '#fef9c3', textColor: '#a16207' }
 
-/** One step of the route: pieces past it against the kanban target, and what is at it now. */
-function StageCard({ stage }: { stage: ProductionStage }) {
-  const share = pct(stage.done, stage.target)
-  return (
-    <div className="grid min-w-36 content-start gap-1.5 rounded-xl border border-line bg-paper px-4 py-3 shadow-sm">
-      <p className="flex items-center justify-between gap-2 text-body-sm font-semibold text-muted">
-        {stage.label}
-        {stage.is_optional && <span className="rounded bg-subtle px-1.5 text-caption font-medium">opsional</span>}
-      </p>
-      <p className="font-display text-h1 tabular-nums">
-        {pcs(stage.done)}
-        <span className="ml-1 text-body font-medium text-muted">/ {pcs(stage.target)}</span>
-      </p>
-      <div className="h-2 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
-        <div className={`h-full rounded-full ${share >= 100 ? 'bg-kale' : 'bg-blue'}`} style={{ width: `${Math.min(share, 100)}%` }} />
-      </div>
-      <p className="text-caption text-muted">
-        {share}% target · {pcs(stage.in_progress)} dikerjakan · {pcs(stage.waiting)} menunggu
-      </p>
-    </div>
-  )
-}
+/** A job another line worked on: "{Line Kanban} -> {Line Actual}". */
+const moveText = (m: { planned: string; actual: string }) => `${m.planned} -> ${m.actual}`
 
-/** Between the last step before ST5 and ST5: the pieces finished there that have not arrived. */
-function TransitArrow({ problems }: { problems: ProductionProblem[] }) {
-  const transit = problems.filter((p) => p.kind === 'transit')
-  const qty = transit.reduce((n, p) => n + p.qty, 0)
-  if (!qty) return <span className="self-center px-1 text-h3 text-muted" aria-hidden="true">→</span>
-  const late = transit.some((p) => p.level === 'red')
-  return (
-    <span className={`grid max-w-28 self-center px-1 text-center text-caption font-semibold ${late ? 'text-red' : 'text-sun-ink'}`}>
-      <span aria-hidden="true">→</span>
-      {late ? '! ' : ''}
-      {pcs(qty)} pcs belum sampai
-    </span>
-  )
-}
+/** The line shown for a row: the line that actually worked on it when another line took the job
+ * over, else the kanban's line. */
+const shownLines = (so: ProductionSo) => [
+  ...new Set(
+    so.lines.flatMap((line) => {
+      const moved = so.line_moves.filter((m) => m.planned === line).map((m) => m.actual)
+      return moved.length ? moved : [line]
+    }),
+  ),
+]
 
-function ProblemItem({ problem, now }: { problem: ProductionProblem; now: number }) {
-  const red = problem.level === 'red'
-  return (
-    <li className={`grid gap-1 rounded-lg border-l-4 bg-snow px-3 py-2 ${red ? 'border-red' : 'border-sun'}`}>
-      <p className="flex flex-wrap items-center gap-x-2 text-body-sm font-semibold">
-        <span className={red ? 'text-red' : 'text-sun-ink'}>{red ? '! Perlu tindakan' : 'Perhatikan'}</span>
-        <span className="text-muted">·</span>
-        <span>{PROBLEM_LABEL[problem.kind]}</span>
-        {problem.since && <span className="font-normal text-muted">· {agoText(problem.since, now)}</span>}
-      </p>
-      <p className="text-body">{problem.text}</p>
-      <p className="text-body-sm text-muted">
-        {problem.so_number ?? 'Tanpa SO'} · {problem.product || problem.barcode} · <span className="font-mono">{problem.barcode}</span>
-      </p>
-    </li>
-  )
-}
+/** A filter's values with "Semua" (no filter) first. */
+const withAll = (values: string[] | undefined) => [
+  { value: '', label: 'Semua' },
+  ...(values ?? []).map((v) => ({ value: v, label: v })),
+]
 
 /** The Realtime view as one workbook, for the filters on screen: the headline figures, the steps,
  * the SOs, the problems. */
@@ -144,20 +87,27 @@ function realtimeSheets(data: ProductionReport) {
     ),
     sheet<ProductionSo>(
       'Per SO',
+      // As the Per SO table: the line that worked on it with "IMA -> PARWATI" under it, and Target
+      // to ST5 yellow while not all received, light gray once all are.
       [
         { header: 'SO', value: (so) => so.so_number },
-        { header: 'Style', value: (so) => so.styles.join(', ') },
+        { header: 'Style', value: (so) => so.style },
+        { header: 'Warna', value: (so) => so.color },
+        { header: 'Ukuran', value: (so) => so.size },
+        {
+          header: 'Line',
+          value: (so) => [shownLines(so).join(', '), ...so.line_moves.map(moveText)].join('\n'),
+          style: (so) => (so.line_moves.length ? { wrap: true, alignVertical: 'top' } : undefined),
+        },
         { header: 'Account', value: (so) => so.accounts.join(', ') },
-        { header: 'Job', value: (so) => so.jobs, kind: 'number' },
-        { header: 'Target', value: (so) => so.target, kind: 'number' },
+        { header: 'Target', value: (so) => so.target, kind: 'number', style: rangeExcel },
         ...data.stages.map((s) => ({
           header: s.label,
           value: (so: ProductionSo) => so.stages[s.process_code] ?? 0,
           kind: 'number' as const,
+          style: rangeExcel,
         })),
-        { header: 'Diterima', value: (so) => so.received, kind: 'number' },
         { header: '%', value: (so) => so.pct, kind: 'number' },
-        { header: 'Masalah', value: (so) => so.problems, kind: 'number' },
       ],
       data.sos,
     ),
@@ -167,6 +117,7 @@ function realtimeSheets(data: ProductionReport) {
         { header: 'Tingkat', value: (p) => (p.level === 'red' ? 'Perlu tindakan' : 'Perhatikan') },
         { header: 'Jenis', value: (p) => PROBLEM_LABEL[p.kind] },
         { header: 'SO', value: (p) => p.so_number ?? 'Tanpa SO' },
+        { header: 'Line', value: (p) => p.line },
         { header: 'Barcode', value: (p) => p.barcode },
         { header: 'Produk', value: (p) => p.product },
         { header: 'Qty', value: (p) => p.qty, kind: 'number' },
@@ -192,7 +143,6 @@ export default function ProductionReportPage() {
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [now, setNow] = useState(() => Date.now())
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const set = (changes: Record<string, string>) => {
@@ -211,7 +161,6 @@ export default function ProductionReportPage() {
         apiKey,
       )
       setData(body)
-      setNow(Date.now())
       setProblem(null)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) askForKey()
@@ -222,12 +171,7 @@ export default function ProductionReportPage() {
   useEffect(() => {
     if (view !== 'realtime') return
     const first = setTimeout(() => loadNow(), 0)
-    // "x mnt lalu" keeps counting between changes.
-    const clock = setInterval(() => setNow(Date.now()), 60_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(clock)
-    }
+    return () => clearTimeout(first)
   }, [productType, line, season, account, apiKey, view])
 
   // Every scan, receipt, correction or import at the factory: load again a second later.
@@ -241,26 +185,27 @@ export default function ProductionReportPage() {
     reconnect: scheduleLoad,
   })
 
-  if (needKey) return <KeyPrompt title="Dashboard laporan" onKey={acceptKey} />
+  if (needKey) return <KeyPrompt title="Laporan" onKey={acceptKey} />
 
   const totals = data?.totals
   const stages = data?.stages ?? []
+  // One row per order (style + color + size): count the SOs themselves.
+  const soCount = new Set(data?.sos.map((so) => so.so_number)).size
   const redCount = data?.problems.filter((p) => p.level === 'red').length ?? 0
 
   return (
-    <div className="min-h-full bg-snow text-ink">
-      <header className="sticky top-0 z-30 border-b border-line bg-paper px-4 py-5 shadow-sm sm:px-6 lg:px-10">
+    // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
+    // window it keeps a minimum height and the page scrolls instead.
+    <div className={view === 'realtime' ? 'flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
+      <header className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 py-5 shadow-sm sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <AppMenu />
-            <div>
-              <h1 className="font-display text-h2">Dashboard laporan</h1>
-              <p className="text-body text-muted">Target kanban vs produksi di line, realtime</p>
-            </div>
+            <h1 className="font-display text-h2">Laporan</h1>
           </div>
           <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
             <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
-            {stream === 'live' ? 'Update otomatis' : 'Menyambung…'}
+            {stream === 'live' ? 'Live' : 'Menyambung…'}
           </p>
         </div>
         <nav aria-label="Bagian dashboard" className="mt-4 -mb-5 flex gap-1">
@@ -274,7 +219,7 @@ export default function ProductionReportPage() {
                 view === v ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
               }`}
             >
-              {v === 'realtime' ? 'Realtime: target vs WIP' : 'Analisis'}
+              {v === 'realtime' ? 'Laporan Realtime' : 'Analisis'}
             </button>
           ))}
         </nav>
@@ -285,46 +230,18 @@ export default function ProductionReportPage() {
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
-          <fieldset className="grid gap-1">
-            <legend className="text-body-sm font-semibold text-muted">Tipe produk</legend>
-            <div className="flex gap-1 rounded-lg bg-subtle p-1">
-              {(data?.product_types ?? [productType]).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={type === productType}
-                  onClick={() => set({ tipe: type === 'SWEATER' ? '' : type })}
-                  className={`rounded-md px-4 py-1.5 text-body font-semibold ${
-                    type === productType ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  {typeName(type)}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-          <Select label="Line" value={line} options={data?.lines ?? []} onChange={(v) => set({ line: v })} />
-          <Select label="Season" value={season} options={data?.seasons ?? []} onChange={(v) => set({ season: v })} />
-          <Select label="Account (kanban)" value={account} options={data?.accounts ?? []} onChange={(v) => set({ account: v })} />
-          <div className="ml-auto">
-            <ExportButton
-              fileName={excelFileName(
-                [
-                  'Dashboard laporan',
-                  'Realtime',
-                  typeName(productType),
-                  line && `Line ${line}`,
-                  season && `Season ${season}`,
-                  account && `Account ${account}`,
-                ],
-                factoryToday(),
-              )}
-              sheets={() => (data ? realtimeSheets(data) : [])}
-              disabled={!data}
-            />
-          </div>
+          {/* One type at a time (no "Semua"): each has its own route. */}
+          <FilterSelect
+            label="Tipe produk"
+            value={productType}
+            options={(data?.product_types ?? [productType]).map((type) => ({ value: type, label: typeName(type) }))}
+            onChange={(v) => set({ tipe: v === 'SWEATER' ? '' : v })}
+          />
+          <FilterSelect label="Line" value={line} options={withAll(data?.lines)} onChange={(v) => set({ line: v })} />
+          <FilterSelect label="Season" value={season} options={withAll(data?.seasons)} onChange={(v) => set({ season: v })} />
+          <FilterSelect label="Account (kanban)" value={account} options={withAll(data?.accounts)} onChange={(v) => set({ account: v })} />
         </div>
 
         {problem && (
@@ -336,7 +253,7 @@ export default function ProductionReportPage() {
 
         {totals && (
           <section aria-label="Angka utama" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${data?.sos.length ?? 0} SO`} />
+            <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
             <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
             <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target`} />
             <Kpi
@@ -356,93 +273,82 @@ export default function ProductionReportPage() {
         )}
 
         {data && (
-          <Card title={`Alur ${typeName(data.product_type)}: aktual vs target kanban`}>
-            <div className="flex gap-1 overflow-x-auto pb-1">
-              {stages.map((stage, i) => (
-                <Fragment key={stage.process_code}>
-                  {i > 0 &&
-                    (i === stages.length - 1 ? (
-                      <TransitArrow problems={data.problems} />
-                    ) : (
-                      <span className="self-center px-1 text-h3 text-muted" aria-hidden="true">
-                        →
-                      </span>
-                    ))}
-                  <StageCard stage={stage} />
-                </Fragment>
-              ))}
-            </div>
-          </Card>
-        )}
-
-        {data && (
-          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)]">
-            <Card title="Per SO" aside={<p className="text-body-sm text-muted">Pcs yang sudah melewati tiap tahap / target</p>}>
-              {data.sos.length === 0 ? (
-                <p className="text-muted">Tidak ada job untuk filter ini.</p>
-              ) : (
-                <div className="max-h-[38rem] overflow-auto">
-                  <table className="w-full border-collapse text-body-sm">
-                    <thead className="sticky top-0 bg-paper">
-                      <tr className="text-left text-muted">
-                        <th className="border-b border-line px-2 py-2 font-semibold">SO</th>
-                        <th className="border-b border-line px-2 py-2 font-semibold">Style</th>
-                        <th className="border-b border-line px-2 py-2 font-semibold">Account</th>
-                        <th className="border-b border-line px-2 py-2 text-right font-semibold">Target</th>
-                        {stages.map((s) => (
-                          <th key={s.process_code} className="border-b border-line px-2 py-2 text-right font-semibold whitespace-nowrap">
-                            {s.label}
-                          </th>
-                        ))}
-                        <th className="border-b border-line px-2 py-2 text-right font-semibold">%</th>
-                        <th className="border-b border-line px-2 py-2 font-semibold">Masalah</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.sos.map((so) => (
-                        <tr key={so.so_number} className="align-top">
-                          <td className="border-b border-line px-2 py-2 font-semibold whitespace-nowrap">{so.so_number}</td>
-                          <td className="border-b border-line px-2 py-2">{so.styles.join(', ') || '–'}</td>
-                          <td className="border-b border-line px-2 py-2 text-muted">{so.accounts.join(', ') || '–'}</td>
-                          <td className="border-b border-line px-2 py-2 text-right tabular-nums">{pcs(so.target)}</td>
-                          {stages.map((s) => {
-                            const done = so.stages[s.process_code] ?? 0
-                            const full = done >= so.target
-                            return (
-                              <td
-                                key={s.process_code}
-                                className={`border-b border-line px-2 py-2 text-right tabular-nums ${
-                                  full ? 'bg-kale-soft text-kale-ink' : done > 0 ? 'bg-sun-soft text-sun-ink' : 'text-muted'
-                                }`}
-                              >
-                                {pcs(done)}
-                              </td>
-                            )
-                          })}
-                          <td className="border-b border-line px-2 py-2 text-right font-semibold tabular-nums">{so.pct}%</td>
-                          <td className="border-b border-line px-2 py-2 whitespace-nowrap">
-                            {so.problems ? <span className="font-semibold text-sun-ink">! {so.problems}</span> : <span className="text-muted">–</span>}
-                          </td>
-                        </tr>
+          <Card
+            className="min-h-80 flex-1 grid-rows-[auto_minmax(0,1fr)]"
+            title="Per SO"
+            aside={
+              <ExportButton
+                fileName={excelFileName(
+                  [
+                    'Laporan',
+                    'Realtime',
+                    typeName(productType),
+                    line && `Line ${line}`,
+                    season && `Season ${season}`,
+                    account && `Account ${account}`,
+                  ],
+                  factoryToday(),
+                )}
+                sheets={() => (data ? realtimeSheets(data) : [])}
+                disabled={!data}
+              />
+            }
+          >
+            {data.sos.length === 0 ? (
+              <p className="text-muted">Tidak ada job untuk filter ini.</p>
+            ) : (
+              <div className="min-h-0 overflow-auto">
+                <table className="w-full border-collapse text-body-sm">
+                  <thead className="sticky top-0 bg-paper">
+                    <tr className="text-left text-muted">
+                      <th className="border-b border-line px-2 py-2 font-semibold">SO</th>
+                      <th className="border-b border-line px-2 py-2 font-semibold">Style</th>
+                      <th className="border-b border-line px-2 py-2 font-semibold">Warna</th>
+                      <th className="border-b border-line px-2 py-2 font-semibold">Ukuran</th>
+                      <th className="border-b border-line px-2 py-2 font-semibold">Line</th>
+                      <th className="border-b border-line px-2 py-2 font-semibold">Account</th>
+                      <th className="border-b border-line px-2 py-2 text-right font-semibold">Target</th>
+                      {stages.map((s) => (
+                        <th key={s.process_code} className="border-b border-line px-2 py-2 text-right font-semibold whitespace-nowrap">
+                          {s.label}
+                        </th>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
-
-            <Card title="Masalah" aside={<p className="text-body-sm text-muted">Merah dulu</p>}>
-              {data.problems.length === 0 ? (
-                <p className="text-kale-ink">✓ Tidak ada masalah untuk filter ini.</p>
-              ) : (
-                <ul className="grid max-h-[38rem] gap-2 overflow-auto">
-                  {data.problems.map((p) => (
-                    <ProblemItem key={`${p.kind}-${p.barcode}`} problem={p} now={now} />
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </div>
+                      <th className="border-b border-line px-2 py-2 text-right font-semibold">%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.sos.map((so) => (
+                      <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
+                        <td className="border-b border-line px-2 py-2 font-semibold whitespace-nowrap">{so.so_number}</td>
+                        <td className="border-b border-line px-2 py-2">{so.style || '–'}</td>
+                        <td className="border-b border-line px-2 py-2">{so.color || '–'}</td>
+                        <td className="border-b border-line px-2 py-2 whitespace-nowrap">{so.size || '–'}</td>
+                        <td className="border-b border-line px-2 py-2 whitespace-nowrap">
+                          {shownLines(so).join(', ') || '–'}
+                          {so.line_moves.map((m) => (
+                            <span key={`${m.planned}|${m.actual}`} className="block text-caption text-sun-ink">
+                              {moveText(m)}
+                            </span>
+                          ))}
+                        </td>
+                        <td className="border-b border-line px-2 py-2 text-muted">{so.accounts.join(', ') || '–'}</td>
+                        <td className={`border-b border-line px-2 py-2 text-right tabular-nums ${rangeBg(so)}`}>{pcs(so.target)}</td>
+                        {stages.map((s) => {
+                          const done = so.stages[s.process_code] ?? 0
+                          return (
+                            <td key={s.process_code} className={`border-b border-line px-2 py-2 text-right tabular-nums ${rangeBg(so)}`}>
+                              {pcs(done)}
+                            </td>
+                          )
+                        })}
+                        <td className="border-b border-line px-2 py-2 text-right font-semibold tabular-nums">{so.pct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         )}
       </main>
       )}

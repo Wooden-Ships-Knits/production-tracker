@@ -22,6 +22,9 @@ Isi, dari atas:
    tahap itu, definisi kumulatif `app/progress.py`), sedang dikerjakan, dan yang menunggu. Di antara
    tahap terakhir sebelum ST5 dan ST5: pcs yang belum sampai.
 3. **Per SO** (kiri): SO, style, ACCOUNT, target, aktual per tahap, diterima, %, jumlah masalah.
+   Diubah 2026-12-11: satu baris per order (SO + style + warna + ukuran), baris satu SO
+   berurutan; Alur dan daftar Masalah tidak lagi tampil di layar (tetap ada di Unduh Excel),
+   tombol Unduh Excel di kartu Per SO.
 4. **Masalah** (kanan), merah dulu, selalu dengan kata (tidak hanya warna).
 
 ## 2. Masalah

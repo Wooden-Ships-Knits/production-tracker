@@ -859,9 +859,16 @@ export interface ProductionStage {
   waiting: number
 }
 
+/** One order of an SO: style + color + size (several jobs may make it). */
 export interface ProductionSo {
   so_number: string
-  styles: string[]
+  style: string | null
+  color: string | null
+  size: string | null
+  /** Planned line of its jobs (the kanban's LINE text when that line is not known here). */
+  lines: string[]
+  /** Jobs another line worked on than the kanban's line: shown as "IMA -> PARWATI". */
+  line_moves: { planned: string; actual: string }[]
   accounts: string[]
   jobs: number
   target: number
@@ -879,6 +886,8 @@ export interface ProductionProblem {
   /** red: act now (pieces on the way for more than 2 hours); amber: look at it. */
   level: 'red' | 'amber'
   so_number: string | null
+  /** Line to handle it: the one that last worked on the job, else the kanban's line. */
+  line: string | null
   barcode: string
   product: string
   qty: number

@@ -33,7 +33,7 @@ def report(client: TestClient, **params: str) -> Any:
 @pytest.fixture
 def line() -> None:
     """Three sweater jobs on two SOs and one swatch: A is at ST5 with 5 pcs not arrived yet, B
-    stopped at LINKING five days ago, C has not started."""
+    stopped at LINKING five days ago, C (same SO and style as B, another size) has not started."""
     now = now_utc()
     make_product("PR-A0001", qty=20, so_number=SO_A, style="MERRY CREW", account="WH0")
     for step in ["KNIT", "LINKING", "FIN", "QC"]:
@@ -43,7 +43,7 @@ def line() -> None:
     make_product("PR-B0001", qty=10, so_number=SO_B, style="CHLOE CREW", account="SY")
     set_progress("PR-B0001", "KNIT", finished=10, at=now - timedelta(days=6))
     set_progress("PR-B0001", "LINKING", finished=4, at=now - timedelta(days=5, hours=1))
-    make_product("PR-C0001", qty=8, so_number=SO_B, style="CHLOE CREW", account="SY")
+    make_product("PR-C0001", qty=8, so_number=SO_B, style="CHLOE CREW", size="M/L", account="SY")
     make_product("PR-W0001", "SWATCH", qty=4, so_number=SO_A, account="WH0")
     set_progress("PR-W0001", "KNIT", finished=4, at=now)
 
@@ -88,17 +88,73 @@ def test_target_against_the_pieces_at_each_step(client: TestClient, line: None) 
     assert stages["QC_FINAL"]["label"] == "QC FINAL" and stages["EMBRO"]["is_optional"] is True
 
 
-def test_per_so(client: TestClient, line: None) -> None:
+def test_per_so_one_row_per_order(client: TestClient, line: None) -> None:
     sos = report(client)["sos"]
-    assert [s["so_number"] for s in sos] == [SO_B, SO_A]  # the one with more pieces left first
-    b, a = sos
+    # One row per SO + style + color + size; the SO with more left first, its orders together.
+    assert [(s["so_number"], s["style"], s["size"]) for s in sos] == [
+        (SO_B, "CHLOE CREW", "M/L"),
+        (SO_B, "CHLOE CREW", "S/M"),
+        (SO_A, "MERRY CREW", "S/M"),
+    ]
+    c, b, a = sos
     assert (a["jobs"], a["target"], a["received"], a["pct"], a["problems"]) == (1, 20, 15, 75.0, 1)
-    assert (a["styles"], a["accounts"]) == (["MERRY CREW"], ["WH0"])
+    assert (a["color"], a["lines"], a["accounts"]) == (
+        "NIGHT NAVY/RED PAPRIKA",
+        ["PARWATI"],
+        ["WH0"],
+    )
     assert a["stages"]["QC_FINAL"] == 20 and a["stages"]["ST5"] == 15
-    assert (b["jobs"], b["target"], b["received"], b["pct"], b["problems"]) == (2, 18, 0, 0.0, 1)
+    assert (b["jobs"], b["target"], b["received"], b["pct"], b["problems"]) == (1, 10, 0, 0.0, 1)
     assert b["stages"] == {
         "KNIT": 10, "LINKING": 4, "FIN": 0, "EMBRO": 0, "QC": 0, "QC_FINAL": 0, "ST5": 0
     }  # fmt: skip
+    assert (c["jobs"], c["target"], c["problems"], c["stages"]["KNIT"]) == (1, 8, 0, 0)
+
+
+def test_per_so_jobs_of_one_order_add_up(client: TestClient, line: None) -> None:
+    # A job planned for a line without stations here keeps the kanban's LINE text.
+    make_product(
+        "PR-C0002", qty=2, so_number=SO_B, style="CHLOE CREW", size="M/L", account="WH0",
+        line=None, kanban_line="IMA",
+    )  # fmt: skip
+    c = report(client)["sos"][0]
+    assert (c["size"], c["jobs"], c["target"]) == ("M/L", 2, 10)
+    assert (c["lines"], c["accounts"]) == (["IMA", "PARWATI"], ["SY", "WH0"])
+    assert c["line_moves"] == []  # nobody scanned it yet
+
+
+def test_per_so_line_moved(client: TestClient) -> None:
+    """A job of IMA that PARWATI works on: "IMA -> PARWATI"; the warehouse (ST5, every line's
+    receipts) does not count as working on it."""
+    make_operator()
+    make_product(
+        "PR-M0001", qty=2, so_number=SO_A, style="MOVED CREW", line=None, kanban_line="IMA"
+    )
+    make_product("PR-M0002", qty=2, so_number=SO_A, style="HOME CREW")
+    st: Stations = pair_all()
+    scan(client, st["RAJUT"], "PR-M0001", "MULAI", qty=2, extra={"other_line_ok": True})
+    scan(client, st["ST5"], "PR-M0002", "SELESAI", qty=1)
+    rows = {r["style"]: r for r in report(client)["sos"]}
+    assert rows["MOVED CREW"]["lines"] == ["IMA"]
+    assert rows["MOVED CREW"]["line_moves"] == [{"planned": "IMA", "actual": "PARWATI"}]
+    assert rows["HOME CREW"]["line_moves"] == []
+
+
+def test_problem_names_the_line_to_handle_it(client: TestClient) -> None:
+    """The line that last worked on the job (PARWATI took over IMA's job), else the kanban's."""
+    make_operator()
+    old = now_utc() - timedelta(days=5)
+    make_product(
+        "PR-M0001", qty=2, so_number=SO_A, style="MOVED CREW", line=None, kanban_line="IMA"
+    )
+    make_product(
+        "PR-N0001", qty=2, so_number=SO_A, style="NEVER SCANNED", line=None, kanban_line="IMA"
+    )
+    set_progress("PR-N0001", "KNIT", finished=2, at=old)
+    st: Stations = pair_all()
+    scan(client, st["RAJUT"], "PR-M0001", "MULAI", qty=2, at=old, extra={"other_line_ok": True})
+    lines = {(p["barcode"], p["kind"]): p["line"] for p in report(client)["problems"]}
+    assert lines == {("PR-M0001", "stalled"): "PARWATI", ("PR-N0001", "stalled"): "IMA"}
 
 
 def test_problems_red_first(client: TestClient, line: None) -> None:

@@ -36,10 +36,11 @@ def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
     rows = session.execute(
         text(
             "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.account, p.order_key,"
-            " p.qty, max(pp.last_at) AS last_at"
+            # The planned line: a line known here, else the kanban's LINE text (scans.planned_line).
+            " coalesce(l.code, p.kanban_line) AS line, p.qty, max(pp.last_at) AS last_at"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
             " LEFT JOIN process_progress pp ON pp.barcode = p.barcode"
-            f" WHERE {where} GROUP BY p.barcode ORDER BY p.barcode"
+            f" WHERE {where} GROUP BY p.barcode, l.code ORDER BY p.barcode"
         ),
         params,
     ).all()
@@ -164,6 +165,12 @@ def production_report(
     problems += _held(session, scope, jobs)
     problems += _qty_mismatch(session, jobs)
     problems.sort(key=lambda p: (_LEVEL_ORDER[p["level"]], p["since"] is None, p["since"] or now))
+    # Who handles it: the line that last worked on the job (it may have taken it over from the
+    # kanban's line), else the kanban's line.
+    last_line = _last_worked_lines(session, list(jobs))
+    for p in problems:
+        job = jobs.get(p["barcode"])
+        p["line"] = last_line.get(p["barcode"]) or (job.line if job is not None else None)
     totals["in_line"] = totals["target"] - totals["not_started"] - totals["received"]
 
     return {
@@ -187,7 +194,9 @@ def production_report(
             }
             for s in steps
         ],
-        "sos": _per_so(per_job, jobs, steps, final.process_code, problems),
+        "sos": _per_so(
+            per_job, jobs, steps, final.process_code, problems, _worked_lines(session, list(jobs))
+        ),
         "problems": problems,
     }
 
@@ -212,22 +221,63 @@ def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
     }
 
 
+def _last_worked_lines(session: Session, barcodes: list[str]) -> dict[str, str]:
+    """The line of each job's latest accepted scan at a line station (not the warehouse)."""
+    rows = session.execute(
+        text(
+            "SELECT DISTINCT ON (e.barcode) e.barcode, l.code FROM scan_events e"
+            " JOIN stations s ON s.id = e.station_id JOIN lines l ON l.id = s.line_id"
+            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL AND e.barcode = ANY(:b)"
+            " ORDER BY e.barcode, e.scanned_at DESC"
+        ),
+        {"b": barcodes},
+    ).tuples()
+    return dict(rows.all())  # not dict(rows): a result has keys(), so dict() reads it as a mapping
+
+
+def _worked_lines(session: Session, barcodes: list[str]) -> dict[str, set[str]]:
+    """The lines whose stations scanned each job (accepted scans). Warehouse stations (a fixed
+    action, ST5) receive every line, so they do not count, as in scans._other_line."""
+    rows = session.execute(
+        text(
+            "SELECT DISTINCT e.barcode, l.code FROM scan_events e"
+            " JOIN stations s ON s.id = e.station_id JOIN lines l ON l.id = s.line_id"
+            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL AND e.barcode = ANY(:b)"
+        ),
+        {"b": barcodes},
+    ).all()
+    worked: dict[str, set[str]] = defaultdict(set)
+    for barcode, code in rows:
+        worked[barcode].add(code)
+    return worked
+
+
 def _per_so(
     per_job: dict[str, dict[str, Any]],
     jobs: dict[str, Any],
     steps: Sequence[Step],
     final: str,
     problems: list[dict[str, Any]],
+    worked_lines: dict[str, set[str]],
 ) -> list[dict[str, Any]]:
-    by_so: dict[str, dict[str, Any]] = {}
+    """One row per order of an SO (style + color + size, as an order of the shipment plan), so
+    the products of one SO are not merged into one row. Rows of one SO stay together: the SO with
+    the most pieces still to arrive first, then its orders by style, color and size."""
+    by_order: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    order_of: dict[str, tuple[str, str, str, str]] = {}
     for barcode, at in per_job.items():
         job = jobs[barcode]
-        key = job.so_number or EMPTY_GROUP
-        so = by_so.setdefault(
+        key = (job.so_number or EMPTY_GROUP, job.style or "", job.color or "", job.size or "")
+        order_of[barcode] = key
+        row = by_order.setdefault(
             key,
             {
-                "so_number": key,
-                "styles": set(),
+                "so_number": key[0],
+                "style": job.style,
+                "color": job.color,
+                "size": job.size,
+                "lines": set(),
+                "line_moves": set(),
                 "accounts": set(),
                 "jobs": 0,
                 "target": 0,
@@ -236,23 +286,30 @@ def _per_so(
                 "problems": 0,
             },
         )
-        so["jobs"] += 1
-        so["target"] += job.qty
-        so["received"] += at[final].done
-        so["styles"].update([job.style] if job.style else [])
-        so["accounts"].update([job.account] if job.account else [])
+        row["jobs"] += 1
+        row["target"] += job.qty
+        row["received"] += at[final].done
+        row["lines"].update([job.line] if job.line else [])
+        # Another line worked on it (IMA full, PARWATI takes the job): "IMA -> PARWATI".
+        for worked in worked_lines.get(barcode, set()):
+            if job.line and worked.upper() != job.line.upper():
+                row["line_moves"].add((job.line, worked))
+        row["accounts"].update([job.account] if job.account else [])
         for s in steps:
-            so["stages"][s.process_code] += at[s.process_code].done
+            row["stages"][s.process_code] += at[s.process_code].done
     for p in problems:
-        key = p["so_number"] or EMPTY_GROUP
-        if key in by_so:
-            by_so[key]["problems"] += 1
-    rows = []
-    for so in by_so.values():
-        so["styles"], so["accounts"] = sorted(so["styles"]), sorted(so["accounts"])
-        so["pct"] = round(so["received"] * 100 / so["target"], 1) if so["target"] else 0.0
-        rows.append(so)
-    return sorted(rows, key=lambda r: (-(r["target"] - r["received"]), r["so_number"]))
+        order = order_of.get(p["barcode"])
+        if order is not None:
+            by_order[order]["problems"] += 1
+    left_per_so: dict[str, int] = defaultdict(int)
+    for row in by_order.values():
+        row["lines"], row["accounts"] = sorted(row["lines"]), sorted(row["accounts"])
+        row["line_moves"] = [
+            {"planned": planned, "actual": actual} for planned, actual in sorted(row["line_moves"])
+        ]
+        row["pct"] = round(row["received"] * 100 / row["target"], 1) if row["target"] else 0.0
+        left_per_so[row["so_number"]] += row["target"] - row["received"]
+    return [by_order[key] for key in sorted(by_order, key=lambda k: (-left_per_so[k[0]], *k))]
 
 
 def _held(

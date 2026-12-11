@@ -1165,9 +1165,22 @@ class ProductionStage(BaseModel):
     waiting: int = Field(description="Finished at the step before, not here yet")
 
 
+class LineMove(BaseModel):
+    planned: str = Field(description="Line of the kanban")
+    actual: str = Field(description="Line whose stations scanned the job")
+
+
 class ProductionSo(BaseModel):
+    """One order of an SO: style + color + size (several jobs may make it)."""
+
     so_number: str
-    styles: list[str]
+    style: str | None
+    color: str | None
+    size: str | None
+    lines: list[str] = Field(description="Planned line of its jobs (kanban LINE when not known)")
+    line_moves: list[LineMove] = Field(
+        default_factory=list, description="Jobs another line worked on than the kanban's"
+    )
     accounts: list[str]
     jobs: int
     target: int
@@ -1181,6 +1194,10 @@ class ProductionProblem(BaseModel):
     kind: Literal["transit", "held", "stalled", "qty_mismatch"]
     level: Literal["red", "amber"]
     so_number: str | None
+    line: str | None = Field(
+        default=None,
+        description="Line to handle it: the one that last worked on the job, else the kanban's",
+    )
     barcode: str
     product: str
     qty: int

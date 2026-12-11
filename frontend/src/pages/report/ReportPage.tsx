@@ -12,6 +12,7 @@ import { Kpi } from './Card.tsx'
 import { OutputDailyTab, OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
+import FilterSelect from '../../components/FilterSelect.tsx'
 
 /** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
 const TABS = [
@@ -40,46 +41,6 @@ function daysAgo(n: number): string {
 
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-
-function Select({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: string
-  options: { value: string; label: string }[]
-  onChange: (value: string) => void
-}) {
-  return (
-    <label className="grid gap-1 text-body-sm font-semibold text-muted">
-      {label}
-      {/* The browser's own arrow sits against the edge; this one matches the Season button's
-          (px-3 inside the 1px border: 13px from the edge). */}
-      <span className="relative">
-        <select
-          className="w-full appearance-none rounded-lg border border-line bg-paper py-2 pr-10 pl-3 text-body font-normal text-ink hover:border-blue"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-[13px] size-4 -translate-y-1/2 text-muted"
-        >
-          <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-    </label>
-  )
-}
 
 /** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. */
 export default function ReportPage() {
@@ -232,7 +193,7 @@ export default function ReportPage() {
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (
-            <Select
+            <FilterSelect
               label="Tahun"
               value={String(year)}
               onChange={(v) => set({ year: v })}
@@ -303,7 +264,7 @@ export default function ReportPage() {
             </div>
           )}
           {tab === 'ringkasan' && (
-            <Select
+            <FilterSelect
               label="Account"
               value={channel}
               onChange={(v) => set({ channel: v })}
@@ -315,7 +276,7 @@ export default function ReportPage() {
             />
           )}
           {tab !== 'sisa' && (
-            <Select
+            <FilterSelect
               label="Line"
               value={line}
               onChange={(v) => set({ line: v })}

@@ -15,6 +15,7 @@ import { excelFileName, factoryToday, type ExcelSheet } from '../../lib/excel.ts
 import { Card } from '../report/Card.tsx'
 import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysisExport.ts'
 import { agoText, period, share, signed, typeName } from './format.ts'
+import FilterSelect from '../../components/FilterSelect.tsx'
 
 const PANELS = [
   { key: 'tren', label: 'Tren output' },
@@ -57,23 +58,8 @@ function Loading({ state, children }: { state: { data: unknown; error: string | 
   return <>{children}</>
 }
 
-function Select({ label, value, options, onChange, all = 'Semua' }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; all?: string }) {
-  return (
-    <label className="grid gap-1 text-body-sm font-semibold text-muted">
-      {label}
-      <select className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{all}</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-
 const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
+const ALL = { value: '', label: 'Semua' }
 
 /** A plain table: the header, then one row per item; numbers right-aligned. */
 function Table<T>({
@@ -342,7 +328,7 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
   // File names: the panel, its filters and (except the "now" panel) the period.
   const label = PANELS.find((p) => p.key === panel)?.label ?? panel
   const named = [
-    'Dashboard laporan',
+    'Laporan',
     'Analisis',
     label,
     type ? typeName(type) : 'Semua tipe',
@@ -380,10 +366,10 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
             <input type="date" aria-label="Sampai tanggal" value={to} min={from} onChange={(e) => e.target.value && set({ dari: from, sampai: e.target.value })} className="rounded-lg border border-line bg-paper px-3 py-2 text-body" />
           </div>
         </fieldset>
-        <Select label="Tipe produk" value={type} options={(options?.product_types ?? []).map((t) => ({ value: t, label: typeName(t) }))} onChange={(v) => set({ atipe: v })} />
-        <Select label="Line" value={line} options={asOptions(options?.lines ?? [])} onChange={(v) => set({ line: v })} />
-        <Select label="Season" value={season} options={asOptions(options?.seasons ?? [])} onChange={(v) => set({ season: v })} />
-        <Select label="Account (kanban)" value={account} options={asOptions(options?.accounts ?? [])} onChange={(v) => set({ account: v })} />
+        <FilterSelect label="Tipe produk" value={type} options={[ALL, ...(options?.product_types ?? []).map((t) => ({ value: t, label: typeName(t) }))]} onChange={(v) => set({ atipe: v })} />
+        <FilterSelect label="Line" value={line} options={[ALL, ...asOptions(options?.lines ?? [])]} onChange={(v) => set({ line: v })} />
+        <FilterSelect label="Season" value={season} options={[ALL, ...asOptions(options?.seasons ?? [])]} onChange={(v) => set({ season: v })} />
+        <FilterSelect label="Account (kanban)" value={account} options={[ALL, ...asOptions(options?.accounts ?? [])]} onChange={(v) => set({ account: v })} />
       </div>
 
       <nav aria-label="Panel analisis" className="flex flex-wrap gap-2">
