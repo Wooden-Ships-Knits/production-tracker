@@ -1034,6 +1034,8 @@ export const readApi = {
     request<AnalysisProducts>(`/api/v1/analysis/products${query(params)}`, { apiKey }),
   analysisWorkers: (params: Record<string, string | null>, apiKey?: string) =>
     request<AnalysisWorkers>(`/api/v1/analysis/workers${query(params)}`, { apiKey }),
+  kanbanToday: (params: Record<string, string | null>, apiKey?: string) =>
+    request<KanbanToday>(`/api/v1/report/kanban-today${query(params)}`, { apiKey }),
   production: (params: Record<string, string | null>, apiKey?: string) =>
     request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
@@ -1063,6 +1065,41 @@ export const readApi = {
 export type UserRole = 'admin' | 'leader' | 'warehouse'
 
 /** Who is logged in on this browser. A leader has a line; an admin sees every line. */
+/** Kanban hari ini (GET /api/v1/report/kanban-today, app/kanban_today.py). */
+export type KanbanState = 'not_started' | 'in_progress' | 'line_done' | 'received'
+
+export interface KanbanJob {
+  barcode: string
+  product_type: string
+  so_number: string | null
+  sku: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  account: string | null
+  /** Planned line: a line known here, else the kanban LINE. */
+  line: string | null
+  qty: number
+  kanban_date: string | null
+  target_date: string
+  /** Due before the day asked and not fully received yet. */
+  overdue: boolean
+  /** The furthest step with any piece, or null. */
+  current: { process_code: string; label: string; done: number } | null
+  received: number
+  state: KanbanState
+}
+
+export interface KanbanToday {
+  as_of: string
+  day: string
+  /** The line shown; a leader always gets their own. */
+  line: string | null
+  lines: string[]
+  rows: KanbanJob[]
+  totals: { jobs: number; qty: number; received: number; overdue: number }
+}
+
 export interface AuthUser {
   id: number
   username: string

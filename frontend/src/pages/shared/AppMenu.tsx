@@ -5,7 +5,7 @@ import { initials, screensFor, useAuth } from '../../lib/auth.ts'
 /** The drawer's sections, top to bottom (the first has no heading); a section the user may open
  * nothing of is left out. */
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
-  { key: 'main', paths: ['/scan', '/st5', '/hp'] },
+  { key: 'main', paths: ['/scan', '/st5', '/hari-ini', '/hp'] },
   { key: 'reports', title: 'Laporan', paths: ['/dashboard', '/dashboard-laporan', '/shipment', '/laporan'] },
   { key: 'manage', title: 'Kelola', paths: ['/admin'] },
 ]
@@ -17,6 +17,8 @@ const ICONS: Record<string, ReactNode> = {
     <path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" />
   ),
   '/st5': <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />,
+  // A calendar with a tick: what is due today.
+  '/hari-ini': <path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4" />,
   '/hp': <path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />,
   '/dashboard': <path d="M3 5h18v11H3zM8 20h8M12 16v4M7 12l3-3 3 2 4-4" />,
   '/shipment': <path d="M3 6h11v10H3zM14 9h4l3 3v4h-7M7.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" />,

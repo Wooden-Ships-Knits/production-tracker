@@ -6,6 +6,7 @@ import ReportPage from './pages/report/ReportPage.tsx'
 import ProductionReportPage from './pages/production/ProductionReportPage.tsx'
 import ShipmentPage from './pages/shipment/ShipmentPage.tsx'
 import RemoteScannerPage from './pages/remote/RemoteScannerPage.tsx'
+import KanbanTodayPage from './pages/today/KanbanTodayPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
 import RequireRole from './pages/shared/RequireRole.tsx'
 import { firstScreen, useAuth } from './lib/auth.ts'
@@ -76,6 +77,14 @@ export default function App() {
         element={
           <RequireRole screen="/dashboard-laporan">
             <ProductionReportPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/hari-ini"
+        element={
+          <RequireRole screen="/hari-ini">
+            <KanbanTodayPage />
           </RequireRole>
         }
       />

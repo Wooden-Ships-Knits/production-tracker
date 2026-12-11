@@ -1236,6 +1236,50 @@ class ProductionReport(BaseModel):
     problems: list[ProductionProblem]
 
 
+# ---- kanban hari ini (app/kanban_today.py) ------------------------------------------------------
+
+
+class KanbanStep(BaseModel):
+    process_code: str
+    label: str
+    done: int = Field(description="Pieces done at this step (cumulative, like every summary)")
+
+
+class KanbanJob(BaseModel):
+    barcode: str
+    product_type: str
+    so_number: str | None
+    sku: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    account: str | None
+    line: str | None = Field(description="Planned line: a line known here, else the kanban LINE")
+    qty: int
+    kanban_date: dt.date | None = Field(description="KANBAN: the day the job goes to the line")
+    target_date: dt.date = Field(description="HARI: the day it must be finished")
+    overdue: bool = Field(description="Due before the day asked and not fully received yet")
+    current: KanbanStep | None = Field(description="The furthest step with any piece, or null")
+    received: int = Field(description="Pieces done at the route's last step (ST5)")
+    state: Literal["not_started", "in_progress", "line_done", "received"]
+
+
+class KanbanTodayTotals(BaseModel):
+    jobs: int
+    qty: int
+    received: int
+    overdue: int
+
+
+class KanbanToday(BaseModel):
+    as_of: datetime
+    day: dt.date
+    line: str | None = Field(description="The line shown; a leader always gets their own")
+    lines: list[str]
+    rows: list[KanbanJob]
+    totals: KanbanTodayTotals
+
+
 # ---- dashboard laporan, section 2 (spec 2026-12-10-production-analysis-design.md) ---------------
 
 

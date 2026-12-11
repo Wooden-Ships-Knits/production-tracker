@@ -133,6 +133,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the actual (`summary.kanban_plan`, used by `/summary/daily` and Analisis); a job without HARI is in
   no target. Nothing is typed in: `daily_plans` and its admin page are gone. Target per jam (andon)
   stays an admin setting.
+- **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
+  user, 2026-12-11): every role opens it. The jobs due on a day (HARI, `products.target_date`, today
+  by default) plus earlier ones not fully received at the route's last step yet ("Terlambat"), per
+  planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
+  the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
+  scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column

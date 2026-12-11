@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app import changes
@@ -17,8 +17,10 @@ from app.analysis_report import (
 )
 from app.clock import now_utc, today_local
 from app.db import get_session
-from app.deps import read_access
+from app.deps import read_access, session_user
 from app.errors import ApiError
+from app.kanban_today import kanban_today
+from app.models import Line
 from app.output_report import output_by_day, output_by_month, receipt_log
 from app.production_report import production_report
 from app.report_export import products_xlsx, workers_xlsx
@@ -35,6 +37,7 @@ from app.schemas import (
     GroupBy,
     ItemDetail,
     ItemList,
+    KanbanToday,
     OutputDaily,
     OutputHourly,
     OutputMonthly,
@@ -339,6 +342,23 @@ def production(
     return production_report(
         session, product_type, _filters(line=line, season=season, account=account)
     )
+
+
+@router.get("/report/kanban-today", response_model=KanbanToday)
+def kanban_today_list(
+    request: Request,
+    day: date | None = None,
+    line: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Kanban hari ini: the jobs due on `day` (HARI, default today) plus earlier ones not fully
+    received yet, with their progress from confirmed scans. A line leader always gets their own
+    line; admin, the warehouse account and API keys choose (none = every line)."""
+    user = session_user(session, request)
+    if user is not None and user.role == "leader":
+        own = session.get(Line, user.line_id) if user.line_id is not None else None
+        line = own.code if own is not None else "-"
+    return kanban_today(session, day or today_local(), line or None)
 
 
 @router.get("/shipment", response_model=ShipmentBoard)
