@@ -105,8 +105,7 @@ sekaligus, bukan huruf demi huruf dengan jeda.
    kurang dari Admin > **Kartu MULAI/SELESAI**) dan kartu proses (Admin > **Kartu proses**).
 
 Salah pilih stasiun: ketuk **Ganti stasiun** di pojok kanan atas (hanya bisa kalau semua scan di
-perangkat sudah dikonfirmasi dan terkirim). Admin > Stasiun > **Cabut perangkat** memaksa perangkat
-memilih stasiun lagi.
+perangkat sudah dikonfirmasi dan terkirim).
 
 ## Konfirmasi line leader
 

@@ -10,12 +10,10 @@ import RoutesPage from './RoutesPage.tsx'
 import SettingsPage from './SettingsPage.tsx'
 import ShipmentAdminPage from './ShipmentAdminPage.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
-import StationsPage from './StationsPage.tsx'
 import UsersPage from './UsersPage.tsx'
 
 // Absolute paths: inside a splat route (/admin/*) relative links resolve against the full URL.
 const NAV = [
-  { to: 'stasiun', label: 'Stasiun' },
   { to: 'alur', label: 'Alur proses' },
   { to: 'kartu-proses', label: 'Kartu proses' },
   { to: 'produk', label: 'Produk dan import' },
@@ -72,8 +70,7 @@ export default function AdminApp() {
       </nav>
       <main className="min-w-0 flex-1 px-6 py-8 lg:px-10">
         <Routes>
-          <Route index element={<Navigate to="/admin/stasiun" replace />} />
-          <Route path="stasiun" element={<StationsPage />} />
+          <Route index element={<Navigate to="/admin/alur" replace />} />
           <Route path="alur" element={<RoutesPage />} />
           <Route path="kartu-proses" element={<CardsPage />} />
           <Route path="produk" element={<ProductsPage />} />
@@ -84,6 +81,8 @@ export default function AdminApp() {
           <Route path="api-key" element={<ApiKeysPage />} />
           <Route path="pengaturan" element={<SettingsPage />} />
           <Route path="kartu" element={<CardCatalogPage />} />
+          {/* Old links, e.g. the removed Stasiun page (/admin/stasiun). */}
+          <Route path="*" element={<Navigate to="/admin/alur" replace />} />
         </Routes>
       </main>
     </div>

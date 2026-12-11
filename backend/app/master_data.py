@@ -253,7 +253,7 @@ def reset_master_data(conn: Connection) -> None:
     for line_code, name, process_code in STATIONS:
         conn.execute(
             sa.text(
-                "UPDATE stations s SET process_code = :p, default_action = NULL, active = true"
+                "UPDATE stations s SET process_code = :p, default_action = NULL"
                 " FROM lines l"
                 " WHERE l.id = s.line_id AND l.code = :l AND s.name = :n"
             ),

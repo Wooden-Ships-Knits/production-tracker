@@ -435,7 +435,6 @@ class StationStatus(BaseModel):
     line_code: str
     process_code: str | None
     process_name: str | None
-    active: bool
     paired: bool
     online: bool
     last_seen_at: datetime | None
@@ -735,39 +734,6 @@ class LineOut(BaseModel):
     id: int
     code: str
     name: str
-
-
-class StationIn(BaseModel):
-    line_id: int
-    process_code: str | None = Field(default=None, description="Default process (optional)")
-    default_action: Action | None = None
-    name: str = Field(min_length=1, max_length=60)
-    active: bool = True
-
-
-class StationPatch(BaseModel):
-    """Fields left out stay as they are; process_code/default_action may be set to null."""
-
-    line_id: int | None = None
-    process_code: str | None = None
-    default_action: Action | None = None
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    active: bool | None = None
-
-
-class AdminStation(BaseModel):
-    id: int
-    name: str
-    line_id: int
-    line_code: str
-    process_code: str | None
-    process_name: str | None
-    default_action: Action | None
-    active: bool
-    paired: bool
-    online: bool
-    last_seen_at: datetime | None
-    device_count: int = Field(default=0, description="Devices that have it open right now")
 
 
 class ProcessOut(BaseModel):

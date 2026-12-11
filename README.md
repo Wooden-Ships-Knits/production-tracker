@@ -27,8 +27,9 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 - **Shipment** `/shipment`: per tanggal shipment (kolom T, atau K kalau T kosong) qty order, sudah
   diterima gudang, belum diterima (WIP) dan dipacking, per line, SY / Wholesale dan klasifikasi.
   Import rencana shipment, packing, koreksi penerimaan dan tutup shipment di Admin > Shipment.
-- **Admin** `/admin`: stasiun dan perangkatnya, alur proses, kartu proses, import produk dari Excel,
-  target, API key.
+- **Pengaturan** `/admin`: alur proses, kartu proses, import produk dari Excel, target, API key.
+  Stasiun tidak diatur di sini: daftarnya dari master data (migration), dan perangkat memilih
+  stasiunnya sendiri di `/scan`.
 - **API** `/api/v1/*` untuk dashboard lain; dokumentasi di `/api/docs`.
 
 Desain dan aturan: `docs/superpowers/specs/2026-12-07-production-tracker-design.md` (dasar) dan

@@ -1204,7 +1204,7 @@ function Kiosk({
       {authProblem && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-4 border-b border-sun bg-sun-soft px-6 py-4 text-ink sm:px-10">
           <p className="text-body-lg font-semibold">
-            Perangkat ini dicabut dari {station.name} oleh Admin. Scan tetap tersimpan di perangkat ini; sambungkan lagi untuk
+            Perangkat ini tidak lagi tersambung ke {station.name}. Scan tetap tersimpan di perangkat ini; sambungkan lagi untuk
             mengirimnya.
           </p>
           <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={onChangeStation}>

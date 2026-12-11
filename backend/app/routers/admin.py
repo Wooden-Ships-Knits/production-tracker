@@ -1,9 +1,9 @@
-"""Admin API (admin login): lines, stations and their devices, routes, process cards, operators,
+"""Admin API (admin login): lines, routes, process cards, operators,
 user accounts, products, targets, daily plans, API keys, settings."""
 
 import json
 import re
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -26,14 +26,10 @@ from app.models import (
     ProcessCard,
     RouteStepRow,
     SettingRow,
-    Station,
-    StationDevice,
     User,
 )
-from app.routers.station import notify_station
 from app.schemas import (
     CODE_PATTERN,
-    AdminStation,
     ApiKeyCreated,
     ApiKeyIn,
     ApiKeyOut,
@@ -58,8 +54,6 @@ from app.schemas import (
     RouteUpdate,
     SettingsOut,
     SettingsPatch,
-    StationIn,
-    StationPatch,
     TargetIn,
     TargetOut,
     UserAdmin,
@@ -126,93 +120,6 @@ def update_line(line_id: int, body: LinePatch, session: Session = Depends(get_se
     _changed(session, "line")
     session.commit()
     return _line_out(line)
-
-
-# ---- stations ---------------------------------------------------------------------------------
-
-
-@router.get("/stations", response_model=list[AdminStation])
-def list_stations(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
-    offline_after = timedelta(seconds=int(get_setting(session, "offline_after_seconds")))
-    now = now_utc()
-    rows = session.execute(
-        text(
-            "SELECT s.id, s.name, s.line_id, l.code AS line_code, s.process_code,"
-            " pr.name AS process_name, s.default_action, s.active,"
-            " dv.paired, dv.last_seen_at, dv.device_count"
-            " FROM stations s JOIN lines l ON l.id = s.line_id"
-            " LEFT JOIN processes pr ON pr.code = s.process_code"
-            " CROSS JOIN LATERAL (SELECT count(*) > 0 AS paired,"
-            "   max(d.last_seen_at) AS last_seen_at,"
-            "   count(*) FILTER (WHERE d.last_seen_at >= :online_since) AS device_count"
-            "   FROM station_devices d WHERE d.station_id = s.id) dv"
-            " ORDER BY l.code, coalesce(pr.sort_order, 999), s.id"
-        ),
-        {"online_since": now - offline_after},
-    ).all()
-    return [{**r._asdict(), "online": r.device_count > 0} for r in rows]
-
-
-def _station_out(session: Session, station_id: int) -> dict[str, Any]:
-    return next(s for s in list_stations(session) if s["id"] == station_id)
-
-
-@router.post("/stations", response_model=AdminStation, status_code=201)
-def create_station(body: StationIn, session: Session = Depends(get_session)) -> dict[str, Any]:
-    _require_line(session, body.line_id)
-    if body.process_code:
-        _require_process(session, body.process_code)
-    exists = session.scalar(
-        select(Station).where(Station.line_id == body.line_id, Station.name == body.name)
-    )
-    if exists is not None:
-        raise ApiError(409, "station_exists", f"Stasiun {body.name} sudah ada di line ini")
-    station = Station(**body.model_dump())
-    session.add(station)
-    _changed(session, "station")
-    session.commit()
-    return _station_out(session, station.id)
-
-
-def _get_station(session: Session, station_id: int) -> Station:
-    station = session.get(Station, station_id)
-    if station is None:
-        raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
-    return station
-
-
-@router.patch("/stations/{station_id}", response_model=AdminStation)
-def update_station(
-    station_id: int, body: StationPatch, session: Session = Depends(get_session)
-) -> dict[str, Any]:
-    station = _get_station(session, station_id)
-    sent = body.model_fields_set
-    if body.line_id is not None:
-        _require_line(session, body.line_id)
-        station.line_id = body.line_id
-    if "process_code" in sent:
-        if body.process_code:
-            _require_process(session, body.process_code)
-        station.process_code = body.process_code
-    if "default_action" in sent:
-        station.default_action = body.default_action
-    if body.name is not None:
-        station.name = body.name
-    if body.active is not None:
-        station.active = body.active
-    _changed(session, "station")
-    session.commit()
-    return _station_out(session, station.id)
-
-
-@router.delete("/stations/{station_id}/device", status_code=204)
-def unpair_station(station_id: int, session: Session = Depends(get_session)) -> Response:
-    """Remove every device of the station: each has to choose a station again on /scan."""
-    station = _get_station(session, station_id)
-    session.execute(delete(StationDevice).where(StationDevice.station_id == station.id))
-    notify_station(session, station.id)
-    session.commit()
-    return Response(status_code=204)
 
 
 # ---- processes and routes ---------------------------------------------------------------------

@@ -75,7 +75,7 @@ def remote_listeners(
 
 def _line_station(session: Session, user: SessionUser, station_id: int) -> Station:
     station = session.get(Station, station_id)
-    if station is None or not station.active:
+    if station is None:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
     check_line_access(user, station.line_id)
     return station

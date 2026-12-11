@@ -83,7 +83,7 @@ def test_deactivated_account_is_logged_out_at_once(leader: TestClient) -> None:
 def test_leader_may_read_dashboards_but_not_admin(leader: TestClient) -> None:
     assert leader.get("/api/v1/dashboard?line=PARWATI").status_code == 200
     assert leader.get("/api/v1/shipment").status_code == 200
-    res = leader.get("/api/admin/stations")
+    res = leader.get("/api/admin/lines")
     assert res.status_code == 403
     assert res.json()["error"]["code"] == "forbidden"
     assert leader.post("/api/admin/shipment/close", json={}, headers=CSRF).status_code == 403

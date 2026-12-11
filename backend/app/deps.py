@@ -26,7 +26,8 @@ def bearer_token(authorization: str | None) -> str | None:
 
 def device_for_token(session: Session, authorization: str | None) -> tuple[StationDevice, Station]:
     """The device a Bearer token belongs to and its station. A station may have several devices
-    (each chose it on /scan); a device the admin removed, or of an inactive station, is refused."""
+    (each chose it on /scan); an unknown token (a device that let go of its station, or one
+    forgotten after long silence) is refused."""
     token = bearer_token(authorization)
     if token is None:
         raise ApiError(401, "unauthorized", "Device token required")
@@ -34,8 +35,8 @@ def device_for_token(session: Session, authorization: str | None) -> tuple[Stati
         select(StationDevice).where(StationDevice.token_hash == hash_token(token))
     )
     station = session.get(Station, device.station_id) if device is not None else None
-    if device is None or station is None or not station.active:
-        raise ApiError(401, "unauthorized", "Unknown or inactive station")
+    if device is None or station is None:
+        raise ApiError(401, "unauthorized", "Unknown station")
     return device, station
 
 

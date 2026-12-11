@@ -468,7 +468,6 @@ export interface StationStatus {
   line_code: string
   process_code: string | null
   process_name: string | null
-  active: boolean
   paired: boolean
   online: boolean
   last_seen_at: string | null
@@ -1059,22 +1058,6 @@ export interface LineOut {
   name: string
 }
 
-export interface AdminStation {
-  id: number
-  name: string
-  line_id: number
-  line_code: string
-  process_code: string | null
-  process_name: string | null
-  default_action: Action | null
-  active: boolean
-  paired: boolean
-  online: boolean
-  last_seen_at: string | null
-  /** Devices that have the station open right now. */
-  device_count: number
-}
-
 export interface ProcessOut {
   code: string
   name: string
@@ -1174,19 +1157,6 @@ export const adminApi = {
   createLine: (body: { code: string; name: string }) =>
     request<LineOut>('/api/admin/lines', { method: 'POST', body }),
 
-  stations: () => request<AdminStation[]>('/api/admin/stations'),
-  createStation: (body: {
-    line_id: number
-    process_code: string | null
-    default_action: Action | null
-    name: string
-  }) => request<AdminStation>('/api/admin/stations', { method: 'POST', body }),
-  updateStation: (
-    id: number,
-    body: Partial<{ name: string; process_code: string | null; default_action: Action | null; active: boolean }>,
-  ) =>
-    request<AdminStation>(`/api/admin/stations/${id}`, { method: 'PATCH', body }),
-  unpair: (id: number) => request<void>(`/api/admin/stations/${id}/device`, { method: 'DELETE' }),
 
   processes: () => request<ProcessOut[]>('/api/admin/processes'),
   routes: () => request<Record<string, RouteStep[]>>('/api/admin/routes'),

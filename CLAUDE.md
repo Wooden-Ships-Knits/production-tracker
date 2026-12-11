@@ -141,7 +141,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`. Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with
-  `reset_master_data`. Migrations 0002/0003 call `master_data` functions, so a new column must not
+  `reset_master_data`. Stations have no admin page and no active flag (migration `0017`, which also
+  removed the old SIMULATOR station): add or change a station with a new migration; `make simulate`
+  makes its own SIMULATOR station in the database and removes it again. Migrations 0002/0003 call `master_data` functions, so a new column must not
   be used by them: put rows that need it in a list a later migration inserts (as `TYPED_CARDS`).
 - **A card may be for one product type** (`process_cards.product_type`, spec
   `docs/superpowers/specs/2026-12-10-swatch-processes-design.md`): SWATCH-QC scanned for a sweater is

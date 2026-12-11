@@ -148,13 +148,12 @@ def test_other_changes_reach_subscribers(
     assert event.data["seq"] == 1
 
 
-def test_unpairing_a_station_reaches_subscribers(
+def test_a_device_letting_go_reaches_subscribers(
     client: TestClient, st: Stations, running_broker: Running
 ) -> None:
     queue = subscribe(running_broker)
-    sid, _ = st["QC"]
-    login(client)
-    assert client.delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
+    sid, token = st["QC"]
+    assert client.post("/api/station/release", headers=auth(token)).status_code == 204
     event = next_event(running_broker, queue)
     assert (event.type, event.data["id"], event.data["paired"]) == ("station", sid, False)
 

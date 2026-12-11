@@ -111,7 +111,7 @@ def _own(station: Station, station_id: int) -> None:
 def station_choices(
     user: SessionUser = Depends(current_user), session: Session = Depends(get_session)
 ) -> list[StationChoice]:
-    """Active stations, for the start screen of /scan and /hp: a line leader sees the stations
+    """Stations, for the start screen of /scan and /hp: a line leader sees the stations
     of their own line, an admin every line."""
     offline_after = timedelta(seconds=int(get_setting(session, "offline_after_seconds")))
     now = now_utc()
@@ -119,7 +119,6 @@ def station_choices(
         select(Station, Line, Process)
         .join(Line, Line.id == Station.line_id)
         .outerjoin(Process, Process.code == Station.process_code)
-        .where(Station.active.is_(True))
         .order_by(Line.code, Process.sort_order.nulls_last(), Station.id)
     )
     if not user.is_admin:
@@ -158,7 +157,7 @@ def claim_station(
     have the same station open and scan at the same time; none logs another out. A line leader
     may only take a station of their own line."""
     station = session.get(Station, station_id)
-    if station is None or not station.active:
+    if station is None:
         raise ApiError(404, "station_not_found", "Stasiun tidak ditemukan")
     check_line_access(user, station.line_id)
     cutoff = now_utc() - FORGET_DEVICE_AFTER

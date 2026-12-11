@@ -156,7 +156,7 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
 # workers and modes of the online devices are listed together, and the queues of all devices add
 # up (a device that went offline with scans still queued keeps showing them).
 _STATIONS_SQL = """
-SELECT s.id, s.name, l.code AS line_code, s.process_code, pr.name AS process_name, s.active,
+SELECT s.id, s.name, l.code AS line_code, s.process_code, pr.name AS process_name,
        dv.paired, dv.last_seen_at, dv.queue_length, dv.draft_count,
        coalesce(onl.device_count, 0) AS device_count, onl.operator_badge, onl.operator_name,
        onl.mode,
@@ -213,7 +213,6 @@ def station_statuses(
                 "line_code": r.line_code,
                 "process_code": r.process_code,
                 "process_name": r.process_name,
-                "active": r.active,
                 "paired": r.paired,
                 "online": r.last_seen_at is not None and now - r.last_seen_at < offline_after,
                 "last_seen_at": r.last_seen_at,

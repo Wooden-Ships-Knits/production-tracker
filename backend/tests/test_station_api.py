@@ -34,14 +34,12 @@ def _logged_in(client: TestClient) -> None:
     login(client)
 
 
-def test_station_choices_list_active_stations(client: TestClient) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
+def test_station_choices_list_every_station(client: TestClient) -> None:
     res = client.get("/api/stations/choices")
     assert res.status_code == 200, res.text
     choices = res.json()
     names = [c["name"] for c in choices]
-    assert names == ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "QC", "QC FINAL", "ST5"]
+    assert names == ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
     rajut = choices[0]
     assert rajut["line"]["code"] == "PARWATI"
     assert rajut["process"] == {"code": "KNIT", "name": "KNIT"}
@@ -101,23 +99,10 @@ def test_several_devices_share_a_station_and_scan_at_the_same_time(client: TestC
     assert client.get("/api/station/me", headers=auth(second["device_token"])).status_code == 200
 
 
-def test_admin_removes_every_device_of_a_station(client: TestClient) -> None:
-    sid, one = pair("QC")
-    _, two = pair("QC")
-    assert (
-        login(client).delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
-    )
-    for token in (one, two):
-        assert client.get("/api/station/me", headers=auth(token)).status_code == 401
-
-
-def test_inactive_or_unknown_station_cannot_be_chosen(client: TestClient) -> None:
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'EMBRO'"))
-    for sid in (station_id("EMBRO"), 9999):
-        res = client.post(f"/api/stations/{sid}/claim", headers=CSRF)
-        assert res.status_code == 404
-        assert res.json()["error"]["code"] == "station_not_found"
+def test_unknown_station_cannot_be_chosen(client: TestClient) -> None:
+    res = client.post("/api/stations/9999/claim", headers=CSRF)
+    assert res.status_code == 404
+    assert res.json()["error"]["code"] == "station_not_found"
 
 
 def test_station_me_requires_a_token(client: TestClient) -> None:
@@ -125,13 +110,6 @@ def test_station_me_requires_a_token(client: TestClient) -> None:
     assert res.status_code == 401
     assert res.json()["error"]["code"] == "unauthorized"
     assert client.get("/api/station/me", headers=auth("nope")).status_code == 401
-
-
-def test_inactive_station_is_refused(client: TestClient) -> None:
-    _, token = pair("RAJUT")
-    with get_engine().begin() as conn:
-        conn.execute(sa.text("UPDATE stations SET active = false WHERE name = 'RAJUT'"))
-    assert client.get("/api/station/me", headers=auth(token)).status_code == 401
 
 
 def test_heartbeat_marks_station_seen(client: TestClient) -> None:

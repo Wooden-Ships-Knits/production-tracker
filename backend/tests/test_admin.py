@@ -10,7 +10,6 @@ from tests.factories import (
     CSRF,
     SWEATER,
     Stations,
-    auth,
     changes,
     login,
     make_operator,
@@ -26,7 +25,7 @@ def admin(client: TestClient) -> TestClient:
 
 
 def test_admin_routes_need_login(client: TestClient) -> None:
-    for path in ["/api/admin/lines", "/api/admin/stations", "/api/admin/settings"]:
+    for path in ["/api/admin/lines", "/api/admin/routes", "/api/admin/settings"]:
         assert client.get(path).status_code == 401
 
 
@@ -44,46 +43,6 @@ def test_lines(admin: TestClient) -> None:
     assert patched.json()["name"] == "Line Bu Rince"
     codes = [line["code"] for line in admin.get("/api/admin/lines").json()]
     assert codes == ["PARWATI", "RINCE"]
-
-
-def test_stations_and_devices(admin: TestClient) -> None:
-    lines = admin.get("/api/admin/lines").json()
-    created = admin.post(
-        "/api/admin/stations",
-        json={"line_id": lines[0]["id"], "process_code": "QC", "name": "QC 2"},
-        headers=CSRF,
-    )
-    assert created.status_code == 201, created.text
-    sid = created.json()["id"]
-    bad = admin.post(
-        "/api/admin/stations",
-        json={"line_id": lines[0]["id"], "process_code": "NOPE", "name": "X"},
-        headers=CSRF,
-    )
-    assert bad.status_code == 422
-    patched = admin.patch(
-        f"/api/admin/stations/{sid}", json={"process_code": "QC_FINAL"}, headers=CSRF
-    )
-    assert patched.json()["process_code"] == "QC_FINAL"
-    # A warehouse-style station: default process + default action; both can be cleared.
-    patched = admin.patch(
-        f"/api/admin/stations/{sid}", json={"default_action": "SELESAI"}, headers=CSRF
-    ).json()
-    assert (patched["process_code"], patched["default_action"]) == ("QC_FINAL", "SELESAI")
-    cleared = admin.patch(
-        f"/api/admin/stations/{sid}",
-        json={"process_code": None, "default_action": None},
-        headers=CSRF,
-    ).json()
-    assert (cleared["process_code"], cleared["default_action"]) == (None, None)
-
-    # A device chooses the new station on /scan; the admin can take the device off it again.
-    token = admin.post(f"/api/stations/{sid}/claim", headers=CSRF).json()["device_token"]
-    assert admin.get("/api/station/me", headers=auth(token)).status_code == 200
-    listed = {s["id"]: s for s in admin.get("/api/admin/stations").json()}
-    assert listed[sid]["paired"] is True
-    assert admin.delete(f"/api/admin/stations/{sid}/device", headers=CSRF).status_code == 204
-    assert admin.get("/api/station/me", headers=auth(token)).status_code == 401
 
 
 def test_routes_read_and_validation(admin: TestClient) -> None:
@@ -281,14 +240,6 @@ def test_master_data_edits_are_changes(admin: TestClient) -> None:
 
     line = ok(admin.post("/api/admin/lines", json={"code": "RINCE", "name": "Rince"}, headers=CSRF))
     ok(admin.patch(f"/api/admin/lines/{line['id']}", json={"name": "Bu Rince"}, headers=CSRF))
-    station = ok(
-        admin.post(
-            "/api/admin/stations",
-            json={"line_id": line["id"], "process_code": "QC", "name": "QC 2"},
-            headers=CSRF,
-        )
-    )
-    ok(admin.patch(f"/api/admin/stations/{station['id']}", json={"active": False}, headers=CSRF))
     route = [
         {k: step[k] for k in ("process_code", "label", "is_optional", "allow_rescan")}
         for step in admin.get("/api/admin/routes").json()["SWATCH"]
@@ -319,8 +270,6 @@ def test_master_data_edits_are_changes(admin: TestClient) -> None:
     assert [(c["type"], c["line_code"], c["keys"]["what"]) for c in changes()] == [
         ("master", None, "line"),
         ("master", None, "line"),
-        ("master", None, "station"),
-        ("master", None, "station"),
         ("master", None, "route"),
         ("master", None, "card"),
         ("master", None, "card"),
