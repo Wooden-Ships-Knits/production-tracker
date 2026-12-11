@@ -38,7 +38,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   there (or with an open flag) is stored `status = FLAGGED` and counts nothing until the ST5
   operator resolves it (`app/flags.py`, `scan_flag_resolutions`, append-only). ACCEPT appends a new
   ACCEPTED event, so summaries only ever read ACCEPTED. The kiosk mirrors the rule in `lib/slot.ts`
-  and, at a `default_action = SELESAI` station, counts one piece per tag scan (`countsPieces`).
+  and, at a `default_action = SELESAI` station, counts one piece per tag scan (`countsPieces`); a draft's
+  pieces can be changed with − / + in "Baru di-scan", up to what the job and its order have left
+  (`receivingProblems` → `max`).
   A scan with `repeat_ok` (the operator already said "another piece") is counted with warning
   `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
   piece; a repeat is held or confirmed, not dropped).

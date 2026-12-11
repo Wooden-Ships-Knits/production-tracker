@@ -104,7 +104,7 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
    (tanpa kode).
    Worker selalu scan kartu proses; ST5 hanya menerima SELESAI.
 6. **Kartu MULAI/SELESAI/PULANG**: kartu yang sudah ada di line terbaca; cetak yang kurang dari
-   Admin > Kartu MULAI/SELESAI.
+   Admin > Semua kartu (semua kartu perintah dan kartu proses, dengan barcode atau sebagai daftar).
 7. **Target**: Admin > Target dan rencana (target per jam per proses, rencana selesai per hari).
 8. Jalankan paralel dengan Excel 1–2 minggu. Mode urutan "Terima dengan catatan" (default) mencatat
    tahap yang terlewat tanpa menolak scan; ganti ke "Tolak" di Pengaturan setelah semua stasiun ikut.

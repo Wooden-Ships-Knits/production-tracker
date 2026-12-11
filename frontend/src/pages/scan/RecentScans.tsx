@@ -29,6 +29,8 @@ export interface ReceivingRow {
   total: number | null
   /** Pieces of the same barcode earlier in this list, not saved yet. */
   earlier: number
+  /** The most pieces this tag may carry (a draft's − qty +); null when unknown or not a draft. */
+  max: number | null
   /** Beyond what the line sent (Kirim ke ST5): a warning only, Simpan stays open. */
   unsent?: boolean
   /** Pieces the line sent to ST5. */
@@ -36,6 +38,39 @@ export interface ReceivingRow {
 }
 
 type Act = (row: ReceivingRow) => Promise<string | null>
+
+const stepper =
+  'grid size-10 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
+
+/** A tag is one piece; − qty + changes a draft's pieces before Simpan (the user, 2026-12-10), up to what its job and
+ * order have left. Held or refused tags show their qty only. */
+function Qty({ row, onQty }: { row: ReceivingRow; onQty: (row: ReceivingRow, qty: number) => void }) {
+  if (row.kind !== 'draft') return <span className="text-body-lg font-semibold tabular-nums">{num(row.qty)} pcs</span>
+  return (
+    <div className="flex items-center gap-1.5" role="group" aria-label={`Qty ${row.barcode}`}>
+      <button
+        type="button"
+        className={stepper}
+        aria-label="Kurangi qty"
+        disabled={row.qty <= 1}
+        onClick={() => onQty(row, Math.max(1, row.qty - 1))}
+      >
+        −
+      </button>
+      <output className="min-w-8 text-center font-display text-h3 tabular-nums">{num(row.qty)}</output>
+      <button
+        type="button"
+        className={stepper}
+        aria-label="Tambah qty"
+        disabled={row.max !== null && row.qty >= row.max}
+        onClick={() => onQty(row, row.qty + 1)}
+      >
+        +
+      </button>
+      <span className="text-body text-muted">pcs</span>
+    </div>
+  )
+}
 
 /** Where the job stands with this tag counted, in words: "Qty ke-1 dari 1", "Qty ke-2
  * dari 8". Over the job's qty ("ke-5 dari 4") is red; a repeat to decide is yellow. Under it: how
@@ -66,12 +101,14 @@ export default function RecentScans({
   saving,
   onAccept,
   onDiscard,
+  onQty,
   onSave,
 }: {
   rows: ReceivingRow[]
   saving: boolean
   onAccept: Act
   onDiscard: Act
+  onQty: (row: ReceivingRow, qty: number) => void
   onSave: () => void
 }) {
   const [busy, setBusy] = useState<string | null>(null)
@@ -140,7 +177,7 @@ export default function RecentScans({
             return (
               <li
                 key={row.id}
-                className={`grid items-center gap-x-6 gap-y-2 py-3 md:grid-cols-[5rem_minmax(0,1fr)_11rem_4rem_15rem] ${
+                className={`grid items-center gap-x-6 gap-y-2 py-3 md:grid-cols-[5rem_minmax(0,1fr)_11rem_10rem_15rem] ${
                   solve ? 'bg-sun-soft/40' : ''
                 }`}
               >
@@ -178,7 +215,7 @@ export default function RecentScans({
                   {error && <p className="text-body font-semibold text-red">✕ {error}</p>}
                 </div>
                 <Progress row={row} />
-                <span className="text-body-lg font-semibold tabular-nums">{num(row.qty)} pcs</span>
+                <Qty row={row} onQty={onQty} />
                 <div className="flex flex-wrap items-center gap-2 md:justify-end">
                   {decide ? (
                     <>

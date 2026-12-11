@@ -1,8 +1,8 @@
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { useAuth, whoText } from '../../lib/auth.ts'
 import ApiKeysPage from './ApiKeysPage.tsx'
+import CardCatalogPage from './CardCatalogPage.tsx'
 import CardsPage from './CardsPage.tsx'
-import CommandCardsPage from './CommandCardsPage.tsx'
 import OperatorsPage from './OperatorsPage.tsx'
 import PlansPage from './PlansPage.tsx'
 import ProductsPage from './ProductsPage.tsx'
@@ -25,7 +25,7 @@ const NAV = [
   { to: 'shipment', label: 'Shipment' },
   { to: 'api-key', label: 'API key' },
   { to: 'pengaturan', label: 'Pengaturan' },
-  { to: 'kartu', label: 'Kartu MULAI/SELESAI' },
+  { to: 'kartu', label: 'Semua kartu' },
 ]
 
 /** Admin screens; App's RequireRole lets only admins in (the API refuses everyone else too). */
@@ -83,7 +83,7 @@ export default function AdminApp() {
           <Route path="shipment" element={<ShipmentAdminPage />} />
           <Route path="api-key" element={<ApiKeysPage />} />
           <Route path="pengaturan" element={<SettingsPage />} />
-          <Route path="kartu" element={<CommandCardsPage />} />
+          <Route path="kartu" element={<CardCatalogPage />} />
         </Routes>
       </main>
     </div>

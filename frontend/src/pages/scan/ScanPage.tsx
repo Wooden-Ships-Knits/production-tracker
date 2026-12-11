@@ -1085,6 +1085,7 @@ function Kiosk({
         received: check?.received ?? null,
         total: check?.total ?? null,
         earlier: check?.earlier ?? 0,
+        max: check?.max ?? null,
         unsent: check?.unsent ?? false,
         sent: check?.sent ?? null,
       }
@@ -1095,6 +1096,7 @@ function Kiosk({
       confirmed: false,
       kanban: i.barcode,
       earlier: 0,
+      max: null,
     }))
     const seen = new Set(issues.map((i) => i.id))
     const older: ReceivingRow[] = flags
@@ -1119,6 +1121,7 @@ function Kiosk({
         received: f.product.steps.at(-1)?.finished_qty ?? 0,
         total: f.product.qty,
         earlier: 0,
+        max: null,
       }))
     return [...draftRows, ...issueRows, ...older].sort((a, b) => b.at.localeCompare(a.at))
   }, [receiving, drafts, lookups, issues, flags])
@@ -1251,6 +1254,7 @@ function Kiosk({
                 saving={storing}
                 onAccept={acceptRow}
                 onDiscard={discardRow}
+                onQty={(row, qty) => void outbox.current?.updateDraft(row.id, { qty })}
                 onSave={() => void saveReceiving()}
               />
             )}
