@@ -60,6 +60,8 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
   }
   if (slot.lookup?.state === 'loading') return { text: 'Memuat produk…', tone: 'ask' }
   if (status.need === 'card') {
+    // A card scanned for another product type (SWATCH-QC on a sweater): say why it is not taken.
+    if (slot.card && status.problem) return { text: status.problem, tone: 'problem' }
     // "Pilih" is done by scanning: the hint says which card, the box only shows the scanner.
     return {
       text: 'Pilih proses',
@@ -448,6 +450,8 @@ export default function SlotPanel(props: SlotPanelProps) {
             need={status.need}
             wanted="card"
             onRescan={slot.card ? () => onRescan('card') : undefined}
+            // A card that does not fit this product (SWATCH-QC on a sweater) is refused here.
+            problem={slot.card && status.need === 'card' ? status.problem : null}
           >
             {slot.card ? (
               <Scanned icon="process">
@@ -472,7 +476,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             need={status.need}
             wanted="action"
             onRescan={slot.action ? () => onRescan('action') : undefined}
-            problem={slot.action && title.tone === 'problem' ? title.text : null}
+            problem={slot.action && title.tone === 'problem' && status.need !== 'card' ? title.text : null}
           >
             {slot.action ? (
               <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
