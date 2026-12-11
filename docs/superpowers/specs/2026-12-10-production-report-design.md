@@ -25,19 +25,18 @@ Isi, dari atas:
    Diubah 2026-12-11: satu baris per order (SO + style + warna + ukuran), baris satu SO
    berurutan; Alur dan daftar Masalah tidak lagi tampil di layar (tetap ada di Unduh Excel),
    tombol Unduh Excel di kartu Per SO.
-4. **Masalah** (kanan), merah dulu, selalu dengan kata (tidak hanya warna).
+4. **Masalah** (kanan), yang paling lama dulu, selalu dengan kata (tidak hanya warna).
 
 ## 2. Masalah
 
-| Jenis | Aturan | Tingkat |
-|---|---|---|
-| `transit` | per job: pcs selesai di tahap wajib terakhir sebelum ST5 (mis. QC Final) yang belum sampai ST5 = `done[sebelum] - reached[ST5]` | kuning "dalam perjalanan" sampai 2 jam setelah selesai terakhir di tahap itu, lalu merah |
-| `held` | penerimaan ditahan di ST5 (flag terbuka) | kuning |
-| `stalled` | job sudah mulai, belum diterima penuh, tidak ada scan > 3 hari | kuning |
-| `qty_mismatch` | qty kanban semua job satu order ≠ qty order di rencana shipment (hanya order yang punya job di tampilan ini) | kuning |
+Masalah hanya kalau ada yang tidak cocok setelah di-scan, tidak pernah karena waktu saja (user,
+2026-12-11): aturan `transit` (selesai QC FINAL, belum sampai ST5 lebih dari 2 jam, merah) dan
+`stalled` (tidak ada scan lebih dari 3 hari) dihapus, dan dengan itu tingkat merah / kuning.
 
-Contoh user "kirim ke ST5 20 tapi diterima 15": kalau fitur scan kirim ke ST5 (sedang dibuat rekan tim)
-menjadi tahap sebelum ST5 di alur, aturan `transit` langsung membaca "kirim 20, ST5 15: 5 belum sampai".
+| Jenis | Aturan |
+|---|---|
+| `held` | penerimaan ditahan di ST5 (flag terbuka): barcode diterima lagi |
+| `qty_mismatch` | qty kanban semua job satu order ≠ qty order di rencana shipment (hanya order yang punya job di tampilan ini) |
 
 ## 3. API
 

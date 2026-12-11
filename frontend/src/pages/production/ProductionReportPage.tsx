@@ -62,7 +62,6 @@ function realtimeSheets(data: ProductionReport) {
     [`Diterima ${data.stages.at(-1)?.label ?? 'ST5'}`, t.received],
     ['% diterima dari target', pct(t.received, t.target)],
     ['Masalah', t.problems],
-    ['Perlu tindakan', data.problems.filter((p) => p.level === 'red').length],
   ]
   return [
     sheet<[string, number | null]>(
@@ -115,7 +114,6 @@ function realtimeSheets(data: ProductionReport) {
     sheet<ProductionProblem>(
       'Masalah',
       [
-        { header: 'Tingkat', value: (p) => (p.level === 'red' ? 'Perlu tindakan' : 'Perhatikan') },
         { header: 'Jenis', value: (p) => PROBLEM_LABEL[p.kind] },
         { header: 'SO', value: (p) => p.so_number ?? 'Tanpa SO' },
         { header: 'Line', value: (p) => p.line },
@@ -192,7 +190,6 @@ export default function ProductionReportPage() {
   const stages = data?.stages ?? []
   // One row per order (style + color + size): count the SOs themselves.
   const soCount = new Set(data?.sos.map((so) => so.so_number)).size
-  const redCount = data?.problems.filter((p) => p.level === 'red').length ?? 0
 
   return (
     // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
@@ -268,7 +265,7 @@ export default function ProductionReportPage() {
               label="Masalah"
               value={pcs(totals.problems)}
               tone={totals.problems ? 'sun' : 'ink'}
-              hint={redCount ? `${redCount} perlu tindakan` : totals.problems ? 'perlu diperhatikan' : 'tidak ada'}
+              hint={totals.problems ? 'perlu diperhatikan' : 'tidak ada'}
             />
           </section>
         )}

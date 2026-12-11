@@ -905,12 +905,11 @@ export interface ProductionSo {
   problems: number
 }
 
-export type ProblemKind = 'transit' | 'held' | 'stalled' | 'qty_mismatch'
+/** Only a mismatch is a problem, never time alone (no scan for days, pieces on the way to ST5). */
+export type ProblemKind = 'held' | 'qty_mismatch'
 
 export interface ProductionProblem {
   kind: ProblemKind
-  /** red: act now (pieces on the way for more than 2 hours); amber: look at it. */
-  level: 'red' | 'amber'
   so_number: string | null
   /** Line to handle it: the one that last worked on the job, else the kanban's line. */
   line: string | null

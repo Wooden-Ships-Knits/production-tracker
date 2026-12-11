@@ -5,17 +5,16 @@ has to look at.
 Pieces use the same cumulative definitions as every summary (summary._cum_cte, app/progress.py):
 `done` at a step counts pieces seen at a later step too. Problems:
 
-- transit: finished at the last mandatory step before the final one (QC FINAL) and not at the final
-  step (ST5) yet; amber for TRANSIT_ALERT after the last finish there, then red. A "kirim ke ST5"
-  step put before ST5 in the route is read the same way.
 - held: a receipt held at the final step for its operator (app/flags.py).
-- stalled: started, not fully received, no scan for STALLED_AFTER.
 - qty_mismatch: the kanban qty of all of an order's jobs is not the order qty of the plan.
+
+Only a mismatch is a problem, never time alone: pieces on their way to ST5 or a job with no scan
+for days are not (the user, 2026-12-11; there were `transit` and `stalled` rules before).
 """
 
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -26,10 +25,6 @@ from app.errors import ApiError
 from app.routing import Step, load_route
 from app.summary import EMPTY_GROUP, _cum_cte, _where
 
-TRANSIT_ALERT = timedelta(hours=2)
-STALLED_AFTER = timedelta(days=3)
-_LEVEL_ORDER = {"red": 0, "amber": 1}
-
 
 def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
     where, params = _where(filters)
@@ -37,10 +32,9 @@ def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
         text(
             "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.account, p.order_key,"
             # The planned line: a line known here, else the kanban's LINE text (scans.planned_line).
-            " coalesce(l.code, p.kanban_line) AS line, p.qty, max(pp.last_at) AS last_at"
+            " coalesce(l.code, p.kanban_line) AS line, p.qty"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
-            " LEFT JOIN process_progress pp ON pp.barcode = p.barcode"
-            f" WHERE {where} GROUP BY p.barcode, l.code ORDER BY p.barcode"
+            f" WHERE {where} ORDER BY p.barcode"
         ),
         params,
     ).all()
@@ -51,12 +45,9 @@ def _product(job: Any) -> str:
     return " · ".join(v for v in (job.style, job.color, job.size) if v)
 
 
-def _problem(
-    kind: str, level: str, job: Any, qty: int, text_: str, since: datetime | None
-) -> dict[str, Any]:
+def _problem(kind: str, job: Any, qty: int, text_: str, since: datetime | None) -> dict[str, Any]:
     return {
         "kind": kind,
-        "level": level,
         "so_number": job.so_number,
         "barcode": job.barcode,
         "product": _product(job),
@@ -86,37 +77,10 @@ def production_report(
     now = now_utc()
     first = next(s for s in steps if not s.is_optional)
     final = steps[-1]
-    before = next((s for s in reversed(steps[:-1]) if not s.is_optional), None)
-    label = {s.process_code: s.label for s in steps}
-
-    finished_before = dict(
-        session.execute(
-            text(
-                "SELECT barcode, last_finished_at FROM process_progress"
-                " WHERE process_code = :p AND barcode = ANY(:b)"
-            ),
-            {"p": before.process_code if before else "", "b": list(per_job)},
-        )
-        .tuples()
-        .all()
-    )
-    last_step = dict(
-        session.execute(
-            text(
-                "SELECT DISTINCT ON (barcode) barcode, process_code FROM process_progress"
-                " WHERE barcode = ANY(:b) ORDER BY barcode, last_at DESC"
-            ),
-            {"b": list(per_job)},
-        )
-        .tuples()
-        .all()
-    )
-
     totals = {"target": 0, "not_started": 0, "received": 0}
     stage_done: dict[str, int] = defaultdict(int)
     working: dict[str, int] = defaultdict(int)
     waiting: dict[str, int] = defaultdict(int)
-    problems: list[dict[str, Any]] = []
     for barcode, at in per_job.items():
         job = jobs[barcode]
         qty = job.qty
@@ -133,38 +97,9 @@ def production_report(
             if started and not s.is_optional:
                 waiting[s.process_code] += max(0, available - r.reached)
                 available = r.done
-        if before is not None:
-            gap = at[before.process_code].done - at[final.process_code].reached
-            if gap > 0:
-                since = finished_before.get(barcode)
-                late = since is not None and now - since > TRANSIT_ALERT
-                problems.append(
-                    _problem(
-                        "transit",
-                        "red" if late else "amber",
-                        job,
-                        gap,
-                        f"{at[before.process_code].done} selesai {before.label},"
-                        f" {final.label} baru {received}: {gap} pcs belum sampai",
-                        since,
-                    )
-                )
-        if started and received < qty and job.last_at and now - job.last_at > STALLED_AFTER:
-            where = label.get(last_step.get(barcode, ""), last_step.get(barcode, "-"))
-            problems.append(
-                _problem(
-                    "stalled",
-                    "amber",
-                    job,
-                    qty - received,
-                    f"Tidak ada scan {(now - job.last_at).days} hari (terakhir di {where})",
-                    job.last_at,
-                )
-            )
 
-    problems += _held(session, scope, jobs)
-    problems += _qty_mismatch(session, jobs)
-    problems.sort(key=lambda p: (_LEVEL_ORDER[p["level"]], p["since"] is None, p["since"] or now))
+    problems = _held(session, scope, jobs) + _qty_mismatch(session, jobs)
+    problems.sort(key=lambda p: (p["since"] is None, p["since"] or now))
     # Who handles it: the line that last worked on the job (it may have taken it over from the
     # kanban's line), else the kanban's line.
     last_line = _last_worked_lines(session, list(jobs))
@@ -329,7 +264,6 @@ def _held(
     return [
         _problem(
             "held",
-            "amber",
             jobs[r.barcode],
             int(r.qty or 1),
             "Ditahan di ST5: barcode diterima lagi, tunggu Terima atau Buang",
@@ -359,7 +293,6 @@ def _qty_mismatch(session: Session, jobs: dict[str, Any]) -> list[dict[str, Any]
     return [
         _problem(
             "qty_mismatch",
-            "amber",
             first_job[r.order_key],
             abs(int(r.order_qty) - int(r.kanban or 0)),
             f"Qty kanban {int(r.kanban or 0)} pcs, order {r.order_qty} pcs",
