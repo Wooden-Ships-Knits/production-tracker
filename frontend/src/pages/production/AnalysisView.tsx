@@ -1,0 +1,416 @@
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import {
+  ApiError,
+  readApi,
+  type AnalysisGroup,
+  type AnalysisOptions,
+  type AnalysisOutput,
+  type AnalysisProcess,
+  type AnalysisProducts,
+  type AnalysisWorkers,
+} from '../../lib/api.ts'
+import { Card } from '../report/Card.tsx'
+import { agoText, period, share, signed, typeName } from './format.ts'
+
+const PANELS = [
+  { key: 'tren', label: 'Tren output' },
+  { key: 'proses', label: 'Kinerja proses' },
+  { key: 'barang', label: 'Barang, SO & tipe' },
+  { key: 'worker', label: 'Worker' },
+] as const
+type Panel = (typeof PANELS)[number]['key']
+const PRESETS = [7, 14, 30]
+
+const pcs = (n: number) => n.toLocaleString('id-ID')
+const todayIso = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10) // factory day (WITA)
+const dayLabel = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
+/** Load one panel's data whenever its inputs (or the stream's tick) change. */
+function usePanel<T>(load: () => Promise<T>, key: string, onAuth: () => void) {
+  const [state, setState] = useState<{ data: T | null; error: string | null; at: number }>({ data: null, error: null, at: 0 })
+  const run = useEffectEvent(load)
+  const auth = useEffectEvent(onAuth)
+  useEffect(() => {
+    let current = true
+    run().then(
+      (data) => current && setState({ data, error: null, at: Date.now() }),
+      (e: unknown) => {
+        if (!current) return
+        if (e instanceof ApiError && e.status === 401) auth()
+        else setState((s) => ({ ...s, error: e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi' }))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [key])
+  return state
+}
+
+function Loading({ state, children }: { state: { data: unknown; error: string | null }; children: ReactNode }) {
+  if (state.error) return <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">{state.error}</p>
+  if (!state.data) return <p className="text-muted">Memuat…</p>
+  return <>{children}</>
+}
+
+function Select({ label, value, options, onChange, all = 'Semua' }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; all?: string }) {
+  return (
+    <label className="grid gap-1 text-body-sm font-semibold text-muted">
+      {label}
+      <select className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{all}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
+
+/** A plain table: the header, then one row per item; numbers right-aligned. */
+function Table<T>({
+  columns,
+  rows,
+  rowKey,
+  empty = 'Tidak ada data.',
+  foot,
+}: {
+  columns: { header: string; numeric?: boolean; cell: (row: T) => ReactNode }[]
+  rows: T[]
+  rowKey: (row: T) => string
+  empty?: string
+  foot?: ReactNode[]
+}) {
+  if (rows.length === 0) return <p className="text-muted">{empty}</p>
+  return (
+    <div className="max-h-[36rem] overflow-auto">
+      <table className="w-full border-collapse text-body-sm">
+        <thead className="sticky top-0 bg-paper">
+          <tr className="text-left text-muted">
+            {columns.map((c) => (
+              <th key={c.header} className={`border-b border-line px-2 py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : ''}`}>
+                {c.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={rowKey(row)} className="hover:bg-snow">
+              {columns.map((c, i) => (
+                <td key={c.header} className={`border-b border-line px-2 py-2 ${c.numeric ? 'text-right tabular-nums' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''}`}>
+                  {c.cell(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {foot && (
+          <tfoot>
+            <tr className="font-semibold">
+              {foot.map((cell, i) => (
+                <td key={columns[i]?.header ?? i} className={`px-2 py-2 ${columns[i]?.numeric ? 'text-right tabular-nums' : ''}`}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  )
+}
+
+const num = (n: number) => (n ? pcs(n) : <span className="text-muted">0</span>)
+const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : n.toLocaleString('id-ID'))
+
+function TrenPanel({ data }: { data: AnalysisOutput }) {
+  const totals = data.days.map((_, i) => data.rows.reduce((n, r) => n + (r.per_day[i] ?? 0), 0))
+  return (
+    <div className="grid gap-6">
+      <Card title="Pcs selesai per proses per hari" aside={<p className="text-body-sm text-muted">ST5 sudah dikurangi koreksi</p>}>
+        <Table
+          columns={[
+            { header: 'Proses', cell: (r: AnalysisOutput['rows'][number]) => r.label },
+            ...data.days.map((d, i) => ({ header: dayLabel(d), numeric: true, cell: (r: AnalysisOutput['rows'][number]) => num(r.per_day[i] ?? 0) })),
+            { header: 'Total', numeric: true, cell: (r: AnalysisOutput['rows'][number]) => <strong>{pcs(r.total)}</strong> },
+          ]}
+          rows={data.rows}
+          rowKey={(r) => r.process_code}
+          foot={['Total', ...totals.map((n) => pcs(n)), pcs(totals.reduce((a, b) => a + b, 0))]}
+        />
+      </Card>
+      <Card title="Diterima ST5 vs rencana harian">
+        {data.plan ? (
+          <Table
+            columns={[
+              { header: 'Tanggal', cell: (p: NonNullable<AnalysisOutput['plan']>[number]) => dayLabel(p.date) },
+              { header: 'Rencana', numeric: true, cell: (p) => num(p.plan) },
+              { header: 'Diterima', numeric: true, cell: (p) => num(p.actual) },
+              { header: 'Rencana kumulatif', numeric: true, cell: (p) => pcs(p.cum_plan) },
+              { header: 'Diterima kumulatif', numeric: true, cell: (p) => pcs(p.cum_actual) },
+              {
+                header: 'Selisih kumulatif',
+                numeric: true,
+                cell: (p) => (
+                  <span className={p.cum_actual >= p.cum_plan ? 'text-kale-ink' : 'font-semibold text-sun-ink'}>
+                    {p.cum_actual >= p.cum_plan ? '' : '! '}
+                    {signed(p.cum_actual - p.cum_plan)}
+                  </span>
+                ),
+              },
+            ]}
+            rows={data.plan}
+            rowKey={(p) => p.date}
+          />
+        ) : (
+          <p className="text-muted">Rencana harian dibuat per tipe produk: pilih Sweater atau Swatch di filter.</p>
+        )}
+      </Card>
+    </div>
+  )
+}
+
+function ProsesPanel({ processes }: { processes: AnalysisProcess[] }) {
+  return (
+    <Card title="Per proses" aside={<p className="text-body-sm text-muted">Menit kerja dari lot yang selesai dalam periode; tunggu dari pcs pertama selesai di tahap sebelumnya</p>}>
+      <Table
+        columns={[
+          { header: 'Proses', cell: (p: AnalysisProcess) => p.label },
+          { header: 'Pcs selesai', numeric: true, cell: (p) => num(p.pcs) },
+          { header: 'Lot selesai', numeric: true, cell: (p) => num(p.lots) },
+          { header: 'Menit kerja / pcs', numeric: true, cell: (p) => orDash(p.work_minutes_per_pcs) },
+          { header: 'Median tunggu (jam)', numeric: true, cell: (p) => orDash(p.wait_hours_median) },
+          { header: 'Job (tunggu)', numeric: true, cell: (p) => num(p.wait_jobs) },
+        ]}
+        rows={processes}
+        rowKey={(p) => p.process_code}
+      />
+    </Card>
+  )
+}
+
+/** Not started / in the line / received per group, and the share received. */
+function GroupTable({ groups, label }: { groups: AnalysisGroup[]; label: string }) {
+  return (
+    <Table
+      columns={[
+        { header: label, cell: (g: AnalysisGroup) => g.key },
+        { header: 'Target', numeric: true, cell: (g) => pcs(g.target) },
+        { header: 'Belum mulai', numeric: true, cell: (g) => num(g.not_started) },
+        { header: 'Di line', numeric: true, cell: (g) => num(g.in_line) },
+        { header: 'Diterima', numeric: true, cell: (g) => num(g.received) },
+        { header: '% diterima', numeric: true, cell: (g) => share(g.received, g.target) },
+      ]}
+      rows={groups}
+      rowKey={(g) => g.key}
+    />
+  )
+}
+
+function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
+  return (
+    <div className="grid gap-6">
+      <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
+      <Card title="Per style" aside={<p className="text-body-sm text-muted">{data.by_style.length} dari {data.styles_total} style, pcs belum diterima terbanyak</p>}>
+        <GroupTable groups={data.by_style} label="Style" />
+      </Card>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card title="Per tipe produk">
+          <GroupTable groups={data.by_type.map((g) => ({ ...g, key: typeName(g.key) }))} label="Tipe" />
+        </Card>
+        <Card title="Per ACCOUNT (kanban)">
+          <GroupTable groups={data.by_account} label="Account" />
+        </Card>
+      </div>
+      <Card title="SO dengan pcs belum diterima terbanyak">
+        <Table
+          columns={[
+            { header: 'SO', cell: (so: AnalysisProducts['top_sos'][number]) => so.so_number },
+            { header: 'Target', numeric: true, cell: (so) => pcs(so.target) },
+            { header: 'Diterima', numeric: true, cell: (so) => num(so.received) },
+            { header: 'Belum diterima', numeric: true, cell: (so) => <strong>{pcs(so.left)}</strong> },
+            { header: '% diterima', numeric: true, cell: (so) => share(so.received, so.target) },
+            { header: 'Mulai dikerjakan', cell: (so) => <span className="text-muted">{agoText(so.first_at, now) ?? 'belum mulai'}</span> },
+          ]}
+          rows={data.top_sos}
+          rowKey={(so) => so.so_number}
+          empty="Semua SO sudah diterima penuh."
+        />
+      </Card>
+    </div>
+  )
+}
+
+function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
+  type Worker = AnalysisWorkers['workers'][number]
+  type Lot = AnalysisWorkers['open_lots'][number]
+  return (
+    <div className="grid gap-6">
+      <Card title="Sedang dikerjakan sekarang" aside={<p className="text-body-sm text-muted">Lot MULAI yang belum SELESAI, live</p>}>
+        <Table
+          columns={[
+            { header: 'Worker', cell: (lot: Lot) => lot.operator_name ?? lot.operator_badge ?? '–' },
+            { header: 'Proses', cell: (lot) => lot.process_label },
+            { header: 'SO', cell: (lot) => lot.so_number ?? '–' },
+            { header: 'Produk', cell: (lot) => <span className="text-muted">{lot.product || lot.barcode}</span> },
+            { header: 'Pcs terbuka', numeric: true, cell: (lot) => pcs(lot.open_qty) },
+            {
+              header: 'Sejak',
+              cell: (lot) => (
+                <span className="whitespace-nowrap">
+                  {agoText(lot.started_at, now)}
+                  {lot.paused && <span className="ml-2 font-semibold text-sun-ink">· tertunda semalam</span>}
+                </span>
+              ),
+            },
+          ]}
+          rows={data.open_lots}
+          rowKey={(lot) => `${lot.barcode}-${lot.process_code}-${lot.operator_badge}-${lot.started_at}`}
+          empty="Tidak ada pekerjaan terbuka."
+        />
+      </Card>
+      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode</p>}>
+        <Table
+          columns={[
+            { header: 'Worker', cell: (w: Worker) => w.name },
+            ...data.processes.map((p) => ({ header: p.label, numeric: true, cell: (w: Worker) => num(w.by_process[p.process_code] ?? 0) })),
+            { header: 'Total', numeric: true, cell: (w: Worker) => <strong>{pcs(w.pcs)}</strong> },
+          ]}
+          rows={data.workers}
+          rowKey={(w) => w.badge}
+          empty="Belum ada pcs selesai dalam periode ini."
+        />
+      </Card>
+      <Card title="Per worker">
+        <Table
+          columns={[
+            { header: 'Worker', cell: (w: Worker) => w.name },
+            { header: 'ID', cell: (w) => <span className="font-mono text-muted">{w.badge}</span> },
+            { header: 'Pcs selesai', numeric: true, cell: (w) => num(w.pcs) },
+            { header: 'Lot selesai', numeric: true, cell: (w) => num(w.lots) },
+            { header: 'Jam kerja', numeric: true, cell: (w) => w.work_hours.toLocaleString('id-ID') },
+            { header: 'Menit / pcs', numeric: true, cell: (w) => orDash(w.minutes_per_pcs) },
+          ]}
+          rows={data.workers}
+          rowKey={(w) => w.badge}
+          empty="Belum ada pcs selesai dalam periode ini."
+        />
+      </Card>
+    </div>
+  )
+}
+
+/** Dashboard laporan, tab Analisis: four panels of plain tables (the user, 2026-12-10), each loading its own data; `tick` moves on every
+ * change of the stream, so the open panel reloads (spec 2026-12-10-production-analysis-design.md). */
+export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string; tick: number; onAuth: () => void }) {
+  const [params, setParams] = useSearchParams()
+  const panel: Panel = PANELS.find((p) => p.key === params.get('panel'))?.key ?? 'tren'
+  const preset = Number(params.get('hari')) || 14
+  const fallback = period(preset, todayIso())
+  const from = params.get('dari') || fallback.from
+  const to = params.get('sampai') || fallback.to
+  const type = params.get('atipe') ?? ''
+  const line = params.get('line') ?? ''
+  const season = params.get('season') ?? ''
+  const account = params.get('account') ?? ''
+  const [options, setOptions] = useState<AnalysisOptions | null>(null)
+
+  const set = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(params)
+    for (const [k, v] of Object.entries(changes)) {
+      if (v) next.set(k, v)
+      else next.delete(k)
+    }
+    setParams(next, { replace: true })
+  }
+
+  useEffect(() => {
+    readApi.analysisOptions(apiKey).then(setOptions, () => undefined)
+  }, [apiKey])
+
+  const filters = { product_type: type || null, line: line || null, season: season || null, account: account || null }
+  const ranged = { ...filters, from, to }
+  const key = `${panel}|${JSON.stringify(ranged)}|${apiKey ?? ''}|${tick}`
+
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter analisis">
+        <fieldset className="grid gap-1">
+          <legend className="text-body-sm font-semibold text-muted">Periode</legend>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-1 rounded-lg bg-subtle p-1">
+              {PRESETS.map((n) => {
+                const on = !params.get('dari') && preset === n
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set({ hari: n === 14 ? '' : String(n), dari: '', sampai: '' })}
+                    className={`rounded-md px-3 py-1.5 text-body font-semibold ${on ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
+                  >
+                    {n} hari
+                  </button>
+                )
+              })}
+            </div>
+            <input type="date" aria-label="Dari tanggal" value={from} max={to} onChange={(e) => e.target.value && set({ dari: e.target.value, sampai: to })} className="rounded-lg border border-line bg-paper px-3 py-2 text-body" />
+            <span className="text-muted">–</span>
+            <input type="date" aria-label="Sampai tanggal" value={to} min={from} onChange={(e) => e.target.value && set({ dari: from, sampai: e.target.value })} className="rounded-lg border border-line bg-paper px-3 py-2 text-body" />
+          </div>
+        </fieldset>
+        <Select label="Tipe produk" value={type} options={(options?.product_types ?? []).map((t) => ({ value: t, label: typeName(t) }))} onChange={(v) => set({ atipe: v })} />
+        <Select label="Line" value={line} options={asOptions(options?.lines ?? [])} onChange={(v) => set({ line: v })} />
+        <Select label="Season" value={season} options={asOptions(options?.seasons ?? [])} onChange={(v) => set({ season: v })} />
+        <Select label="Account (kanban)" value={account} options={asOptions(options?.accounts ?? [])} onChange={(v) => set({ account: v })} />
+      </div>
+
+      <nav aria-label="Panel analisis" className="flex flex-wrap gap-2">
+        {PANELS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            aria-current={panel === p.key ? 'page' : undefined}
+            onClick={() => set({ panel: p.key === 'tren' ? '' : p.key })}
+            className={`rounded-full px-4 py-2 text-body font-semibold ${panel === p.key ? 'bg-blue text-paper' : 'bg-paper text-muted ring-1 ring-line hover:text-ink'}`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </nav>
+
+      {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} />}
+      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} />}
+      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} onAuth={onAuth} />}
+      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} />}
+    </div>
+  )
+}
+
+type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void }
+
+function TrenSection({ params, apiKey, k, onAuth }: SectionProps) {
+  const state = usePanel(() => readApi.analysisOutput(params, apiKey), k, onAuth)
+  return <Loading state={state}>{state.data && <TrenPanel data={state.data} />}</Loading>
+}
+
+function ProsesSection({ params, apiKey, k, onAuth }: SectionProps) {
+  const state = usePanel(() => readApi.analysisProcesses(params, apiKey), k, onAuth)
+  return <Loading state={state}>{state.data && <ProsesPanel processes={state.data.processes} />}</Loading>
+}
+
+function BarangSection({ params, apiKey, k, onAuth }: SectionProps) {
+  const state = usePanel(() => readApi.analysisProducts(params, apiKey), k, onAuth)
+  return <Loading state={state}>{state.data && <BarangPanel data={state.data} now={state.at} />}</Loading>
+}
+
+function WorkerSection({ params, apiKey, k, onAuth }: SectionProps) {
+  const state = usePanel(() => readApi.analysisWorkers(params, apiKey), k, onAuth)
+  return <Loading state={state}>{state.data && <WorkerPanel data={state.data} now={state.at} />}</Loading>
+}

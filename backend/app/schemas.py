@@ -1233,3 +1233,112 @@ class ProductionReport(BaseModel):
     stages: list[ProductionStage]
     sos: list[ProductionSo]
     problems: list[ProductionProblem]
+
+
+# ---- dashboard laporan, section 2 (spec 2026-12-10-production-analysis-design.md) ---------------
+
+
+class AnalysisOptions(BaseModel):
+    product_types: list[str]
+    lines: list[str]
+    seasons: list[str]
+    accounts: list[str]
+
+
+class AnalysisOutputRow(BaseModel):
+    process_code: str
+    label: str
+    per_day: list[int] = Field(description="Pieces finished per day of `days`")
+    total: int
+
+
+class AnalysisPlanDay(BaseModel):
+    date: dt.date
+    plan: int
+    cum_plan: int
+    actual: int = Field(description="Received at the last step, net of corrections")
+    cum_actual: int
+
+
+class AnalysisOutput(BaseModel):
+    as_of: datetime
+    days: list[dt.date]
+    rows: list[AnalysisOutputRow]
+    plan: list[AnalysisPlanDay] | None = Field(description="Only for one product type")
+
+
+class AnalysisProcess(BaseModel):
+    process_code: str
+    label: str
+    pcs: int
+    lots: int = Field(description="Worker lots finished in the period")
+    work_minutes_per_pcs: float | None
+    wait_hours_median: float | None = Field(
+        description="First scan here minus the first piece finished at the step before"
+    )
+    wait_jobs: int
+
+
+class AnalysisProcesses(BaseModel):
+    as_of: datetime
+    processes: list[AnalysisProcess]
+
+
+class AnalysisGroup(BaseModel):
+    key: str
+    target: int
+    not_started: int
+    in_line: int
+    received: int
+
+
+class AnalysisSo(BaseModel):
+    so_number: str
+    target: int
+    received: int
+    left: int
+    first_at: datetime | None
+
+
+class AnalysisProducts(BaseModel):
+    as_of: datetime
+    by_style: list[AnalysisGroup]
+    styles_total: int
+    by_type: list[AnalysisGroup]
+    by_account: list[AnalysisGroup]
+    top_sos: list[AnalysisSo]
+
+
+class AnalysisOpenLot(BaseModel):
+    operator_badge: str | None
+    operator_name: str | None
+    process_code: str
+    process_label: str
+    barcode: str
+    so_number: str | None
+    product: str
+    open_qty: int
+    started_at: datetime
+    paused: bool = Field(description="Started on an earlier day and still open")
+
+
+class AnalysisWorker(BaseModel):
+    badge: str
+    name: str
+    pcs: int
+    by_process: dict[str, int]
+    lots: int
+    work_hours: float
+    minutes_per_pcs: float | None
+
+
+class AnalysisProcessRef(BaseModel):
+    process_code: str
+    label: str
+
+
+class AnalysisWorkers(BaseModel):
+    as_of: datetime
+    open_lots: list[AnalysisOpenLot]
+    processes: list[AnalysisProcessRef]
+    workers: list[AnalysisWorker]

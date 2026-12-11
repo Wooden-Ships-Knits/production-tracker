@@ -6,6 +6,7 @@ import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
+import AnalysisView from './AnalysisView.tsx'
 import { agoText, PROBLEM_LABEL, typeName } from './format.ts'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
@@ -106,6 +107,9 @@ export default function ProductionReportPage() {
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
+  const view = params.get('view') === 'analisis' ? 'analisis' : 'realtime'
+  // Moves on every change of the stream while Analisis is open, so its panel reloads.
+  const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -136,6 +140,7 @@ export default function ProductionReportPage() {
   }
   const loadNow = useEffectEvent(() => void load())
   useEffect(() => {
+    if (view !== 'realtime') return
     const first = setTimeout(() => loadNow(), 0)
     // "x mnt lalu" keeps counting between changes.
     const clock = setInterval(() => setNow(Date.now()), 60_000)
@@ -143,12 +148,12 @@ export default function ProductionReportPage() {
       clearTimeout(first)
       clearInterval(clock)
     }
-  }, [productType, line, season, account, apiKey])
+  }, [productType, line, season, account, apiKey, view])
 
   // Every scan, receipt, correction or import at the factory: load again a second later.
   function scheduleLoad() {
     if (reload.current) clearTimeout(reload.current)
-    reload.current = setTimeout(() => void load(), 1000)
+    reload.current = setTimeout(() => (view === 'realtime' ? void load() : setTick((n) => n + 1)), 1000)
   }
   const stream = useEventStream(needKey ? null : readApi.streamUrl(line || null, apiKey), {
     scan: scheduleLoad,
@@ -178,8 +183,28 @@ export default function ProductionReportPage() {
             {stream === 'live' ? 'Update otomatis' : 'Menyambung…'}
           </p>
         </div>
+        <nav aria-label="Bagian dashboard" className="mt-4 -mb-5 flex gap-1">
+          {(['realtime', 'analisis'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-current={view === v ? 'page' : undefined}
+              onClick={() => set({ view: v === 'realtime' ? '' : v })}
+              className={`rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold ${
+                view === v ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
+              }`}
+            >
+              {v === 'realtime' ? 'Realtime: target vs WIP' : 'Analisis'}
+            </button>
+          ))}
+        </nav>
       </header>
 
+      {view === 'analisis' ? (
+        <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
+          <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
+        </main>
+      ) : (
       <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           <fieldset className="grid gap-1">
@@ -323,6 +348,7 @@ export default function ProductionReportPage() {
           </div>
         )}
       </main>
+      )}
     </div>
   )
 }
