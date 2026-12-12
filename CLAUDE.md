@@ -56,8 +56,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
   sends them (`POST /api/station/transfers`, one row per scan with its qty, all or none, idempotent).
   ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
-  (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` lists sent-not-received jobs
-  ("Dikirim dari line", `GET /api/station/incoming`).
+  (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` does not list what the lines
+  sent (the user, 2026-12-11); `GET /api/station/incoming` (sent, not received yet) stays in the API
+  but the frontend no longer calls it.
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned
@@ -107,7 +108,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   30 s, plus this computer's confirmed scans the server does not have yet (`outbox.recent`); a later
   scan of the same job is a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
-  lists Dikirim dari line and Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
+  list Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO cannot be confirmed: the
   leader fills it in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`), where a SELESAI
   without a known start may get a Jam Mulai too (optional); they travel

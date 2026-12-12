@@ -195,21 +195,6 @@ export interface TransferOut {
   sent_at: string
 }
 
-/** /st5 "Dikirim dari line": a job with pieces sent from the line, not received yet. */
-export interface IncomingOut {
-  barcode: string
-  so_number: string | null
-  style: string | null
-  color: string | null
-  size: string | null
-  line: string | null
-  total: number
-  sent: number
-  received: number
-  waiting: number
-  last_sent_at: string
-}
-
 export interface OrderBrief {
   so_number: string
   order_qty: number
@@ -453,8 +438,6 @@ export const stationApi = {
     request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),
   /** What this station's line sent to ST5 today. */
   transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
-  /** /st5: pieces the lines sent that are not received yet. */
-  incoming: (token: string) => request<IncomingOut[]>('/api/station/incoming', { token }),
   resolveFlag: (
     token: string,
     stationId: number,
