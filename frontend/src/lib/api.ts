@@ -195,6 +195,12 @@ export interface TransferOut {
   sent_at: string
 }
 
+/** Kirim ke ST5 with a qty: the pieces of one scan sent now, at most what is left of it. */
+export interface TransferItem {
+  scan_id: string
+  qty: number
+}
+
 export interface OrderBrief {
   so_number: string
   order_qty: number
@@ -435,8 +441,8 @@ export const stationApi = {
   /** Daftar Produksi: every confirmed scan of the station's line today. */
   lineScans: (token: string) => request<LineScan[]>('/api/station/scans', { token }),
   /** Kirim ke ST5 (the logged-in leader): finished SELESAI scans at the last production step. */
-  sendToSt5: (token: string, scanIds: string[]) =>
-    request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),
+  sendToSt5: (token: string, items: TransferItem[]) =>
+    request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { items }, token }),
   /** What this station's line sent to ST5 today. */
   transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
   resolveFlag: (
@@ -1308,18 +1314,64 @@ export interface Settings {
   dashboard_season: string
 }
 
+export interface ProductImportReport {
+  inserted: number
+  updated: number
+  skipped: number
+  duplicates: number
+  unknown_lines: Record<string, number>
+  /** jobs without a target day (HARI): in no daily target */
+  no_target: number
+  /** KANBAN or HARI cells written but not a date */
+  unreadable_dates: number
+}
+
+/** Upload Kanban: a row of the kanban sheet as the Kanban page shows it, plus the rest of the
+ * sheet carried unchanged (`app/schemas.py` KanbanRowBase). */
+export interface KanbanRowBase {
+  /** Row number in the Excel sheet. */
+  row: number
+  /** GENERATE CODE. */
+  barcode: string
+  /** HARI: the day the job must be finished (ISO), null when empty or not a date. */
+  target_date: string | null
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  account: string | null
+  line: string | null
+  /** KANBAN: the day the job goes to the line. */
+  kanban_date: string | null
+  product_code: string | null
+  family: string | null
+  upc: string | null
+  sku: string | null
+  note: string | null
+}
+
+export interface KanbanPreviewRow extends KanbanRowBase {
+  /** Null when the cell is not a whole number of at least 1. */
+  qty: number | null
+  /** HARI as written (shown when it is not a date). */
+  target_text: string | null
+  /** The barcode is already a job in the system. */
+  exists: boolean
+}
+
+export interface KanbanPreview {
+  /** file: `row` is the Excel row; paste: the line of the pasted block. */
+  source: 'file' | 'paste'
+  sheet: string
+  rows: KanbanPreviewRow[]
+}
+
+export interface KanbanImportRow extends KanbanRowBase {
+  qty: number
+}
+
 export interface ImportReport {
-  products: {
-    inserted: number
-    updated: number
-    skipped: number
-    duplicates: number
-    unknown_lines: Record<string, number>
-    /** jobs without a target day (HARI): in no daily target */
-    no_target: number
-    /** KANBAN or HARI cells written but not a date */
-    unreadable_dates: number
-  } | null
+  products: ProductImportReport | null
   operators: { inserted: number; updated: number } | null
   sheets: string[]
 }
@@ -1395,6 +1447,14 @@ export const adminApi = {
     upload<ImportReport>('/api/admin/import/products', file, { family_prefix: familyPrefix }),
   importSoReps: (file: File) => upload<SoRepReport>('/api/admin/import/so-reps', file),
   importInitialStatus: (file: File) => upload<InitialStatusReport>('/api/admin/import/initial-status', file),
+  /** Upload Kanban, step 1: the kanban sheet as rows to check (nothing is written). */
+  kanbanPreview: (file: File) => upload<KanbanPreview>('/api/admin/import/kanban/preview', file),
+  /** The same from cells copied in Excel and pasted (with or without the title row). */
+  kanbanPreviewText: (text: string) =>
+    request<KanbanPreview>('/api/admin/import/kanban/preview-text', { method: 'POST', body: { text } }),
+  /** Upload Kanban, step 2: the rows confirmed in the pop-up, as sent (all or nothing). */
+  importKanban: (rows: KanbanImportRow[]) =>
+    request<ProductImportReport>('/api/admin/import/kanban', { method: 'POST', body: { rows } }),
 
   targets: (lineId: number) => request<TargetOut[]>(`/api/admin/targets?line_id=${lineId}`),
   saveTargets: (lineId: number, body: { process_code: string; qty_per_hour: number }[]) =>

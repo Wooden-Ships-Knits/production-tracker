@@ -12,6 +12,11 @@ Revises: 0021
 Create Date: 2026-12-12
 """
 
+import importlib.util
+from pathlib import Path
+
+import sqlalchemy as sa
+
 from alembic import op
 from app.style_parts import backfill_style_parts
 
@@ -21,7 +26,22 @@ branch_labels = None
 depends_on = None
 
 
+def _part_lanes_missing() -> None:
+    """A database migrated on main is stamped 0021 by the partial ST5 transfers (now 0023), so
+    alembic thinks 0021 part lanes ran there: run it now when part_progress is not there."""
+    if op.get_bind().execute(sa.text("SELECT to_regclass('part_progress')")).scalar() is not None:
+        return
+    spec = importlib.util.spec_from_file_location(
+        "part_lanes_0021", Path(__file__).with_name("0021_part_lanes.py")
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.upgrade()
+
+
 def upgrade() -> None:
+    _part_lanes_missing()
     op.execute(
         """
         CREATE TABLE style_parts (

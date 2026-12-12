@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { dayTime, num } from '../../lib/format.ts'
 import type { Problem } from '../../lib/receiving.ts'
-import { panel, panelHeader, panelTitle } from '../../components/panel.ts'
+import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 
 /** One line of /st5 "Baru di-scan": a tag waiting to be saved, or one the server held or refused. */
 export interface ReceivingRow {
@@ -10,6 +10,7 @@ export interface ReceivingRow {
   at: string
   qty: number
   product: {
+    so: string | null
     style: string | null
     color: string | null
     size: string | null
@@ -41,14 +42,19 @@ export interface ReceivingRow {
 type Act = (row: ReceivingRow) => Promise<string | null>
 
 const stepper =
-  'grid size-10 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
+  'grid size-9 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
+
+// The cells of the other /st5 lists (Dikirim dari line, Sudah disimpan hari ini); no barcode
+// column, like them (the user, 2026-12-12).
+const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
+const td = `${cellX} py-2`
 
 /** A tag is one piece; − qty + changes a draft's pieces before Simpan (the user, 2026-12-10), up to what its job and
  * order have left. Held or refused tags show their qty only. */
 function Qty({ row, onQty }: { row: ReceivingRow; onQty: (row: ReceivingRow, qty: number) => void }) {
-  if (row.kind !== 'draft') return <span className="text-body-lg font-semibold tabular-nums">{num(row.qty)} pcs</span>
+  if (row.kind !== 'draft') return <span className="font-semibold tabular-nums">{num(row.qty)}</span>
   return (
-    <div className="flex items-center gap-1.5" role="group" aria-label={`Qty ${row.barcode}`}>
+    <div className="flex items-center justify-end gap-1.5" role="group" aria-label={`Qty ${row.barcode}`}>
       <button
         type="button"
         className={stepper}
@@ -58,7 +64,7 @@ function Qty({ row, onQty }: { row: ReceivingRow; onQty: (row: ReceivingRow, qty
       >
         −
       </button>
-      <output className="min-w-8 text-center font-display text-h3 tabular-nums">{num(row.qty)}</output>
+      <output className="min-w-7 text-center text-body-lg font-semibold tabular-nums">{num(row.qty)}</output>
       <button
         type="button"
         className={stepper}
@@ -68,31 +74,39 @@ function Qty({ row, onQty }: { row: ReceivingRow; onQty: (row: ReceivingRow, qty
       >
         +
       </button>
-      <span className="text-body text-muted">pcs</span>
     </div>
   )
 }
 
-/** Where the job stands with this tag counted, in words: "Qty ke-1 dari 1", "Qty ke-2
- * dari 8". Over the job's qty ("ke-5 dari 4") is red; a repeat to decide is yellow. Under it: how
- * many pieces are saved already and how many wait earlier in this list. */
+/** Where the job stands with this tag counted, in words: "Ke-1 dari 1", "Ke-2 dari 8". Over the
+ * job's qty ("ke-5 dari 4") is red; a repeat to decide is yellow. Under it: how many pieces are
+ * saved already and how many wait earlier in this list. */
 function Progress({ row }: { row: ReceivingRow }) {
-  if (row.received === null || row.total === null) return <span className="text-body text-muted">–</span>
+  if (row.received === null || row.total === null) return <span className="text-muted">–</span>
   const withThis = row.received + row.earlier + row.qty
   const repeat = row.kind === 'held' || row.problem?.kind === 'repeat'
   const over = row.problem?.kind === 'over' || row.problem?.kind === 'limit' || withThis > row.total
-  const tone = over ? 'bg-red-soft text-red' : repeat ? 'bg-sun-soft text-sun-ink' : 'bg-subtle text-ink'
+  const tone = over ? 'text-red' : repeat ? 'text-sun-ink' : 'text-ink'
   // Pieces of the job in this list before this tag, and saved before it: in words, not a fraction.
   const detail = `${num(row.received)} tersimpan${row.earlier > 0 ? `, ${num(row.earlier)} di daftar` : ''}`
   return (
-    <span className={`grid justify-items-center rounded-lg px-3 py-1.5 text-center ${tone}`}>
-      <span className="font-display text-h3 leading-tight">
-        Qty ke-<span className="text-h2 tabular-nums">{num(withThis)}</span> dari{' '}
-        <span className="text-h2 tabular-nums">{num(row.total)}</span>
+    <span className={`grid whitespace-nowrap ${tone}`}>
+      <span className="font-semibold tabular-nums">
+        {over && <span aria-hidden="true">✕ </span>}Ke-{num(withThis)} dari {num(row.total)}
       </span>
-      <span className="text-caption">{detail}</span>
+      <span className="text-caption text-muted">{detail}</span>
     </span>
   )
+}
+
+/** The row's colour: red when the tag goes over the job or was refused, yellow while a repeat
+ * waits for Terima / Buang; the words in Keterangan say which (status is never colour alone). */
+function rowMark(row: ReceivingRow): string {
+  if (row.kind === 'rejected') return 'bg-red-soft'
+  const kind = row.problem?.kind
+  if (kind === 'over' || kind === 'limit' || kind === 'missing') return 'bg-red-soft'
+  if (row.kind === 'held' || kind === 'repeat') return 'bg-sun-soft'
+  return ''
 }
 
 /** /st5: the tags just scanned, newest first, with "Simpan" for all of them. A tag with a problem
@@ -131,133 +145,151 @@ export default function RecentScans({
   }
 
   const primary =
-    'h-12 rounded-lg bg-blue px-6 text-body-lg font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50'
-  const danger =
-    'h-12 rounded-lg px-5 text-body-lg font-semibold text-red enabled:hover:bg-red-soft disabled:cursor-not-allowed disabled:opacity-50'
+    'h-10 whitespace-nowrap rounded-lg bg-blue px-4 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50'
+  // The small row buttons of the other lists (Edit in Sudah disimpan hari ini).
+  const rowPrimary =
+    'h-9 rounded-lg bg-blue px-3 text-body-sm font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50'
+  const rowDanger =
+    'h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-red enabled:hover:border-red enabled:hover:bg-red-soft disabled:cursor-not-allowed disabled:opacity-50'
+  const rowPlain =
+    'h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-ink enabled:hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50'
 
   return (
-    <section
-      aria-labelledby="recent-title"
-      className={blocking ? panel.replace('border-line', 'border-sun') : panel}
-    >
-      {/* Nothing under the band while the list is empty: -mb-px tucks its line under the card's edge. */}
-      <header className={rows.length ? panelHeader : `${panelHeader} -mb-px`}>
-        <div>
-          <h2 id="recent-title" className={panelTitle}>
-            Daftar terima <span className="text-muted tabular-nums">({num(pieces)} pcs)</span>
-          </h2>
-          {/* Nothing under the title once tags are listed and ready (the user, 2026-12-11). */}
-          {blocking ? (
-            <p className="text-body font-semibold text-sun-ink">
-              Selesaikan {num(blocking)} masalah dulu, baru bisa disimpan
-            </p>
-          ) : (
-            !toSave.length && <p className="text-body text-muted">Scan tag barang: masuk ke sini dulu sebelum disimpan</p>
-          )}
+    <section aria-labelledby="recent-title" className={panel}>
+      <header className={panelHeader}>
+        <h2 id="recent-title" className={panelTitle}>
+          Daftar terima
+        </h2>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="text-body-lg">
+            <strong className="tabular-nums">{num(pieces)} pcs</strong>
+          </p>
+          <button
+            type="button"
+            className={primary}
+            disabled={saving || toSave.length === 0 || blocking > 0}
+            onClick={onSave}
+          >
+            {saving ? 'Menyimpan…' : `Simpan (${num(pieces)})`}
+          </button>
         </div>
-        <button
-          type="button"
-          className={primary}
-          disabled={saving || toSave.length === 0 || blocking > 0}
-          onClick={onSave}
-        >
-          {saving ? 'Menyimpan…' : `Simpan (${num(pieces)})`}
-        </button>
       </header>
-      {rows.length > 0 && (
-        <ol className="divide-y divide-line">
-          {rows.map((row) => {
-            const p = row.product
-            const solve = row.kind !== 'draft' || row.problem
-            const note =
-              row.kind === 'held'
-                ? (row.reason ?? 'Barcode ini sudah pernah diterima')
-                : row.kind === 'rejected'
-                  ? (row.reason ?? 'Ditolak server')
-                  : (row.problem?.text ?? (row.confirmed ? '✓ Dikonfirmasi: qty lain dari job ini' : null))
-            const decide = row.kind === 'held' || row.problem?.kind === 'repeat'
-            const error = errors[row.id]
-            return (
-              <li
-                key={row.id}
-                className={`grid items-center gap-x-6 gap-y-2 px-5 py-3 md:grid-cols-[5rem_minmax(0,1fr)_11rem_10rem_15rem] ${
-                  solve ? 'bg-sun-soft/40' : ''
-                }`}
-              >
-                <span className="text-body tabular-nums text-muted">{dayTime(row.at)}</span>
-                <div className="min-w-0">
-                  <p className="truncate text-body-lg">
-                    <span className="font-semibold tabular-nums">{row.barcode}</span>{' '}
-                    {p ? [p.style, p.color, p.size].filter(Boolean).join(', ') : ''}
-                    {p && <span className="text-muted"> ({num(p.qty)} pcs)</span>}
-                  </p>
-                  {note && (
-                    <p
-                      className={`text-body ${
-                        row.kind === 'rejected' ||
-                        row.problem?.kind === 'missing' ||
-                        row.problem?.kind === 'limit' ||
-                        row.problem?.kind === 'over'
-                          ? 'font-semibold text-red'
-                          : solve
-                            ? 'font-semibold text-sun-ink'
-                            : 'text-kale-ink'
-                      }`}
-                    >
-                      {solve && (row.kind === 'held' || row.problem?.kind === 'repeat') ? `! ${note}` : note}
-                    </p>
-                  )}
-                  {row.kind === 'draft' && !row.problem && row.unsent && (
-                    <p className="text-body font-semibold text-sun-ink">
-                      ! Belum dikirim dari line (dikirim {num(row.sent ?? 0)} pcs), tetap bisa disimpan
-                    </p>
-                  )}
-                  {row.kind === 'held' && (
-                    <p className="text-body-sm text-muted">Sudah tersimpan, ditahan sampai diputuskan</p>
-                  )}
-                  {error && <p className="text-body font-semibold text-red">✕ {error}</p>}
-                </div>
-                <Progress row={row} />
-                <Qty row={row} onQty={onQty} />
-                <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                  {decide ? (
-                    <>
-                      <button
-                        type="button"
-                        className={primary}
-                        disabled={busy !== null || saving}
-                        onClick={() => void run(row, onAccept)}
-                      >
-                        Terima
-                      </button>
-                      <button
-                        type="button"
-                        className={danger}
-                        disabled={busy !== null || saving}
-                        onClick={() => void run(row, onDiscard)}
-                      >
-                        Buang
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className={
-                        row.kind === 'rejected'
-                          ? 'h-12 rounded-lg px-5 text-body-lg font-semibold text-ink hover:bg-subtle'
-                          : danger
-                      }
-                      disabled={busy !== null || saving}
-                      onClick={() => void run(row, onDiscard)}
-                    >
-                      {row.kind === 'rejected' ? 'Tutup' : 'Hapus'}
-                    </button>
-                  )}
-                </div>
-              </li>
-            )
-          })}
-        </ol>
+      {rows.length === 0 ? (
+        <p className={`${panelBody} text-body-lg text-muted`}>Scan tag barang: masuk ke sini dulu sebelum disimpan.</p>
+      ) : (
+        <>
+          {/* What blocks Simpan, in the note band the other lists use for their row colours. */}
+          {blocking > 0 && (
+            <p className={`${panelBody} text-body font-semibold text-sun-ink`}>
+              ! Selesaikan {num(blocking)} masalah dulu (baris merah atau kuning), baru bisa disimpan
+            </p>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-4xl border-collapse text-body">
+              <thead className={panelThead}>
+                <tr>
+                  <th className={th}>Time</th>
+                  <th className={th}>SO</th>
+                  <th className={th}>Style</th>
+                  <th className={th}>Color</th>
+                  <th className={th}>Size</th>
+                  <th className={th}>Keterangan</th>
+                  <th className={th}>Qty ke-</th>
+                  <th className={`${th} text-right`}>Qty</th>
+                  <th className={th}>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const p = row.product
+                  const solve = row.kind !== 'draft' || row.problem
+                  const note =
+                    row.kind === 'held'
+                      ? (row.reason ?? 'Barcode ini sudah pernah diterima')
+                      : row.kind === 'rejected'
+                        ? (row.reason ?? 'Ditolak server')
+                        : (row.problem?.text ?? (row.confirmed ? '✓ Dikonfirmasi: qty lain dari job ini' : null))
+                  const decide = row.kind === 'held' || row.problem?.kind === 'repeat'
+                  const error = errors[row.id]
+                  const red =
+                    row.kind === 'rejected' ||
+                    row.problem?.kind === 'missing' ||
+                    row.problem?.kind === 'limit' ||
+                    row.problem?.kind === 'over'
+                  return (
+                    <tr key={row.id} className={`border-t border-line ${rowMark(row)}`}>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{dayTime(row.at)}</td>
+                      <td className={`${td} whitespace-nowrap`}>{p?.so ?? '–'}</td>
+                      <td className={td}>{p?.style ?? '–'}</td>
+                      <td className={td}>{p?.color ?? '–'}</td>
+                      <td className={td}>{p?.size ?? '–'}</td>
+                      <td className={`${td} min-w-48`}>
+                        {note ? (
+                          <span
+                            className={`block font-semibold ${red ? 'text-red' : solve ? 'text-sun-ink' : 'text-kale-ink'}`}
+                          >
+                            {red ? '✕ ' : solve ? '! ' : ''}
+                            {note}
+                          </span>
+                        ) : (
+                          !(row.kind === 'draft' && row.unsent) && <span className="text-kale-ink">✓ Siap disimpan</span>
+                        )}
+                        {row.kind === 'draft' && !row.problem && row.unsent && (
+                          <span className="block font-semibold text-sun-ink">
+                            ! Belum dikirim dari line (dikirim {num(row.sent ?? 0)} pcs), tetap bisa disimpan
+                          </span>
+                        )}
+                        {row.kind === 'held' && (
+                          <span className="block text-caption text-muted">Sudah tersimpan, ditahan sampai diputuskan</span>
+                        )}
+                        {error && <span className="block font-semibold text-red">✕ {error}</span>}
+                      </td>
+                      <td className={td}>
+                        <Progress row={row} />
+                      </td>
+                      <td className={`${td} text-right`}>
+                        <Qty row={row} onQty={onQty} />
+                      </td>
+                      <td className={td}>
+                        <div className="flex items-center gap-2">
+                          {decide ? (
+                            <>
+                              <button
+                                type="button"
+                                className={rowPrimary}
+                                disabled={busy !== null || saving}
+                                onClick={() => void run(row, onAccept)}
+                              >
+                                Terima
+                              </button>
+                              <button
+                                type="button"
+                                className={rowDanger}
+                                disabled={busy !== null || saving}
+                                onClick={() => void run(row, onDiscard)}
+                              >
+                                Buang
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className={row.kind === 'rejected' ? rowPlain : rowDanger}
+                              disabled={busy !== null || saving}
+                              onClick={() => void run(row, onDiscard)}
+                            >
+                              {row.kind === 'rejected' ? 'Tutup' : 'Hapus'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
   )

@@ -8,6 +8,7 @@ import { dayTime, num, productTypeLabel, shortDate } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 import {
   confirmation,
+  leftToSend,
   missing,
   processLabel,
   processName,
@@ -52,7 +53,7 @@ interface DraftListProps {
   editingId?: string | null
   /** Scans the line already sent to ST5 today, by scan_id. */
   sent?: ReadonlyMap<string, TransferOut>
-  /** Kirim ke ST5 in the footer: opens the pop-up where the leader checks the finished goods. */
+  /** Kirim ke ST5 in the header, left of Export Excel: opens the pop-up where the leader checks the finished goods. */
   onSend?: () => void
   /** Daftar Produksi: Edit a confirmed scan (cancel, qty, other barcode, with a reason; like /st5).
    * Absent = read only. */
@@ -146,7 +147,8 @@ function workMinutes(item: ScanItem, perPiece: boolean): number | null {
 }
 
 /** Daftar Produksi as a file: the rows on screen (`shown`, after the column filters), drafts on this device and
- * confirmed scans; times and notes read the whole list (`items`), as on screen. */
+ * confirmed scans; times and notes read the whole list (`items`), as on screen. No barcode or ID Karyawan column,
+ * like the screen (the user, 2026-12-12). */
 function listSheet(shown: ScanItem[], items: ScanItem[]) {
   return sheet<ScanItem>(
     'Daftar produksi',
@@ -154,7 +156,6 @@ function listSheet(shown: ScanItem[], items: ScanItem[]) {
       { header: 'Jam scan', value: (item) => item.body.scanned_at, kind: 'datetime' },
       { header: 'Jam Mulai', value: (item) => workTimes(item, items).start, kind: 'datetime' },
       { header: 'Jam Selesai', value: (item) => workTimes(item, items).finish, kind: 'datetime' },
-      { header: 'Barcode', value: (item) => item.body.barcode },
       { header: 'SO', value: (item) => soNumber(item) },
       { header: 'Jenis', value: (item) => productTypeLabel(productType(item)) },
       { header: 'Style', value: (item) => item.info?.style },
@@ -167,7 +168,6 @@ function listSheet(shown: ScanItem[], items: ScanItem[]) {
       { header: 'Proses', value: processLabel },
       { header: 'Bagian', value: processPart },
       { header: 'Karyawan', value: (item) => item.info?.operator_name },
-      { header: 'ID Karyawan', value: (item) => item.body.operator_badge },
       { header: 'Menit/pcs', value: (item) => workMinutes(item, true), kind: 'number' },
       { header: 'Total menit', value: (item) => workMinutes(item, false), kind: 'number' },
       { header: 'Status', value: (item) => (item.state === 'draft' ? 'Draft' : 'Terkonfirmasi') },
@@ -238,8 +238,18 @@ function SentToSt5({
   jobs: ReadonlyMap<string, string>
 }) {
   if (item.state === 'draft') return null
-  const at = sent.get(item.id)?.sent_at ?? (sendable(item) ? undefined : jobs.get(jobOf(item)))
+  const own = sent.get(item.id)
+  const at = own?.sent_at ?? (sendable(item) ? undefined : jobs.get(jobOf(item)))
   if (!at) return null
+  // Part of a finished row sent (the rest can go later): "Dikirim 3 dari 4 ke ST5".
+  const left = own ? leftToSend(item, sent) : 0
+  if (own && left > 0) {
+    return (
+      <span className="mt-1.5 flex items-center gap-1 whitespace-nowrap text-body-sm font-medium text-sun-ink">
+        <span aria-hidden="true">◐</span> Dikirim {num(own.qty)} dari {num(own.qty + left)} ke ST5 pada {dayTime(at)}
+      </span>
+    )
+  }
   return (
     <span className="mt-1.5 flex items-center gap-1 whitespace-nowrap text-body-sm font-medium text-kale-ink">
       <span aria-hidden="true">✓</span> Dikirim ke ST5 pada {dayTime(at)}
@@ -449,8 +459,11 @@ export default function DraftList({
 }: DraftListProps) {
   const fresh = variant === 'new'
   const titleId = fresh ? 'new-scans-title' : 'drafts-title'
-  // Column filters and the sort; Konfirmasi and Kirim ke ST5 still cover every row.
-  const allRows = items.map((item) => rowOf(item))
+  // Newest scan first (the user, 2026-12-12), unless a column sort is chosen. Column filters and
+  // the sort; Konfirmasi and Kirim ke ST5 still cover every row.
+  const allRows = [...items]
+    .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
+    .map((item) => rowOf(item))
   const { rows, title, filtered, sorted, clear } = useColumnFilters(allRows, FILTERS)
   const countOf = (list: Row[]) =>
     list.reduce((sum, { item }) => {
@@ -459,8 +472,8 @@ export default function DraftList({
     }, 0)
   const pieces = countOf(allRows)
   const shownPieces = countOf(rows)
-  // Finished rows (SELESAI at QC FINAL, confirmed) not sent yet: Kirim ke ST5 in the footer.
-  const toSend = fresh || !onSend ? 0 : items.filter((item) => sendable(item) && !sent.has(item.id)).length
+  // Finished rows (SELESAI at QC FINAL, confirmed) with pieces not sent yet: the count on Kirim ke ST5.
+  const toSend = fresh || !onSend ? 0 : items.filter((item) => sendable(item) && leftToSend(item, sent) > 0).length
   // Jobs the line sent to ST5 today: barcode -> the last time.
   const jobs = new Map<string, string>()
   for (const t of sent.values()) {
@@ -494,6 +507,21 @@ export default function DraftList({
           {/* The rows on screen as an Excel file, with the column filters (drafts too: they live only on
               this device). Scan-safe: it never takes focus by itself, and useScanner cancels the
               scanner's keys, so a scan never presses it. */}
+          {/* Kirim ke ST5, the primary action, left of Export Excel (the user, 2026-12-12). Always
+              there; greyed out, with why, while nothing finished QC FINAL waits to be sent. */}
+          {!fresh && onSend && (
+            <>
+              {toSend === 0 && <span className="text-body-sm text-muted">Belum ada yang selesai QC FINAL</span>}
+              <button
+                type="button"
+                onClick={onSend}
+                disabled={toSend === 0}
+                className="h-10 whitespace-nowrap rounded-lg bg-blue px-4 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Kirim ke ST5 ({num(toSend)})
+              </button>
+            </>
+          )}
           {!fresh && (
             <ExportButton
               fileName={excelFileName(['Daftar produksi'], factoryToday())}
@@ -678,22 +706,13 @@ export default function DraftList({
         </>
       )}
       {/* The totals sit under the rows, like the sum line of the scan sheet (rejected scans not
-          counted) on the left; Kirim ke ST5 on the right while finished rows wait to be sent. */}
-      {(pieces > 0 || toSend > 0) && (
+          counted). */}
+      {pieces > 0 && (
         <footer className={panelFooter}>
           <p>
             Total <strong className="tabular-nums">{num(filtered ? shownPieces : pieces)} pcs</strong>
             {filtered && <span className="text-muted"> dari {num(pieces)} pcs</span>}
           </p>
-          {toSend > 0 && (
-            <button
-              type="button"
-              onClick={onSend}
-              className="h-10 whitespace-nowrap rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
-            >
-              Kirim ke ST5 ({num(toSend)})
-            </button>
-          )}
         </footer>
       )}
     </section>

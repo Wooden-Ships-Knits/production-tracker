@@ -1,7 +1,9 @@
 """Kirim ke ST5: the line leader marks finished goods as sent to the warehouse (migration 0013).
 
 Only a SELESAI at the last production step (the route step before ST5) can be sent, from Daftar
-Produksi, one row per scan with that scan's qty; sending the same scan again changes nothing.
+Produksi, with the qty the leader chose (the user, 2026-12-12): a scan may go in parts, and the
+pieces sent of a scan never pass its qty after its edits (migration 0023). Sending a fully sent
+scan again "all that is left" changes nothing.
 ST5 still scans every tag to receive it: a receipt beyond what the line sent is counted, with
 warning NOT_SENT (`not_sent_warning`, called by the scan engine).
 """
@@ -33,17 +35,22 @@ def _out(t: St5Transfer) -> dict[str, Any]:
 
 
 def send_to_st5(
-    session: Session, station: Station, user: SessionUser, scan_ids: list[uuid.UUID]
+    session: Session,
+    station: Station,
+    user: SessionUser,
+    wanted: list[tuple[uuid.UUID, int | None]],
 ) -> list[dict[str, Any]]:
     """Send the chosen scans, all or none: every one must be an accepted SELESAI at the last
-    production step of this station's line. Scans already sent are returned as they are."""
+    production step of this station's line. Each pair is a scan and the pieces to send now
+    (None = all that is left). A scan with nothing left and no qty asked returns its last
+    transfer as it is."""
     check_line_access(user, station.line_id)
     out: list[dict[str, Any]] = []
-    for scan_id in dict.fromkeys(scan_ids):  # same order, no duplicates
-        sent = session.scalar(select(St5Transfer).where(St5Transfer.scan_id == scan_id))
-        if sent is not None:
-            out.append(_out(sent))
+    seen: set[uuid.UUID] = set()
+    for scan_id, asked in wanted:
+        if scan_id in seen:  # one entry per scan: the first
             continue
+        seen.add(scan_id)
         event = session.get(ScanEvent, scan_id)
         if event is None or event.status != "ACCEPTED":
             raise ApiError(404, "scan_not_found", "Scan ini belum tersimpan di server")
@@ -67,13 +74,35 @@ def send_to_st5(
         )
         if qty <= 0:
             raise ApiError(409, "cancelled", "Scan ini sudah dibatalkan")
+        # The job's scan lock: two sends of the same scan at once cannot both take what is left.
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": event.barcode})
+        earlier = list(
+            session.scalars(
+                select(St5Transfer)
+                .where(St5Transfer.scan_id == scan_id)
+                .order_by(St5Transfer.sent_at)
+            )
+        )
+        left = qty - sum(t.qty for t in earlier)
+        if left <= 0:
+            if asked is None and earlier:
+                out.append(_out(earlier[-1]))
+                continue
+            raise ApiError(409, "already_sent", "Scan ini sudah dikirim semua ke ST5")
+        if asked is not None and asked > left:
+            raise ApiError(
+                422,
+                "over_left",
+                f"Melebihi sisa yang belum dikirim ({left} pcs)",
+                details={"left": left},
+            )
         transfer = St5Transfer(
             transfer_id=uuid.uuid4(),
             scan_id=event.scan_id,
             barcode=event.barcode,
             line_id=event.line_id,
             station_id=station.id,
-            qty=qty,
+            qty=left if asked is None else asked,
             sent_by=user.username,
         )
         session.add(transfer)

@@ -41,15 +41,17 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
       hint: 'Satu scan = 1 qty (ubah dengan − + di Daftar terima). Cek, lalu Simpan.',
     }
   }
-  if (status.ready) {
-    return { text: 'Scan lengkap, masuk ke Menunggu Konfirmasi', tone: 'ready' }
-  }
   if (status.need === 'operator') {
     return {
       text: 'Siapa yang bekerja di stasiun ini?',
       tone: 'ask',
       hint: 'Scan barcode karyawan untuk mulai',
     }
+  }
+  // The product comes last: while it loads the scan is not complete yet.
+  if (slot.barcode && slot.lookup?.state === 'loading') return { text: 'Memuat produk…', tone: 'ask' }
+  if (status.ready) {
+    return { text: 'Scan lengkap, masuk ke Menunggu Konfirmasi', tone: 'ready' }
   }
   if (status.need === 'barcode') {
     return {
@@ -58,8 +60,9 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
       hint: 'Gunakan barcode pada label kanban produksi yang menempel di barang ini.',
     }
   }
-  if (slot.lookup?.state === 'loading') return { text: 'Memuat produk…', tone: 'ask' }
   if (status.need === 'card') {
+    // A card scanned for another product type (SWATCH-QC on a sweater): say why it is not taken.
+    if (slot.card && status.problem) return { text: status.problem, tone: 'problem' }
     // "Pilih" is done by scanning: the hint says which card, the box only shows the scanner.
     return {
       text: 'Pilih proses',
@@ -242,8 +245,8 @@ function FlowArrow() {
 }
 
 /** One box of the scan; the box the worker should scan next has a blue border. Centred (title,
- * what to scan, what was scanned) with "Scan ulang" at the bottom, and in the Aksi box why the
- * scan cannot go into Baru di-scan yet above it. */
+ * what to scan, what was scanned) with "Scan ulang" at the bottom, and in the Produk box (scanned
+ * last) why the scan cannot go into Menunggu Konfirmasi yet above it. */
 function Field({
   label,
   need,
@@ -327,7 +330,8 @@ function ReceivedSoFar({ product, pending }: { product: { qty: number; steps: St
   )
 }
 
-/** The scan being built: the operator's ID card, then product, process card and MULAI/SELESAI (in any order).
+/** The scan being built: the operator's ID card, then process card, MULAI/SELESAI and the product
+ * last (asked in that order, accepted in any order).
  * The boxes only show what was scanned; nothing is picked by tapping, but a wrong scan can be
  * cleared with the box's "Scan ulang" button and scanned again. Once complete it goes into Baru
  * di-scan by itself (no qty to set: the leader changes it there before Konfirmasi). */
@@ -356,7 +360,7 @@ export default function SlotPanel(props: SlotPanelProps) {
   const processText = processName ? `proses ${processName}${slot.card?.part ? ` (${slot.card.part.toLowerCase()})` : ''}` : 'proses ini'
   return (
     <section aria-label="Scan" className="flex flex-1 flex-col gap-4">
-      {/* No headline on screen: the boxes say what to scan next and a problem shows in the Aksi box.
+      {/* No headline on screen: the boxes say what to scan next and a problem shows in the Produk box.
           Screen readers still hear each step. The scan list (children) is 32px under the boxes
           and the /st5 lists 32px apart, so the md shadow (about 30px deep) fades out before the next card. The boxes are in scan order with arrows between them; in a
           row (1280px and up) they take about half of the height under the header (50dvh - 7rem -
@@ -397,6 +401,59 @@ export default function SlotPanel(props: SlotPanelProps) {
             </>
           )}
 
+          {/* Produksi: process card and MULAI/SELESAI before the product; /st5: both are implied (GUDANG, SELESAI). */}
+          {!receiving && (
+            <>
+          <Field
+            className="min-h-28 min-w-0 flex-1"
+            label="Proses"
+            need={status.need}
+            wanted="card"
+            onRescan={slot.card ? () => onRescan('card') : undefined}
+            // A card that does not fit this product (SWATCH-QC on a sweater) is refused here.
+            problem={slot.card && status.need === 'card' ? status.problem : null}
+          >
+            {slot.card ? (
+              <Scanned icon="process">
+                <p className="text-body-lg">
+                  <strong className="block font-display text-h2">
+                    {status.process?.label ?? slot.card.process_name}
+                  </strong>
+                  {slot.card.part && <span className="block font-semibold">{slot.card.part}</span>}
+                  <span className="mt-1 block text-body text-muted">Saat ini akan mengerjakan {processText}</span>
+                  <span className="block text-body-sm text-muted">kartu {slot.card.code}</span>
+                </p>
+              </Scanned>
+            ) : (
+              <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" />
+            )}
+          </Field>
+          <FlowArrow />
+
+          <Field
+            className="min-h-28 min-w-0 flex-1"
+            label="Aksi"
+            need={status.need}
+            wanted="action"
+            onRescan={slot.action ? () => onRescan('action') : undefined}
+          >
+            {slot.action ? (
+              <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
+                <p className="font-display text-h2">{slot.action}</p>
+                <p className="mt-1 text-body text-muted">
+                  {slot.action === 'SELESAI'
+                    ? `${capitalize(processText)} sudah selesai dikerjakan`
+                    : `${capitalize(processText)} akan segera dikerjakan`}
+                </p>
+              </Scanned>
+            ) : (
+              <ScanPrompt text={`Scan ${actionCode}`} need={status.need} wanted="action" />
+            )}
+          </Field>
+          <FlowArrow />
+            </>
+          )}
+
           <Field
             className="min-h-28 min-w-0 flex-1"
             label="Produk"
@@ -405,6 +462,10 @@ export default function SlotPanel(props: SlotPanelProps) {
             need={receiving ? 'barcode' : status.need}
             wanted="barcode"
             onRescan={slot.barcode ? () => onRescan('barcode') : undefined}
+            // The product is scanned last: why the scan cannot go into Menunggu Konfirmasi shows here.
+            problem={!receiving && slot.barcode && title.tone === 'problem' && status.need !== 'card' ? title.text : null}
+            // A SELESAI no MULAI covers still goes in; the note says so, under the problem's place.
+            note={!receiving && slot.barcode ? status.note : null}
           >
             {!slot.barcode ? (
               <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" />
@@ -446,59 +507,6 @@ export default function SlotPanel(props: SlotPanelProps) {
               </Scanned>
             )}
           </Field>
-          {/* /st5: process (GUDANG) and SELESAI are implied. */}
-          {!receiving && (
-            <>
-          <FlowArrow />
-
-          <Field
-            className="min-h-28 min-w-0 flex-1"
-            label="Proses"
-            need={status.need}
-            wanted="card"
-            onRescan={slot.card ? () => onRescan('card') : undefined}
-          >
-            {slot.card ? (
-              <Scanned icon="process">
-                <p className="text-body-lg">
-                  <strong className="block font-display text-h2">
-                    {status.process?.label ?? slot.card.process_name}
-                  </strong>
-                  {slot.card.part && <span className="block font-semibold">{slot.card.part}</span>}
-                  <span className="mt-1 block text-body text-muted">Saat ini akan mengerjakan {processText}</span>
-                  <span className="block text-body-sm text-muted">kartu {slot.card.code}</span>
-                </p>
-              </Scanned>
-            ) : (
-              <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" />
-            )}
-          </Field>
-          <FlowArrow />
-
-          <Field
-            className="min-h-28 min-w-0 flex-1"
-            label="Aksi"
-            need={status.need}
-            wanted="action"
-            onRescan={slot.action ? () => onRescan('action') : undefined}
-            problem={slot.action && title.tone === 'problem' ? title.text : null}
-            note={slot.action ? status.note : null}
-          >
-            {slot.action ? (
-              <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
-                <p className="font-display text-h2">{slot.action}</p>
-                <p className="mt-1 text-body text-muted">
-                  {slot.action === 'SELESAI'
-                    ? `${capitalize(processText)} sudah selesai dikerjakan`
-                    : `${capitalize(processText)} akan segera dikerjakan`}
-                </p>
-              </Scanned>
-            ) : (
-              <ScanPrompt text={`Scan ${actionCode}`} need={status.need} wanted="action" />
-            )}
-          </Field>
-            </>
-          )}
           {aside}
         </div>
         <div className="mt-8 flex min-w-0 flex-col gap-8 empty:hidden">

@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Action = Literal["MULAI", "SELESAI"]
 
@@ -310,10 +310,23 @@ class LineScan(BaseModel):
     response: dict[str, Any]
 
 
-class TransferIn(BaseModel):
-    """Kirim ke ST5: the SELESAI scans (last production step) the leader sends to the warehouse."""
+class TransferItem(BaseModel):
+    scan_id: uuid.UUID
+    qty: int = Field(ge=1, description="Pieces sent now; at most what is left of the scan")
 
-    scan_ids: list[uuid.UUID] = Field(min_length=1)
+
+class TransferIn(BaseModel):
+    """Kirim ke ST5: the SELESAI scans (last production step) the leader sends to the warehouse.
+    `items` send a chosen qty of each; `scan_ids` send all that is left of each."""
+
+    scan_ids: list[uuid.UUID] = Field(default_factory=list)
+    items: list[TransferItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _something(self) -> "TransferIn":
+        if not self.scan_ids and not self.items:
+            raise ValueError("scan_ids or items is required")
+        return self
 
 
 class TransferOut(BaseModel):
@@ -954,6 +967,52 @@ class ProductImportReport(BaseModel):
     unknown_lines: dict[str, int] = Field(description="LINE values with no matching line")
     no_target: int = Field(description="Jobs without a target day (HARI): in no daily target")
     unreadable_dates: int = Field(description="KANBAN or HARI cells written but not a date")
+
+
+class KanbanRowBase(BaseModel):
+    """A kanban row as the Kanban page shows it (and the rest of the sheet, carried unchanged)."""
+
+    row: int = Field(description="Row number in the Excel sheet")
+    barcode: str = Field(description="GENERATE CODE")
+    target_date: dt.date | None = Field(description="HARI: the day the job must be finished")
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    account: str | None
+    line: str | None
+    kanban_date: dt.date | None = Field(description="KANBAN: the day the job goes to the line")
+    product_code: str | None
+    family: str | None
+    upc: str | None
+    sku: str | None
+    note: str | None
+
+
+class KanbanPreviewRow(KanbanRowBase):
+    qty: int | None = Field(description="None when the cell is not a whole number of at least 1")
+    target_text: str | None = Field(description="HARI as written (shown when it is not a date)")
+    exists: bool = Field(description="The barcode is already a job in the system")
+
+
+class KanbanPreview(BaseModel):
+    source: Literal["file", "paste"] = Field(
+        description="file: `row` is the Excel row; paste: the line of the pasted block"
+    )
+    sheet: str
+    rows: list[KanbanPreviewRow]
+
+
+class KanbanPasteIn(BaseModel):
+    text: str = Field(max_length=30 * 1024 * 1024, description="Cells copied from Excel")
+
+
+class KanbanImportRow(KanbanRowBase):
+    qty: int = Field(ge=1)
+
+
+class KanbanImportIn(BaseModel):
+    rows: list[KanbanImportRow] = Field(min_length=1)
 
 
 class OperatorImportReport(BaseModel):

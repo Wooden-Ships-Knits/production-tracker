@@ -12,6 +12,7 @@ import UserChip from '../shared/UserChip.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { daysAgo } from '../report/PeriodFilter.tsx'
+import KanbanUpload from './KanbanUpload.tsx'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
@@ -64,6 +65,8 @@ export default function KanbanTodayPage() {
   const [problem, setProblem] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Upload Kanban (admin): a file or pasted cells, checked in a pop-up before they are imported.
+  const [uploading, setUploading] = useState(false)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -174,6 +177,18 @@ export default function KanbanTodayPage() {
               </h2>
               <FilterSummary shown={rows.length} total={jobs.length} unit="job" filtered={filtered} sorted={sorted} onClear={clear} />
             </div>
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => setUploading(true)}
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+                </svg>
+                Upload Kanban
+              </button>
+            )}
           </header>
           {loading && !data ? (
             <Loading text="Memuat kanban…" className="px-5 py-4" />
@@ -254,6 +269,15 @@ export default function KanbanTodayPage() {
           </footer>
         </section>
       </main>
+      {uploading && (
+        <KanbanUpload
+          onClose={() => setUploading(false)}
+          onDone={() => {
+            setUploading(false)
+            void load()
+          }}
+        />
+      )}
     </div>
   )
 }

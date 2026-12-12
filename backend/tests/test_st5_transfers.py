@@ -130,3 +130,44 @@ def test_st5_receives_what_was_sent_and_warns_beyond_it(client: TestClient, st: 
     unsent = next(w for w in third["warnings"] if w["code"] == "NOT_SENT")
     assert unsent["message"] == "Belum dikirim dari line: dikirim 2 pcs, diterima 3 pcs"
     assert third["product"]["sent_to_st5"] == 2
+
+
+def send_qty(client: TestClient, station: tuple[int, str], items: list[tuple[str, int]]) -> Any:
+    return client.post(
+        "/api/station/transfers",
+        json={"items": [{"scan_id": s, "qty": q} for s, q in items]},
+        headers={**auth(station[1]), **CSRF},
+    )
+
+
+def test_leader_sends_part_of_a_scan_and_the_rest_later(client: TestClient, st: Stations) -> None:
+    first = finished(client, st, 4)
+    login(client)
+    res = send_qty(client, st["QC FINAL"], [(first, 3)])
+    assert res.status_code == 200, res.text
+    assert [r["qty"] for r in res.json()] == [3]
+    # More than the 1 piece left is refused, and nothing is written.
+    over = send_qty(client, st["QC FINAL"], [(first, 2)])
+    assert over.status_code == 422
+    assert over.json()["error"]["code"] == "over_left"
+    # "All that is left" sends the last piece; after that the scan is fully sent.
+    rest = send(client, st["QC FINAL"], [first])
+    assert [r["qty"] for r in rest.json()] == [1]
+    again = send(client, st["QC FINAL"], [first])
+    assert again.json()[0]["sent_at"] == rest.json()[0]["sent_at"]
+    done = send_qty(client, st["QC FINAL"], [(first, 1)])
+    assert done.status_code == 409
+    assert done.json()["error"]["code"] == "already_sent"
+    today = client.get("/api/station/transfers", headers=auth(st["QC FINAL"][1])).json()
+    assert [r["qty"] for r in today] == [3, 1]
+    incoming = client.get("/api/station/incoming", headers=auth(st["ST5"][1])).json()
+    assert [(r["sent"], r["waiting"]) for r in incoming] == [(4, 4)]
+    assert [c["keys"]["qty"] for c in changes("transfer")] == [3, 1]
+
+
+def test_a_qty_below_one_is_refused(client: TestClient, st: Stations) -> None:
+    first = finished(client, st, 2)
+    login(client)
+    assert send_qty(client, st["QC FINAL"], [(first, 0)]).status_code == 422
+    with get_engine().connect() as conn:
+        assert conn.scalar(sa.text("SELECT count(*) FROM st5_transfers")) == 0
