@@ -218,3 +218,34 @@ def test_workers_count_every_part_but_no_repair(client: TestClient, parts: Stati
     [sari] = get(client, "workers", **PERIOD)["workers"]
     # Effort, as the line's pivot: every part scanned, the repair left out.
     assert (sari["pcs"], sari["by_process"]) == (11, {"KNIT": 11})
+
+
+def test_minutes_per_piece_per_process_counts_garments(client: TestClient) -> None:
+    """Per proses: the minutes of every lot of a job at a process (repairs too: work on the
+    garment) over the garment pieces those lots timed, as process_progress counts them (the whole
+    card, else the slowest part), not over part pieces. Per worker stays effort: every part
+    piece."""
+    make_operator("1001", "Sari")
+    for barcode in ("AN-M001", "AN-M002", "AN-M003"):
+        make_product(barcode, qty=2, so_number="SO-M")
+    rajut = pair_all()["RAJUT"]
+
+    def lot(barcode: str, qty: int, begin: float, minutes: float, card: str) -> None:
+        for action, at in (("MULAI", begin), ("SELESAI", begin + minutes)):
+            res = scan(client, rajut, barcode, action, qty=qty, at=t(at), card=card)
+            assert res["result"] == "OK", res
+
+    # AN-M001: badan depan 2 in 30 min, badan belakang 2 in 30 min, a sleeve repair 10 min:
+    # 70 minutes for 2 sweaters.
+    lot("AN-M001", 2, 0, 30, "RAJUT-BDN DPN")
+    lot("AN-M001", 2, 31, 30, "RAJUT-BDN BLKNG")
+    lot("AN-M001", 1, 62, 10, "REPAIR RAJUT-LENGAN")
+    # AN-M002: only a repair (30 min): no garment piece timed, so it adds nothing.
+    lot("AN-M002", 1, 80, 30, "REPAIR RAJUT-LENGAN")
+    # AN-M003: the whole card, 2 pcs in 20 min.
+    lot("AN-M003", 2, 120, 20, "KNITTING")
+    knit = {p["process_code"]: p for p in get(client, "processes", **PERIOD)["processes"]}["KNIT"]
+    assert (knit["pcs"], knit["lots"]) == (4, 5)
+    assert knit["work_minutes_per_pcs"] == 22.5  # (70 + 20) min / (2 + 2) sweaters
+    [sari] = get(client, "workers", **PERIOD)["workers"]
+    assert sari["minutes_per_pcs"] == 15.0  # 120 min / 8 part pieces (repairs included)

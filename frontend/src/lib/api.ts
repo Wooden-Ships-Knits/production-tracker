@@ -965,6 +965,7 @@ export interface AnalysisProcess {
   label: string
   pcs: number
   lots: number
+  /** Minutes of the lots (repairs included) per garment piece they timed, not per part piece. */
   work_minutes_per_pcs: number | null
   /** First scan here minus the first piece finished at the step before (median, hours). */
   wait_hours_median: number | null
@@ -1011,6 +1012,7 @@ export interface AnalysisWorkers {
     by_process: Record<string, number>
     lots: number
     work_hours: number
+    /** Effort: minutes per part piece of the worker's lots (repairs included). */
     minutes_per_pcs: number | null
   }[]
 }

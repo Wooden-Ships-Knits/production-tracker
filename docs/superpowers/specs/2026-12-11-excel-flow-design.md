@@ -82,6 +82,10 @@ kartu yang bagiannya sama), kartu repair memakai qty job.
   `max(bagian '', min bagian bernama)` (paling banyak qty job). Kalau bagian baru masih di belakang (angkanya
   turun), tidak ada yang dikurangi; hari itu mendapat 0. Tahap terakhir tetap penerimaan dikurangi koreksi.
   Pcs per worker di Analisis tetap usaha (semua bagian), tanpa repair.
+- Menit kerja / pcs di Analisis "Per proses" (2026-12-12) per pcs garmen: per job dan proses, detik semua lot
+  (repair ikut) dibagi pcs garmen dari qty lot per bagian (`max(bagian '', min bagian bernama)`); badan depan 2
+  dalam 30 menit + badan belakang 2 dalam 30 menit = 30 menit per sweater, bukan 15. Menit / pcs per worker tetap
+  per pcs bagian (usaha).
 - Catatan: tanpa daftar bagian per job, badan depan 2 saja sudah membuat Knit selesai 2 (`combine`); badan
   belakang 2 keesokan harinya tidak menambah apa-apa.
 

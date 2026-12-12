@@ -183,8 +183,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   for the plan line; `summary.daily_summary` (`/summary/daily`) still counts every correction on the
   day it was made. Below the last step, pieces per process (Tren output, Per proses) are garment
   pieces: `_step_finished` replays each job's SELESAI per lane in time order (history before the
-  period included) and a day gets what `combine` went up by (never down); repairs add nothing. Pcs
-  per worker stay effort (every part), repairs left out. The tab is plain tables, no charts (the
+  period included) and a day gets what `combine` went up by (never down); repairs add nothing.
+  Menit kerja / pcs per process (`_timed`) is per garment piece too: per job, the seconds of all its
+  lots there (repairs included) over the garment pieces those lots timed (`combine` over the lots'
+  part pieces; repair lots add no pieces; a job with none adds nothing). Pcs and minutes per worker
+  stay effort (every part piece), pcs without repairs. The tab is plain tables, no charts (the
   user, 2026-12-10).
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
