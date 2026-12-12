@@ -71,8 +71,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   admin or the warehouse account, reason required): CANCEL / QTY / BARCODE are new events, never
   updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration
   `0010`); adding pieces is a new ACCEPTED event (source `admin`, `detail.corrects`) through
-  `scans.receive_pieces` (same limits as a scan). Lists show the receipt's qty after its edits;
-  reports count a linked UNRECEIVE on the receipt's day. Edit from `/st5` "Sudah disimpan" or the
+  `scans.receive_pieces` (same limits as a scan), part of the receipt it corrects (same barcode):
+  its qty = scanned + added − taken back (`corrections.net_qty`), and the per-receipt lists (/st5
+  receipts, /laporan log) fold it into that receipt's row (`summary.RECEIPT_EDITS_CTE`; an edit
+  of the added part edits the receipt); a BARCODE edit stays the old row cancelled plus a receipt
+  on the new barcode. Reports count a linked UNRECEIVE on the receipt's day. Edit from `/st5` "Sudah disimpan" or the
   `/laporan` log (`pages/shared/ReceiptEditDialog.tsx`).
 - **Editing a confirmed production scan** (`app/scan_corrections.py`, `POST /api/scans/{scan_id}/correct`,
   migration `0020`, `scan_corrections`, append-only; Edit in Daftar Produksi, the same

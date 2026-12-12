@@ -112,26 +112,70 @@ def feed_items(session: Session, scan_ids: list[str]) -> dict[str, dict[str, Any
     return {str(r.scan_id): _feed_row(r) for r in rows}
 
 
+# Edits of a saved receipt (app/corrections.py), for the per-receipt lists. Use after
+# "WITH RECURSIVE". Pieces an edit added to a receipt of the same job (a new ACCEPTED event,
+# source 'admin', detail.corrects) are part of that receipt: receipt_of maps each such event to
+# the receipt it belongs to (an older edit of an added part follows it to the receipt);
+# receipt_edits gives per receipt the pieces added, the pieces taken back (UNRECEIVE linked to the
+# receipt or its added parts) and the reason of its latest edit. An edit to another barcode is
+# another job's receipt and stays its own.
+RECEIPT_EDITS_CTE = """
+receipt_fold AS (
+    SELECT e.scan_id, c.scan_id AS parent
+    FROM scan_events e JOIN scan_events c ON c.scan_id = CAST(e.detail ->> 'corrects' AS uuid)
+    WHERE e.source = 'admin' AND e.status = 'ACCEPTED' AND e.detail ? 'corrects'
+      AND c.barcode = e.barcode
+),
+receipt_chain (scan_id, root) AS (
+    SELECT scan_id, parent FROM receipt_fold
+    UNION ALL
+    SELECT c.scan_id, f.parent FROM receipt_chain c JOIN receipt_fold f ON f.scan_id = c.root
+),
+receipt_of AS (
+    SELECT scan_id, root FROM receipt_chain
+    WHERE root NOT IN (SELECT scan_id FROM receipt_fold)
+),
+receipt_edits AS (
+    SELECT root, sum(added) AS added, sum(taken) AS taken,
+           (array_agg(reason ORDER BY at DESC))[1] AS last_reason,
+           (array_agg(reason ORDER BY at DESC) FILTER (WHERE added > 0))[1] AS added_reason
+    FROM (
+        SELECT o.root, e.qty AS added, 0 AS taken, e.detail ->> 'reason' AS reason,
+               e.received_at AS at
+        FROM receipt_of o JOIN scan_events e ON e.scan_id = o.scan_id
+        UNION ALL
+        SELECT coalesce(o.root, w.scan_id), 0, w.qty, w.reason, w.created_at
+        FROM warehouse_events w LEFT JOIN receipt_of o ON o.scan_id = w.scan_id
+        WHERE w.kind = 'UNRECEIVE' AND w.scan_id IS NOT NULL
+    ) x
+    GROUP BY root
+)
+"""
+
+
 def station_receipts_today(session: Session, station_id: int) -> list[dict[str, Any]]:
     """Today's receipts at a warehouse station (/st5), newest first, with the columns of the
     OutputFinal sheet Menu: counted ones and those still held (a resolved flag shows as its
-    ACCEPTED event, or not at all when discarded)."""
+    ACCEPTED event, or not at all when discarded). One row per receipt, its qty after its edits
+    (pieces added by an edit included, RECEIPT_EDITS_CTE)."""
     start, end = local_day_bounds(today_local())
     rows = session.execute(
         text(
-            "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
+            "WITH RECURSIVE "
+            + RECEIPT_EDITS_CTE
+            + "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
             " p.so_number, p.style, p.color, p.size, p.account, l.code AS line,"
             " e.qty AS original_qty, e.detail ->> 'reason' AS made_by_edit,"
-            " e.qty - coalesce((SELECT sum(w.qty) FROM warehouse_events w"
-            "   WHERE w.scan_id = e.scan_id AND w.kind = 'UNRECEIVE'), 0) AS qty,"
-            " (SELECT w.reason FROM warehouse_events w WHERE w.scan_id = e.scan_id"
-            "   ORDER BY w.created_at DESC LIMIT 1) AS edited"
+            " e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS qty,"
+            " d.last_reason AS edited"
             " FROM scan_events e JOIN stations s ON s.id = e.station_id"
             " LEFT JOIN products p ON p.barcode = e.barcode"
             " LEFT JOIN lines l ON l.id = p.line_id"
+            " LEFT JOIN receipt_edits d ON d.root = e.scan_id"
             " WHERE e.station_id = :s AND e.action = 'SELESAI'"
             " AND (e.status = 'ACCEPTED' OR (e.status = 'FLAGGED' AND NOT EXISTS"
             " (SELECT 1 FROM scan_flag_resolutions r WHERE r.scan_id = e.scan_id)))"
+            " AND e.scan_id NOT IN (SELECT scan_id FROM receipt_of)"
             " AND e.scanned_at >= :start AND e.scanned_at < :end"
             " ORDER BY e.scanned_at DESC, e.received_at DESC"
         ),

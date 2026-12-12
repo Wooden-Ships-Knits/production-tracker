@@ -3,7 +3,9 @@ wrong. Nothing is changed in place: scan_events and warehouse_events stay append
 
 - CANCEL: the whole receipt goes back (UNRECEIVE linked to it).
 - QTY: a lower qty takes the difference back (UNRECEIVE); a higher one receives the extra pieces
-  (a new ACCEPTED event, source 'admin', detail.corrects).
+  (a new ACCEPTED event, source 'admin', detail.corrects). Those pieces are part of the receipt:
+  its qty is the pieces first scanned + added - taken back, the lists show it as one row
+  (summary.RECEIPT_EDITS_CTE), and an edit of the added part is an edit of the receipt.
 - BARCODE: the pieces belonged to another job: taken back here, received on the right barcode,
   at the time of the original scan. The new job's limits (qty, order, closed shipment) apply.
 
@@ -23,18 +25,30 @@ from app.routing import load_route
 from app.scans import Rejected, receive_pieces, record_scan
 from app.schemas import ReceiptCorrectionIn
 from app.shipment import find_product, unreceive
+from app.summary import RECEIPT_EDITS_CTE
 
 
 def net_qty(session: Session, event: ScanEvent) -> int:
-    """The receipt's pieces after the corrections linked to it."""
-    taken = session.scalar(
+    """The receipt's pieces after its edits: added by an edit, taken back (UNRECEIVE)."""
+    edits = session.execute(
         text(
-            "SELECT coalesce(sum(qty), 0) FROM warehouse_events"
-            " WHERE scan_id = :s AND kind = 'UNRECEIVE'"
+            "WITH RECURSIVE " + RECEIPT_EDITS_CTE + "SELECT coalesce(added, 0) - coalesce(taken, 0)"
+            " FROM receipt_edits WHERE root = :s"
         ),
         {"s": event.scan_id},
-    )
-    return int(event.qty or 0) - int(taken or 0)
+    ).scalar()
+    return int(event.qty or 0) + int(edits or 0)
+
+
+def _receipt_of(session: Session, scan_id: uuid.UUID) -> uuid.UUID:
+    """The receipt a scan belongs to: pieces an edit added go with the receipt they correct."""
+    root = session.execute(
+        text(
+            "WITH RECURSIVE " + RECEIPT_EDITS_CTE + "SELECT root FROM receipt_of WHERE scan_id = :s"
+        ),
+        {"s": scan_id},
+    ).scalar()
+    return root if isinstance(root, uuid.UUID) else scan_id
 
 
 def _receipt(session: Session, scan_id: uuid.UUID) -> tuple[ScanEvent, Product, Station]:
@@ -72,6 +86,7 @@ def correct_receipt(
 ) -> dict[str, Any]:
     """Apply one edit to a saved receipt, all or nothing. Repeating the same correction_id
     changes nothing. Commits."""
+    scan_id = _receipt_of(session, scan_id)
     event, product, station = _receipt(session, scan_id)
     check_station_access(user, station)
     if _replay(session, body.correction_id):

@@ -267,8 +267,9 @@ export interface StationReceipt {
   style: string | null
   color: string | null
   size: string | null
-  /** Pieces after the edits linked to this receipt (0 = cancelled). */
+  /** Pieces after the edits of this receipt, added ones included (0 = cancelled). */
   qty: number
+  /** Pieces as first scanned. */
   original_qty: number
   account: string | null
   line: string | null
@@ -863,9 +864,10 @@ export interface ReceiptLogRow {
   account: string | null
   category: 'sy' | 'wh0' | 'sample' | 'swatch'
   line: string
-  /** SCAN rows: pieces left after edits (0: nothing left to edit). */
+  /** SCAN rows: pieces left after edits (0: nothing left to edit). A SCAN row's `qty` includes
+   * pieces an edit added to it; pieces taken back are KOREKSI rows. */
   editable_qty: number
-  /** Reason of a correction, or of the edit that made this row. */
+  /** Reason of a correction, of an edit that added pieces, or of the edit that made this row. */
   note: string | null
 }
 
