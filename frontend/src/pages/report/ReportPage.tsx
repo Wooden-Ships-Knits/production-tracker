@@ -10,8 +10,9 @@ import ProductTable from './ProductTable.tsx'
 import SeasonFilter from './SeasonFilter.tsx'
 import { Kpi } from './Card.tsx'
 import { panel } from '../../components/panel.ts'
-import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab } from './OutputTabs.tsx'
+import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab, WorkerPerformanceTab } from './OutputTabs.tsx'
 import PeriodFilter, { daysAgo } from './PeriodFilter.tsx'
+import { performaWorkerLink } from './performaWorkerLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
@@ -23,15 +24,17 @@ const TABS = [
   { key: 'log', label: 'Log scan ST5' },
   { key: 'sisa', label: 'Sisa shipment' },
 ] as const
-type Tab = (typeof TABS)[number]['key']
+// 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of /laporan.
+type Tab = (typeof TABS)[number]['key'] | 'workers'
 
 const EMPTY = '(kosong)'
 
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
 
-/** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. */
-export default function ReportPage() {
+/** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. With `workers`
+ * it is /performa-worker: the same period and line filters over Performa worker alone. */
+export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const to = params.get('to') ?? daysAgo(0)
@@ -39,7 +42,7 @@ export default function ReportPage() {
   const channel = params.get('channel') ?? ''
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
-  const tab: Tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan'
+  const tab: Tab = workers ? 'workers' : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
   const thisYear = Number(daysAgo(0).slice(0, 4))
   const year = Number(params.get('year')) || thisYear
   const shipDate = params.get('date') || daysAgo(0)
@@ -111,13 +114,10 @@ export default function ReportPage() {
     reconnect: scheduleLoad,
   })
 
-  // Output per line moved to Laporan (the user, 2026-12-11): an old link opens it there.
-  if (params.get('tab') === 'output') {
-    const next = new URLSearchParams({ view: 'output' })
-    for (const k of ['from', 'to', 'line']) if (params.get(k)) next.set(k, params.get(k)!)
-    return <Navigate to={`/dashboard-laporan?${next}`} replace />
-  }
-  if (needKey) return <KeyPrompt title="Laporan gudang" onKey={acceptKey} />
+  // Output per line held only the worker report, which is Performa worker now (its own screen, the
+  // user, 2026-12-12): an old link opens it there with its period and line.
+  if (!workers && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
+  if (needKey) return <KeyPrompt title={workers ? 'Performa worker' : 'Laporan gudang'} onKey={acceptKey} />
 
   const addLines = (seen: string[]) =>
     setLines((current) => {
@@ -140,9 +140,10 @@ export default function ReportPage() {
   }
 
   const total = report?.total
-  // Ringkasan fits the browser window: the page does not scroll, Produk di gudang takes the height
-  // left and scrolls inside (on a very short window it keeps a minimum and the main area scrolls).
-  const fit = tab === 'ringkasan'
+  // Ringkasan and Performa worker fit the browser window: the page does not scroll, the last table
+  // (Produk di gudang, Performa worker) takes the height left and scrolls inside (on a very short
+  // window it keeps a minimum and the main area scrolls).
+  const fit = tab === 'ringkasan' || tab === 'workers'
 
   return (
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
@@ -152,10 +153,10 @@ export default function ReportPage() {
       >
         <div className="flex items-center gap-4">
           <AppMenu />
-          <h1 className="font-display text-h2">Laporan gudang</h1>
+          <h1 className="font-display text-h2">{workers ? 'Performa worker' : 'Laporan gudang'}</h1>
         </div>
-        <nav aria-label="Jenis laporan" className="mt-4 flex gap-1 overflow-x-auto">
-          {TABS.map((t) => (
+        <nav aria-label="Jenis laporan" className={workers ? 'mt-4' : 'mt-4 flex gap-1 overflow-x-auto'}>
+          {!workers && TABS.map((t) => (
             <button
               key={t.key}
               type="button"
@@ -207,7 +208,7 @@ export default function ReportPage() {
               />
             </label>
           )}
-          {(tab === 'ringkasan' || tab === 'log') && <PeriodFilter from={from} to={to} onChange={set} />}
+          {(tab === 'ringkasan' || tab === 'log' || tab === 'workers') && <PeriodFilter from={from} to={to} onChange={set} />}
           {tab === 'ringkasan' && (
             <FilterSelect
               label="Account"
@@ -238,6 +239,7 @@ export default function ReportPage() {
           )}
         </div>
 
+        {tab === 'workers' && <WorkerPerformanceTab {...periodProps} />}
         {tab === 'bulanan' && <OutputMonthlyTab year={year} {...periodProps} />}
         {tab === 'log' && <ReceiptLogTab {...periodProps} />}
         {tab === 'sisa' && <RemainingShipmentTab date={shipDate} apiKey={apiKey} tick={tick} onAuth={askForKey} />}

@@ -13,7 +13,7 @@ export function daysAgo(n: number): string {
   return isoDay(d)
 }
 
-/** "Periode" of the report filter bars (Laporan gudang, Laporan > Output per line): Hari ini / 7 /
+/** "Periode" of the report filter bars (Laporan gudang, Performa worker): Hari ini / 7 /
  * 14 / 30 hari, or two dates. `onChange` gets the link parameters to set ('' removes one). */
 export default function PeriodFilter({
   from,

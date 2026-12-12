@@ -139,8 +139,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
   order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft). "Sudah
   disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`).
-  "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, also on
-  `/dashboard-laporan` Output per line; on `/st5` right of the scan box): per line, SY and WH0 side by side
+  "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
+  right of the scan box): per line, SY and WH0 side by side
   (Sample / Swatch only when the data has them), from
   `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
@@ -171,14 +171,27 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
-  (`importer.channel_of`). The OutputFinal reports (output per line per day on Laporan `/dashboard-laporan?view=output`,
-  moved from `/laporan` on 2026-12-11; per month, receipt log + pivot on `/laporan`) are in `app/output_report.py`: ST5 receipts by the job's kanban line, split
+  (`importer.channel_of`). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
+  output per line per day, `/api/v1/report/output`, now feeds only the /st5 chart: the Output per line
+  tab, moved to Laporan on 2026-12-11 with no number cards, held only the worker report, so
+  `/laporan?tab=output` and `/dashboard-laporan?view=output` open `/performa-worker`) are in
+  `app/output_report.py`: ST5 receipts by the job's kanban line, split
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
-  manpower, capacity or minutes. Output per worker on that tab is `app/worker_report.py`
+  manpower, capacity or minutes. Performa worker is its own screen, `/performa-worker` in the menu's
+  Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
+  gudang like /laporan), built on `app/worker_report.py`
   (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, one
   row per process × card `part` like the Excel pivot ("KNIT · Badan depan", repairs their own row,
   `repair`), and minutes from the `work_lots` they opened that closed in the period, grouped the same
-  way. A worker's pieces are effort (the sum of their rows), not garment pieces.
+  way. A worker's pieces are effort (the sum of their rows), not garment pieces. That section is
+  "Performa worker" (spec `docs/superpowers/specs/2026-12-12-worker-performance-design.md`): `workers`
+  in the same response is one row per worker, most work time first (hours, process · part labels,
+  pcs, `untimed_qty` = pieces of NO_START SELESAI no lot covered, days over all processes); a worker
+  opens to their rows and the lazily loaded Riwayat kerja (`/report/workers/{badge}/log`,
+  `worker_sessions`: lots closed in the period or opened in it and open, plus the untimed finishes).
+  `/report/workers.xlsx` has sheets Ringkasan, Per proses, Riwayat kerja (every worker);
+  `/report/workers/{badge}/log.xlsx` one worker's Riwayat kerja. Display helpers in
+  `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec

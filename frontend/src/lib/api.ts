@@ -825,11 +825,70 @@ export interface WorkerOutputRow {
   timed_qty: number
 }
 
+/** One worker in the period, Performa worker (mirrors WorkerSummary in app/schemas.py). */
+export interface WorkerSummary {
+  badge: string
+  name: string | null
+  /** Lines scanned at; '(kosong)' without one. */
+  lines: string[]
+  /** Process · part labels worked on, in route order ("KNIT · Badan depan"). */
+  processes: string[]
+  work_seconds: number
+  timed_qty: number
+  started_qty: number
+  finished_qty: number
+  /** Pieces finished that no MULAI covered (NO_START): no work time. */
+  untimed_qty: number
+  /** Factory dates with a scan of this worker, over all processes. */
+  days: number
+}
+
 export interface WorkerOutput {
   as_of: string
   from: string
   to: string
   rows: WorkerOutputRow[]
+  /** Most work time first. */
+  workers: WorkerSummary[]
+}
+
+/** One row of Riwayat kerja (mirrors WorkerSession in app/schemas.py): a lot from MULAI to SELESAI
+ * (`done`), a lot still open (`open`), or a SELESAI no MULAI covered (`untimed`). */
+export interface WorkerSession {
+  kind: 'done' | 'open' | 'untimed'
+  badge: string
+  name: string | null
+  /** Factory date (YYYY-MM-DD): a lot's finish, an open lot's start. */
+  day: string
+  line: string
+  process_code: string
+  process_name: string
+  part: string | null
+  repair: boolean
+  barcode: string
+  style: string | null
+  color: string | null
+  size: string | null
+  so_number: string | null
+  /** Null for an untimed finish. */
+  started_at: string | null
+  /** Null while the lot is open. */
+  finished_at: string | null
+  /** Overnight pauses taken out; null unless done. */
+  work_seconds: number | null
+  /** Pieces of the lot, or the untimed pieces of the SELESAI. */
+  qty: number
+  open_qty: number
+}
+
+export interface WorkerLog {
+  as_of: string
+  from: string
+  to: string
+  badge: string
+  name: string | null
+  /** Open lots first, then newest first. */
+  sessions: WorkerSession[]
 }
 
 export interface OutputDaily {
@@ -1048,8 +1107,18 @@ export const readApi = {
     request<OutputDaily>(`/api/v1/report/output${query(params)}`, { apiKey }),
   workers: (params: Record<string, string | null>, apiKey?: string) =>
     request<WorkerOutput>(`/api/v1/report/workers${query(params)}`, { apiKey }),
+  /** Performa worker as an Excel file: Ringkasan, Per proses, Riwayat kerja of every worker. */
   workersExcel: (params: Record<string, string | null>, apiKey?: string) =>
-    download(`/api/v1/report/workers.xlsx${query(params)}`, 'output-per-worker.xlsx', { apiKey }),
+    download(`/api/v1/report/workers.xlsx${query(params)}`, 'performa-worker.xlsx', { apiKey }),
+  /** Riwayat kerja of one worker, same period and line as `workers`. */
+  workerLog: (badge: string, params: Record<string, string | null>, apiKey?: string) =>
+    request<WorkerLog>(`/api/v1/report/workers/${encodeURIComponent(badge)}/log${query(params)}`, { apiKey }),
+  workerLogExcel: (badge: string, params: Record<string, string | null>, apiKey?: string) =>
+    download(
+      `/api/v1/report/workers/${encodeURIComponent(badge)}/log.xlsx${query(params)}`,
+      'riwayat-kerja.xlsx',
+      { apiKey },
+    ),
   outputMonthly: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<OutputMonthly>(`/api/v1/report/output/monthly${query(params)}`, { apiKey }),
   outputLog: (params: Record<string, string | null>, apiKey?: string) =>

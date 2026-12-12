@@ -1167,11 +1167,64 @@ class WorkerOutputRow(BaseModel):
     timed_qty: int = Field(description="Pieces of those lots (minutes per piece = work / timed)")
 
 
+class WorkerSummary(BaseModel):
+    """One worker in the period (Performa worker): how long, on what, how many."""
+
+    badge: str = Field(description="The worker's ID card (NIK)")
+    name: str | None = Field(description="Nickname, else name; null for an unknown card")
+    lines: list[str] = Field(description="Lines scanned at; '(kosong)' without one")
+    processes: list[str] = Field(
+        description="Process · part labels worked on, in route order ('KNIT · Badan depan')"
+    )
+    work_seconds: int = Field(description="Work time of the worker's lots closed in the period")
+    timed_qty: int = Field(description="Pieces of those lots")
+    started_qty: int
+    finished_qty: int
+    untimed_qty: int = Field(description="Pieces finished that no MULAI covered (NO_START)")
+    days: int = Field(description="Factory dates with a scan of this worker, over all processes")
+
+
 class WorkerOutput(BaseModel):
     as_of: datetime
     from_: dt.date = Field(alias="from")
     to: dt.date
     rows: list[WorkerOutputRow]
+    workers: list[WorkerSummary] = Field(description="Most work time first")
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class WorkerSession(BaseModel):
+    """One row of Riwayat kerja: a lot (done or open) or a SELESAI no MULAI covered (untimed)."""
+
+    kind: Literal["done", "open", "untimed"]
+    badge: str
+    name: str | None
+    day: dt.date = Field(description="Factory date: a lot's finish, an open lot's start")
+    line: str = Field(description="Line of the station; '(kosong)' without one")
+    process_code: str
+    process_name: str
+    part: str | None
+    repair: bool
+    barcode: str
+    style: str | None
+    color: str | None
+    size: str | None
+    so_number: str | None
+    started_at: datetime | None = Field(description="MULAI; null for an untimed finish")
+    finished_at: datetime | None = Field(description="SELESAI; null while the lot is open")
+    work_seconds: int | None = Field(description="Overnight pauses taken out; null unless done")
+    qty: int = Field(description="Pieces of the lot, or the untimed pieces of the SELESAI")
+    open_qty: int = Field(description="Pieces of an open lot not finished yet")
+
+
+class WorkerLog(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    badge: str
+    name: str | None
+    sessions: list[WorkerSession] = Field(description="Open lots first, then newest first")
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
 
