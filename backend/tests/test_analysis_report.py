@@ -179,10 +179,11 @@ def parts(client: TestClient) -> Stations:
     """Knitting by part (spec 2026-12-11-excel-flow §1), Sari on both days, 2-pc jobs.
     AN-P001: badan depan 2 on 7 Dec, badan belakang 2 and a sleeve repair on 8 Dec.
     AN-P002: the whole card 2 on 7 Dec, badan depan 2 on 8 Dec.
-    AN-P003: badan depan 1 on 7 Dec; badan depan 1, then badan belakang 1 on 8 Dec."""
+    AN-P003: badan depan 1 on 7 Dec; badan depan 1, then badan belakang 1 on 8 Dec.
+    No style, so no part list (spec 2026-12-12-style-parts): the parts named so far count."""
     make_operator("1001", "Sari")
     for barcode in ("AN-P001", "AN-P002", "AN-P003"):
-        make_product(barcode, qty=2, so_number="SO-P")
+        make_product(barcode, qty=2, so_number="SO-P", style=None)
     st = pair_all()
     rajut = st["RAJUT"]
 
@@ -249,3 +250,41 @@ def test_minutes_per_piece_per_process_counts_garments(client: TestClient) -> No
     assert knit["work_minutes_per_pcs"] == 22.5  # (70 + 20) min / (2 + 2) sweaters
     [sari] = get(client, "workers", **PERIOD)["workers"]
     assert sari["minutes_per_pcs"] == 15.0  # 120 min / 8 part pieces (repairs included)
+
+
+def test_trend_and_minutes_count_every_part_of_the_style(client: TestClient) -> None:
+    """With the style's parts known (spec 2026-12-12-style-parts) a garment piece is finished once
+    every part on the list is, a part the admin removed is ignored; minutes per piece the same."""
+    make_operator("1001", "Sari")
+    for barcode in ("AN-S001", "AN-S002"):
+        make_product(barcode, qty=2, so_number="SO-S", style="MERRY CREW")
+    rajut = pair_all()["RAJUT"]
+
+    def lot(barcode: str, begin: float, card: str) -> None:
+        for action, at in (("MULAI", begin), ("SELESAI", begin + 30)):
+            res = scan(client, rajut, barcode, action, qty=2, at=t(at), card=card)
+            assert res["result"] == "OK", res
+
+    lot("AN-S001", 0, "RAJUT-BDN DPN")
+    lot("AN-S002", 40, "RAJUT-BDN BLKNG")
+    lot("AN-S001", 1440, "RAJUT-BDN BLKNG")
+    # A swatch card scanned by mistake: "Swatch" is learned as a part of the style.
+    wrong = scan(client, rajut, "AN-S001", "SELESAI", qty=1, at=t(1500), card="SWOTCH")
+    assert wrong["result"] == "OK", wrong
+
+    def knit() -> tuple[list[int], float | None]:
+        trend = rows(get(client, "output", **PERIOD))["KNIT"]["per_day"]
+        processes = get(client, "processes", **PERIOD)["processes"]
+        minutes = {p["process_code"]: p for p in processes}["KNIT"]["work_minutes_per_pcs"]
+        return trend, minutes
+
+    # Badan depan, badan belakang and swatch: AN-S001 has 1 swatch, AN-S002 only a back.
+    assert knit() == ([0, 1], None)
+    login(client)
+    body = {"product_type": "SWEATER", "style": "MERRY CREW", "process_code": "KNIT"}
+    res = client.patch(
+        "/api/admin/style-parts", json={**body, "part": "Swatch", "removed": True}, headers=CSRF
+    )
+    assert res.status_code == 200, res.text
+    # AN-S001: both bodies on 8 Dec, 60 minutes for 2 sweaters.
+    assert knit() == ([0, 2], 30.0)

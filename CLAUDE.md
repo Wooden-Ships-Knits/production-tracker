@@ -8,7 +8,8 @@ summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
 cards, leader confirmation, overnight pause), which overrides the base spec where they differ, and
 `docs/superpowers/specs/2026-12-09-st5-flag-design.md` for ST5 piece counting and held receipts,
 `docs/superpowers/specs/2026-12-10-change-feed-design.md` for the realtime change feed,
-`docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI.
+`docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
+`docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -25,9 +26,20 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   simply add up. Below the route's last step the limit is **per part** (lane, `part_progress`,
   migration `0021`; '' = a card without part): RAJUT-BDN DPN and RAJUT-BDN BLKNG each go up to qty,
   and the step's `process_progress` is worked out from its lanes on every scan (`progress.combine`:
-  started = max, finished = max(lane '', min of the named lanes)). The last step (ST5) stays per
+  started = max, finished = max(lane '', min over the style's parts there, a part not scanned yet
+  = 0, lanes off the list ignored; without a list min of the named lanes)). The last step (ST5) stays per
   process (receipt corrections change `process_progress` directly). The product brief's `steps[].parts`
   feeds the kiosk's `remainingQty` (`lib/slot.ts`), which counts the scanned card's part.
+- **Parts per style** (`app/style_parts.py`, migration `0022`, `style_parts`, spec
+  `2026-12-12-style-parts-design.md`): (product type, `norm_text` style, process, part), `learned`
+  or `admin`, `removed` kept so it is not learned again. An accepted part scan below the last step
+  (no repair, job with a style) learns its part (`ON CONFLICT DO NOTHING`); admin Pengaturan >
+  Bagian per style (`/admin/bagian-style`, `/api/admin/style-parts`, admin only) adds a part of that
+  process's cards, removes or restores one. Any change of a list works out `process_progress` of
+  every job of that style at that process again in the same transaction (`style_parts.recompute`,
+  `master` change `what=style_parts`), under a style advisory lock (`progress.style_lock`:
+  exclusive for list changes, shared in `add_to_lane` and `take_from_lane`). Analisis (`_step_finished`, `_timed`) uses
+  the list as it is now (`progress.garments`).
 - **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
   ID card + barcode + MULAI/SELESAI card + process card, every time, at every station (ST5 too): a
   finished scan (added to the list) clears the worker too (`finishScan` in `ScanPage.tsx`; no LOGOUT
@@ -183,7 +195,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   for the plan line; `summary.daily_summary` (`/summary/daily`) still counts every correction on the
   day it was made. Below the last step, pieces per process (Tren output, Per proses) are garment
   pieces: `_step_finished` replays each job's SELESAI per lane in time order (history before the
-  period included) and a day gets what `combine` went up by (never down); repairs add nothing.
+  period included) and a day gets what `combine` (with the style's parts) went up by (never
+  down); repairs add nothing.
   Menit kerja / pcs per process (`_timed`) is per garment piece too: per job, the seconds of all its
   lots there (repairs included) over the garment pieces those lots timed (`combine` over the lots'
   part pieces; repair lots add no pieces; a job with none adds nothing). Pcs and minutes per worker
