@@ -25,6 +25,10 @@ NEAR = date(2026, 11, 21)
         ("2026-11-23", date(2026, 11, 23)),
         (datetime(2026, 11, 24, 0, 0), date(2026, 11, 24)),
         (date(2026, 11, 25), date(2026, 11, 25)),
+        # An Excel date that lost its format: the bare day number (the user's MASTER DATA).
+        ("46070", date(2026, 2, 17)),
+        (46070, date(2026, 2, 17)),
+        (46070.0, date(2026, 2, 17)),
     ],
 )
 def test_reads_the_kanbans_dates(value: object, expected: date) -> None:
@@ -36,7 +40,19 @@ def test_a_date_without_a_year_is_the_nearest_one() -> None:
     assert kanban_day("20 DEC", date(2027, 1, 3)) == date(2026, 12, 20)
 
 
-NOT_DATES = [None, "", "   ", "FAF", "#NAME?", "SENIN", "32 NOV 2026", "ASAP"]
+NOT_DATES = [
+    None,
+    "",
+    "   ",
+    "FAF",
+    "#NAME?",
+    "SENIN",
+    "32 NOV 2026",
+    "ASAP",
+    25,
+    "1234",
+    "MENYUSUL",
+]
 
 
 @pytest.mark.parametrize("value", NOT_DATES)

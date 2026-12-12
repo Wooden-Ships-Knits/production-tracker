@@ -137,10 +137,22 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   job goes to the line, `products.kanban_date`) and HARI (the day it must be finished,
   `products.target_date`, migration `0019`), read by `importer.kanban_day` (`SENIN, 2 NOV 2026`,
   `KAMIS, NOV 12 2026`, `SELASA (2), 17 NOV`, `21-Nov`, Excel dates; "(2)" means nothing; no year:
-  the nearest). The plan of a day is the pieces of the jobs due that day under the same filters as
+  the nearest; a bare Excel day number such as `46070`, `importer.excel_serial`). The plan of a day is the pieces of the jobs due that day under the same filters as
   the actual (`summary.kanban_plan`, used by `/summary/daily` and Analisis); a job without HARI is in
   no target. Nothing is typed in: `daily_plans` and its admin page are gone. Target per jam (andon)
   stays an admin setting.
+- **Upload Kanban** (the user, 2026-12-12; `app/kanban_import.py`, `pages/today/KanbanUpload.tsx` →
+  `KanbanImportDialog.tsx`, rules in `kanbanImport.ts`): admin only, a button on the Kanban page. Step 1
+  chooses the source: an Excel file (`POST /api/admin/import/kanban/preview`, sheet MASTER DATA, else
+  KANBAN / DATABARANG / the first with GENERATE CODE) or cells copied from MASTER DATA and pasted
+  (`.../kanban/preview-text`, tab-separated; with the title row the columns are found by name, without
+  it MASTER DATA's order `MASTER_DATA_COLUMNS`; KANBAN pasted as `8-Dec` takes the year of its HARI,
+  `importer._kanban_days`). Neither writes anything. Step 2 (Kembali goes back to an empty paste box) shows
+  the Kanban page's columns (no barcode; cards below xl, full screen on a phone), editable, chosen by
+  HARI (a file: a week back by default, a whole MASTER DATA of past days would all be Terlambat; pasted cells: every date), and blocks
+  Import while a chosen row has a problem (barcode the kiosk cannot scan or twice, no qty, HARI
+  written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
+  through `importer._upsert_products`, change `import` (`what=kanban`).
 - **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
   user, 2026-12-11): every role opens it. The jobs due on a day (HARI, `products.target_date`, today
   by default) plus earlier ones not fully received at the route's last step yet ("Terlambat"), per
