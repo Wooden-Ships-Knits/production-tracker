@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ApiError, type WorkerLog, type WorkerOutputRow, type WorkerSummary } from '../../lib/api.ts'
 import { num, processPartLabel } from '../../lib/format.ts'
 import {
@@ -97,15 +98,11 @@ export default function WorkerOutput({
   /** Export Excel of one worker's Riwayat kerja. */
   onExportLog: (badge: string) => Promise<void>
 }) {
-  const [open, setOpen] = useState<Set<string>>(new Set())
+  // One worker's detail opens in a pop-up, not inside the table: with many workers the list stays short to
+  // scroll (the user, 2026-12-12).
+  const [openBadge, setOpenBadge] = useState<string | null>(null)
+  const opened = all.find((w) => w.badge === openBadge) ?? null
   const { rows: shown, title, filtered, sorted, clear } = useColumnFilters(all, COLUMNS)
-  const toggle = (badge: string) =>
-    setOpen((now) => {
-      const next = new Set(now)
-      if (next.has(badge)) next.delete(badge)
-      else next.add(badge)
-      return next
-    })
   return (
     // Fills the card's height: the header band stays, the table scrolls inside with its header on top.
     <section aria-labelledby="workers-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -152,62 +149,39 @@ export default function WorkerOutput({
                   </td>
                 </tr>
               )}
-              {shown.map((w) => {
-                const expanded = open.has(w.badge)
-                const detailId = `worker-detail-${w.badge}`
-                return (
-                  <Fragment key={w.badge}>
-                    <tr className={expanded ? 'bg-blue-soft' : undefined}>
-                      <td className={td}>
-                        <button
-                          type="button"
-                          aria-expanded={expanded}
-                          aria-controls={expanded ? detailId : undefined}
-                          onClick={() => toggle(w.badge)}
-                          className="flex items-start gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-blue"
-                        >
-                          <span aria-hidden="true" className="mt-0.5 w-3 text-muted">
-                            {expanded ? '▾' : '▸'}
-                          </span>
-                          <span>
-                            <span className="block font-semibold text-ink">{workerName(w.name)}</span>
-                            <span className="block text-body-sm text-muted">NIK {w.badge}</span>
-                          </span>
-                        </button>
-                      </td>
-                      <td className={`${tdNum} font-display text-h3 text-ink`}>
-                        {w.work_seconds > 0 ? hoursText(w.work_seconds) : <span className="text-muted">{hoursText(0)}</span>}
-                      </td>
-                      <td className={`${td} font-semibold`}>{w.processes.join(', ')}</td>
-                      <td className={tdNum}>
-                        <span className="font-semibold">{num(w.finished_qty)}</span>
-                        {w.untimed_qty > 0 && (
-                          <span className="block text-body-sm text-sun-ink">
-                            <span aria-hidden="true">⚠ </span>
-                            {num(w.untimed_qty)} pcs tanpa MULAI
-                          </span>
-                        )}
-                      </td>
-                      <td className={tdNum}>{oneDecimal(perPiece(w))}</td>
-                      <td className={tdNum}>{oneDecimal(perHour(w))}</td>
-                      <td className={tdNum}>{num(w.days)}</td>
-                    </tr>
-                    {expanded && (
-                      <tr id={detailId}>
-                        <td colSpan={7} className="border-b border-line bg-snow px-5 py-4">
-                          <WorkerDetail
-                            worker={w}
-                            rows={rowsOfWorker(rows, w.badge)}
-                            loadLog={loadLog}
-                            reload={reload}
-                            onExportLog={onExportLog}
-                          />
-                        </td>
-                      </tr>
+              {shown.map((w) => (
+                <tr key={w.badge} className={w.badge === openBadge ? 'bg-blue-soft' : undefined}>
+                  <td className={td}>
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => setOpenBadge(w.badge)}
+                      className="flex items-start gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-blue"
+                    >
+                      <span>
+                        <span className="block font-semibold text-blue hover:underline">{workerName(w.name)}</span>
+                        <span className="block text-body-sm text-muted">NIK {w.badge}</span>
+                      </span>
+                    </button>
+                  </td>
+                  <td className={`${tdNum} font-display text-h3 text-ink`}>
+                    {w.work_seconds > 0 ? hoursText(w.work_seconds) : <span className="text-muted">{hoursText(0)}</span>}
+                  </td>
+                  <td className={`${td} font-semibold`}>{w.processes.join(', ')}</td>
+                  <td className={tdNum}>
+                    <span className="font-semibold">{num(w.finished_qty)}</span>
+                    {w.untimed_qty > 0 && (
+                      <span className="block text-body-sm text-sun-ink">
+                        <span aria-hidden="true">⚠ </span>
+                        {num(w.untimed_qty)} pcs tanpa MULAI
+                      </span>
                     )}
-                  </Fragment>
-                )
-              })}
+                  </td>
+                  <td className={tdNum}>{oneDecimal(perPiece(w))}</td>
+                  <td className={tdNum}>{oneDecimal(perHour(w))}</td>
+                  <td className={tdNum}>{num(w.days)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -215,10 +189,85 @@ export default function WorkerOutput({
       <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>
         Jam kerja dari lot yang worker mulai (MULAI) dan selesaikan (SELESAI) di periode ini, jeda pulang tidak dihitung;
         Menit/pcs dan Pcs/jam hanya memakai pcs yang punya waktu itu. Pcs tanpa MULAI tetap dihitung selesai, tapi tanpa
-        waktu. Pcs dari scan worker di stasiun line itu, per proses dan bagian kartu (repair baris sendiri). Buka worker
-        untuk baris per proses dan riwayat kerjanya.
+        waktu. Pcs dari scan worker di stasiun line itu, per proses dan bagian kartu (repair baris sendiri). Klik nama
+        worker untuk rincian per proses dan riwayat kerjanya.
       </p>
+      {opened && (
+        <WorkerDialog worker={opened} onClose={() => setOpenBadge(null)}>
+          <WorkerDetail
+            worker={opened}
+            rows={rowsOfWorker(rows, opened.badge)}
+            loadLog={loadLog}
+            reload={reload}
+            onExportLog={onExportLog}
+          />
+        </WorkerDialog>
+      )}
     </section>
+  )
+}
+
+/** A worker's detail in the middle of the screen: Esc, ✕ or a click outside closes it; it scrolls on its own. */
+function WorkerDialog({
+  worker,
+  onClose,
+  children,
+}: {
+  worker: WorkerSummary
+  onClose: () => void
+  children: ReactNode
+}) {
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const close = useEffectEvent(() => onClose())
+  useEffect(() => {
+    closeButton.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-ink/30 backdrop-blur-sm animate-[backdrop-in_180ms_ease-out]"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        className="flex min-h-full items-center justify-center p-4 sm:p-8"
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="worker-dialog-title"
+          className="flex max-h-[calc(100dvh-4rem)] w-full max-w-6xl flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-lg animate-[pop-in_220ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
+        >
+          <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+            <div className="min-w-0">
+              <h2 id="worker-dialog-title" className="font-display text-h2">
+                {workerName(worker.name)} <span className="text-body text-muted">NIK {worker.badge}</span>
+              </h2>
+              <p className="mt-1 text-body-lg">
+                <span className="font-display font-semibold">{hoursText(worker.work_seconds)}</span>
+                <span className="text-muted"> kerja · </span>
+                <span className="font-semibold">{worker.processes.join(', ')}</span>
+              </p>
+            </div>
+            <button
+              ref={closeButton}
+              type="button"
+              aria-label="Tutup"
+              onClick={onClose}
+              className="size-10 shrink-0 rounded-lg text-h3 text-muted hover:bg-subtle hover:text-ink"
+            >
+              ✕
+            </button>
+          </header>
+          <div className="min-h-0 overflow-y-auto px-6 py-5">{children}</div>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 

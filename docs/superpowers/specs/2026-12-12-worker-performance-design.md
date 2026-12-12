@@ -34,7 +34,8 @@ Urut: jam kerja terbanyak dulu, lalu pcs selesai terbanyak.
 
 ## 2. Buka seorang worker
 
-Baris worker adalah tombol (`aria-expanded`, Enter / klik). Isinya:
+Nama worker adalah tombol (klik / Enter) yang membuka **pop-up di tengah layar** (user, 2026-12-12: tidak di dalam
+tabel, supaya daftar worker yang panjang tidak perlu digulir jauh; Esc, ✕ atau klik di luar menutupnya). Isinya:
 
 1. Baris per proses · bagian worker itu (kolom yang sudah ada: line, pcs mulai, pcs selesai, hari, jam kerja dua
    desimal, menit/pcs, pcs/jam; tanpa jumlah kanban, seperti Output per worker sejak 2026-12-11).
