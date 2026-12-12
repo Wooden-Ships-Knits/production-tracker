@@ -37,7 +37,7 @@ describe('cardGroups', () => {
       'Kartu proses · khusus Polo',
       'Kartu proses · khusus Swatch',
     ])
-    expect(groups[0]?.cards.map((c) => c.code)).toEqual(['MULAI', 'SELESAI', 'PULANG'])
+    expect(groups[0]?.cards.map((c) => c.code)).toEqual(['MULAI', 'SELESAI', 'PULANG', 'KIRIM ST5'])
   })
 
   it('orders process cards by the process order, then by code', () => {
@@ -68,6 +68,6 @@ describe('catalogRows', () => {
       productType: 'Semua',
     })
     expect(rows.find((r) => r.code === 'SWATCH-KNIT')?.productType).toBe('Swatch')
-    expect(rows).toHaveLength(3 + CARDS.length)
+    expect(rows).toHaveLength(4 + CARDS.length)
   })
 })

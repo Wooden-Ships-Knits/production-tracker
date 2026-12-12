@@ -20,6 +20,13 @@ describe('classifyScan', () => {
     expect(classifyScan('CMD-LOGOUT', cards)).toEqual({ kind: 'logout' })
   })
 
+  it('reads the KIRIM ST5 card, however its space is written', () => {
+    for (const code of ['KIRIM ST5', 'kirim  st5', 'CMD-KIRIM ST5', 'KIRIM-ST5', 'KIRIMST5']) {
+      expect(classifyScan(code, cards)).toEqual({ kind: 'send' })
+    }
+    expect(classifyScan('KIRIM', cards)).toEqual({ kind: 'card', code: 'KIRIM', card: null })
+  })
+
   it('reads a NIK (1-6 digits) as an operator badge', () => {
     expect(classifyScan('2450', cards)).toEqual({ kind: 'operator', badge: '2450' })
     expect(classifyScan(' 16 ', cards)).toEqual({ kind: 'operator', badge: '16' })

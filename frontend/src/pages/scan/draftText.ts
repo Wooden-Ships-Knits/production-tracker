@@ -1,4 +1,4 @@
-import type { LineScan } from '../../lib/api.ts'
+import type { LineScan, TransferOut } from '../../lib/api.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 
 /** "KNIT": the process of a draft or a sent scan, from the server's answer when there is one. */
@@ -89,6 +89,31 @@ export function sendable(item: ScanItem): boolean {
   if (!r || r.result !== 'OK' || r.action !== 'SELESAI' || !r.process || !r.product) return false
   if (r.qty === 0) return false // cancelled in Daftar Produksi
   return r.product.steps.at(-2)?.process_code === r.process.code
+}
+
+/** Today's Kirim ke ST5 per scan: a scan may go in parts, so its pieces add up and the time is
+ * the last send. */
+export function mergeTransfers(
+  now: ReadonlyMap<string, TransferOut>,
+  sent: readonly TransferOut[],
+): Map<string, TransferOut> {
+  const out = new Map(now)
+  for (const t of sent) {
+    const before = out.get(t.scan_id)
+    out.set(
+      t.scan_id,
+      before
+        ? { ...t, qty: before.qty + t.qty, sent_at: t.sent_at > before.sent_at ? t.sent_at : before.sent_at }
+        : t,
+    )
+  }
+  return out
+}
+
+/** Pieces of a scan not sent to ST5 yet: its qty after edits minus what was sent. */
+export function leftToSend(item: ScanItem, sent: ReadonlyMap<string, TransferOut>): number {
+  const qty = item.response?.qty ?? item.body.qty ?? 0
+  return Math.max(0, qty - (sent.get(item.id)?.qty ?? 0))
 }
 
 /** SWEATER / SWATCH of a scan: from the server's answer, else what the kiosk knew when saving. */

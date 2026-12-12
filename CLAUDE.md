@@ -47,9 +47,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   piece; a repeat is held or confirmed, not dropped).
 - **Kirim ke ST5** (`app/transfers.py`, migration `0013`, `st5_transfers`, append-only): a confirmed
   SELESAI at the route step before ST5 (QC FINAL; `send_step`, mirrored by `sendable` in
-  `draftText.ts`) can be sent: "Kirim ke ST5 (N)" right of the Total line under Daftar Produksi opens
+  `draftText.ts`) can be sent: "Kirim ke ST5 (N)", the primary button left of Export Excel in the Daftar Produksi header, opens
   `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
-  sends them (`POST /api/station/transfers`, one row per scan with its qty, all or none, idempotent).
+  sends them by scanning each product's own barcode in the pop-up (it sends that product's ticked
+  rows, which leave the list; the pop-up closes when none is left; no send button; the KIRIM ST5 card,
+  `CMD-KIRIM ST5`, `classify.ts` kind `send`, only opens the pop-up; the button is always shown,
+  greyed out while nothing waits) (`POST /api/station/transfers`, `items` with a qty per scan chosen with − / + in
+  the pop-up, or `scan_ids` for all that is left; all or none). A scan may go in parts (migration
+  `0021`): the pieces sent never pass its qty after edits (`over_left`), the rest stays sendable and
+  the row shows "Dikirim 3 dari 4" (`mergeTransfers` / `leftToSend` in `draftText.ts`).
   ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
   (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` lists sent-not-received jobs
   ("Dikirim dari line", `GET /api/station/incoming`).
@@ -86,7 +92,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   MULAI/SELESAI and product are scanned (product known, another line's job answered) the scan becomes a
   draft in the kiosk outbox (IndexedDB, state `draft`) by itself and lands in "Menunggu Konfirmasi" above
   Daftar Produksi (both `DraftList.tsx`, `variant` new / list, same columns). There the leader
-  changes the qty, removes a draft, or presses Edit: the draft goes back into the scan boxes and
+  changes the qty, removes a draft (Hapus asks first, `RemoveSheet.tsx` with `removeAsk.ts`), or presses Edit: the draft goes back into the scan boxes and
   scanning a code again replaces that part (`outbox.replaceDraft`, same scan_id; no LOGIN/LOGOUT for
   another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Menunggu Konfirmasi (then a
   yes/no pop-up, `ConfirmSheet.tsx`) flips all drafts to `pending` in one transaction. Daftar
@@ -95,7 +101,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   over, not the warehouse; a leader only their own line, `check_line_access`; rows from `detail.response`
   via `lineScanItem`), reloaded on the line's `scan` events of `/api/v1/stream?line=` and every
   30 s, plus this computer's confirmed scans the server does not have yet (`outbox.recent`); a later
-  scan of the same job is a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
+  scan of the same job is a new draft. Both lists show the newest scan first (`DraftList`) until a column is sorted, like every /st5 list (Daftar terima, Dikirim dari line, Sudah disimpan hari ini). Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
   lists Dikirim dari line and Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
@@ -109,7 +115,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   confirmed scans (`confirmed_at`). Operator events skip the drafts. On `/st5`
   the drafts are listed under the scan ("Daftar terima", its own outbox database) and "Simpan" sends
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
-  order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft). "Sudah
+  order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft; Hapus and Buang ask first,
+  `RemoveSheet.tsx`, and scans wait while it is open). "Sudah
   disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`).
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, also on
   `/dashboard-laporan` Output per line; on `/st5` right of the scan box): per line, SY and WH0 side by side
@@ -130,10 +137,22 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   job goes to the line, `products.kanban_date`) and HARI (the day it must be finished,
   `products.target_date`, migration `0019`), read by `importer.kanban_day` (`SENIN, 2 NOV 2026`,
   `KAMIS, NOV 12 2026`, `SELASA (2), 17 NOV`, `21-Nov`, Excel dates; "(2)" means nothing; no year:
-  the nearest). The plan of a day is the pieces of the jobs due that day under the same filters as
+  the nearest; a bare Excel day number such as `46070`, `importer.excel_serial`). The plan of a day is the pieces of the jobs due that day under the same filters as
   the actual (`summary.kanban_plan`, used by `/summary/daily` and Analisis); a job without HARI is in
   no target. Nothing is typed in: `daily_plans` and its admin page are gone. Target per jam (andon)
   stays an admin setting.
+- **Upload Kanban** (the user, 2026-12-12; `app/kanban_import.py`, `pages/today/KanbanUpload.tsx` →
+  `KanbanImportDialog.tsx`, rules in `kanbanImport.ts`): admin only, a button on the Kanban page. Step 1
+  chooses the source: an Excel file (`POST /api/admin/import/kanban/preview`, sheet MASTER DATA, else
+  KANBAN / DATABARANG / the first with GENERATE CODE) or cells copied from MASTER DATA and pasted
+  (`.../kanban/preview-text`, tab-separated; with the title row the columns are found by name, without
+  it MASTER DATA's order `MASTER_DATA_COLUMNS`; KANBAN pasted as `8-Dec` takes the year of its HARI,
+  `importer._kanban_days`). Neither writes anything. Step 2 (Kembali goes back to an empty paste box) shows
+  the Kanban page's columns (no barcode; cards below xl, full screen on a phone), editable, chosen by
+  HARI (a file: a week back by default, a whole MASTER DATA of past days would all be Terlambat; pasted cells: every date), and blocks
+  Import while a chosen row has a problem (barcode the kiosk cannot scan or twice, no qty, HARI
+  written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
+  through `importer._upsert_products`, change `import` (`what=kanban`).
 - **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
   user, 2026-12-11): every role opens it. The jobs due on a day (HARI, `products.target_date`, today
   by default) plus earlier ones not fully received at the route's last step yet ("Terlambat"), per

@@ -7,7 +7,7 @@ import io
 import re
 import uuid
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from openpyxl import load_workbook
@@ -120,14 +120,33 @@ def _nearest(day: int, month: int, near: date) -> date | None:
     return min(options, key=lambda d: abs((d - near).days), default=None)
 
 
+def excel_serial(value: Any) -> date | None:
+    """An Excel date that lost its format: the day number, as a number or as text ('46070' is
+    2026-02-17). Only 1954..2119 (20000..80000), so a qty or a code is not read as a day."""
+    if isinstance(value, bool):
+        return None
+    as_text = isinstance(value, str) and re.fullmatch(r"\s*\d{5}(\.0+)?\s*", value)
+    if isinstance(value, int | float) or as_text:
+        number = float(value)
+    else:
+        return None
+    if not number.is_integer() or not 20000 <= number <= 80000:
+        return None
+    return date(1899, 12, 30) + timedelta(days=int(number))
+
+
 def kanban_day(value: Any, near: date) -> date | None:
     """A date as the kanban writes it: 'SENIN, 2 NOV 2026', 'KAMIS, NOV 12 2026', 'JUMAT, OCT 30,
-    2026', 'SELASA (2), 17 NOV' ('(2)' means nothing), '21-Nov', an ISO date or an Excel date.
+    2026', 'SELASA (2), 17 NOV' ('(2)' means nothing), '21-Nov', an ISO date, an Excel date or
+    the bare day number of one ('46070').
     Without a year: the one nearest `near`. None when it is not a date (blank, 'FAF', '#NAME?')."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
         return value
+    serial = excel_serial(value)
+    if serial is not None:
+        return serial
     text_value = re.sub(r"\(.*?\)", " ", str(value or "")).upper()
     try:
         return date.fromisoformat(text_value.strip()[:10])
@@ -153,10 +172,22 @@ def kanban_day(value: Any, near: date) -> date | None:
     return _nearest(days[0], month, near)
 
 
+def _has_year(value: Any) -> bool:
+    """A real date, an Excel day number, or text that writes a year."""
+    if isinstance(value, date | int | float):
+        return True
+    return excel_serial(value) is not None or bool(re.search(r"\b\d{4}\b", str(value or "")))
+
+
 def _kanban_days(kanban: Any, target: Any) -> dict[str, Any]:
     """The production day (KANBAN) and target day (HARI) of a row, and how many of the two were
     written but are not dates (`unreadable`, for the import report)."""
     production = kanban_day(kanban, today_local())
+    if production is not None and not _has_year(kanban):
+        # KANBAN pasted from Excel shows no year ('29-Dec'); HARI usually writes one.
+        hint = kanban_day(target, today_local())
+        if hint is not None:
+            production = kanban_day(kanban, hint)
     finish = kanban_day(target, production or today_local())
     written = ((kanban, production), (target, finish))
     unreadable = sum(1 for raw, read in written if cell_str(raw) and read is None)
