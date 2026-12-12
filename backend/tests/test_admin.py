@@ -47,7 +47,7 @@ def test_lines(admin: TestClient) -> None:
 
 def test_routes_read_and_validation(admin: TestClient) -> None:
     routes = admin.get("/api/admin/routes").json()
-    assert [s["process_code"] for s in routes["SWEATER"]][:3] == ["KNIT", "LINKING", "FIN"]
+    assert [s["process_code"] for s in routes["SWEATER"]][:3] == ["KNIT", "STAMP", "LINKING"]
     assert routes["SWATCH"][4]["label"] == "Finishing"
     dup = admin.put(
         "/api/admin/routes/SWEATER",
@@ -76,7 +76,8 @@ def test_route_change_is_used_by_the_engine(admin: TestClient, st: Stations) -> 
             step["is_optional"] = True
     res = admin.put("/api/admin/routes/SWEATER", json=steps, headers=CSRF)
     assert res.status_code == 200, res.text
-    assert scan(admin, st["FINISHING"], SWEATER, "SELESAI", at=t(5))["warnings"] == []
+    warnings = scan(admin, st["FINISHING"], SWEATER, "SELESAI", at=t(5))["warnings"]
+    assert [w["code"] for w in warnings] == ["NO_START"]  # no SKIPPED_STEPS
 
 
 def test_route_change_reports_products_at_removed_steps(admin: TestClient, st: Stations) -> None:

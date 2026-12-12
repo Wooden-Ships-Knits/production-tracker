@@ -270,7 +270,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
           empty="Tidak ada pekerjaan terbuka."
         />
       </Card>
-      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode</p>}>
+      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode; tiap bagian dihitung seperti pivot Excel, repair tidak</p>}>
         <Table
           columns={[
             { header: 'Worker', cell: (w: Worker) => w.name },

@@ -30,6 +30,8 @@ PROCESSES: list[tuple[str, str, int]] = [
 ROUTES: dict[str, list[tuple[str, str, bool]]] = {
     "SWEATER": [
         ("KNIT", "KNIT", False),
+        # Excel order Knitting, Stamp, Linking (spec 2026-12-11-excel-flow, migration 0021)
+        ("STAMP", "STAMP", True),
         ("LINKING", "LINKING", False),
         ("FIN", "FIN", False),
         ("EMBRO", "EMBRO", True),
@@ -72,7 +74,8 @@ STATIONS: list[tuple[str, str, str]] = [
 STATION_DEFAULT_ACTIONS: dict[str, str] = {"ST5": "SELESAI"}  # gudang receives finished goods
 
 # Physical process cards (text as printed, as seen in the Excel log and sheet "station")
-# -> process + part. Parts are only recorded (spec v2 §2).
+# -> process + part. A part is a lane of its process: counted on its own (part_progress, spec
+# 2026-12-11-excel-flow-design.md §1). Cards whose code starts with REPAIR are repairs (§4).
 PROCESS_CARDS: list[tuple[str, str, str | None]] = [
     ("RAJUT-BDN DPN", "KNIT", "Badan depan"),
     ("RAJUT-BADAN DEPAN", "KNIT", "Badan depan"),
@@ -101,8 +104,8 @@ PROCESS_CARDS: list[tuple[str, str, str | None]] = [
     ("REPAIR/SERVICE", "FIN", "Repair"),
     ("REPAIR FINISHING", "FIN", "Repair"),
     ("CUCI", "FIN", "Cuci"),
-    ("STAMP", "FIN", "Stamp"),
-    ("ATT. HEADER", "FIN", "Att. header"),
+    ("STAMP", "STAMP", None),  # its own process since migration 0021 (was FIN, part Stamp)
+    ("ATT. HEADER", "ATTACH_HEADER", None),  # swatch only: not in the sweater route
     ("EMBRO", "EMBRO", None),
     ("EMBRO SWOOT", "EMBRO", "Swatch"),
     ("QC", "QC", None),
@@ -125,6 +128,15 @@ TYPED_CARDS: list[tuple[str, str, str]] = [
     ("SWATCH-ATTACH HEADER", "ATTACH_HEADER", "SWATCH"),
     ("SWATCH-QC FINAL", "QC_FINAL", "SWATCH"),
 ]
+
+
+# The cards migration 0021 moved from FIN (part Stamp / Att. header) to their own process.
+OWN_PROCESS_CARDS = ("STAMP", "ATT. HEADER")
+
+
+def is_repair_card(code: str) -> bool:
+    """REPAIR, REPAIR FINISHING, REPAIR/SERVICE, REPAIR RAJUT-…: recorded and timed, no pieces."""
+    return normalize_card(code).startswith("REPAIR")
 
 
 def normalize_card(raw: str) -> str:
@@ -177,7 +189,7 @@ def insert_processes(conn: Connection) -> None:
 
 
 def replace_route(conn: Connection, product_type: str) -> None:
-    """Put one product type's route back to ROUTES (migration 0016 for SWATCH)."""
+    """Put one product type's route back to ROUTES (migration 0016 for SWATCH, 0021 SWEATER)."""
     conn.execute(sa.text("DELETE FROM route_steps WHERE product_type = :t"), {"t": product_type})
     for seq, (process_code, label, optional) in enumerate(ROUTES[product_type], start=1):
         conn.execute(
@@ -187,6 +199,18 @@ def replace_route(conn: Connection, product_type: str) -> None:
             ),
             {"t": product_type, "p": process_code, "s": seq, "l": label, "o": optional},
         )
+
+
+def excel_flow_master_data(conn: Connection) -> None:
+    """Migration 0021 on an existing database: STAMP and ATT. HEADER cards to their own process,
+    and the sweater route with its optional STAMP step (as a fresh database gets them)."""
+    for code, process_code, part in PROCESS_CARDS:
+        if code in OWN_PROCESS_CARDS:
+            conn.execute(
+                sa.text("UPDATE process_cards SET process_code = :p, part = :part WHERE code = :c"),
+                {"c": normalize_card(code), "p": process_code, "part": part},
+            )
+    replace_route(conn, "SWEATER")
 
 
 def insert_typed_cards(conn: Connection) -> None:

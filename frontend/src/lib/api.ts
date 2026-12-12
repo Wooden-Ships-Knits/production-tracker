@@ -140,6 +140,13 @@ export interface ScanWarning {
   message: string
 }
 
+/** One part (lane) of a step: '' = a card without part (KNITTING). Each goes up to the job qty. */
+export interface PartCounts {
+  part: string
+  started_qty: number
+  finished_qty: number
+}
+
 export interface StepProgress {
   process_code: string
   label: string
@@ -151,6 +158,8 @@ export interface StepProgress {
   reached_qty: number
   /** Pieces finished here or already seen at a later step. */
   done_qty: number
+  /** Per part below the route's last step (product brief); absent in answers saved before parts. */
+  parts?: PartCounts[]
 }
 
 export interface ProductBrief {
@@ -812,13 +821,18 @@ export interface OutputCounts {
   total: number
 }
 
-/** One worker at one process in a period (mirrors WorkerOutputRow in app/schemas.py). */
+/** One worker at one process and card part in a period, like the line's Excel pivot (mirrors
+ * WorkerOutputRow in app/schemas.py). */
 export interface WorkerOutputRow {
   badge: string
   name: string | null
   line: string
   process_code: string
   process_name: string
+  /** Part of the scanned card ("Badan depan", "Repair lengan"); null for a card without part. */
+  part: string | null
+  /** A repair card: timed, adds no garment pieces. */
+  repair: boolean
   started_qty: number
   finished_qty: number
   jobs: number

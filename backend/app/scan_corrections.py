@@ -7,16 +7,20 @@
 - BARCODE: the pieces belonged to another job: taken back here, counted on the right barcode at
   the time of the original scan, same worker, process and MULAI/SELESAI.
 
-Taking pieces back lowers process_progress and gives the worker's lots back: a MULAI's lot loses
-the pieces (only while they are still open: a MULAI whose pieces were finished is edited after its
-SELESAI), a SELESAI reopens the lots it closed. Every edit needs a reason and records who made it
-(the line's leader or an admin). A scan already sent to ST5 is not edited here.
+Pieces go where a scan puts them (spec 2026-12-11-excel-flow §1): below the route's last step the
+scan's lane (its process and part, part_progress) and from the lanes the step's process_progress,
+at the last step process_progress itself; a repair counts no pieces either way. Taking pieces back
+lowers that lane and works the step out again, so a later scan's recount keeps the edit, and gives
+the worker's lots back: a MULAI's lot loses the pieces (only while they are still open: a MULAI
+whose pieces were finished is edited after its SELESAI), a SELESAI reopens the lots of its part it
+closed (none when it closed none). Every edit needs a reason and records who made it (the line's
+leader or an admin). A scan already sent to ST5 is not edited here.
 """
 
 import uuid
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.deps import SessionUser, check_line_access
@@ -30,6 +34,7 @@ from app.models import (
     Station,
     WorkLot,
 )
+from app.progress import lane_of, take_from_lane
 from app.routing import Step, load_route
 from app.scans import Rejected, add_pieces, record_scan
 from app.schemas import ReceiptCorrectionIn
@@ -86,9 +91,36 @@ def _started_by_mulai(session: Session, lot_id: uuid.UUID) -> bool:
     )
 
 
-def _take_back(session: Session, event: ScanEvent, step: Step, qty: int) -> None:
-    """Remove `qty` pieces of the scan from process_progress and the worker's lots."""
+def _repair(event: ScanEvent) -> bool:
+    return "REPAIR" in (event.warnings or [])
+
+
+def _take_progress(session: Session, event: ScanEvent, step: Step, final: bool, qty: int) -> None:
+    """Take `qty` pieces of the scan back from where the scan counted them: below the route's last
+    step its lane (process + part; the step is worked out again from the lanes, like a scan, so a
+    later scan keeps the edit), at the last step process_progress. A repair counted none."""
+    if _repair(event):
+        return
+    label = "MULAI" if event.action == "MULAI" else "SELESAI"
+    short = ApiError(409, "over_take_back", f"Qty {label} di proses ini sudah lebih kecil")
+    if not final:
+        if not take_from_lane(
+            session, event.barcode, step.process_code, event.part, event.action, qty
+        ):
+            raise short
+        return
     row = session.get(ProcessProgress, (event.barcode, step.process_code))
+    have = 0 if row is None else row.started_qty if event.action == "MULAI" else row.finished_qty
+    if row is None or have < qty:
+        raise short
+    if event.action == "MULAI":
+        row.started_qty -= qty
+    else:
+        row.finished_qty -= qty
+
+
+def _take_back(session: Session, event: ScanEvent, step: Step, final: bool, qty: int) -> None:
+    """Remove `qty` pieces of the scan from its lane / process_progress and the worker's lots."""
     if event.action == "MULAI":
         lot = session.get(WorkLot, event.lot_id) if event.lot_id else None
         if lot is not None and lot.open_qty < qty:
@@ -98,9 +130,7 @@ def _take_back(session: Session, event: ScanEvent, step: Step, qty: int) -> None
                 "already_finished",
                 f"{finished} pcs dari MULAI ini sudah SELESAI; edit SELESAI-nya dulu",
             )
-        if row is None or row.started_qty < qty:
-            raise ApiError(409, "over_take_back", "Qty MULAI di proses ini sudah lebih kecil")
-        row.started_qty -= qty
+        _take_progress(session, event, step, final, qty)
         if lot is not None:
             if lot.qty == qty:
                 session.delete(lot)
@@ -109,19 +139,18 @@ def _take_back(session: Session, event: ScanEvent, step: Step, qty: int) -> None
                 lot.open_qty -= qty
         return
 
-    if row is None or row.finished_qty < qty:
-        raise ApiError(409, "over_take_back", "Qty SELESAI di proses ini sudah lebih kecil")
-    row.finished_qty -= qty
-    if not event.operator_badge:
-        return
-    # The lots this SELESAI closed (first in, first out) get their pieces back: the ones it closed
-    # at its own moment first, then the latest started.
+    _take_progress(session, event, step, final, qty)
+    if not event.operator_badge or event.lot_id is None:
+        return  # this SELESAI closed no lot (no MULAI before it: NO_START)
+    # The lots this SELESAI closed (first in, first out, only its own part's lane) get their
+    # pieces back: the ones it closed at its own moment first, then the latest started.
     lots = session.scalars(
         select(WorkLot)
         .where(
             WorkLot.barcode == event.barcode,
             WorkLot.process_code == step.process_code,
             WorkLot.operator_badge == event.operator_badge,
+            func.coalesce(WorkLot.part, "") == lane_of(event.part),
             WorkLot.qty > WorkLot.open_qty,
             WorkLot.started_at <= event.scanned_at,
         )
@@ -153,6 +182,9 @@ def correct_scan(
     correction_id changes nothing. Commits."""
     event, product, station, step = _line_scan(session, scan_id)
     assert station.line_id is not None  # a line station
+    route = load_route(session, product.product_type)
+    final = route is not None and step.seq == route.final_seq
+    repair = _repair(event)
     check_line_access(user, station.line_id)
     if _replay(session, body.correction_id):
         session.commit()
@@ -169,7 +201,7 @@ def correct_scan(
     actor = user.name
 
     def take_back(qty: int) -> None:
-        _take_back(session, event, step, qty)
+        _take_back(session, event, step, final, qty)
         session.add(
             ScanCorrection(
                 correction_id=body.correction_id,
@@ -194,6 +226,7 @@ def correct_scan(
             confirmed_at=event.confirmed_at,
             operator_badge=event.operator_badge,
             part=event.part,
+            repair=repair,
             detail={
                 "corrects": str(scan_id),
                 "correction_id": str(body.correction_id),
@@ -213,6 +246,8 @@ def correct_scan(
                 raise ApiError(422, "same_qty", f"Qty sekarang sudah {before}")
             if body.qty < before:
                 take_back(before - body.qty)
+            elif repair and body.qty > product.qty:
+                raise Rejected("OVER_QTY", why=f"Repair paling banyak {product.qty} pcs per scan")
             else:
                 new_event = add(product, step, body.qty - before)
             after = body.qty

@@ -21,3 +21,8 @@ export function dayTime(iso: string): string {
   if (at.toDateString() === new Date().toDateString()) return hhmm(iso)
   return `${at.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} ${hhmm(iso)}`
 }
+
+/** A process with the part of the scanned card: "KNIT · Badan depan", "FINISHING · Repair"; the
+ * process alone for a card without part (mirrors part_label in app/report_export.py). */
+export const processPartLabel = (process: string, part: string | null | undefined) =>
+  part ? `${process} · ${part}` : process
