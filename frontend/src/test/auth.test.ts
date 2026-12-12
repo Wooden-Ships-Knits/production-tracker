@@ -21,12 +21,24 @@ describe('who opens which screen', () => {
 
   it('the warehouse opens ST5 and its reports, not the line kiosk or the settings', () => {
     const warehouse = user('warehouse')
-    expect(screensFor(warehouse).map((s) => s.to)).toEqual(['/st5', '/hari-ini', '/hp', '/dashboard', '/laporan', '/shipment'])
+    expect(screensFor(warehouse).map((s) => s.to)).toEqual(['/st5', '/hari-ini', '/hp', '/dashboard', '/laporan', '/performa-worker'])
     expect(firstScreen(warehouse)).toBe('/st5')
   })
 
   it('every role opens Kanban', () => {
     for (const role of ['admin', 'leader', 'warehouse'] as const) expect(canOpen(user(role), '/hari-ini')).toBe(true)
+  })
+
+  it('nobody has the Shipment screen in the menu (the user, 2026-12-11)', () => {
+    for (const role of ['admin', 'leader', 'warehouse'] as const) {
+      expect(screensFor(user(role)).map((s) => s.to)).not.toContain('/shipment')
+    }
+  })
+
+  it('Performa worker is its own screen in the menu, for whoever opens /laporan (the user, 2026-12-12)', () => {
+    expect(canOpen(user('admin'), '/performa-worker')).toBe(true)
+    expect(canOpen(user('warehouse'), '/performa-worker')).toBe(true)
+    expect(canOpen(user('leader'), '/performa-worker')).toBe(false)
   })
 
   it('an admin opens everything', () => {

@@ -164,6 +164,14 @@ class ProcessLabel(BaseModel):
     part: str | None = None
 
 
+class PartCounts(BaseModel):
+    """One part (lane) of a step: '' = a card without part (KNITTING)."""
+
+    part: str
+    started_qty: int
+    finished_qty: int
+
+
 class StepProgress(BaseModel):
     process_code: str
     label: str
@@ -173,6 +181,10 @@ class StepProgress(BaseModel):
     finished_qty: int
     reached_qty: int = Field(description="Pieces at this step or further")
     done_qty: int = Field(description="Pieces finished here or seen at a later step")
+    parts: list[PartCounts] = Field(
+        default_factory=list,
+        description="Per part below the last step (product brief only; each up to the job qty)",
+    )
 
 
 class OrderBrief(BaseModel):
@@ -827,6 +839,59 @@ class CardIn(BaseModel):
     product_type: str | None = Field(default=None, description="Only for this product type")
 
 
+class StylePartIn(BaseModel):
+    """One part of a style at a process (spec 2026-12-12-style-parts-design.md)."""
+
+    product_type: str = Field(min_length=1, max_length=30)
+    style: str = Field(max_length=200, description="Kanban style; stored normalised (norm_text)")
+    process_code: str = Field(min_length=1, max_length=30)
+    part: str = Field(min_length=1, max_length=60)
+
+
+class StylePartPatch(StylePartIn):
+    removed: bool = Field(description="true = remove from the style, false = restore")
+
+
+class StylePartOut(BaseModel):
+    part: str
+    source: Literal["learned", "admin"]
+    removed: bool
+    updated_at: datetime
+    updated_by: str | None
+
+
+class StylePartGroup(BaseModel):
+    product_type: str
+    style: str
+    process_code: str
+    process_name: str
+    jobs: int = Field(description="Kanban jobs of this style")
+    parts: list[StylePartOut]
+
+
+class StylePartChoice(BaseModel):
+    product_type: str
+    process_code: str
+    process_name: str
+    parts: list[str] = Field(description="Parts on this process's cards (no repair)")
+
+
+class StyleRef(BaseModel):
+    product_type: str
+    style: str
+
+
+class StylePartsOut(BaseModel):
+    groups: list[StylePartGroup]
+    choices: list[StylePartChoice] = Field(description="Steps below the last one with part cards")
+    styles: list[StyleRef] = Field(description="Every style of the kanban jobs")
+
+
+class StylePartSaved(BaseModel):
+    group: StylePartGroup
+    recomputed: int = Field(description="Jobs of the style whose step was worked out again")
+
+
 class OperatorIn(BaseModel):
     badge_code: str = Field(pattern=r"^\d{1,6}$")
     name: str = Field(min_length=1, max_length=100)
@@ -1149,6 +1214,10 @@ class WorkerOutputRow(BaseModel):
     line: str = Field(description="Line of the station scanned at; '(kosong)' without one")
     process_code: str
     process_name: str
+    part: str | None = Field(
+        description="Part of the scanned card (Badan depan, Repair, ...); null for a card without"
+    )
+    repair: bool = Field(description="A repair card: timed, adds no garment pieces")
     started_qty: int = Field(description="Pieces started (MULAI)")
     finished_qty: int = Field(description="Pieces finished (SELESAI)")
     jobs: int = Field(description="Distinct barcodes finished")
@@ -1157,11 +1226,64 @@ class WorkerOutputRow(BaseModel):
     timed_qty: int = Field(description="Pieces of those lots (minutes per piece = work / timed)")
 
 
+class WorkerSummary(BaseModel):
+    """One worker in the period (Performa worker): how long, on what, how many."""
+
+    badge: str = Field(description="The worker's ID card (NIK)")
+    name: str | None = Field(description="Nickname, else name; null for an unknown card")
+    lines: list[str] = Field(description="Lines scanned at; '(kosong)' without one")
+    processes: list[str] = Field(
+        description="Process · part labels worked on, in route order ('KNIT · Badan depan')"
+    )
+    work_seconds: int = Field(description="Work time of the worker's lots closed in the period")
+    timed_qty: int = Field(description="Pieces of those lots")
+    started_qty: int
+    finished_qty: int
+    untimed_qty: int = Field(description="Pieces finished that no MULAI covered (NO_START)")
+    days: int = Field(description="Factory dates with a scan of this worker, over all processes")
+
+
 class WorkerOutput(BaseModel):
     as_of: datetime
     from_: dt.date = Field(alias="from")
     to: dt.date
     rows: list[WorkerOutputRow]
+    workers: list[WorkerSummary] = Field(description="Most work time first")
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class WorkerSession(BaseModel):
+    """One row of Riwayat kerja: a lot (done or open) or a SELESAI no MULAI covered (untimed)."""
+
+    kind: Literal["done", "open", "untimed"]
+    badge: str
+    name: str | None
+    day: dt.date = Field(description="Factory date: a lot's finish, an open lot's start")
+    line: str = Field(description="Line of the station; '(kosong)' without one")
+    process_code: str
+    process_name: str
+    part: str | None
+    repair: bool
+    barcode: str
+    style: str | None
+    color: str | None
+    size: str | None
+    so_number: str | None
+    started_at: datetime | None = Field(description="MULAI; null for an untimed finish")
+    finished_at: datetime | None = Field(description="SELESAI; null while the lot is open")
+    work_seconds: int | None = Field(description="Overnight pauses taken out; null unless done")
+    qty: int = Field(description="Pieces of the lot, or the untimed pieces of the SELESAI")
+    open_qty: int = Field(description="Pieces of an open lot not finished yet")
+
+
+class WorkerLog(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    badge: str
+    name: str | None
+    sessions: list[WorkerSession] = Field(description="Open lots first, then newest first")
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
 
@@ -1269,7 +1391,7 @@ class ProductionSo(BaseModel):
 
 
 class ProductionProblem(BaseModel):
-    kind: Literal["held", "qty_mismatch"]
+    kind: Literal["held", "qty_mismatch", "transfer_mismatch"]
     so_number: str | None
     line: str | None = Field(
         default=None,
@@ -1376,7 +1498,9 @@ class AnalysisProcess(BaseModel):
     label: str
     pcs: int
     lots: int = Field(description="Worker lots finished in the period")
-    work_minutes_per_pcs: float | None
+    work_minutes_per_pcs: float | None = Field(
+        description="Minutes of the lots (repairs included) per garment piece they timed"
+    )
     wait_hours_median: float | None = Field(
         description="First scan here minus the first piece finished at the step before"
     )

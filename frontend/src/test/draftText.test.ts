@@ -49,35 +49,36 @@ function item(
 }
 
 describe('missing data before Konfirmasi', () => {
-  it('asks for nothing when SO and Jam Mulai are known', () => {
+  it('asks for nothing when the SO is known', () => {
     const start = item('a', 'MULAI', '2026-12-09T06:00:00Z')
     const finish = item('b', 'SELESAI', '2026-12-09T07:00:00Z')
-    expect(missing(start, [start, finish])).toEqual([])
-    expect(missing(finish, [start, finish])).toEqual([])
+    expect(missing(start)).toEqual([])
+    expect(missing(finish)).toEqual([])
     expect(workTimes(finish, [start, finish])).toEqual({ start: start.body.scanned_at, finish: finish.body.scanned_at })
   })
 
   it('needs an SO on every scan, typed or from the kanban', () => {
     const noSo = item('a', 'MULAI', '2026-12-09T06:00:00Z', { info: { so_number: null } })
-    expect(missing(noSo, [noSo])).toEqual(['so'])
+    expect(missing(noSo)).toEqual(['so'])
     const typed = item('b', 'MULAI', '2026-12-09T06:00:00Z', { info: { so_number: null }, body: { so_number: 'SO-9' } })
-    expect(missing(typed, [typed])).toEqual([])
+    expect(missing(typed)).toEqual([])
   })
 
-  it('needs a Jam Mulai on a SELESAI without a MULAI, but never a Jam Selesai on a MULAI', () => {
+  it('never holds up a SELESAI without a MULAI (Jam Mulai is optional), nor a MULAI without a finish', () => {
     const alone = item('a', 'SELESAI', '2026-12-09T07:00:00Z')
-    expect(missing(alone, [alone])).toEqual(['start'])
+    expect(missing(alone)).toEqual([])
+    expect(workTimes(alone, [alone]).start).toBeNull()
     const lot = item('b', 'SELESAI', '2026-12-09T07:00:00Z', { info: { started_at: '2026-12-08T09:00:00Z' } })
-    expect(missing(lot, [lot])).toEqual([])
+    expect(missing(lot)).toEqual([])
     const typed = item('c', 'SELESAI', '2026-12-09T07:00:00Z', { body: { started_at: '2026-12-09T05:30:00Z' } })
     expect(workTimes(typed, [typed]).start).toBe('2026-12-09T05:30:00Z')
     const open = item('d', 'MULAI', '2026-12-09T06:00:00Z')
-    expect(missing(open, [open])).toEqual([])
+    expect(missing(open)).toEqual([])
   })
 
   it('does not hold up scans that were already confirmed', () => {
     const sent = item('a', 'SELESAI', '2026-12-09T07:00:00Z', { state: 'done', info: { so_number: null } })
-    expect(missing(sent, [sent])).toEqual([])
+    expect(missing(sent)).toEqual([])
   })
 })
 

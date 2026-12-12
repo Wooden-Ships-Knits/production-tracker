@@ -101,10 +101,10 @@ interface Row {
 }
 
 
-function rowOf(item: ScanItem, items: ScanItem[]): Row {
+function rowOf(item: ScanItem): Row {
   const info = item.info
   const draft = item.state === 'draft'
-  const lacks = missing(item, items)
+  const lacks = missing(item)
   const kind = productTypeLabel(productType(item))
   return {
     item,
@@ -112,15 +112,7 @@ function rowOf(item: ScanItem, items: ScanItem[]): Row {
     qty: rowQty(item),
     max: info?.product_qty ?? null,
     state: confirmation(item),
-    // A SELESAI without a known start still needs its Jam Mulai (Lengkapi data) before Konfirmasi.
-    time: lacks.includes('start') ? (
-      <span className="grid justify-items-start gap-1">
-        {dayTime(item.body.scanned_at)}
-        <Lacking text="Jam Mulai belum diisi" />
-      </span>
-    ) : (
-      dayTime(item.body.scanned_at)
-    ),
+    time: dayTime(item.body.scanned_at),
     so: soNumber(item) ?? (lacks.includes('so') ? <Lacking /> : '–'),
     kind,
     process: processName(item),
@@ -137,11 +129,8 @@ function rowQty(item: ScanItem): number | null {
 
 /** What the Status chip says beyond Draft / Terkonfirmasi: what a draft still lacks, or the
  * server's answer (waiting, rejected, warning). */
-function statusNote(item: ScanItem, items: ScanItem[]): string | null {
-  if (item.state === 'draft') {
-    const lacks = missing(item, items).map((m) => (m === 'so' ? 'SO' : 'Jam Mulai'))
-    return lacks.length ? `Belum diisi: ${lacks.join(', ')}` : null
-  }
+function statusNote(item: ScanItem): string | null {
+  if (item.state === 'draft') return missing(item).length ? 'Belum diisi: SO' : null
   const state = confirmation(item)
   if (state.kind === 'waiting') return 'Menunggu terkirim'
   if (state.kind === 'reject') return state.reason ? `${state.text}: ${state.reason}` : state.text
@@ -182,7 +171,7 @@ function listSheet(shown: ScanItem[], items: ScanItem[]) {
       { header: 'Menit/pcs', value: (item) => workMinutes(item, true), kind: 'number' },
       { header: 'Total menit', value: (item) => workMinutes(item, false), kind: 'number' },
       { header: 'Status', value: (item) => (item.state === 'draft' ? 'Draft' : 'Terkonfirmasi') },
-      { header: 'Keterangan', value: (item) => statusNote(item, items) },
+      { header: 'Keterangan', value: (item) => statusNote(item) },
     ],
     shown,
   )
@@ -474,7 +463,7 @@ export default function DraftList({
   // the sort; Konfirmasi and Kirim ke ST5 still cover every row.
   const allRows = [...items]
     .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
-    .map((item) => rowOf(item, all))
+    .map((item) => rowOf(item))
   const { rows, title, filtered, sorted, clear } = useColumnFilters(allRows, FILTERS)
   const countOf = (list: Row[]) =>
     list.reduce((sum, { item }) => {

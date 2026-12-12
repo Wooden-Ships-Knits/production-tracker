@@ -18,6 +18,7 @@ export const typeName = (type: string) => type.charAt(0) + type.slice(1).toLower
 export const PROBLEM_LABEL: Record<ProblemKind, string> = {
   held: 'Ditahan di ST5',
   qty_mismatch: 'Qty tidak cocok',
+  transfer_mismatch: 'Selisih kirim',
 }
 
 /** The last `days` days up to `today` (both included), as ISO dates. */

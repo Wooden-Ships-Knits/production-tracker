@@ -10,3 +10,5 @@ coverage/
 *.xlsm
 *.xlsx
 data/local/
+# Contoh data lokal (kanban, transaksi) dari line
+sample_*.csv

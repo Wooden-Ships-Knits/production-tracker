@@ -2,7 +2,7 @@
 
 Only a SELESAI at the last production step (the route step before ST5) can be sent, from Daftar
 Produksi, with the qty the leader chose (the user, 2026-12-12): a scan may go in parts, and the
-pieces sent of a scan never pass its qty after its edits (migration 0021). Sending a fully sent
+pieces sent of a scan never pass its qty after its edits (migration 0023). Sending a fully sent
 scan again "all that is left" changes nothing.
 ST5 still scans every tag to receive it: a receipt beyond what the line sent is counted, with
 warning NOT_SENT (`not_sent_warning`, called by the scan engine).

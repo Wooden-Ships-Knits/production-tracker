@@ -19,6 +19,7 @@ from app import changes
 from app.clock import now_utc, today_local
 from app.errors import ApiError
 from app.models import Line, Operator, ProcessProgress, Product, ScanEvent
+from app.progress import Counts, add_to_lane, load_lanes, load_progress
 from app.routing import load_route
 
 BATCH = 500
@@ -452,7 +453,8 @@ def import_so_reps(session: Session, data: bytes) -> dict[str, Any]:
 def import_initial_status(session: Session, data: bytes) -> dict[str, Any]:
     """CSV barcode,process_code,action[,qty][,scanned_at]: where products already are at go-live.
 
-    Each applied row adds its pieces (default: all of the barcode) to that process and is logged
+    Each applied row adds its pieces (default: all of the barcode) to that process (below the
+    route's last step: its lane of a card without part, part_progress '') and is logged
     as an ACCEPTED event with source 'import' (no station, no worker lot). Rows that would exceed
     the barcode qty are skipped. Commits.
     """
@@ -479,34 +481,40 @@ def import_initial_status(session: Session, data: bytes) -> dict[str, Any]:
         if route is None or step is None:
             skip(f"{process_code} tidak ada di alur {product.product_type}")
             continue
-        progress = session.get(ProcessProgress, (barcode, process_code))
-        done = (
-            (progress.started_qty if action == "MULAI" else progress.finished_qty)
-            if progress
-            else 0
+        # Below the last step the rows fill the lane of a card without part ('').
+        final = step.seq == route.final_seq
+        counts = (
+            load_progress(session, barcode).get(process_code, Counts())
+            if final
+            else load_lanes(session, barcode, process_code).get("", Counts())
         )
+        done = counts.started if action == "MULAI" else counts.finished
         qty = int(row["qty"]) if row.get("qty", "").isdigit() else product.qty - done
         if qty < 1 or done + qty > product.qty:
             skip(f"Melebihi qty ({done}/{product.qty} sudah {action} di {process_code})")
             continue
         at = datetime.fromisoformat(row["scanned_at"]) if row.get("scanned_at") else now_utc()
-        if progress is None:
-            progress = ProcessProgress(
-                barcode=barcode,
-                process_code=process_code,
-                started_qty=0,
-                finished_qty=0,
-                first_at=at,
-                last_at=at,
-            )
-            session.add(progress)
-        if action == "MULAI":
-            progress.started_qty += qty
+        if not final:
+            add_to_lane(session, barcode, process_code, None, action, qty, at)
         else:
-            progress.finished_qty += qty
-            progress.last_finished_at = max(progress.last_finished_at or at, at)
-        progress.first_at = min(progress.first_at, at)
-        progress.last_at = max(progress.last_at, at)
+            progress = session.get(ProcessProgress, (barcode, process_code))
+            if progress is None:
+                progress = ProcessProgress(
+                    barcode=barcode,
+                    process_code=process_code,
+                    started_qty=0,
+                    finished_qty=0,
+                    first_at=at,
+                    last_at=at,
+                )
+                session.add(progress)
+            if action == "MULAI":
+                progress.started_qty += qty
+            else:
+                progress.finished_qty += qty
+                progress.last_finished_at = max(progress.last_finished_at or at, at)
+            progress.first_at = min(progress.first_at, at)
+            progress.last_at = max(progress.last_at, at)
         session.add(
             ScanEvent(
                 scan_id=uuid.uuid4(),

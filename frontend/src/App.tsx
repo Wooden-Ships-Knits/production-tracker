@@ -4,7 +4,6 @@ import DashboardPage from './pages/dashboard/DashboardPage.tsx'
 import AdminApp from './pages/admin/AdminApp.tsx'
 import ReportPage from './pages/report/ReportPage.tsx'
 import ProductionReportPage from './pages/production/ProductionReportPage.tsx'
-import ShipmentPage from './pages/shipment/ShipmentPage.tsx'
 import RemoteScannerPage from './pages/remote/RemoteScannerPage.tsx'
 import KanbanTodayPage from './pages/today/KanbanTodayPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
@@ -73,6 +72,14 @@ export default function App() {
         }
       />
       <Route
+        path="/performa-worker"
+        element={
+          <RequireRole screen="/performa-worker">
+            <ReportPage workers />
+          </RequireRole>
+        }
+      />
+      <Route
         path="/dashboard-laporan"
         element={
           <RequireRole screen="/dashboard-laporan">
@@ -88,14 +95,8 @@ export default function App() {
           </RequireRole>
         }
       />
-      <Route
-        path="/shipment"
-        element={
-          <RequireRole screen="/shipment">
-            <ShipmentPage />
-          </RequireRole>
-        }
-      />
+      {/* The Shipment screen is gone (the user, 2026-12-11): an old bookmark lands on the user's first screen. */}
+      <Route path="/shipment" element={<Navigate to="/" replace />} />
       <Route
         path="/admin/*"
         element={

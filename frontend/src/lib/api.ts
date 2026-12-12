@@ -140,6 +140,13 @@ export interface ScanWarning {
   message: string
 }
 
+/** One part (lane) of a step: '' = a card without part (KNITTING). Each goes up to the job qty. */
+export interface PartCounts {
+  part: string
+  started_qty: number
+  finished_qty: number
+}
+
 export interface StepProgress {
   process_code: string
   label: string
@@ -151,6 +158,8 @@ export interface StepProgress {
   reached_qty: number
   /** Pieces finished here or already seen at a later step. */
   done_qty: number
+  /** Per part below the route's last step (product brief); absent in answers saved before parts. */
+  parts?: PartCounts[]
 }
 
 export interface ProductBrief {
@@ -190,21 +199,6 @@ export interface TransferOut {
 export interface TransferItem {
   scan_id: string
   qty: number
-}
-
-/** /st5 "Dikirim dari line": a job with pieces sent from the line, not received yet. */
-export interface IncomingOut {
-  barcode: string
-  so_number: string | null
-  style: string | null
-  color: string | null
-  size: string | null
-  line: string | null
-  total: number
-  sent: number
-  received: number
-  waiting: number
-  last_sent_at: string
 }
 
 export interface OrderBrief {
@@ -279,8 +273,9 @@ export interface StationReceipt {
   style: string | null
   color: string | null
   size: string | null
-  /** Pieces after the edits linked to this receipt (0 = cancelled). */
+  /** Pieces after the edits of this receipt, added ones included (0 = cancelled). */
   qty: number
+  /** Pieces as first scanned. */
   original_qty: number
   account: string | null
   line: string | null
@@ -450,8 +445,6 @@ export const stationApi = {
     request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { items }, token }),
   /** What this station's line sent to ST5 today. */
   transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
-  /** /st5: pieces the lines sent that are not received yet. */
-  incoming: (token: string) => request<IncomingOut[]>('/api/station/incoming', { token }),
   resolveFlag: (
     token: string,
     stationId: number,
@@ -818,13 +811,18 @@ export interface OutputCounts {
   total: number
 }
 
-/** One worker at one process in a period (mirrors WorkerOutputRow in app/schemas.py). */
+/** One worker at one process and card part in a period, like the line's Excel pivot (mirrors
+ * WorkerOutputRow in app/schemas.py). */
 export interface WorkerOutputRow {
   badge: string
   name: string | null
   line: string
   process_code: string
   process_name: string
+  /** Part of the scanned card ("Badan depan", "Repair lengan"); null for a card without part. */
+  part: string | null
+  /** A repair card: timed, adds no garment pieces. */
+  repair: boolean
   started_qty: number
   finished_qty: number
   jobs: number
@@ -833,11 +831,70 @@ export interface WorkerOutputRow {
   timed_qty: number
 }
 
+/** One worker in the period, Performa worker (mirrors WorkerSummary in app/schemas.py). */
+export interface WorkerSummary {
+  badge: string
+  name: string | null
+  /** Lines scanned at; '(kosong)' without one. */
+  lines: string[]
+  /** Process · part labels worked on, in route order ("KNIT · Badan depan"). */
+  processes: string[]
+  work_seconds: number
+  timed_qty: number
+  started_qty: number
+  finished_qty: number
+  /** Pieces finished that no MULAI covered (NO_START): no work time. */
+  untimed_qty: number
+  /** Factory dates with a scan of this worker, over all processes. */
+  days: number
+}
+
 export interface WorkerOutput {
   as_of: string
   from: string
   to: string
   rows: WorkerOutputRow[]
+  /** Most work time first. */
+  workers: WorkerSummary[]
+}
+
+/** One row of Riwayat kerja (mirrors WorkerSession in app/schemas.py): a lot from MULAI to SELESAI
+ * (`done`), a lot still open (`open`), or a SELESAI no MULAI covered (`untimed`). */
+export interface WorkerSession {
+  kind: 'done' | 'open' | 'untimed'
+  badge: string
+  name: string | null
+  /** Factory date (YYYY-MM-DD): a lot's finish, an open lot's start. */
+  day: string
+  line: string
+  process_code: string
+  process_name: string
+  part: string | null
+  repair: boolean
+  barcode: string
+  style: string | null
+  color: string | null
+  size: string | null
+  so_number: string | null
+  /** Null for an untimed finish. */
+  started_at: string | null
+  /** Null while the lot is open. */
+  finished_at: string | null
+  /** Overnight pauses taken out; null unless done. */
+  work_seconds: number | null
+  /** Pieces of the lot, or the untimed pieces of the SELESAI. */
+  qty: number
+  open_qty: number
+}
+
+export interface WorkerLog {
+  as_of: string
+  from: string
+  to: string
+  badge: string
+  name: string | null
+  /** Open lots first, then newest first. */
+  sessions: WorkerSession[]
 }
 
 export interface OutputDaily {
@@ -872,9 +929,10 @@ export interface ReceiptLogRow {
   account: string | null
   category: 'sy' | 'wh0' | 'sample' | 'swatch'
   line: string
-  /** SCAN rows: pieces left after edits (0: nothing left to edit). */
+  /** SCAN rows: pieces left after edits (0: nothing left to edit). A SCAN row's `qty` includes
+   * pieces an edit added to it; pieces taken back are KOREKSI rows. */
   editable_qty: number
-  /** Reason of a correction, or of the edit that made this row. */
+  /** Reason of a correction, of an edit that added pieces, or of the edit that made this row. */
   note: string | null
 }
 
@@ -922,7 +980,7 @@ export interface ProductionSo {
 }
 
 /** Only a mismatch is a problem, never time alone (no scan for days, pieces on the way to ST5). */
-export type ProblemKind = 'held' | 'qty_mismatch'
+export type ProblemKind = 'held' | 'qty_mismatch' | 'transfer_mismatch'
 
 export interface ProductionProblem {
   kind: ProblemKind
@@ -972,6 +1030,7 @@ export interface AnalysisProcess {
   label: string
   pcs: number
   lots: number
+  /** Minutes of the lots (repairs included) per garment piece they timed, not per part piece. */
   work_minutes_per_pcs: number | null
   /** First scan here minus the first piece finished at the step before (median, hours). */
   wait_hours_median: number | null
@@ -1018,6 +1077,7 @@ export interface AnalysisWorkers {
     by_process: Record<string, number>
     lots: number
     work_hours: number
+    /** Effort: minutes per part piece of the worker's lots (repairs included). */
     minutes_per_pcs: number | null
   }[]
 }
@@ -1053,8 +1113,18 @@ export const readApi = {
     request<OutputDaily>(`/api/v1/report/output${query(params)}`, { apiKey }),
   workers: (params: Record<string, string | null>, apiKey?: string) =>
     request<WorkerOutput>(`/api/v1/report/workers${query(params)}`, { apiKey }),
+  /** Performa worker as an Excel file: Ringkasan, Per proses, Riwayat kerja of every worker. */
   workersExcel: (params: Record<string, string | null>, apiKey?: string) =>
-    download(`/api/v1/report/workers.xlsx${query(params)}`, 'output-per-worker.xlsx', { apiKey }),
+    download(`/api/v1/report/workers.xlsx${query(params)}`, 'performa-worker.xlsx', { apiKey }),
+  /** Riwayat kerja of one worker, same period and line as `workers`. */
+  workerLog: (badge: string, params: Record<string, string | null>, apiKey?: string) =>
+    request<WorkerLog>(`/api/v1/report/workers/${encodeURIComponent(badge)}/log${query(params)}`, { apiKey }),
+  workerLogExcel: (badge: string, params: Record<string, string | null>, apiKey?: string) =>
+    download(
+      `/api/v1/report/workers/${encodeURIComponent(badge)}/log.xlsx${query(params)}`,
+      'riwayat-kerja.xlsx',
+      { apiKey },
+    ),
   outputMonthly: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<OutputMonthly>(`/api/v1/report/output/monthly${query(params)}`, { apiKey }),
   outputLog: (params: Record<string, string | null>, apiKey?: string) =>
@@ -1150,6 +1220,54 @@ export interface ProcessOut {
   code: string
   name: string
   sort_order: number
+}
+
+/** One part of a style at a process (spec 2026-12-12-style-parts-design.md); `style` is stored
+ * normalised (trimmed, single spaces, upper case). */
+export interface StylePartIn {
+  product_type: string
+  style: string
+  process_code: string
+  part: string
+}
+
+export interface StylePartOut {
+  part: string
+  source: 'learned' | 'admin'
+  removed: boolean
+  updated_at: string
+  updated_by: string | null
+}
+
+export interface StylePartGroup {
+  product_type: string
+  style: string
+  process_code: string
+  process_name: string
+  /** Kanban jobs of this style. */
+  jobs: number
+  parts: StylePartOut[]
+}
+
+/** The parts on a process's cards (no repair), per product type, for steps below the last one. */
+export interface StylePartChoice {
+  product_type: string
+  process_code: string
+  process_name: string
+  parts: string[]
+}
+
+export interface StylePartsOut {
+  groups: StylePartGroup[]
+  choices: StylePartChoice[]
+  /** Every style of the kanban jobs. */
+  styles: { product_type: string; style: string }[]
+}
+
+export interface StylePartSaved {
+  group: StylePartGroup
+  /** Jobs of the style whose step was worked out again. */
+  recomputed: number
 }
 
 export interface RouteStep {
@@ -1311,6 +1429,11 @@ export const adminApi = {
   saveCard: (body: { code: string; process_code: string; part: string | null; product_type: string | null }) =>
     request<CardOut>('/api/admin/cards', { method: 'PUT', body }),
   deleteCard: (code: string) => request<void>(`/api/admin/cards/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+
+  styleParts: () => request<StylePartsOut>('/api/admin/style-parts'),
+  addStylePart: (body: StylePartIn) => request<StylePartSaved>('/api/admin/style-parts', { method: 'POST', body }),
+  setStylePart: (body: StylePartIn & { removed: boolean }) =>
+    request<StylePartSaved>('/api/admin/style-parts', { method: 'PATCH', body }),
 
   operators: (search?: string) => request<OperatorAdmin[]>(`/api/admin/operators${query({ search })}`),
   createOperator: (body: { badge_code: string; name: string; nickname?: string | null }) =>

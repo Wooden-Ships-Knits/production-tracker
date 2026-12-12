@@ -2,9 +2,14 @@
 planner reads to see where the line is going. Days are factory days; the line is the job's kanban
 line, as in the output report.
 
-Pieces finished at the last route step are net of receipt corrections, counted like the output
-report: an edit of a receipt on the receipt's day, any other UNRECEIVE on the day it was made, so
-the heatmap and the plan line read the same pieces.
+Pieces finished at a step are garment pieces, as process_progress counts them: below the last step
+a job's SELESAI scans are replayed per part (lane) in time order and a day gets what the step's
+pieces went up by that day (spec 2026-12-11-excel-flow §1, `_step_finished`); repair scans add
+nothing. Pieces finished at the last route step are net of receipt corrections, counted like the
+output report: an edit of a receipt on the receipt's day, any other UNRECEIVE on the day it was
+made, so the heatmap and the plan line read the same pieces. Minutes of work per piece of a
+process are per garment piece too (`_timed`). Workers are effort, as the line's Excel pivot: every
+part they finished counts, repairs do not; their minutes per piece are per part piece.
 """
 
 import statistics
@@ -17,8 +22,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.clock import app_tz, now_utc
+from app.progress import garments
 from app.routing import load_route
 from app.shipment import FINAL_STEP_CTE
+from app.style_parts import required_by_style
 from app.summary import (
     EMPTY_GROUP,
     NET_SCAN_QTY,
@@ -34,18 +41,22 @@ MAX_DAYS = 92
 TOP_STYLES = 15
 TOP_SOS = 10
 
-# Accepted SELESAI pieces per process, and receipt corrections as negative pieces at the last step.
+# Accepted SELESAI pieces per process (repairs left out; `final`: at the route's last step), and
+# receipt corrections as negative pieces at the last step.
 _FINISHED_SQL = (
     "WITH "
     + FINAL_STEP_CTE
     + "\nSELECT e.process_code, e.scanned_at AS at, "
     + NET_SCAN_QTY
-    + """ AS qty, e.operator_badge
+    + """ AS qty, e.operator_badge,
+       e.process_code = f.process_code AS final
 FROM scan_events e JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id
+JOIN final_step f ON f.product_type = p.product_type
 WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end
+  AND NOT ('REPAIR' = ANY(coalesce(e.warnings, '{{}}')))
   AND (CAST(:start AS timestamptz) IS NULL OR e.scanned_at >= :start) AND {where}
 UNION ALL
-SELECT f.process_code, coalesce(se.scanned_at, w.created_at), -w.qty, NULL
+SELECT f.process_code, coalesce(se.scanned_at, w.created_at), -w.qty, NULL, TRUE
 FROM warehouse_events w JOIN products p ON p.barcode = w.barcode
 LEFT JOIN lines l ON l.id = p.line_id
 JOIN final_step f ON f.product_type = p.product_type
@@ -57,15 +68,79 @@ WHERE w.kind = 'UNRECEIVE' AND coalesce(se.scanned_at, w.created_at) < :end
 )
 
 
+# Below the last step: every accepted SELESAI of the jobs that finished something at that step in
+# the period, history included (the pieces already done before the period), per part (lane) in
+# time order, net of its edits in Daftar Produksi. Repairs and parts whose card now belongs to
+# another process are no lane (as 0021).
+_LANE_SCANS_SQL = (
+    "WITH "
+    + FINAL_STEP_CTE
+    + "\nSELECT e.barcode, e.process_code, coalesce(e.part, '') AS lane, "
+    + NET_SCAN_QTY
+    + """ AS qty,
+       e.scanned_at AS at, p.qty AS job_qty, p.product_type, norm_text(p.style) AS style
+FROM scan_events e JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id
+JOIN final_step f ON f.product_type = p.product_type
+WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end
+  AND e.process_code <> f.process_code AND e.qty IS NOT NULL
+  AND NOT ('REPAIR' = ANY(coalesce(e.warnings, '{{}}')))
+  AND (coalesce(e.part, '') = '' OR EXISTS (
+        SELECT 1 FROM process_cards c
+        WHERE c.process_code = e.process_code AND c.part = e.part AND c.code NOT LIKE 'REPAIR%'))
+  AND (e.barcode, e.process_code) IN (
+        SELECT barcode, process_code FROM scan_events
+        WHERE status = 'ACCEPTED' AND action = 'SELESAI'
+          AND scanned_at >= :start AND scanned_at < :end)
+  AND {where}
+ORDER BY e.barcode, e.process_code, e.scanned_at, e.received_at, e.scan_id
+"""
+)
+
+
 def _finished(
     session: Session, filters: dict[str, str | None], start: datetime | None, end: datetime
 ) -> list[Any]:
+    """Every accepted SELESAI (scan pieces, effort) and the receipt corrections."""
     where, params = _where(filters)
     return list(
         session.execute(
             text(_FINISHED_SQL.format(where=where)), {**params, "start": start, "end": end}
         ).all()
     )
+
+
+def _step_finished(
+    session: Session, filters: dict[str, str | None], start: datetime, end: datetime
+) -> list[tuple[str, datetime, int]]:
+    """Garment pieces finished per process in [start, end), as (process, at, pieces): below the last
+    step what the step went up by with each scan (process_progress, `progress.garments`: the whole
+    card's lane, else the slowest part of the style's list as it is now, or of the parts named so
+    far without a list; at most the job qty; a new part that is behind lowers nothing already
+    counted), at the last step the receipts net of corrections (`_finished`)."""
+    out = [
+        (r.process_code, r.at, int(r.qty or 0))
+        for r in _finished(session, filters, start, end)
+        if r.final
+    ]
+    where, params = _where(filters)
+    rows = session.execute(
+        text(_LANE_SCANS_SQL.format(where=where)), {**params, "start": start, "end": end}
+    ).all()
+    required = required_by_style(session)
+    lanes: dict[str, int] = {}
+    job: tuple[str, str] | None = None
+    done = 0
+    for r in rows:
+        if (r.barcode, r.process_code) != job:
+            job, lanes, done = (r.barcode, r.process_code), {}, 0
+        lanes[r.lane] = lanes.get(r.lane, 0) + int(r.qty)
+        parts = required.get((r.product_type, r.style, r.process_code), frozenset())
+        now = min(int(r.job_qty), garments(lanes, parts))
+        if now > done:
+            if r.at >= start:
+                out.append((r.process_code, r.at, now - done))
+            done = now
+    return out
 
 
 def _day(at: datetime) -> date:
@@ -103,8 +178,8 @@ def output_trend(
     days = _days(day_from, day_to)
     index = {d: i for i, d in enumerate(days)}
     per: dict[str, list[int]] = defaultdict(lambda: [0] * len(days))
-    for r in _finished(session, filters, start, end):
-        per[r.process_code][index[_day(r.at)]] += int(r.qty or 0)
+    for code, at, pieces in _step_finished(session, filters, start, end):
+        per[code][index[_day(at)]] += pieces
     product_type = filters.get("product_type")
     rows = [
         {"process_code": code, "label": label, "per_day": per[code], "total": sum(per[code])}
@@ -134,7 +209,7 @@ def _plan(
     final = route.steps[-1].process_code if route else ""
     actual: dict[date, int] = defaultdict(int)
     for r in _finished(session, filters, None, end):
-        if r.process_code == final:
+        if r.final and r.process_code == final:
             actual[_day(r.at)] += int(r.qty or 0)
     planned = kanban_plan(session, {**filters, "product_type": product_type}, day_to)
     cum_plan = sum(q for d, q in planned.items() if d < day_from)
@@ -163,44 +238,78 @@ def process_performance(
 ) -> dict[str, Any]:
     start, _ = local_day_bounds(day_from)
     _, end = local_day_bounds(day_to)
-    where, params = _where(filters)
     pcs: dict[str, int] = defaultdict(int)
-    for r in _finished(session, filters, start, end):
-        pcs[r.process_code] += int(r.qty or 0)
-    lots = {
-        r.process_code: r
-        for r in session.execute(
-            text(
-                "SELECT w.process_code, count(*) AS lots, sum(w.qty) AS qty,"
-                " sum(w.work_seconds) AS seconds"
-                " FROM work_lots w JOIN products p ON p.barcode = w.barcode"
-                " LEFT JOIN lines l ON l.id = p.line_id"
-                " WHERE w.finished_at >= :start AND w.finished_at < :end"
-                f" AND w.work_seconds IS NOT NULL AND {where} GROUP BY w.process_code"
-            ),
-            {**params, "start": start, "end": end},
-        ).all()
-    }
+    for code, _at, pieces in _step_finished(session, filters, start, end):
+        pcs[code] += pieces
+    lots, minutes_per_pcs = _timed(session, filters, start, end)
     waits = _waits(session, filters, start, end)
     out = []
     for code, label in _processes(session, filters.get("product_type")):
-        lot = lots.get(code)
-        minutes = (
-            round(int(lot.seconds) / 60 / int(lot.qty), 1) if lot is not None and lot.qty else None
-        )
         hours = waits.get(code, [])
         out.append(
             {
                 "process_code": code,
                 "label": label,
                 "pcs": pcs.get(code, 0),
-                "lots": int(lot.lots) if lot is not None else 0,
-                "work_minutes_per_pcs": minutes,
+                "lots": lots.get(code, 0),
+                "work_minutes_per_pcs": minutes_per_pcs.get(code),
                 "wait_hours_median": round(statistics.median(hours), 1) if hours else None,
                 "wait_jobs": len(hours),
             }
         )
     return {"as_of": now_utc(), "processes": out}
+
+
+def _timed(
+    session: Session, filters: dict[str, str | None], start: datetime, end: datetime
+) -> tuple[dict[str, int], dict[str, float]]:
+    """Per process, the lots closed in the period and the minutes of work per garment piece.
+
+    Per job: the seconds of every lot of the process (repairs too: work on the garment) over the
+    garment pieces those lots timed, counted as process_progress counts them (`progress.garments`
+    with the style's parts: the whole card's lane, else the slowest part, at most the job qty), so
+    badan depan 2 in 30 min + badan belakang 2 in 30 min is 30 min per sweater, not 15. Repair
+    lots, and parts whose card now belongs to another process (as `_LANE_SCANS_SQL`), add seconds
+    but no pieces; a job with no garment piece timed adds nothing. Summed over the jobs."""
+    where, params = _where(filters)
+    rows = session.execute(
+        text(
+            "SELECT w.barcode, w.process_code, w.qty, w.work_seconds, p.qty AS job_qty,"
+            " p.product_type, norm_text(p.style) AS style,"
+            " CASE WHEN coalesce(w.part, '') = '' THEN ''"
+            "  WHEN EXISTS (SELECT 1 FROM process_cards c WHERE c.process_code = w.process_code"
+            "   AND c.part = w.part AND c.code NOT LIKE 'REPAIR%') THEN w.part END AS lane"
+            " FROM work_lots w JOIN products p ON p.barcode = w.barcode"
+            " LEFT JOIN lines l ON l.id = p.line_id"
+            " WHERE w.finished_at >= :start AND w.finished_at < :end"
+            f" AND w.work_seconds IS NOT NULL AND {where}"
+        ),
+        {**params, "start": start, "end": end},
+    ).all()
+    lots: dict[str, int] = defaultdict(int)
+    seconds: dict[tuple[str, str], int] = defaultdict(int)
+    lanes: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    job_qty: dict[str, int] = {}
+    parts: dict[tuple[str, str], frozenset[str]] = {}
+    required = required_by_style(session)
+    for r in rows:
+        key = (r.barcode, r.process_code)
+        lots[r.process_code] += 1
+        seconds[key] += int(r.work_seconds)
+        job_qty[r.barcode] = int(r.job_qty)
+        parts[key] = required.get((r.product_type, r.style, r.process_code), frozenset())
+        if r.lane is not None:
+            lanes[key][r.lane] += int(r.qty)
+    total_seconds: dict[str, int] = defaultdict(int)
+    total_pcs: dict[str, int] = defaultdict(int)
+    for (barcode, code), secs in seconds.items():
+        timed = lanes.get((barcode, code), {})
+        pieces = min(job_qty[barcode], garments(timed, parts[(barcode, code)]))
+        if pieces > 0:
+            total_seconds[code] += secs
+            total_pcs[code] += pieces
+    minutes = {code: round(total_seconds[code] / 60 / n, 1) for code, n in total_pcs.items()}
+    return dict(lots), minutes
 
 
 def _waits(

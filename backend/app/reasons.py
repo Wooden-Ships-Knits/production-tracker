@@ -24,6 +24,10 @@ WARNING_MESSAGES: dict[str, str] = {
     "REPEAT_CONFIRMED": "Sudah pernah diterima ({done}/{total}): dikonfirmasi qty lain",
     "OTHER_LINE": "Awalnya di-assign ke line {planned}, dikerjakan di line {line}",
     "NOT_SENT": "Belum dikirim dari line: dikirim {sent} pcs, diterima {received} pcs",
+    # SELESAI no MULAI (open lot) covers and no Jam Mulai typed: counted, without work time.
+    "NO_START": "Tanpa MULAI: menit kerja tidak dihitung",
+    # A REPAIR… card: recorded and timed, the pieces were counted when first made.
+    "REPAIR": "Repair: dicatat, tidak menambah pcs",
 }
 
 

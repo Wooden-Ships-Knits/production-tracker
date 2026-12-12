@@ -17,24 +17,31 @@ from sqlalchemy.orm import Session
 
 from app.clock import app_tz, now_utc
 from app.shipment import FINAL_STEP_CTE
-from app.summary import EMPTY_GROUP, local_day_bounds
+from app.summary import EMPTY_GROUP, RECEIPT_EDITS_CTE, local_day_bounds
 
 CATEGORIES = ("sy", "wh0", "sample", "swatch")
 
 _ROWS_SQL = (
-    "WITH "
+    "WITH RECURSIVE "
     + FINAL_STEP_CTE
+    + ","
+    + RECEIPT_EDITS_CTE
     + """
-SELECT e.scan_id, e.barcode, e.scanned_at AS at, e.qty, 'SCAN' AS kind,
+-- One SCAN row per receipt: pieces an edit added are in its qty (they share its time, so its day),
+-- pieces taken back are KOREKSI rows below.
+SELECT e.scan_id, e.barcode, e.scanned_at AS at, e.qty + coalesce(d.added, 0) AS qty,
+       'SCAN' AS kind,
        p.so_number, p.style, p.color, p.size, p.account, p.channel, p.product_type,
-       l.code AS line_code, e.detail ->> 'reason' AS note,
-       e.qty - coalesce((SELECT sum(c.qty) FROM warehouse_events c
-                         WHERE c.scan_id = e.scan_id AND c.kind = 'UNRECEIVE'), 0) AS editable
+       l.code AS line_code,
+       coalesce('Dikoreksi: ' || d.added_reason, e.detail ->> 'reason') AS note,
+       e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS editable
 FROM scan_events e
 JOIN products p ON p.barcode = e.barcode
 JOIN final_step f ON f.product_type = p.product_type AND f.process_code = e.process_code
 LEFT JOIN lines l ON l.id = p.line_id
+LEFT JOIN receipt_edits d ON d.root = e.scan_id
 WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'
+  AND e.scan_id NOT IN (SELECT scan_id FROM receipt_of)
   AND e.scanned_at >= :start AND e.scanned_at < :end
   AND (CAST(:line AS text) IS NULL OR coalesce(l.code, :empty) = :line)
 UNION ALL

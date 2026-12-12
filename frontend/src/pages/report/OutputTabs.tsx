@@ -1,15 +1,13 @@
 // The OutputFinal Excel reports on /laporan: output per line per day (sheet Manpower), per month
 // (sheet Monhtly), the receipt log with its pivot (sheet Report Output), and what each shipment
-// date still needs (SOP "Monitoring Ship per day"), and output per worker of a line (pieces and
-// work minutes from the line's own scans, WorkerOutput.tsx).
-import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+// date still needs (SOP "Monitoring Ship per day"), and Performa worker of a line (work time, process,
+// pieces and Riwayat kerja from the line's own scans, WorkerOutput.tsx).
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
   readApi,
   type OutputCounts,
-  type OutputDaily,
   type OutputMonthly,
   type ReceiptLog,
   type ReceiptLogRow,
@@ -277,62 +275,74 @@ export interface PeriodProps {
   onLines: (lines: string[]) => void
 }
 
-/** Sheet Manpower without manpower: per date, one row per line and a total row. */
-export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }: PeriodProps) {
-  const { problem } = useReport<OutputDaily>(
-    () => readApi.outputDaily({ from, to, line: line || null }, apiKey),
-    `${from}|${to}|${line}|${apiKey ?? ''}`,
-    tick,
-    onAuth,
-    (d) => onLines(d.by_line.map((r) => r.line)),
-  )
-  // Who made it: the workers of the line in the same period (shown also before ST5 received any).
+/** Performa worker (its own screen, /performa-worker; the user, 2026-12-12): each worker's work time and
+ * processes, opened for the Riwayat kerja, exported to Excel. */
+export function WorkerPerformanceTab({ from, to, line, apiKey, tick, onAuth, onLines }: PeriodProps) {
+  // The workers of the line in the period; the line filter offers the lines they worked at.
   const workers = useReport<WorkerOutput>(
     () => readApi.workers({ from, to, line: line || null }, apiKey),
     `${from}|${to}|${line}|${apiKey ?? ''}`,
     tick,
     onAuth,
+    (d) => onLines([...new Set(d.workers.flatMap((w) => w.lines))].filter((l) => l !== EMPTY)),
   )
+  // A worker's Riwayat kerja, loaded when the worker is opened; again when the filters change or a scan
+  // arrives (`reload`).
+  // onAuth is a new function on every render of the page: read through a ref so an open log does not reload.
+  const auth = useRef(onAuth)
+  useEffect(() => {
+    auth.current = onAuth
+  })
+  const loadLog = useCallback(
+    async (badge: string) => {
+      try {
+        return await readApi.workerLog(badge, { from, to, line: line || null }, apiKey)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) auth.current()
+        throw e
+      }
+    },
+    [from, to, line, apiKey],
+  )
+  const exporting = async (run: () => Promise<void>) => {
+    try {
+      await run()
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onAuth()
+      else
+        toast.add({
+          title: 'Export gagal',
+          description: e instanceof Error ? e.message : undefined,
+          type: 'error',
+        })
+    }
+  }
   return (
-    // Fills the window's height (Laporan > Output per line); Output per worker takes what is left.
-    // No number cards on top (the user, 2026-12-11): the receipts are only read for the Line filter.
-    <section aria-label="Output per line" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px]">
-      {problem && (
-        <p role="alert" className="shrink-0 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-          {problem}
-        </p>
+    // Fills the window's height (ReportPage `fit`); the table scrolls inside.
+    <section aria-label="Performa worker" className={`${panel} flex min-h-80 min-w-0 flex-1 flex-col`}>
+      {workers.problem && (
+        <div className={`${panelBody} shrink-0`}>
+          <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
+            {workers.problem}
+          </p>
+        </div>
       )}
-      <div className={`${panel} flex min-h-80 flex-1 flex-col`}>
-        {workers.problem && (
-          <div className={`${panelBody} shrink-0`}>
-            <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-              {workers.problem}
-            </p>
-          </div>
-        )}
-        {workers.data ? (
-          <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
-            <WorkerOutputSection
-              rows={workers.data.rows}
-              onExport={async () => {
-                try {
-                  await readApi.workersExcel({ from, to, line: line || null }, apiKey)
-                } catch (e) {
-                  if (e instanceof ApiError && e.status === 401) onAuth()
-                  else
-                    toast.add({
-                      title: 'Export gagal',
-                      description: e instanceof Error ? e.message : undefined,
-                      type: 'error',
-                    })
-                }
-              }}
-            />
-          </div>
-        ) : (
-          <Loading text="Memuat output per worker…" className={panelBody} />
-        )}
-      </div>
+      {workers.data ? (
+        <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
+          <WorkerOutputSection
+            rows={workers.data.rows}
+            workers={workers.data.workers}
+            onExport={() => exporting(() => readApi.workersExcel({ from, to, line: line || null }, apiKey))}
+            loadLog={loadLog}
+            reload={tick}
+            onExportLog={(badge) =>
+              exporting(() => readApi.workerLogExcel(badge, { from, to, line: line || null }, apiKey))
+            }
+          />
+        </div>
+      ) : (
+        <Loading text="Memuat performa worker…" className={panelBody} />
+      )}
     </section>
   )
 }
@@ -680,11 +690,6 @@ export function RemainingShipmentTab({
                 value={num(data.totals.wip)}
                 unit="pcs"
                 tone={data.totals.wip > 0 ? 'sun' : 'kale'}
-                hint={
-                  <Link className="font-semibold text-blue hover:underline" to={`/shipment?date=${data.date}`}>
-                    Detail di Shipment
-                  </Link>
-                }
               />
             </div>
             <div className="grid gap-6 xl:grid-cols-2">

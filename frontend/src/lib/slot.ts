@@ -1,8 +1,9 @@
 // The scan a worker is building at the station: process card, MULAI/SELESAI, barcode, qty.
 // The order is free; this decides what is still missing and what qty is left, using the same
-// rules as the server (process resolution, limits per process), so most mistakes show up
-// before the line leader confirms. The server still has the last word.
+// rules as the server (process resolution, limits per part of a process, repairs), so most
+// mistakes show up before the line leader confirms. The server still has the last word.
 import type { Action, CardOut, ProductLookup, StationConfig, StepProgress } from './api.ts'
+import { normalizeCard } from './classify.ts'
 import type { ScanItem } from './outbox.ts'
 
 export type Lookup =
@@ -43,6 +44,8 @@ export interface SlotStatus {
   qty: number | null
   /** The scan can be added, but the server will hold it for the ST5 operator (why, for the worker). */
   held: string | null
+  /** The scan can be added; something to know about it (a SELESAI no MULAI covers). */
+  note: string | null
   ready: boolean
 }
 
@@ -89,19 +92,46 @@ export function resolveProcess(slot: Slot, station: StationConfig): { process: P
   return { process: { code, label: labelFor(station, found(slot), code, name), part } }
 }
 
-function draftQty(drafts: ScanItem[], barcode: string, code: string, action: Action, badge?: string | null): number {
+/** A REPAIR… card (REPAIR, REPAIR FINISHING, REPAIR/SERVICE, REPAIR RAJUT-…): recorded and timed,
+ * it adds no pieces. Same rule as the server's master_data.is_repair_card. */
+export function isRepair(card: CardOut | null): boolean {
+  return card !== null && normalizeCard(card.code).startsWith('REPAIR')
+}
+
+/** The lane of a part: '' for a card without part (KNITTING), as the server's part_progress. */
+const laneOf = (part: string | null | undefined): string => part ?? ''
+
+/** Pieces of the drafts on this computer: of one worker (`badge`), of one part (`lane`), or all. */
+function draftQty(
+  drafts: ScanItem[],
+  barcode: string,
+  code: string,
+  action: Action,
+  badge?: string | null,
+  lane?: string,
+): number {
   return drafts
     .filter(
       (d) =>
         d.body.barcode === barcode &&
         d.body.process_code === code &&
         d.body.action === action &&
-        (badge === undefined || d.body.operator_badge === badge),
+        (badge === undefined || d.body.operator_badge === badge) &&
+        (lane === undefined || laneOf(d.info?.part) === lane),
     )
     .reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
 }
 
-/** Pieces left: MULAI = qty − started; SELESAI = the worker's open work, else qty − finished. */
+/** The worker's open lots of this process and part (a SELESAI closes only those, like the server). */
+function ownOpen(lookup: ProductLookup, code: string, part: string | null, badge: string | null): number {
+  return lookup.open_lots
+    .filter((lot) => lot.operator_badge === badge && lot.process_code === code && laneOf(lot.part) === laneOf(part))
+    .reduce((sum, lot) => sum + lot.open_qty, 0)
+}
+
+/** Pieces left: MULAI = qty − started; SELESAI = the worker's open work, else qty − finished. Below
+ * the last step these count the scanned card's part only (each part goes up to the job's qty); the
+ * last step (receiving) counts the process. A repair card may always take the job's qty. */
 export function remainingQty(
   slot: Slot,
   code: string,
@@ -112,38 +142,57 @@ export function remainingQty(
   const step = lookup?.product.steps.find((s) => s.process_code === code)
   if (!lookup || !step || !slot.barcode || !slot.action) return null
   const total = lookup.product.qty
-  if (slot.action === 'MULAI') {
-    return { remaining: Math.max(0, total - step.started_qty - draftQty(drafts, slot.barcode, code, 'MULAI')), step }
-  }
-  const own = lookup.open_lots
-    .filter((lot) => lot.operator_badge === badge && lot.process_code === code)
-    .reduce((sum, lot) => sum + lot.open_qty, 0)
-  let left = total - step.finished_qty - draftQty(drafts, slot.barcode, code, 'SELESAI')
-  const order = lookup.product.order
+  if (isRepair(slot.card)) return { remaining: total, step }
   const steps = lookup.product.steps
-  if (order && steps[steps.length - 1]?.process_code === code) {
+  const last = steps[steps.length - 1]?.process_code === code
+  const part = slot.card?.part ?? null
+  // Answers saved before parts existed have none: then the process counts, as it did.
+  const lane = last || !step.parts ? undefined : laneOf(part)
+  const here =
+    lane === undefined
+      ? step
+      : (step.parts?.find((p) => p.part === lane) ?? { started_qty: 0, finished_qty: 0 })
+  if (slot.action === 'MULAI') {
+    const started = here.started_qty + draftQty(drafts, slot.barcode, code, 'MULAI', undefined, lane)
+    return { remaining: Math.max(0, total - started), step }
+  }
+  const own = ownOpen(lookup, code, part, badge)
+  let left = total - here.finished_qty - draftQty(drafts, slot.barcode, code, 'SELESAI', undefined, lane)
+  const order = lookup.product.order
+  if (order && last) {
     // Receiving at the last step: the order (all its jobs) is capped at its order qty.
     left = Math.min(left, order.closed ? 0 : order.remaining - draftQty(drafts, slot.barcode, code, 'SELESAI'))
   }
   if (own > 0) {
-    const ownLeft = own - draftQty(drafts, slot.barcode, code, 'SELESAI', badge)
+    const ownLeft = own - draftQty(drafts, slot.barcode, code, 'SELESAI', badge, laneOf(part))
     return { remaining: Math.max(0, Math.min(ownLeft, left)), step }
   }
   return { remaining: Math.max(0, left), step }
 }
 
-/** SELESAI for work nobody started: the product has no MULAI at this process, neither on the
- * server nor waiting on this computer (e.g. a new SO whose first scan is SELESAI). Refused on the
- * kiosk; a SELESAI-only station (ST5 receiving) never has a MULAI, so it is never refused there.
- * Unknown while the product is still loading or offline (then the server decides). */
-export function finishWithoutStart(slot: Slot, station: StationConfig, drafts: ScanItem[]): string | null {
+/** A SELESAI no MULAI covers: the worker has no open work of this process and part, neither on the
+ * server nor waiting on this computer (e.g. a new SO whose first scan is SELESAI). Not refused: the
+ * line often scans only SELESAI. The server counts it with warning NO_START and its minutes are not
+ * counted (unless the leader types Jam Mulai). Never at a SELESAI-only station (ST5 receiving);
+ * unknown while the product is still loading or offline. `qty` = the pieces of this scan. */
+export function finishWithoutStart(
+  slot: Slot,
+  station: StationConfig,
+  badge: string | null,
+  drafts: ScanItem[],
+  qty: number | null = slot.qty,
+): string | null {
   if (slot.action !== 'SELESAI' || station.default_action === 'SELESAI' || !slot.barcode) return null
   const lookup = found(slot)
   const resolved = resolveProcess(slot, station)
   if (!lookup || 'why' in resolved) return null
-  const step = lookup.product.steps.find((s) => s.process_code === resolved.process.code)
-  if (!step || step.started_qty > 0 || draftQty(drafts, slot.barcode, step.process_code, 'MULAI') > 0) return null
-  return `${resolved.process.label} untuk produk ini belum pernah di-scan MULAI. Scan MULAI dulu.`
+  const { code, part } = resolved.process
+  const lane = laneOf(part)
+  const covered =
+    ownOpen(lookup, code, part, badge) +
+    draftQty(drafts, slot.barcode, code, 'MULAI', badge, lane) -
+    draftQty(drafts, slot.barcode, code, 'SELESAI', badge, lane)
+  return covered < Math.max(1, qty ?? 1) ? 'Belum di-MULAI: menit kerja tidak dihitung' : null
 }
 
 export function slotStatus(
@@ -160,6 +209,7 @@ export function slotStatus(
     remaining: null,
     qty: null,
     held: null,
+    note: null,
     ready: false,
   }
   // The warehouse (/st5) scans products straight away, without an ID card.
@@ -183,12 +233,11 @@ export function slotStatus(
     return { ...base, process, problem: `${process.label} tidak ada di alur produk ini` }
   }
   if (!slot.action) return { ...base, process, step: routeStep, need: 'action' }
-  const unstarted = finishWithoutStart(slot, station, drafts)
-  if (unstarted) return { ...base, process, step: routeStep, problem: `Belum MULAI: ${unstarted}` }
   const left = remainingQty(slot, process.code, badge, drafts)
   const remaining = left?.remaining ?? null
   const qty = slot.qty ?? (countsPieces(station) ? 1 : remaining)
-  const status = { ...base, process, step: left?.step ?? null, remaining, qty }
+  const note = finishWithoutStart(slot, station, badge, drafts, qty)
+  const status = { ...base, process, step: left?.step ?? null, remaining, qty, note }
   const order = lookup?.product.order
   const lastStep = lookup?.product.steps.at(-1)
   const last = lastStep?.process_code
@@ -211,7 +260,10 @@ export function slotStatus(
   }
   if (remaining === 0) {
     const verb = slot.action === 'MULAI' ? 'dimulai' : 'selesai'
-    return { ...status, problem: `Sudah ${verb} semua di ${process.label}` }
+    // Counted per part (below the last step): say which part is full.
+    const perPart = process.part && last !== process.code && left?.step.parts
+    const where = perPart ? `${process.label} ${process.part}` : process.label
+    return { ...status, problem: `Sudah ${verb} semua di ${where}` }
   }
   if (qty !== null && qty < 1) return { ...status, problem: 'Qty harus 1 atau lebih' }
   if (qty !== null && remaining !== null && qty > remaining) {

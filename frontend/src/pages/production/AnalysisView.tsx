@@ -173,7 +173,7 @@ function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode 
 
 function ProsesPanel({ processes }: { processes: AnalysisProcess[] }) {
   return (
-    <Card title="Per proses" aside={<p className="text-body-sm text-muted">Menit kerja dari lot yang selesai dalam periode; tunggu dari pcs pertama selesai di tahap sebelumnya</p>}>
+    <Card title="Per proses" aside={<p className="text-body-sm text-muted">Menit kerja dari lot yang selesai dalam periode (repair ikut) per pcs garmen, bukan per bagian; tunggu dari pcs pertama selesai di tahap sebelumnya</p>}>
       <Table
         columns={[
           { header: 'Proses', cell: (p: AnalysisProcess) => p.label },
@@ -270,7 +270,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
           empty="Tidak ada pekerjaan terbuka."
         />
       </Card>
-      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode</p>}>
+      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode; tiap bagian dihitung seperti pivot Excel, repair tidak</p>}>
         <Table
           columns={[
             { header: 'Worker', cell: (w: Worker) => w.name },
@@ -282,7 +282,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
           empty="Belum ada pcs selesai dalam periode ini."
         />
       </Card>
-      <Card title="Per worker">
+      <Card title="Per worker" aside={<p className="text-body-sm text-muted">Usaha worker: menit / pcs per pcs bagian yang di-scan (badan depan dan belakang masing-masing), repair ikut</p>}>
         <Table
           columns={[
             { header: 'Worker', cell: (w: Worker) => w.name },

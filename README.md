@@ -24,9 +24,9 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   per worker × proses, jam kerja, menit per pcs). Data dari `/api/v1/analysis/*`.
 - **Penerimaan ST5** `/st5`: layar gudang, tanpa ID Karyawan; satu scan tag = 1 qty, barcode
   yang sudah pernah diterima ditahan di "Perlu dicek".
-- **Shipment** `/shipment`: per tanggal shipment (kolom T, atau K kalau T kosong) qty order, sudah
-  diterima gudang, belum diterima (WIP) dan dipacking, per line, SY / Wholesale dan klasifikasi.
-  Import rencana shipment, packing, koreksi penerimaan dan tutup shipment di Admin > Shipment.
+- **Shipment**: tidak ada layar sendiri lagi. Rencana shipment (import), packing, koreksi
+  penerimaan dan tutup shipment di Admin > Shipment; sisa per tanggal shipment di `/laporan`, tab
+  Sisa shipment.
 - **Pengaturan** `/admin`: alur proses, kartu proses, import produk dari Excel, target, API key.
   Stasiun tidak diatur di sini: daftarnya dari master data (migration), dan perangkat memilih
   stasiunnya sendiri di `/scan`.

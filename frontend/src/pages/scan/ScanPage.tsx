@@ -7,7 +7,6 @@ import {
   type CardOut,
   type FlagDecision,
   type FlagOut,
-  type IncomingOut,
   type OpenLot,
   type RemoteCode,
   type ScanRequest,
@@ -31,7 +30,6 @@ import {
   clearPart,
   emptySlot,
   otherLine,
-  finishWithoutStart,
   slotStatus,
   type Lookup,
   type Slot,
@@ -55,7 +53,6 @@ import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
-import IncomingList from './IncomingList.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
 import RemoveSheet from './RemoveSheet.tsx'
 import { draftAsk, receivingAsk } from './removeAsk.ts'
@@ -356,8 +353,6 @@ function Kiosk({
     // Back on the "line lain" question is the same as Batal: the product is not taken.
     if (otherLineAsk) answerOtherLine(false)
   })
-  // /st5: what the lines sent that is not received yet.
-  const [incoming, setIncoming] = useState<IncomingOut[]>([])
   // Receipts held at a station (a barcode received again) until the ST5 operator decides.
   const [flags, setFlags] = useState<FlagOut[]>([])
   const [receipts, setReceipts] = useState<StationReceipt[]>([])
@@ -496,19 +491,17 @@ function Kiosk({
   async function loadFlags() {
     try {
       const day = localDay()
-      const [held, today, output, sent, coming, line] = await Promise.all([
+      const [held, today, output, sent, line] = await Promise.all([
         stationApi.flags(token),
         receiving ? stationApi.receipts(token) : Promise.resolve(null),
         receiving ? readApi.outputDaily({ from: day, to: day }).catch(() => null) : Promise.resolve(null),
         receiving ? Promise.resolve(null) : stationApi.transfers(token).catch(() => null),
-        receiving ? stationApi.incoming(token).catch(() => null) : Promise.resolve(null),
         receiving ? Promise.resolve(null) : stationApi.lineScans(token).catch(() => null),
       ])
       setFlags(held)
       if (today) setReceipts(today)
       if (output) setTodayOutput(output.by_line)
       if (sent) setSentToSt5(mergeTransfers(new Map(), sent))
-      if (coming) setIncoming(coming)
       if (line) setLineScans(line.map(lineScanItem))
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
@@ -540,7 +533,7 @@ function Kiosk({
   const outputStream = useEventStream(readApi.streamUrl(receiving ? null : station.line.code), {
     scan: scheduleFlags,
     change: (change) => {
-      // transfer: a line sent goods (Kirim ke ST5), so "Dikirim dari line" shows them right away.
+      // transfer: the line sent goods (Kirim ke ST5) on another computer, so Daftar Produksi shows it.
       if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
     },
     reconnect: () => void loadFlags(),
@@ -767,10 +760,13 @@ function Kiosk({
         if (!(await addDraft(current, status, operator))) return
         finishScan()
         const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
+        // A SELESAI no MULAI covers goes in too; the note says its minutes are not counted.
         showToast({
-          tone: 'info',
+          tone: status.note ? 'warn' : 'info',
           text: `Masuk ke Menunggu Konfirmasi: ${product?.style ?? current.barcode}`,
-          detail: 'Scan berikutnya mulai dari kartu ID Karyawan.',
+          detail: status.note
+            ? `${status.note}. Scan berikutnya mulai dari kartu ID Karyawan.`
+            : 'Scan berikutnya mulai dari kartu ID Karyawan.',
         })
       } finally {
         autoAdding.current = false
@@ -1138,29 +1134,16 @@ function Kiosk({
       showToast({ tone: 'error', text: `Stasiun ini hanya mencatat ${station.default_action}` })
       return
     }
-    if (refuseUnstarted({ ...slot, action, qty: null })) return
     setSlot((s) => ({ ...s, action, qty: null }))
   }
 
   function setCard(card: CardOut | null) {
-    if (card && refuseUnstarted({ ...slot, card, qty: null })) return
     setSlot((s) => ({ ...s, card, qty: null }))
   }
 
-  /** SELESAI for a product nobody has started at this process (no MULAI yet, e.g. a new SO): the
-   * scan that would make it so (the SELESAI card, or the process card after it) is refused. */
-  function refuseUnstarted(next: Slot): boolean {
-    const why = finishWithoutStart(next, station, otherDrafts)
-    if (!why) return false
-    const product = next.lookup?.state === 'found' ? next.lookup.data.product : null
-    const name = [product?.style, product?.size].filter(Boolean).join(', ') || next.barcode
-    showToast({ tone: 'error', text: `SELESAI ditolak: ${name}`, detail: why })
-    return true
-  }
-
-  /** Konfirmasi pressed: a ready scan on screen joins the list first. A scan without an SO, or a
-   * SELESAI without Jam Mulai, cannot be confirmed: the leader fills those in (CompleteSheet),
-   * then the yes/no pop-up asks as usual. */
+  /** Konfirmasi pressed: a ready scan on screen joins the list first. A scan without an SO cannot
+   * be confirmed: the leader fills it in (CompleteSheet, where a SELESAI without Jam Mulai may get
+   * one too), then the yes/no pop-up asks as usual. */
   async function startConfirm() {
     const box = outbox.current
     if (!box || confirming) return
@@ -1168,7 +1151,7 @@ function Kiosk({
     const current = await box.drafts()
     const all = [...produced, ...current]
     const gaps = current
-      .map((item) => ({ item, need: missing(item, all), start: workTimes(item, all).start }))
+      .map((item) => ({ item, need: missing(item), start: workTimes(item, all).start }))
       .filter((gap) => gap.need.length > 0)
     sheetHistory.open()
     if (gaps.length > 0) {
@@ -1581,8 +1564,9 @@ function Kiosk({
                 />
               </div>
             )}
-            {/* /st5: what was just scanned (problems solved in their row, then Simpan), what the lines sent,
-                then what is saved; 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
+            {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;
+                15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. "Dikirim dari line" is not
+                shown here (the user, 2026-12-11). */}
             {receiving && (
               <div className="flex min-w-0 flex-col gap-[15px]">
                 <RecentScans
@@ -1593,7 +1577,6 @@ function Kiosk({
                   onQty={(row, qty) => void outbox.current?.updateDraft(row.id, { qty })}
                   onSave={() => void saveReceiving()}
                 />
-                {incoming.length > 0 && <IncomingList items={incoming} />}
                 <TodayReceipts
                   items={receipts.filter((r) => r.status === 'ACCEPTED')}
                   loading={!serverLoaded}

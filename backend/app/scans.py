@@ -1,9 +1,12 @@
 """The scan engine: the only place the scan rules live (spec §7 + v2 §3-§4).
 
 process_scan() validates one confirmed scan, appends it to scan_events (accepted, rejected, or
-flagged: a receipt held for the ST5 operator, see app/flags.py), adds its pieces to
-process_progress, opens or closes the worker's lots, and notifies listeners, all in one
-transaction. A per-barcode advisory lock serializes scans of the same product.
+flagged: a receipt held for the ST5 operator, see app/flags.py), adds its pieces to its part's
+lane (part_progress, and from the lanes and the style's parts process_progress; a part new to the
+style is learned, app.style_parts; at the route's last step to process_progress directly), opens
+or closes the worker's lots, and notifies listeners, all in one transaction. A repair card is
+recorded and timed but adds no pieces. A per-barcode advisory lock serializes scans of the same
+product.
 """
 
 import re
@@ -12,15 +15,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes
+from app import changes, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
-from app.master_data import normalize_card
+from app.master_data import is_repair_card, normalize_card
 from app.models import (
     Line,
     Operator,
@@ -32,7 +35,19 @@ from app.models import (
     Station,
     WorkLot,
 )
-from app.progress import Counts, Progress, load_progress, status_text, step_values
+from app.progress import (
+    Counts,
+    Progress,
+    add_to_lane,
+    combine,
+    lane_of,
+    load_lanes,
+    load_parts,
+    load_progress,
+    required_parts,
+    status_text,
+    step_values,
+)
 from app.reasons import flag_message, reject_message, warning
 from app.routing import Route, Step, load_route
 from app.schemas import OrderBrief, ProductBrief, ScanRequest, ScanResponse, WorkDone
@@ -52,6 +67,15 @@ class Decision:
     resume_lot: WorkLot | None = None
 
 
+@dataclass(frozen=True)
+class Resolved:
+    """What the scanned card says: the process, the part (its lane) and whether it is a repair."""
+
+    process_code: str
+    part: str | None = None
+    repair: bool = False
+
+
 class Rejected(Exception):
     def __init__(self, code: str, **values: object) -> None:
         super().__init__(code)
@@ -64,35 +88,62 @@ def _local(dt: datetime) -> str:
 
 
 def _debounced(
-    session: Session, barcode: str, station_id: int, action: str, at: datetime, seconds: int
+    session: Session,
+    barcode: str,
+    station_id: int,
+    action: str,
+    process_code: str,
+    part: str | None,
+    at: datetime,
+    seconds: int,
 ) -> bool:
+    """The same scan read twice: same job, station, action and card (another part of the same job
+    right after it is a scan of its own)."""
     return (
         session.scalar(
             text(
                 "SELECT 1 FROM scan_events WHERE barcode = :b AND station_id = :s AND action = :a"
+                " AND process_code = :p AND coalesce(part, '') = :part"
                 " AND scanned_at > :t - make_interval(secs => :d)"
                 " AND scanned_at < :t + make_interval(secs => :d) LIMIT 1"
             ),
-            {"b": barcode, "s": station_id, "a": action, "t": at, "d": seconds},
+            {
+                "b": barcode,
+                "s": station_id,
+                "a": action,
+                "p": process_code,
+                "part": lane_of(part),
+                "t": at,
+                "d": seconds,
+            },
         )
         is not None
     )
 
 
+ANY_PART = object()
+
+
 def open_lots(
-    session: Session, barcode: str, process_code: str | None = None, badge: str | None = None
+    session: Session,
+    barcode: str,
+    process_code: str | None = None,
+    badge: str | None = None,
+    part: object = ANY_PART,
 ) -> list[WorkLot]:
+    """Open lots of a job, oldest first; with `part`, only that part's lane (None = no part)."""
     query = select(WorkLot).where(WorkLot.barcode == barcode, WorkLot.open_qty > 0)
     if process_code:
         query = query.where(WorkLot.process_code == process_code)
     if badge:
         query = query.where(WorkLot.operator_badge == badge)
+    if part is not ANY_PART:
+        lane = lane_of(part if isinstance(part, str) else None)
+        query = query.where(func.coalesce(WorkLot.part, "") == lane)
     return list(session.scalars(query.order_by(WorkLot.started_at)))
 
 
-def _resolve_process(
-    session: Session, req: ScanRequest, product_type: str
-) -> tuple[str, str | None]:
+def _resolve_process(session: Session, req: ScanRequest, product_type: str) -> Resolved:
     """Every scan names its process: the scanned process card, or an explicit process_code from a
     machine client. There is no fallback to the worker's open work or the station's default
     process: the worker scans the card every time. A card for one product type (SWATCH-QC) is
@@ -105,11 +156,11 @@ def _resolve_process(
             raise Rejected(
                 "CARD_WRONG_TYPE", card=card.code, product_type=card.product_type.lower()
             )
-        return card.process_code, card.part
+        return Resolved(card.process_code, card.part, is_repair_card(card.code))
     if req.process_code:
         if session.get(Process, req.process_code) is None:
             raise Rejected("UNKNOWN_CARD", card=req.process_code)
-        return req.process_code, None
+        return Resolved(req.process_code)
     raise Rejected("NEED_PROCESS", why="Scan kartu proses dulu")
 
 
@@ -162,6 +213,23 @@ def _over(verb: str, done: int, total: int, label: str) -> str:
     return f"Melebihi qty: {done} dari {total} sudah {verb} di {label}, sisa {total - done}"
 
 
+def _repair_rules(
+    req: ScanRequest, total: int, own: list[WorkLot], no_start: bool
+) -> tuple[Decision, int]:
+    """A repair card: recorded at its process and timed (lots), never more than the job's qty in
+    one scan, and no pieces added anywhere."""
+    default = total if req.action == "MULAI" else sum(lot.open_qty for lot in own) or total
+    qty = req.qty if req.qty is not None else default
+    if req.qty is not None and qty < 1:
+        raise Rejected("BAD_QTY")
+    if qty > total:
+        raise Rejected("OVER_QTY", why=f"Repair paling banyak {total} pcs per scan")
+    notes = [warning("REPAIR")]
+    if req.action == "SELESAI" and no_start and sum(lot.open_qty for lot in own) < qty:
+        notes.append(warning("NO_START"))
+    return Decision(accepted=True, warnings=notes), qty
+
+
 def _quantity_rules(
     session: Session,
     req: ScanRequest,
@@ -171,10 +239,21 @@ def _quantity_rules(
     step: Step,
     progress: Progress,
     badge: str | None,
+    resolved: Resolved,
 ) -> tuple[Decision, int]:
+    """Limits per lane at every step but the last (each part up to the job's qty; another part
+    never makes a scan over), per process at the last step (receiving)."""
     total = product.qty
-    here = progress.get(step.process_code, Counts())
-    own = open_lots(session, product.barcode, step.process_code, badge) if badge else []
+    part = resolved.part
+    final = step.seq == route.final_seq
+    lanes = {} if final else load_lanes(session, product.barcode, step.process_code)
+    here = (
+        progress.get(step.process_code, Counts()) if final else lanes.get(lane_of(part), Counts())
+    )
+    where = f"{step.label} {part}" if part and not final else step.label
+    own = open_lots(session, product.barcode, step.process_code, badge, part) if badge else []
+    # SELESAI no open lot covers, with no Jam Mulai typed: accepted, but its minutes are unknown.
+    no_start = not final and req.started_at is None
 
     if req.action == "MULAI":
         # Started on an earlier day and still open: the worker is continuing, not starting again.
@@ -186,28 +265,42 @@ def _quantity_rules(
             paused = f"{_local(gaps[0][0])} sampai {_local(gaps[-1][1])}" if gaps else "-"
             resumed = warning("RESUMED", since=_local(lot.started_at), paused=paused)
             return Decision(accepted=True, warnings=[resumed], resume_lot=lot), lot.open_qty
+    if resolved.repair:
+        return _repair_rules(req, total, own, no_start)
+
+    notes: list[dict[str, str]] = []
+    if req.action == "MULAI":
         qty = req.qty if req.qty is not None else total - here.started
         if req.qty is not None and qty < 1:
             raise Rejected("BAD_QTY")
         if qty < 1 or here.started + qty > total:
-            raise Rejected("OVER_QTY", why=_over("dimulai", here.started, total, step.label))
-        reached_after = max(here.started + qty, here.finished)
+            raise Rejected("OVER_QTY", why=_over("dimulai", here.started, total, where))
+        after = Counts(here.started + qty, here.finished)
     else:
-        default = sum(lot.open_qty for lot in own) or total - here.finished
-        qty = req.qty if req.qty is not None else default
+        covered = sum(lot.open_qty for lot in own)
+        qty = req.qty if req.qty is not None else covered or total - here.finished
         if req.qty is not None and qty < 1:
             raise Rejected("BAD_QTY")
         if qty < 1 or here.finished + qty > total:
-            raise Rejected("OVER_QTY", why=_over("selesai", here.finished, total, step.label))
-        reached_after = max(here.started, here.finished + qty)
+            raise Rejected("OVER_QTY", why=_over("selesai", here.finished, total, where))
+        after = Counts(here.started, here.finished + qty)
+        if no_start and covered < qty:
+            notes.append(warning("NO_START"))
+    # How far the step gets with this scan (through its lanes below the last step).
+    if final:
+        reached_after = after.activity
+    else:
+        required = required_parts(session, product.product_type, product.style, step.process_code)
+        reached_after = combine({**lanes, lane_of(part): after}, required).activity
 
     skipped = _skipped(route, step, progress, total, reached_after)
     if not skipped:
-        return Decision(accepted=True), qty
+        return Decision(accepted=True, warnings=notes), qty
     if get_setting(session, "sequence_mode") == "strict":
         raise Rejected("PREVIOUS_NOT_DONE", label=skipped[0].label)
     labels = ", ".join(s.label for s in skipped)
-    return Decision(accepted=True, warnings=[warning("SKIPPED_STEPS", labels=labels)]), qty
+    skip = warning("SKIPPED_STEPS", labels=labels)
+    return Decision(accepted=True, warnings=[skip, *notes]), qty
 
 
 def _order_rules(session: Session, req: ScanRequest, product: Product, qty: int) -> int:
@@ -240,24 +333,22 @@ def _apply(
     operator: Operator | None,
     badge: str | None,
     closed: list[WorkLot] | None = None,
+    *,
+    count: str = "process",
 ) -> uuid.UUID | None:
-    """Add the pieces to process_progress and open/close lots. Returns the lot touched; the lots a
-    SELESAI closes are added to `closed`."""
-    row = session.get(ProcessProgress, (product.barcode, step.process_code))
-    if row is None:
-        row = ProcessProgress(
-            barcode=product.barcode,
-            process_code=step.process_code,
-            started_qty=0,
-            finished_qty=0,
-            first_at=at,
-            last_at=at,
-        )
-        session.add(row)
-    row.first_at = min(row.first_at, at)
-    row.last_at = max(row.last_at, at)
+    """Add the pieces (count: "lane" = the part's lane below the last step, "process" =
+    process_progress at the last step, "none" = a repair) and open/close lots. Returns the lot
+    touched; the lots a SELESAI closes are added to `closed`."""
+    if count == "lane":
+        # A part the style did not have yet is learned first, so the step counts it (spec
+        # 2026-12-12-style-parts); then every other job of the style is worked out again.
+        new_part = style_parts.learn(session, product, step.process_code, part)
+        add_to_lane(session, product.barcode, step.process_code, part, req.action, qty, at)
+        if new_part and part:
+            style_parts.learned(session, product, step.process_code, part)
+    elif count == "process":
+        _add_to_process(session, product.barcode, step.process_code, req.action, qty, at)
     if req.action == "MULAI":
-        row.started_qty += qty
         lot = WorkLot(
             lot_id=uuid.uuid4(),
             barcode=product.barcode,
@@ -272,11 +363,11 @@ def _apply(
         )
         session.add(lot)
         return lot.lot_id
-    row.finished_qty += qty
-    row.last_finished_at = max(row.last_finished_at or at, at)
     first: uuid.UUID | None = None
     remaining = qty
-    for lot in open_lots(session, product.barcode, step.process_code, badge) if badge else []:
+    # A SELESAI closes the worker's open lots of the same process and part, oldest first.
+    own = open_lots(session, product.barcode, step.process_code, badge, part) if badge else []
+    for lot in own:
         if remaining == 0:
             break
         take = min(lot.open_qty, remaining)
@@ -313,6 +404,30 @@ def _apply(
     return first
 
 
+def _add_to_process(
+    session: Session, barcode: str, process_code: str, action: str, qty: int, at: datetime
+) -> None:
+    """The route's last step (receiving) is counted per process, without parts."""
+    row = session.get(ProcessProgress, (barcode, process_code))
+    if row is None:
+        row = ProcessProgress(
+            barcode=barcode,
+            process_code=process_code,
+            started_qty=0,
+            finished_qty=0,
+            first_at=at,
+            last_at=at,
+        )
+        session.add(row)
+    row.first_at = min(row.first_at, at)
+    row.last_at = max(row.last_at, at)
+    if action == "MULAI":
+        row.started_qty += qty
+    else:
+        row.finished_qty += qty
+        row.last_finished_at = max(row.last_finished_at or at, at)
+
+
 def _work_done(closed: list[WorkLot]) -> WorkDone | None:
     """Menit/pcs and Total menit of a SELESAI: the time of the lots it closed. A SELESAI that only
     finished part of a lot has none yet; the one that finishes the rest carries the whole lot."""
@@ -332,6 +447,9 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
     steps = (
         step_values(route, load_progress(session, product.barcode), product.qty) if route else []
     )
+    parts = load_parts(session, product.barcode)
+    for step in steps:  # the lanes below the last step, for the kiosk's limits per part
+        step["parts"] = parts.get(step["process_code"], [])
     status, _ = status_text(steps, product.qty)
     line = session.get(Line, product.line_id) if product.line_id else None
     return ProductBrief(
@@ -462,7 +580,8 @@ def process_scan(
                 finish=_local(at),
             )
         route = load_route(session, product.product_type)
-        process_code, part = _resolve_process(session, req, product.product_type)
+        resolved = _resolve_process(session, req, product.product_type)
+        process_code, part = resolved.process_code, resolved.part
         step = route.step_for(process_code) if route else None
         if route is None or step is None:
             process = session.get(Process, process_code)
@@ -475,7 +594,9 @@ def process_scan(
         # A double read is dropped, except when receiving at the last step: there every tag is a
         # piece, and a barcode received again is held for the ST5 operator (_repeat_receipt).
         debounce = int(get_setting(session, "debounce_seconds"))
-        if not receiving and _debounced(session, barcode, station.id, req.action, at, debounce):
+        if not receiving and _debounced(
+            session, barcode, station.id, req.action, process_code, part, at, debounce
+        ):
             raise Rejected("DEBOUNCED")
         # The warehouse receives every line's goods; a line station working on another line's job
         # is noted (not refused).
@@ -495,7 +616,9 @@ def process_scan(
         if held is not None:
             decision, qty = held
         else:
-            decision, qty = _quantity_rules(session, req, at, product, route, step, progress, badge)
+            decision, qty = _quantity_rules(
+                session, req, at, product, route, step, progress, badge, resolved
+            )
             if receiving:
                 qty = _order_rules(session, req, product, qty)
                 done = progress.get(step.process_code, Counts()).finished
@@ -506,8 +629,22 @@ def process_scan(
             decision.resume_lot.resumed_at = at
             lot_id = decision.resume_lot.lot_id
         elif not decision.flagged:  # a held scan adds nothing until it is resolved
+            count = (
+                "none" if resolved.repair else "process" if step.seq == route.final_seq else "lane"
+            )
             lot_id = _apply(
-                session, req, at, station, product, step, part, qty, operator, badge, closed
+                session,
+                req,
+                at,
+                station,
+                product,
+                step,
+                part,
+                qty,
+                operator,
+                badge,
+                closed,
+                count=count,
             )
     except Rejected as rejected:
         decision = Decision(accepted=False, reason_code=rejected.code, reason=rejected.message)
@@ -659,19 +796,44 @@ def add_pieces(
     confirmed_at: datetime | None,
     operator_badge: str | None,
     part: str | None,
+    repair: bool = False,
     detail: dict[str, Any],
 ) -> ScanEvent:
     """Count `qty` more pieces of a MULAI or SELESAI at a line step outside a scan (an edit in
-    Daftar Produksi): the job's qty limits it like a scan; MULAI opens a lot for the worker and
-    SELESAI closes theirs. The ACCEPTED event (source 'admin') carries the answer a station would
-    have got, so Daftar Produksi lists it. Raises Rejected. The caller holds the barcode lock and
-    commits."""
+    Daftar Produksi), the way a scan counts them: below the route's last step into the part's lane
+    (each part up to the job's qty, the step worked out from its lanes), at the last step per
+    process; a repair adds no pieces (at most the job's qty). MULAI opens a lot for the worker and
+    SELESAI closes theirs of the same part. The ACCEPTED event (source 'admin') carries the answer
+    a station would have got, so Daftar Produksi lists it. Raises Rejected. The caller holds the
+    barcode lock and commits."""
     route = load_route(session, product.product_type)
-    here = load_progress(session, product.barcode).get(step.process_code, Counts())
-    done = here.started if action == "MULAI" else here.finished
-    if done + qty > product.qty:
-        verb = "dimulai" if action == "MULAI" else "selesai"
-        raise Rejected("OVER_QTY", why=_over(verb, done, product.qty, step.label))
+    final = route is None or step.seq == route.final_seq
+    warnings: list[dict[str, str]] = []
+    if repair:
+        if qty > product.qty:
+            raise Rejected("OVER_QTY", why=f"Repair paling banyak {product.qty} pcs per scan")
+        count = "none"
+        warnings.append(warning("REPAIR"))
+    else:
+        if final:
+            here = load_progress(session, product.barcode).get(step.process_code, Counts())
+        else:
+            here = load_lanes(session, product.barcode, step.process_code).get(
+                lane_of(part), Counts()
+            )
+        where = f"{step.label} {part}" if part and not final else step.label
+        done = here.started if action == "MULAI" else here.finished
+        if done + qty > product.qty:
+            verb = "dimulai" if action == "MULAI" else "selesai"
+            raise Rejected("OVER_QTY", why=_over(verb, done, product.qty, where))
+        count = "process" if final else "lane"
+    own = (
+        open_lots(session, product.barcode, step.process_code, operator_badge, part)
+        if operator_badge
+        else []
+    )
+    if action == "SELESAI" and not final and sum(lot.open_qty for lot in own) < qty:
+        warnings.append(warning("NO_START"))  # no lot covers these pieces: no minutes
     operator = (
         session.scalar(select(Operator).where(Operator.badge_code == operator_badge))
         if operator_badge
@@ -689,9 +851,19 @@ def add_pieces(
     )
     closed: list[WorkLot] = []
     lot_id = _apply(
-        session, req, at, station, product, step, part, qty, operator, operator_badge, closed
+        session,
+        req,
+        at,
+        station,
+        product,
+        step,
+        part,
+        qty,
+        operator,
+        operator_badge,
+        closed,
+        count=count,
     )
-    warnings: list[dict[str, str]] = []
     other = _other_line(session, product, station)
     if other is not None:
         warnings.append(warning("OTHER_LINE", planned=other[0], line=other[1]))

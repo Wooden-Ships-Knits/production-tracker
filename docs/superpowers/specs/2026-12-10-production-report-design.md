@@ -37,6 +37,7 @@ Masalah hanya kalau ada yang tidak cocok setelah di-scan, tidak pernah karena wa
 |---|---|
 | `held` | penerimaan ditahan di ST5 (flag terbuka): barcode diterima lagi |
 | `qty_mismatch` | qty kanban semua job satu order ≠ qty order di rencana shipment (hanya order yang punya job di tampilan ini) |
+| `transfer_mismatch` | selisih kirim vs terima per job (ditambah 2026-12-12, arti sama dengan peringatan /st5): diterima di tahap terakhir (bersih dari koreksi) lebih dari yang dikirim line (Kirim ke ST5), hanya job yang dikerjakan di line sini (scan diterima sebelum tahap terakhir) atau pernah dikirim: "Diterima 5, dikirim 3: 2 pcs tanpa kirim"; atau kurang dari yang sudah dikirim sampai penerimaan terakhir job itu (kiriman sesudahnya masih di jalan): "Dikirim 5, diterima 3: 2 pcs kurang". Tanpa batas 7 hari: tampilan ini potret di bawah filternya |
 
 ## 3. API
 

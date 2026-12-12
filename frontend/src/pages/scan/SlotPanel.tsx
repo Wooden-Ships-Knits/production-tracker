@@ -253,6 +253,7 @@ function Field({
   wanted,
   onRescan,
   problem = null,
+  note = null,
   className = '',
   children,
 }: {
@@ -263,6 +264,8 @@ function Field({
   onRescan?: () => void
   /** Why the finished scan cannot go into Baru di-scan yet (shown above Scan ulang). */
   problem?: string | null
+  /** Something to know about a scan that can go in (a SELESAI no MULAI covers). */
+  note?: string | null
   className?: string
   children: ReactNode
 }) {
@@ -279,6 +282,12 @@ function Field({
             <p className="text-body font-semibold text-red">
               <span aria-hidden="true">! </span>
               {problem}
+            </p>
+          )}
+          {!problem && note && (
+            <p className="text-body font-semibold text-sun-ink">
+              <span aria-hidden="true">i </span>
+              {note}
             </p>
           )}
           <button
@@ -455,6 +464,8 @@ export default function SlotPanel(props: SlotPanelProps) {
             onRescan={slot.barcode ? () => onRescan('barcode') : undefined}
             // The product is scanned last: why the scan cannot go into Menunggu Konfirmasi shows here.
             problem={!receiving && slot.barcode && title.tone === 'problem' && status.need !== 'card' ? title.text : null}
+            // A SELESAI no MULAI covers still goes in; the note says so, under the problem's place.
+            note={!receiving && slot.barcode ? status.note : null}
           >
             {!slot.barcode ? (
               <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" />

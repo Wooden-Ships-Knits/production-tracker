@@ -82,7 +82,7 @@ def test_received_against_the_plan_for_one_product_type(client: TestClient, day:
         )
     body = get(client, "output", product_type="SWEATER", **PERIOD)
     assert [r["process_code"] for r in body["rows"]] == [
-        "KNIT", "LINKING", "FIN", "EMBRO", "QC", "QC_FINAL", "ST5"
+        "KNIT", "STAMP", "LINKING", "FIN", "EMBRO", "QC", "QC_FINAL", "ST5"
     ]  # fmt: skip
     assert rows(body)["QC_FINAL"]["label"] == "QC FINAL"
     assert body["plan"] == [
@@ -172,3 +172,119 @@ def test_filter_choices_for_every_product_type(client: TestClient, day: Stations
         "seasons": ["F27", "S28"],
         "accounts": ["SAMPLE WH0", "SY", "WH0"],
     }
+
+
+@pytest.fixture
+def parts(client: TestClient) -> Stations:
+    """Knitting by part (spec 2026-12-11-excel-flow §1), Sari on both days, 2-pc jobs.
+    AN-P001: badan depan 2 on 7 Dec, badan belakang 2 and a sleeve repair on 8 Dec.
+    AN-P002: the whole card 2 on 7 Dec, badan depan 2 on 8 Dec.
+    AN-P003: badan depan 1 on 7 Dec; badan depan 1, then badan belakang 1 on 8 Dec.
+    No style, so no part list (spec 2026-12-12-style-parts): the parts named so far count."""
+    make_operator("1001", "Sari")
+    for barcode in ("AN-P001", "AN-P002", "AN-P003"):
+        make_product(barcode, qty=2, so_number="SO-P", style=None)
+    st = pair_all()
+    rajut = st["RAJUT"]
+
+    def done(barcode: str, qty: int, at: float, card: str) -> None:
+        res = scan(client, rajut, barcode, "SELESAI", qty=qty, at=t(at), card=card)
+        assert res["result"] == "OK", res
+
+    done("AN-P001", 2, 0, "RAJUT-BDN DPN")
+    done("AN-P002", 2, 10, "KNITTING")
+    done("AN-P003", 1, 20, "RAJUT-BDN DPN")
+    done("AN-P001", 2, 1440, "RAJUT-BDN BLKNG")
+    done("AN-P001", 1, 1450, "REPAIR RAJUT-LENGAN")
+    done("AN-P002", 2, 1460, "RAJUT-BDN DPN")
+    done("AN-P003", 1, 1470, "RAJUT-BDN DPN")
+    done("AN-P003", 1, 1480, "RAJUT-BDN BLKNG")
+    return st
+
+
+def test_output_counts_garment_pieces_not_part_scans(client: TestClient, parts: Stations) -> None:
+    # KNIT goes up as process_progress does (the whole card, else the slowest part named so far):
+    # 7 Dec 2 + 2 + 1; 8 Dec only AN-P003's second badan depan. Another part of pieces already
+    # counted adds nothing, a part that is behind takes nothing back, the repair adds nothing.
+    # (The sum of the scans would be [5, 7].)
+    assert rows(get(client, "output", **PERIOD))["KNIT"]["per_day"] == [5, 1]
+    # The pieces done before the period still count as done.
+    one_day = get(client, "output", **{"from": "2026-12-08", "to": "2026-12-08"})
+    assert rows(one_day)["KNIT"]["per_day"] == [1]
+    performance = get(client, "processes", **PERIOD)
+    assert {p["process_code"]: p["pcs"] for p in performance["processes"]}["KNIT"] == 6
+
+
+def test_workers_count_every_part_but_no_repair(client: TestClient, parts: Stations) -> None:
+    [sari] = get(client, "workers", **PERIOD)["workers"]
+    # Effort, as the line's pivot: every part scanned, the repair left out.
+    assert (sari["pcs"], sari["by_process"]) == (11, {"KNIT": 11})
+
+
+def test_minutes_per_piece_per_process_counts_garments(client: TestClient) -> None:
+    """Per proses: the minutes of every lot of a job at a process (repairs too: work on the
+    garment) over the garment pieces those lots timed, as process_progress counts them (the whole
+    card, else the slowest part), not over part pieces. Per worker stays effort: every part
+    piece."""
+    make_operator("1001", "Sari")
+    for barcode in ("AN-M001", "AN-M002", "AN-M003"):
+        make_product(barcode, qty=2, so_number="SO-M")
+    rajut = pair_all()["RAJUT"]
+
+    def lot(barcode: str, qty: int, begin: float, minutes: float, card: str) -> None:
+        for action, at in (("MULAI", begin), ("SELESAI", begin + minutes)):
+            res = scan(client, rajut, barcode, action, qty=qty, at=t(at), card=card)
+            assert res["result"] == "OK", res
+
+    # AN-M001: badan depan 2 in 30 min, badan belakang 2 in 30 min, a sleeve repair 10 min:
+    # 70 minutes for 2 sweaters.
+    lot("AN-M001", 2, 0, 30, "RAJUT-BDN DPN")
+    lot("AN-M001", 2, 31, 30, "RAJUT-BDN BLKNG")
+    lot("AN-M001", 1, 62, 10, "REPAIR RAJUT-LENGAN")
+    # AN-M002: only a repair (30 min): no garment piece timed, so it adds nothing.
+    lot("AN-M002", 1, 80, 30, "REPAIR RAJUT-LENGAN")
+    # AN-M003: the whole card, 2 pcs in 20 min.
+    lot("AN-M003", 2, 120, 20, "KNITTING")
+    knit = {p["process_code"]: p for p in get(client, "processes", **PERIOD)["processes"]}["KNIT"]
+    assert (knit["pcs"], knit["lots"]) == (4, 5)
+    assert knit["work_minutes_per_pcs"] == 22.5  # (70 + 20) min / (2 + 2) sweaters
+    [sari] = get(client, "workers", **PERIOD)["workers"]
+    assert sari["minutes_per_pcs"] == 15.0  # 120 min / 8 part pieces (repairs included)
+
+
+def test_trend_and_minutes_count_every_part_of_the_style(client: TestClient) -> None:
+    """With the style's parts known (spec 2026-12-12-style-parts) a garment piece is finished once
+    every part on the list is, a part the admin removed is ignored; minutes per piece the same."""
+    make_operator("1001", "Sari")
+    for barcode in ("AN-S001", "AN-S002"):
+        make_product(barcode, qty=2, so_number="SO-S", style="MERRY CREW")
+    rajut = pair_all()["RAJUT"]
+
+    def lot(barcode: str, begin: float, card: str) -> None:
+        for action, at in (("MULAI", begin), ("SELESAI", begin + 30)):
+            res = scan(client, rajut, barcode, action, qty=2, at=t(at), card=card)
+            assert res["result"] == "OK", res
+
+    lot("AN-S001", 0, "RAJUT-BDN DPN")
+    lot("AN-S002", 40, "RAJUT-BDN BLKNG")
+    lot("AN-S001", 1440, "RAJUT-BDN BLKNG")
+    # A swatch card scanned by mistake: "Swatch" is learned as a part of the style.
+    wrong = scan(client, rajut, "AN-S001", "SELESAI", qty=1, at=t(1500), card="SWOTCH")
+    assert wrong["result"] == "OK", wrong
+
+    def knit() -> tuple[list[int], float | None]:
+        trend = rows(get(client, "output", **PERIOD))["KNIT"]["per_day"]
+        processes = get(client, "processes", **PERIOD)["processes"]
+        minutes = {p["process_code"]: p for p in processes}["KNIT"]["work_minutes_per_pcs"]
+        return trend, minutes
+
+    # Badan depan, badan belakang and swatch: AN-S001 has 1 swatch, AN-S002 only a back.
+    assert knit() == ([0, 1], None)
+    login(client)
+    body = {"product_type": "SWEATER", "style": "MERRY CREW", "process_code": "KNIT"}
+    res = client.patch(
+        "/api/admin/style-parts", json={**body, "part": "Swatch", "removed": True}, headers=CSRF
+    )
+    assert res.status_code == 200, res.text
+    # AN-S001: both bodies on 8 Dec, 60 minutes for 2 sweaters.
+    assert knit() == ([0, 2], 30.0)

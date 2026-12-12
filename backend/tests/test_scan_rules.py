@@ -149,7 +149,8 @@ def test_qty_must_be_positive(client: TestClient, st: Stations, eight: str) -> N
 def test_skipping_steps_is_a_warning(client: TestClient, st: Stations, eight: str) -> None:
     res = ok(scan(client, st["FINISHING"], eight, "SELESAI", at=t(0), qty=4, card="FINISHING"))
     assert res["warnings"] == [
-        {"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT, LINKING"}
+        {"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT, LINKING"},
+        {"code": "NO_START", "message": "Tanpa MULAI: menit kerja tidak dihitung"},
     ]
 
 
@@ -164,15 +165,17 @@ def test_only_pieces_beyond_what_passed_are_skipped(
     client: TestClient, st: Stations, eight: str
 ) -> None:
     ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(0), qty=4))
-    assert ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(1), qty=4))["warnings"] == []
+    first = ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(1), qty=4))
+    assert [w["code"] for w in first["warnings"]] == ["NO_START"]  # nothing skipped
     more = ok(scan(client, st["LINKING"], eight, "SELESAI", at=t(2), qty=2))
-    assert more["warnings"] == [{"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT"}]
+    assert more["warnings"][0] == {"code": "SKIPPED_STEPS", "message": "Tahap terlewat: KNIT"}
 
 
 def test_optional_step_can_be_skipped(client: TestClient, st: Stations) -> None:
     for i, name in enumerate(["RAJUT", "LINKING", "FINISHING"]):
         ok(scan(client, st[name], SWEATER, "SELESAI", at=t(i)))
-    assert ok(scan(client, st["QC"], SWEATER, "SELESAI", at=t(10)))["warnings"] == []
+    done = ok(scan(client, st["QC"], SWEATER, "SELESAI", at=t(10)))
+    assert [w["code"] for w in done["warnings"]] == ["NO_START"]  # EMBRO is not skipped
 
 
 def test_swatch_starts_at_knit_without_header_steps(client: TestClient, st: Stations) -> None:
@@ -276,7 +279,7 @@ def test_next_morning_mulai_is_a_resume_and_the_night_is_paused(
     assert progress(eight) == {"KNIT": (8, 0)}  # nothing new started
     assert len(lots(eight)) == 1
 
-    ok(scan(client, rajut, eight, "SELESAI", at=wita(7, 9, 0)))
+    ok(scan(client, rajut, eight, "SELESAI", at=wita(7, 9, 0), card="RAJUT-BDN DPN"))
     (lot,) = lots(eight)
     # Worked 15.00-16.40 and 07.05-09.00; the night in between is paused.
     assert lot.work_seconds == (100 + 115) * 60

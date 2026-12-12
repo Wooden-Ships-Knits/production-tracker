@@ -9,6 +9,7 @@ import ProductsPage from './ProductsPage.tsx'
 import RoutesPage from './RoutesPage.tsx'
 import SettingsPage from './SettingsPage.tsx'
 import ShipmentAdminPage from './ShipmentAdminPage.tsx'
+import StylePartsPage from './StylePartsPage.tsx'
 import AppMenu from '../shared/AppMenu.tsx'
 import UsersPage from './UsersPage.tsx'
 
@@ -23,6 +24,7 @@ const NAV = [
   { to: 'shipment', label: 'Shipment' },
   { to: 'api-key', label: 'API key' },
   { to: 'pengaturan', label: 'Pengaturan' },
+  { to: 'bagian-style', label: 'Bagian per style' },
   { to: 'kartu', label: 'Semua kartu' },
 ]
 
@@ -55,9 +57,6 @@ export default function AdminApp() {
           <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/laporan">
             Buka laporan gudang
           </a>
-          <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/shipment">
-            Buka papan shipment
-          </a>
           {user && <p className="px-3 pt-2 text-muted">{whoText(user)}</p>}
           <button
             type="button"
@@ -80,6 +79,7 @@ export default function AdminApp() {
           <Route path="shipment" element={<ShipmentAdminPage />} />
           <Route path="api-key" element={<ApiKeysPage />} />
           <Route path="pengaturan" element={<SettingsPage />} />
+          <Route path="bagian-style" element={<StylePartsPage />} />
           <Route path="kartu" element={<CardCatalogPage />} />
           {/* Old links, e.g. the removed Stasiun page (/admin/stasiun). */}
           <Route path="*" element={<Navigate to="/admin/alur" replace />} />
