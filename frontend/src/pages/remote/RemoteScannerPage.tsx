@@ -257,7 +257,7 @@ function Scanner({
           </p>
         </div>
       </header>
-      <CameraScanner onScan={(code) => void send(code)} onClose={onChangeStation} paused={false} closeLabel="Ganti stasiun" tall />
+      <CameraScanner onScan={(code) => void send(code)} onClose={onChangeStation} paused={false} closeLabel="Ganti stasiun" tall holdToScan />
       <main className="flex flex-col gap-3 px-4 py-4">
         {listeners && (
           <DeviceChooser

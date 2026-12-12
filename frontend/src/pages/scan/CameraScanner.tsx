@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { aimRegion, cameraSupport, createBarcodeDetector, createReadFilter, pickInAim } from '../../lib/cameraScanner.ts'
+import { aimRegion, cameraSupport, createBarcodeDetector, createHoldGate, createReadFilter, pickInAim } from '../../lib/cameraScanner.ts'
 
 const DETECT_EVERY_MS = 120
 
@@ -12,6 +12,8 @@ interface CameraScannerProps {
   closeLabel?: string
   /** The camera is the whole page (/hp), not a panel above the kiosk. */
   tall?: boolean
+  /** Read only while the button under the camera is held, one code per press (/hp, the user 2026-12-12). */
+  holdToScan?: boolean
 }
 
 const PROBLEM_TEXT = {
@@ -33,6 +35,7 @@ export default function CameraScanner({
   paused,
   closeLabel = 'Tutup kamera',
   tall = false,
+  holdToScan = false,
 }: CameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const pausedRef = useRef(paused)
@@ -40,11 +43,31 @@ export default function CameraScanner({
   const [problem, setProblem] = useState<Problem | null>(support === 'ok' ? null : support)
   const [starting, setStarting] = useState(support === 'ok')
   const [lastCode, setLastCode] = useState<string | null>(null)
+  const gate = useRef(createHoldGate())
+  // A fresh filter per press, so the same tag held again counts again (another piece at ST5).
+  const reads = useRef(createReadFilter())
+  const [holding, setHolding] = useState(false)
+  const [readThisPress, setReadThisPress] = useState(false)
   const emit = useEffectEvent((code: string) => {
     setLastCode(code)
     navigator.vibrate?.(40)
+    if (holdToScan) {
+      gate.current.consume()
+      setReadThisPress(true)
+    }
     onScan(code)
   })
+  const reading = useEffectEvent(() => !holdToScan || gate.current.open())
+  const press = () => {
+    reads.current = createReadFilter()
+    gate.current.press()
+    setReadThisPress(false)
+    setHolding(true)
+  }
+  const release = () => {
+    gate.current.release()
+    setHolding(false)
+  }
 
   useEffect(() => {
     pausedRef.current = paused
@@ -55,7 +78,6 @@ export default function CameraScanner({
     let stopped = false
     let stream: MediaStream | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
-    const reads = createReadFilter()
 
     const start = async () => {
       try {
@@ -72,12 +94,12 @@ export default function CameraScanner({
 
         const tick = async () => {
           if (stopped) return
-          if (!pausedRef.current && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          if (!pausedRef.current && reading() && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
             try {
               const codes = await detector.detect(video)
               const aim = aimRegion(video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight)
-              const code = reads.frame(pickInAim(codes, aim), performance.now())
-              if (code && !stopped) emit(code)
+              const code = reads.current.frame(pickInAim(codes, aim), performance.now())
+              if (code && !stopped && reading()) emit(code)
             } catch {
               // A frame the detector could not read; try the next one.
             }
@@ -124,7 +146,9 @@ export default function CameraScanner({
           {/* Aim mark: the code nearest the middle is the one read. */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-[12%] top-1/2 h-1/3 -translate-y-1/2 rounded-lg border-4 border-snow/80"
+            className={`pointer-events-none absolute inset-x-[12%] top-1/2 h-1/3 -translate-y-1/2 rounded-lg border-4 ${
+              holding && !readThisPress ? 'border-kale' : 'border-snow/80'
+            }`}
           />
           {starting && (
             <p className="absolute inset-0 grid place-items-center text-body-lg font-semibold">Membuka kamera…</p>
@@ -134,6 +158,39 @@ export default function CameraScanner({
           )}
         </div>
       )}
+      {holdToScan && !problem && (
+        <div className="px-4 pt-3">
+          {/* Pointer capture keeps the hold when the thumb slides a little; the long-press menu is off. */}
+          <button
+            type="button"
+            aria-pressed={holding}
+            disabled={starting}
+            onPointerDown={(e) => {
+              e.preventDefault()
+              e.currentTarget.setPointerCapture(e.pointerId)
+              press()
+            }}
+            onPointerUp={release}
+            onPointerCancel={release}
+            onLostPointerCapture={release}
+            onContextMenu={(e) => e.preventDefault()}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                e.preventDefault()
+                press()
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') release()
+            }}
+            className={`h-16 w-full touch-none select-none rounded-xl text-h3 font-semibold shadow-sm disabled:opacity-50 ${
+              holding ? 'bg-blue-hover text-paper' : 'bg-blue text-paper'
+            }`}
+          >
+            {holding ? (readThisPress ? '✓ Terbaca, lepas lalu tekan lagi' : 'Membaca…') : 'Tahan untuk scan'}
+          </button>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <p className="min-w-0 truncate text-body" aria-live="polite">
           {lastCode ? (
@@ -141,7 +198,9 @@ export default function CameraScanner({
               Terakhir: <span className="font-mono font-semibold">{lastCode}</span>
             </>
           ) : (
-            'Taruh satu barcode di dalam kotak putih, tahan sebentar'
+            holdToScan
+              ? 'Arahkan ke satu barcode di kotak putih, lalu tekan dan tahan tombol'
+              : 'Taruh satu barcode di dalam kotak putih, tahan sebentar'
           )}
         </p>
         <button

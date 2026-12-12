@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aimRegion, createReadFilter, pickInAim, type DetectedCode } from '../lib/cameraScanner.ts'
+import { aimRegion, createHoldGate, createReadFilter, pickInAim, type DetectedCode } from '../lib/cameraScanner.ts'
 
 function code(rawValue: string, cx: number, cy: number, width = 100, height = 40): DetectedCode {
   return { rawValue, boundingBox: { x: cx - width / 2, y: cy - height / 2, width, height } as DOMRectReadOnly }
@@ -80,5 +80,27 @@ describe('createReadFilter', () => {
     const filter = createReadFilter()
     expect(feed(filter, ['MULAI', 'MULAI', 'MULAI'], 0)).toEqual(['MULAI'])
     expect(feed(filter, ['MULAI', 'MULAI', 'MULAI'], 3000)).toEqual(['MULAI'])
+  })
+})
+
+describe('hold to scan (/hp, the user 2026-12-12)', () => {
+  it('reads only while the button is held, one code per press', () => {
+    const gate = createHoldGate()
+    expect(gate.open()).toBe(false) // the camera shows, but nothing is read
+    gate.press()
+    expect(gate.open()).toBe(true)
+    gate.consume() // a code was read
+    expect(gate.open()).toBe(false) // still held: no second code on the same press
+    gate.release()
+    expect(gate.open()).toBe(false)
+    gate.press() // the next press reads again, the same tag too (another piece at ST5)
+    expect(gate.open()).toBe(true)
+  })
+
+  it('a release before any read leaves it closed', () => {
+    const gate = createHoldGate()
+    gate.press()
+    gate.release()
+    expect(gate.open()).toBe(false)
   })
 })

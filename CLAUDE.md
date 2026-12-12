@@ -260,7 +260,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Ed
   Bearer, `lib/remoteStream.ts`) and feeds them to the same `handleScan` as the HID scanner. With
   several computers on a station the phone must send `device_id` (`409 choose_device` otherwise;
   `/api/stations/{id}/listeners` lists them), so a code is handled once. Nothing is stored; the
-  relay is in memory, so it assumes one backend process.
+  relay is in memory, so it assumes one backend process. The phone reads only while "Tahan untuk scan"
+  is held, one code per press (`createHoldGate` in `lib/cameraScanner.ts`; the user, 2026-12-12).
 - **React Router 7**: links inside the `/admin/*` splat route must be absolute (`/admin/...`):
   relative links resolve against the full URL there.
 
