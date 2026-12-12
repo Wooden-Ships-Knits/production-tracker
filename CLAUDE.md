@@ -208,7 +208,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Ed
   A card whose code starts with `REPAIR` (`master_data.is_repair_card`, kiosk `isRepair`) is
   accepted at its process, at most the job's qty per scan, opens/closes lots (minutes count) but
   adds no pieces to `part_progress` / `process_progress` (warning `REPAIR`).
-- **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
+- **No business data in git**: `*.xlsm`, `*.xlsx`, `data/local/` and `sample_*.csv` (local sample
+  data such as `sample_kanban.csv`, `sample_transaksi.csv`) are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
