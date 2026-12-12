@@ -213,3 +213,105 @@ def test_reports_count_the_pieces_after_the_edit(client: TestClient, st: Station
     assert res.status_code == 200, res.text
     row = next(r for r in res.json()["rows"] if r["process_code"] == "KNIT")
     assert row["finished_qty"] == 2
+
+
+# ---- edits go through the scan's lane (spec 2026-12-11-excel-flow §1) --------------------------
+
+
+def lane_counts(barcode: str) -> dict[str, tuple[int, int]]:
+    """part -> (started, finished) of the job's KNIT lanes."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            sa.text(
+                "SELECT part, started_qty, finished_qty FROM part_progress"
+                " WHERE barcode = :b AND process_code = 'KNIT'"
+            ),
+            {"b": barcode},
+        ).all()
+    return {r.part: (r.started_qty, r.finished_qty) for r in rows}
+
+
+def test_editing_a_part_scan_changes_its_lane_and_the_step(
+    client: TestClient, st: Stations
+) -> None:
+    rajut = st["RAJUT"]
+    for minute, card in ((0, "RAJUT-BDN DPN"), (1, "RAJUT-BDN BLKNG")):
+        ok(scan(client, rajut, EIGHT, "MULAI", at=t(minute), card=card))
+    ok(scan(client, rajut, EIGHT, "SELESAI", at=t(30), card="RAJUT-BDN DPN"))
+    back = ok(scan(client, rajut, EIGHT, "SELESAI", at=t(31), card="RAJUT-BDN BLKNG"))
+    assert progress(EIGHT, "KNIT") == (8, 8)
+    login(client)
+    res = correct(client, back, kind="QTY", qty=5, reason="Qty salah")
+    assert res.status_code == 200, res.text
+    # Only badan belakang gives 3 back; Knit is as far as its slowest part.
+    assert lane_counts(EIGHT) == {"Badan depan": (8, 8), "Badan belakang": (8, 5)}
+    assert progress(EIGHT, "KNIT") == (8, 5)
+    assert sorted(lots(EIGHT)) == [(8, 0), (8, 3)]
+    # A later scan works the step out from the lanes again and keeps the edit.
+    ok(scan(client, rajut, EIGHT, "SELESAI", at=t(40), qty=1, card="RAJUT-BDN BLKNG"))
+    assert lane_counts(EIGHT)["Badan belakang"] == (8, 6)
+    assert progress(EIGHT, "KNIT") == (8, 6)
+    # Pieces added back go to the same lane, within its qty.
+    res = correct(client, back, kind="QTY", qty=7, reason="Qty salah")
+    assert res.status_code == 200, res.text
+    assert lane_counts(EIGHT)["Badan belakang"] == (8, 8)
+    assert progress(EIGHT, "KNIT") == (8, 8)
+    added = listed(client, st, res.json()["new_scan_id"])
+    assert (added["part"], added["qty"]) == ("Badan belakang", 2)
+    over = correct(client, back, kind="QTY", qty=8)
+    assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+
+
+def test_a_part_moved_to_another_job_lands_in_that_jobs_lane(
+    client: TestClient, st: Stations
+) -> None:
+    rajut = st["RAJUT"]
+    sid = ok(scan(client, rajut, EIGHT, "MULAI", qty=3, at=t(0), card="RAJUT-LENGAN"))
+    login(client)
+    res = correct(client, sid, kind="BARCODE", barcode=FOUR, reason="Tag salah tempel")
+    assert res.status_code == 200, res.text
+    assert lane_counts(EIGHT) == {"Lengan": (0, 0)}
+    assert progress(EIGHT, "KNIT") == (0, 0)
+    assert lane_counts(FOUR) == {"Lengan": (3, 0)}
+    assert progress(FOUR, "KNIT") == (3, 0)
+    # The lane's limit holds on the new job: 1 more lengan, any number of another part.
+    over = scan(client, rajut, FOUR, "MULAI", qty=2, at=t(5), card="RAJUT-LENGAN")
+    assert (over["result"], over["reason_code"]) == ("REJECTED", "OVER_QTY")
+    ok(scan(client, rajut, FOUR, "MULAI", qty=4, at=t(6), card="RAJUT-BDN DPN"))
+
+
+def test_a_selesai_without_mulai_reopens_no_lot(client: TestClient, st: Stations) -> None:
+    rajut = st["RAJUT"]
+    ok(scan(client, rajut, EIGHT, "MULAI", qty=5, at=t(0)))
+    ok(scan(client, rajut, EIGHT, "SELESAI", qty=5, at=t(20)))
+    alone = scan(client, rajut, EIGHT, "SELESAI", qty=3, at=t(30))
+    assert [w["code"] for w in alone["warnings"]] == ["NO_START"]
+    login(client)
+    res = correct(client, ok(alone), kind="CANCEL")
+    assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (5, 5)
+    assert lots(EIGHT) == [(5, 0)]  # the first SELESAI's lot stays closed
+
+
+def test_editing_a_repair_takes_no_pieces(client: TestClient, st: Stations) -> None:
+    rajut = st["RAJUT"]
+    ok(scan(client, rajut, EIGHT, "MULAI", qty=2, at=t(0), card="RAJUT-LENGAN"))
+    repair = ok(scan(client, rajut, EIGHT, "MULAI", qty=2, at=t(5), card="REPAIR RAJUT-LENGAN"))
+    assert progress(EIGHT, "KNIT") == (2, 0)
+    login(client)
+    res = correct(client, repair, kind="QTY", qty=1)
+    assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (2, 0)
+    assert sorted(lots(EIGHT)) == [(1, 1), (2, 2)]
+    # Up again: still no pieces, and never more than the job's qty in one repair.
+    res = correct(client, repair, kind="QTY", qty=2)
+    assert res.status_code == 200, res.text
+    with get_engine().connect() as conn:
+        warnings = conn.scalar(
+            sa.text("SELECT warnings FROM scan_events WHERE scan_id = :s"),
+            {"s": res.json()["new_scan_id"]},
+        )
+    assert warnings == ["REPAIR"]
+    assert progress(EIGHT, "KNIT") == (2, 0)
+    over = correct(client, repair, kind="QTY", qty=9)
+    assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")

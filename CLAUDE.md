@@ -7,7 +7,8 @@ summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
 `docs/superpowers/specs/2026-12-07-flow-v2-design.md` for the v2 flow (qty per process, process
 cards, leader confirmation, overnight pause), which overrides the base spec where they differ, and
 `docs/superpowers/specs/2026-12-09-st5-flag-design.md` for ST5 piece counting and held receipts,
-`docs/superpowers/specs/2026-12-10-change-feed-design.md` for the realtime change feed.
+`docs/superpowers/specs/2026-12-10-change-feed-design.md` for the realtime change feed,
+`docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -21,7 +22,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   "current step". One barcode is one kanban row with `qty`; it may be scanned many times as long as
   each process stays within qty (`OVER_QTY`). `reached`/`done` per step are cumulative (activity at a
   later step counts), see `app/progress.py`; order of arrival does not matter, so late offline scans
-  simply add up.
+  simply add up. Below the route's last step the limit is **per part** (lane, `part_progress`,
+  migration `0021`; '' = a card without part): RAJUT-BDN DPN and RAJUT-BDN BLKNG each go up to qty,
+  and the step's `process_progress` is worked out from its lanes on every scan (`progress.combine`:
+  started = max, finished = max(lane '', min of the named lanes)). The last step (ST5) stays per
+  process (receipt corrections change `process_progress` directly). The product brief's `steps[].parts`
+  feeds the kiosk's `remainingQty` (`lib/slot.ts`), which counts the scanned card's part.
 - **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
   ID card + barcode + MULAI/SELESAI card + process card, every time, at every station (ST5 too): a
   finished scan (added to the list) clears the worker too (`finishScan` in `ScanPage.tsx`; no LOGOUT
@@ -70,13 +76,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Editing a confirmed production scan** (`app/scan_corrections.py`, `POST /api/scans/{scan_id}/correct`,
   migration `0020`, `scan_corrections`, append-only; Edit in Daftar Produksi, the same
   `ReceiptEditDialog.tsx` with `production`): the line's leader or an admin, reason required,
-  CANCEL / QTY / BARCODE like a receipt. Pieces taken back are a `scan_corrections` row (process_progress
-  and the worker's lots give them back: a MULAI only while its pieces are still open, a SELESAI
-  reopens the lots it closed); pieces added are a new ACCEPTED event (`scans.add_pieces`, source
-  `admin`, `detail.corrects`) at the original time. Not for a RESUMED MULAI or a scan sent to ST5.
+  CANCEL / QTY / BARCODE like a receipt. Pieces taken back are a `scan_corrections` row; the scan's
+  lane (its process and part in `part_progress`) gives them back and the step's process_progress is
+  worked out again from the lanes, like a scan (`progress.take_from_lane`; at the route's last step
+  process_progress itself; a repair gives back no pieces), and the worker's lots give them back: a
+  MULAI only while its pieces are still open, a SELESAI reopens the lots of its part it closed (none
+  when it closed none, e.g. `NO_START`). Pieces added are a new ACCEPTED event (`scans.add_pieces`,
+  source `admin`, `detail.corrects`) at the original time, into the scan's lane with a scan's limits
+  per lane. Not for a RESUMED MULAI or a scan sent to ST5.
   Readers that sum scan qty use `summary.NET_SCAN_QTY` (Daftar Produksi, hourly board, worker report,
   Analisis, Kirim ke ST5).
-- **Worker time**: `work_lots` (MULAI opens, SELESAI closes FIFO) + `operator_events` (LOGIN/LOGOUT).
+- **Worker time**: `work_lots` (MULAI opens, SELESAI closes the worker's lots of the same process
+  and part, FIFO) + `operator_events` (LOGIN/LOGOUT).
   There is no shift calendar: a pause is any gap between two activities of the worker that falls on
   different factory dates (`app/worktime.py`). Don't add fixed shift hours; going home is flexible.
   A SELESAI that closes lots returns their time (`work`: seconds, pieces; `scans._work_done`), shown
@@ -97,14 +108,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   scan of the same job is a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
   lists Dikirim dari line and Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
-  it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO, or a SELESAI without Jam Mulai, cannot be confirmed: the
-  leader fills them in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`); they travel
+  it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO cannot be confirmed: the
+  leader fills it in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`), where a SELESAI
+  without a known start may get a Jam Mulai too (optional); they travel
   on that scan only (`so_number`, `started_at` in `detail`, the product is unchanged), and a typed
   `started_at` records the pieces no open lot covers as a closed lot, so they count as work time.
-  Keys typed into a field are never read as a scan (`useScanner`). The kiosk refuses SELESAI for
-  work nobody started (`finishWithoutStart` in `lib/slot.ts`: no MULAI at that process on the server
-  nor in this computer's drafts, e.g. a new SO), except at SELESAI-only stations (ST5); the server
-  still accepts it, because late offline scans and ST5 arrive in any order. The server only ever sees
+  Keys typed into a field are never read as a scan (`useScanner`). A SELESAI no MULAI covers (the
+  line's Excel has many) is never refused: the kiosk notes it in the Aksi box and the toast
+  (`finishWithoutStart` in `lib/slot.ts` → `note`: the worker's open lots of that process and part,
+  on the server or in this computer's drafts; never at SELESAI-only stations), and the server counts
+  it with warning `NO_START` (below the last step, no `started_at`): its minutes are not counted. The server only ever sees
   confirmed scans (`confirmed_at`). Operator events skip the drafts. On `/st5`
   the drafts are listed under the scan ("Daftar terima", its own outbox database) and "Simpan" sends
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
@@ -172,7 +185,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   screen): the board is Admin > Shipment, and /laporan "Sisa shipment" shows what a date still needs.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
-  processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`. Editing
+  processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`; the STAMP /
+ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with
   `reset_master_data`. Stations have no admin page and no active flag (migration `0017`, which also
@@ -182,7 +196,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **A card may be for one product type** (`process_cards.product_type`, spec
   `docs/superpowers/specs/2026-12-10-swatch-processes-design.md`): SWATCH-QC scanned for a sweater is
   `CARD_WRONG_TYPE`, checked in `scans._resolve_process` before the route and mirrored in
-  `lib/slot.ts` `resolveProcess`. NULL = every type.
+  `lib/slot.ts` `resolveProcess`. NULL = every type. STAMP and ATT. HEADER are their own processes
+  (STAMP is an optional sweater step after KNIT; ATT. HEADER on a sweater is `NOT_IN_ROUTE`).
+  A card whose code starts with `REPAIR` (`master_data.is_repair_card`, kiosk `isRepair`) is
+  accepted at its process, at most the job's qty per scan, opens/closes lots (minutes count) but
+  adds no pieces to `part_progress` / `process_progress` (warning `REPAIR`).
 - **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with

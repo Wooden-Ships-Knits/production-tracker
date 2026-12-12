@@ -82,7 +82,7 @@ def test_received_against_the_plan_for_one_product_type(client: TestClient, day:
         )
     body = get(client, "output", product_type="SWEATER", **PERIOD)
     assert [r["process_code"] for r in body["rows"]] == [
-        "KNIT", "LINKING", "FIN", "EMBRO", "QC", "QC_FINAL", "ST5"
+        "KNIT", "STAMP", "LINKING", "FIN", "EMBRO", "QC", "QC_FINAL", "ST5"
     ]  # fmt: skip
     assert rows(body)["QC_FINAL"]["label"] == "QC FINAL"
     assert body["plan"] == [

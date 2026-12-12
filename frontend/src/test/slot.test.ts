@@ -98,6 +98,16 @@ function draft(action: 'MULAI' | 'SELESAI', code: string, qty: number, badge = '
 
 const SWEATER = [step('KNIT', 1), step('LINKING', 2), step('FIN', 3), step('ST5', 7)]
 
+const partInfo = {
+  operator_name: null,
+  style: null,
+  color: null,
+  size: null,
+  product_qty: 8,
+  process_label: 'KNIT',
+  part: null,
+}
+
 describe('slotStatus', () => {
   it('asks for barcode, then process card, then action; accepts them in any order', () => {
     expect(slotStatus(emptySlot(), RAJUT, null, []).need).toBe('operator')
@@ -239,26 +249,73 @@ describe('the warehouse screen (/st5)', () => {
 
 describe('SELESAI without a MULAI', () => {
   const KNIT_CARD: CardOut = { code: 'KNITTING', process_code: 'KNIT', process_name: 'KNIT', part: null }
+  const NOTE = 'Belum di-MULAI: menit kerja tidak dihitung'
 
-  it('is refused when nobody started the process (a new SO), with the reason', () => {
+  it('is not refused (the Excel flow has many), only noted: its minutes are not counted', () => {
     const fresh = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup(SWEATER))
-    expect(finishWithoutStart(fresh, RAJUT, [])).toBe('KNIT untuk produk ini belum pernah di-scan MULAI. Scan MULAI dulu.')
+    expect(finishWithoutStart(fresh, RAJUT, '1001', [])).toBe(NOTE)
     const status = slotStatus(fresh, RAJUT, '1001', [])
-    expect([status.ready, status.problem]).toEqual([false, 'Belum MULAI: KNIT untuk produk ini belum pernah di-scan MULAI. Scan MULAI dulu.'])
+    expect([status.ready, status.problem, status.note, status.qty]).toEqual([true, null, NOTE, 8])
   })
 
-  it('is allowed once a MULAI exists, on the server or waiting on this computer', () => {
-    const started = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup([step('KNIT', 1, 2), ...SWEATER.slice(1)]))
-    expect(finishWithoutStart(started, RAJUT, [])).toBeNull()
-    const fresh = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup(SWEATER))
-    expect(finishWithoutStart(fresh, RAJUT, [draft('MULAI', 'KNIT', 2)])).toBeNull()
-    expect(slotStatus(fresh, RAJUT, '1001', [draft('MULAI', 'KNIT', 2)]).ready).toBe(true)
+  it('is not noted when the worker’s own MULAI covers it, on the server or waiting on this computer', () => {
+    const started = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup(SWEATER, [lot('KNIT', 2)]))
+    expect(finishWithoutStart(started, RAJUT, '1001', [])).toBeNull()
+    expect(slotStatus(started, RAJUT, '1001', []).note).toBeNull()
+    const fresh = slot({ card: KNIT_CARD, action: 'SELESAI', qty: 2 }, lookup(SWEATER))
+    expect(finishWithoutStart(fresh, RAJUT, '1001', [draft('MULAI', 'KNIT', 2)])).toBeNull()
+    // Another worker's MULAI, or a MULAI of another part, does not cover this worker's SELESAI.
+    expect(finishWithoutStart(fresh, RAJUT, '1001', [draft('MULAI', 'KNIT', 2, '1002')])).toBe(NOTE)
+    const front = { ...draft('MULAI', 'KNIT', 2), info: { ...partInfo, part: 'Badan depan' } }
+    expect(finishWithoutStart(fresh, RAJUT, '1001', [front])).toBe(NOTE)
   })
 
-  it('never blocks MULAI, a SELESAI-only station (ST5), or a product still unknown (offline)', () => {
-    expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'MULAI' }, lookup(SWEATER)), RAJUT, [])).toBeNull()
-    expect(finishWithoutStart(slot({ card: GUDANG_CARD, action: 'SELESAI' }, lookup(SWEATER)), GUDANG, [])).toBeNull()
-    expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'SELESAI' }), RAJUT, [])).toBeNull()
+  it('never notes MULAI, a SELESAI-only station (ST5), or a product still unknown (offline)', () => {
+    expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'MULAI' }, lookup(SWEATER)), RAJUT, '1001', [])).toBeNull()
+    expect(finishWithoutStart(slot({ card: GUDANG_CARD, action: 'SELESAI' }, lookup(SWEATER)), GUDANG, null, [])).toBeNull()
+    expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'SELESAI' }), RAJUT, '1001', [])).toBeNull()
+  })
+})
+
+describe('parts: each part of a process goes up to the job qty on its own', () => {
+  const BACK_CARD: CardOut = { code: 'RAJUT-BDN BLKNG', process_code: 'KNIT', process_name: 'KNIT', part: 'Badan belakang' }
+  const REPAIR_CARD: CardOut = { code: 'REPAIR RAJUT-LENGAN', process_code: 'KNIT', process_name: 'KNIT', part: 'Repair lengan' }
+  // Badan depan all 8 started and 2 finished; the step shows the furthest part.
+  const knit: StepProgress = {
+    ...step('KNIT', 1, 8, 2),
+    parts: [{ part: 'Badan depan', started_qty: 8, finished_qty: 2 }],
+  }
+  const data = () => lookup([knit, ...SWEATER.slice(1)], [{ ...lot('KNIT', 6), part: 'Badan depan' }])
+  const partDraft = (action: 'MULAI' | 'SELESAI', part: string, qty: number) => ({
+    ...draft(action, 'KNIT', qty),
+    info: { ...partInfo, part },
+  })
+
+  it('MULAI of another part has the whole job left; the same part what that part has left', () => {
+    const back = slotStatus(slot({ action: 'MULAI', card: BACK_CARD }, data()), RAJUT, '1001', [])
+    expect([back.ready, back.remaining, back.qty]).toEqual([true, 8, 8])
+    const front = slotStatus(slot({ action: 'MULAI', card: FRONT_CARD }, data()), RAJUT, '1001', [])
+    expect([front.ready, front.problem]).toEqual([false, 'Sudah dimulai semua di KNIT Badan depan'])
+  })
+
+  it('drafts count for their own part only', () => {
+    const drafts = [partDraft('MULAI', 'Badan belakang', 3), partDraft('MULAI', 'Lengan', 8)]
+    const back = slotStatus(slot({ action: 'MULAI', card: BACK_CARD }, data()), RAJUT, '1001', drafts)
+    expect([back.remaining, back.qty]).toEqual([5, 5])
+  })
+
+  it('SELESAI takes the worker’s open work of that part, else what the part has left', () => {
+    const front = slotStatus(slot({ action: 'SELESAI', card: FRONT_CARD }, data()), RAJUT, '1001', [])
+    expect([front.ready, front.qty, front.note]).toEqual([true, 6, null])
+    const back = slotStatus(slot({ action: 'SELESAI', card: BACK_CARD }, data()), RAJUT, '1001', [])
+    expect([back.ready, back.qty, back.note]).toEqual([true, 8, 'Belum di-MULAI: menit kerja tidak dihitung'])
+  })
+
+  it('a repair card adds no pieces: up to the job qty, whatever was made', () => {
+    const done: StepProgress = { ...knit, parts: [{ part: 'Lengan', started_qty: 8, finished_qty: 8 }] }
+    const full = lookup([done, ...SWEATER.slice(1)])
+    const s = slotStatus(slot({ action: 'MULAI', card: REPAIR_CARD }, full), RAJUT, '1001', [partDraft('MULAI', 'Lengan', 1)])
+    expect([s.ready, s.remaining, s.qty]).toEqual([true, 8, 8])
   })
 })
 

@@ -250,6 +250,7 @@ function Field({
   wanted,
   onRescan,
   problem = null,
+  note = null,
   className = '',
   children,
 }: {
@@ -260,6 +261,8 @@ function Field({
   onRescan?: () => void
   /** Why the finished scan cannot go into Baru di-scan yet (shown above Scan ulang). */
   problem?: string | null
+  /** Something to know about a scan that can go in (a SELESAI no MULAI covers). */
+  note?: string | null
   className?: string
   children: ReactNode
 }) {
@@ -276,6 +279,12 @@ function Field({
             <p className="text-body font-semibold text-red">
               <span aria-hidden="true">! </span>
               {problem}
+            </p>
+          )}
+          {!problem && note && (
+            <p className="text-body font-semibold text-sun-ink">
+              <span aria-hidden="true">i </span>
+              {note}
             </p>
           )}
           <button
@@ -473,6 +482,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             wanted="action"
             onRescan={slot.action ? () => onRescan('action') : undefined}
             problem={slot.action && title.tone === 'problem' ? title.text : null}
+            note={slot.action ? status.note : null}
           >
             {slot.action ? (
               <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>

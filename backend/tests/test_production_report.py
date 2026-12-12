@@ -63,11 +63,12 @@ def test_target_against_the_pieces_at_each_step(client: TestClient, line: None) 
     }
     stages = {s["process_code"]: s for s in body["stages"]}
     assert [s["process_code"] for s in body["stages"]] == [
-        "KNIT", "LINKING", "FIN", "EMBRO", "QC", "QC_FINAL", "ST5"
+        "KNIT", "STAMP", "LINKING", "FIN", "EMBRO", "QC", "QC_FINAL", "ST5"
     ]  # fmt: skip
     # Actual against target: the pieces past each step (a later step counts), out of 38.
     assert {code: (s["done"], s["target"]) for code, s in stages.items()} == {
         "KNIT": (30, 38),
+        "STAMP": (24, 38),  # optional: the pieces seen at a later step
         "LINKING": (24, 38),
         "FIN": (20, 38),
         "EMBRO": (20, 38),
@@ -78,6 +79,7 @@ def test_target_against_the_pieces_at_each_step(client: TestClient, line: None) 
     # Waiting: finished at the step before, not yet here (jobs not started are "not started").
     assert {code: s["waiting"] for code, s in stages.items()} == {
         "KNIT": 0,
+        "STAMP": 0,  # optional: what passed it counts as done
         "LINKING": 6,
         "FIN": 4,
         "EMBRO": 0,
@@ -106,7 +108,8 @@ def test_per_so_one_row_per_order(client: TestClient, line: None) -> None:
     assert a["stages"]["QC_FINAL"] == 20 and a["stages"]["ST5"] == 15
     assert (b["jobs"], b["target"], b["received"], b["pct"], b["problems"]) == (1, 10, 0, 0.0, 0)
     assert b["stages"] == {
-        "KNIT": 10, "LINKING": 4, "FIN": 0, "EMBRO": 0, "QC": 0, "QC_FINAL": 0, "ST5": 0
+        "KNIT": 10, "STAMP": 4, "LINKING": 4, "FIN": 0, "EMBRO": 0, "QC": 0, "QC_FINAL": 0,
+        "ST5": 0,
     }  # fmt: skip
     assert (c["jobs"], c["target"], c["problems"], c["stages"]["KNIT"]) == (1, 8, 0, 0)
 

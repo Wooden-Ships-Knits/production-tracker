@@ -184,6 +184,21 @@ class ProcessProgress(Base):
     last_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class PartProgress(Base):
+    """Pieces of one part (lane) of a process: '' = a card without part (spec 2026-12-11 §1)."""
+
+    __tablename__ = "part_progress"
+
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"), primary_key=True)
+    process_code: Mapped[str] = mapped_column(Text, ForeignKey("processes.code"), primary_key=True)
+    part: Mapped[str] = mapped_column(Text, primary_key=True)
+    started_qty: Mapped[int] = mapped_column(Integer, default=0)
+    finished_qty: Mapped[int] = mapped_column(Integer, default=0)
+    first_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class WorkLot(Base):
     __tablename__ = "work_lots"
 

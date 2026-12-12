@@ -1,0 +1,76 @@
+# Desain: aturan scan mengikuti alur Excel line
+
+- Tanggal: 2026-12-11
+- Keputusan user: "sesuaikan dengan flow excelnya". Dasarnya workbook line `Parwati 30 november 2026.xlsm`
+  (macro MENU, sheet TRANSAKSI 1.753 baris 26–30 Nov, sheet `station`) dan backfill `sample_transaksi.csv`:
+  dari 446 scan asli, 102 ditolak, dan 223 dari 273 SELESAI tidak punya MULAI.
+- Mengubah: v2 spec §3 (qty per proses), aturan kiosk `finishWithoutStart` dan `missing` (Jam Mulai).
+
+## Alur Excel (yang ditiru)
+
+Sheet MENU, urutan tetap: ID NUMBER → PROCESS (kartu) → STATUS (MULAI/SELESAI) → CODE. CODE menambah satu baris
+(qty = qty kanban, bisa diubah leader sebelum disimpan). Tidak ada pemeriksaan: SELESAI tanpa MULAI, scan
+ganda, dan setiap bagian rajut (badan depan, badan belakang, lengan, kerah, ribs) tercatat sebagai baris
+sendiri. Sheet `station`: Knitting (rincian: bagian), Stamp, Linking, Finishing (Embro), Repair/Service, Steam,
+Repair, QC, ST5. Stamp adalah proses sendiri.
+
+## 1. Bagian (lane) per proses
+
+Kartu dengan `part` (RAJUT-BDN DPN = Knit, Badan depan; SWOTCH = Knit, Swatch; CUCI = Fin, Cuci) dihitung per
+bagian. Kartu tanpa part (KNITTING, FINISHING) adalah bagian `''` (utuh).
+
+- Tabel baru `part_progress (barcode, process_code, part, started_qty, finished_qty, first_at, last_at,
+  last_finished_at)`, PK `(barcode, process_code, part)`, `part = ''` untuk kartu tanpa part.
+- Batas qty di tahap selain tahap terakhir: per bagian. MULAI: `bagian.started + qty <= qty job`; SELESAI:
+  `bagian.finished + qty <= qty job`. Bagian lain tidak pernah membuat scan ditolak. Qty default: MULAI = qty job −
+  bagian.started; SELESAI = lot terbuka worker itu di bagian itu, kalau tidak ada qty job − bagian.finished.
+- `process_progress` tahap itu (yang dibaca semua ringkasan) dihitung ulang dari bagiannya setiap scan:
+  `started = max(bagian.started)`, `finished = max(bagian''.finished, min(bagian bernama.finished))`. Contoh:
+  badan depan 2/2 + badan belakang 1/2 → Knit selesai 1 dari 2.
+- Tahap terakhir (ST5, terima gudang) tidak berubah: per proses, tanpa bagian (koreksi penerimaan
+  mengubah `process_progress` langsung).
+- Data lama: migrasi mengisi `part_progress` dari `scan_events` yang ACCEPTED (bukan tahap terakhir; MULAI
+  dengan peringatan RESUMED tidak menambah qty, jadi tidak dihitung; scan repair dan bagian yang kartunya
+  sekarang proses lain, mis. FIN "Stamp" / "Att. header" lama, juga tidak). `process_progress` lama tidak diubah.
+  Import status awal (`import_initial_status`) ikut mengisi bagian `''`.
+- Lot kerja: SELESAI menutup lot terbuka worker itu di proses **dan bagian** yang sama (FIFO).
+- Edit scan di Daftar Produksi (`app/scan_corrections.py`, migrasi `0020`) lewat bagian juga: pcs yang
+  diambil kembali mengurangi bagian scan itu (proses + part) lalu tahapnya dihitung ulang dari bagiannya
+  (`progress.take_from_lane`), pcs yang ditambah masuk ke bagian yang sama dengan batas per bagian
+  (`scans.add_pieces`); jadi scan berikutnya yang menghitung ulang tahap tetap memuat editnya. Scan repair
+  tidak mengubah pcs; SELESAI yang tidak menutup lot (tanpa MULAI) tidak membuka lot lain. Data lama:
+  migrasi `0021` mengisi bagian dari qty scan setelah editnya.
+
+## 2. SELESAI tanpa MULAI diterima
+
+- Kiosk: `finishWithoutStart` bukan masalah lagi (tidak memblokir), tapi catatan di kotak scan:
+  "Belum di-MULAI: menit kerja tidak dihitung". `missing` (Daftar Produksi) tidak meminta Jam Mulai lagi; leader
+  tetap boleh mengisinya (CompleteSheet) supaya menit kerja dihitung.
+- Server: SELESAI di tahap selain tahap terakhir yang qty-nya tidak tertutup lot terbuka dan tanpa `started_at`
+  diterima dengan peringatan `NO_START` ("Tanpa MULAI: menit kerja tidak dihitung").
+
+## 3. STAMP dan ATT. HEADER proses sendiri
+
+- Kartu `STAMP` → proses STAMP, `ATT. HEADER` → proses ATTACH_HEADER (tanpa part). Swatch: tahap STAMP dan
+  ATTACH HEADER terisi dari kartu yang ada di papan.
+- Alur SWEATER mendapat tahap STAMP opsional setelah KNIT (urutan Excel: Knitting, Stamp, Linking). ATT. HEADER
+  untuk sweater ditolak `NOT_IN_ROUTE` (header hanya swatch).
+- `master_data.py` (database baru) dan migrasi `0021` (database lama) memberi hasil yang sama.
+
+## 4. Kartu REPAIR dicatat, tidak menambah pcs
+
+Kartu yang kodenya diawali `REPAIR` (REPAIR, REPAIR FINISHING, REPAIR/SERVICE, REPAIR RAJUT-…) adalah repair:
+diterima di proses kartunya (harus ada di alur), qty per scan paling banyak qty job, MULAI membuka lot dan SELESAI
+menutupnya (menit kerja tercatat), tapi tidak mengubah `part_progress` maupun `process_progress`. Peringatan
+`REPAIR` ("Repair: dicatat, tidak menambah pcs"). Kiosk: sisa qty untuk kartu repair = qty job.
+
+## 5. Kiosk dan API
+
+`product_brief.steps[]` mendapat `parts: [{part, started_qty, finished_qty}]` (dari `part_progress`), dicerminkan
+di `frontend/src/lib/api.ts`. `lib/slot.ts` `remainingQty` memakai bagian kartu yang di-scan (dan draft dengan
+kartu yang bagiannya sama), kartu repair memakai qty job.
+
+## Belum (menunggu jawaban line)
+
+- QTY 7 / 14 pada swatch 1 pcs (diubah leader di Excel): tetap ditolak `OVER_QTY`.
+- QC FINAL dan LINKING yang tidak ada / jarang di Excel: alur tidak diubah.

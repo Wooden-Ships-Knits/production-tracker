@@ -101,16 +101,14 @@ export function soNumber(item: ScanItem): string | null {
   return item.body.so_number?.trim() || item.info?.so_number?.trim() || null
 }
 
-export type Missing = 'so' | 'start'
+export type Missing = 'so'
 
-/** What a draft still lacks before the leader may confirm it: an SO (every scan), and for SELESAI
- * a Jam Mulai (a MULAI row's start is its own time; its finish comes with a later SELESAI row). */
-export function missing(item: ScanItem, items: ScanItem[]): Missing[] {
+/** What a draft still lacks before the leader may confirm it: an SO (every scan). A SELESAI without
+ * Jam Mulai is not held up (the line often scans only SELESAI): it is counted without minutes, and
+ * the leader may still type its Jam Mulai in CompleteSheet. */
+export function missing(item: ScanItem): Missing[] {
   if (item.state !== 'draft') return []
-  const out: Missing[] = []
-  if (!soNumber(item)) out.push('so')
-  if (item.body.action === 'SELESAI' && !workTimes(item, items).start) out.push('start')
-  return out
+  return soNumber(item) ? [] : ['so']
 }
 
 const minutesFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })

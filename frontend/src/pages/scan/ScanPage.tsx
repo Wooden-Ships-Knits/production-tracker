@@ -30,7 +30,6 @@ import {
   clearPart,
   emptySlot,
   otherLine,
-  finishWithoutStart,
   slotStatus,
   type Lookup,
   type Slot,
@@ -741,10 +740,13 @@ function Kiosk({
         if (!(await addDraft(current, status, operator))) return
         finishScan()
         const product = current.lookup?.state === 'found' ? current.lookup.data.product : null
+        // A SELESAI no MULAI covers goes in too; the note says its minutes are not counted.
         showToast({
-          tone: 'info',
+          tone: status.note ? 'warn' : 'info',
           text: `Masuk ke Menunggu Konfirmasi: ${product?.style ?? current.barcode}`,
-          detail: 'Scan berikutnya mulai dari kartu ID Karyawan.',
+          detail: status.note
+            ? `${status.note}. Scan berikutnya mulai dari kartu ID Karyawan.`
+            : 'Scan berikutnya mulai dari kartu ID Karyawan.',
         })
       } finally {
         autoAdding.current = false
@@ -1103,29 +1105,16 @@ function Kiosk({
       showToast({ tone: 'error', text: `Stasiun ini hanya mencatat ${station.default_action}` })
       return
     }
-    if (refuseUnstarted({ ...slot, action, qty: null })) return
     setSlot((s) => ({ ...s, action, qty: null }))
   }
 
   function setCard(card: CardOut | null) {
-    if (card && refuseUnstarted({ ...slot, card, qty: null })) return
     setSlot((s) => ({ ...s, card, qty: null }))
   }
 
-  /** SELESAI for a product nobody has started at this process (no MULAI yet, e.g. a new SO): the
-   * scan that would make it so (the SELESAI card, or the process card after it) is refused. */
-  function refuseUnstarted(next: Slot): boolean {
-    const why = finishWithoutStart(next, station, otherDrafts)
-    if (!why) return false
-    const product = next.lookup?.state === 'found' ? next.lookup.data.product : null
-    const name = [product?.style, product?.size].filter(Boolean).join(', ') || next.barcode
-    showToast({ tone: 'error', text: `SELESAI ditolak: ${name}`, detail: why })
-    return true
-  }
-
-  /** Konfirmasi pressed: a ready scan on screen joins the list first. A scan without an SO, or a
-   * SELESAI without Jam Mulai, cannot be confirmed: the leader fills those in (CompleteSheet),
-   * then the yes/no pop-up asks as usual. */
+  /** Konfirmasi pressed: a ready scan on screen joins the list first. A scan without an SO cannot
+   * be confirmed: the leader fills it in (CompleteSheet, where a SELESAI without Jam Mulai may get
+   * one too), then the yes/no pop-up asks as usual. */
   async function startConfirm() {
     const box = outbox.current
     if (!box || confirming) return
@@ -1133,7 +1122,7 @@ function Kiosk({
     const current = await box.drafts()
     const all = [...produced, ...current]
     const gaps = current
-      .map((item) => ({ item, need: missing(item, all), start: workTimes(item, all).start }))
+      .map((item) => ({ item, need: missing(item), start: workTimes(item, all).start }))
       .filter((gap) => gap.need.length > 0)
     sheetHistory.open()
     if (gaps.length > 0) {

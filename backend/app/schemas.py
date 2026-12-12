@@ -164,6 +164,14 @@ class ProcessLabel(BaseModel):
     part: str | None = None
 
 
+class PartCounts(BaseModel):
+    """One part (lane) of a step: '' = a card without part (KNITTING)."""
+
+    part: str
+    started_qty: int
+    finished_qty: int
+
+
 class StepProgress(BaseModel):
     process_code: str
     label: str
@@ -173,6 +181,10 @@ class StepProgress(BaseModel):
     finished_qty: int
     reached_qty: int = Field(description="Pieces at this step or further")
     done_qty: int = Field(description="Pieces finished here or seen at a later step")
+    parts: list[PartCounts] = Field(
+        default_factory=list,
+        description="Per part below the last step (product brief only; each up to the job qty)",
+    )
 
 
 class OrderBrief(BaseModel):

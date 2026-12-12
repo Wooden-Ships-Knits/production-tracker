@@ -140,6 +140,13 @@ export interface ScanWarning {
   message: string
 }
 
+/** One part (lane) of a step: '' = a card without part (KNITTING). Each goes up to the job qty. */
+export interface PartCounts {
+  part: string
+  started_qty: number
+  finished_qty: number
+}
+
 export interface StepProgress {
   process_code: string
   label: string
@@ -151,6 +158,8 @@ export interface StepProgress {
   reached_qty: number
   /** Pieces finished here or already seen at a later step. */
   done_qty: number
+  /** Per part below the route's last step (product brief); absent in answers saved before parts. */
+  parts?: PartCounts[]
 }
 
 export interface ProductBrief {

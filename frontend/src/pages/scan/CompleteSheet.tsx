@@ -6,7 +6,8 @@ import { processLabel, processPart, type Missing } from './draftText.ts'
 export interface Gap {
   item: ScanItem
   need: Missing[]
-  /** The row's Jam Mulai when it is known (shown, not asked). */
+  /** The row's Jam Mulai when it is known (shown, not asked). A SELESAI without one may get it
+   * here (optional): then its minutes count. */
   start: string | null
 }
 
@@ -34,8 +35,9 @@ function localInput(iso: string): string {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
 }
 
-/** Before Konfirmasi: the leader fills in what scans still lack (SO, Jam Mulai of a SELESAI with
- * no MULAI). Saving stores it on the drafts; ScanPage then asks to confirm as usual. */
+/** Before Konfirmasi: the leader fills in what scans still lack (SO). A SELESAI with no MULAI may get
+ * its Jam Mulai too (optional: without it the scan counts, its minutes do not). Saving stores it on
+ * the drafts; ScanPage then asks to confirm as usual. */
 export default function CompleteSheet({ gaps, onSave, onClose }: CompleteSheetProps) {
   const [values, setValues] = useState<Record<string, Filled>>({})
   const first = useRef<HTMLInputElement>(null)
@@ -53,10 +55,13 @@ export default function CompleteSheet({ gaps, onSave, onClose }: CompleteSheetPr
   // Per field: what is still wrong, or null when it is filled in correctly (or not asked).
   const soProblem = ({ item, need }: Gap): string | null =>
     need.includes('so') && !values[item.id]?.so_number?.trim() ? 'Isi SO' : null
-  const startProblem = ({ item, need }: Gap): string | null => {
-    if (!need.includes('start')) return null
+  // Jam Mulai can be typed for a SELESAI whose start is not known; it is never required.
+  const asksStart = ({ item, start }: Gap): boolean => item.body.action === 'SELESAI' && !start
+  const startProblem = (gap: Gap): string | null => {
+    const { item } = gap
+    if (!asksStart(gap)) return null
     const typed = values[item.id]?.started_at
-    if (!typed) return 'Isi Jam Mulai'
+    if (!typed) return null
     if (new Date(typed).getTime() >= new Date(item.body.scanned_at).getTime()) {
       return 'Jam Mulai harus sebelum Jam Selesai'
     }
@@ -67,11 +72,12 @@ export default function CompleteSheet({ gaps, onSave, onClose }: CompleteSheetPr
   function save() {
     if (!ready) return
     const out: Record<string, Filled> = {}
-    for (const { item, need } of gaps) {
+    for (const gap of gaps) {
+      const { item, need } = gap
       const v = values[item.id] ?? {}
       out[item.id] = {
         ...(need.includes('so') ? { so_number: v.so_number?.trim() } : {}),
-        ...(need.includes('start') && v.started_at ? { started_at: new Date(v.started_at).toISOString() } : {}),
+        ...(asksStart(gap) && v.started_at ? { started_at: new Date(v.started_at).toISOString() } : {}),
       }
     }
     onSave(out)
@@ -154,16 +160,23 @@ export default function CompleteSheet({ gaps, onSave, onClose }: CompleteSheetPr
                         <Problem text={soProblem(gap)} />
                       </td>
                       <td className={td}>
-                        {need.includes('start') ? (
-                          <input
-                            ref={isFirst && !need.includes('so') ? first : undefined}
-                            aria-label="Jam Mulai"
-                            type="datetime-local"
-                            className={field}
-                            max={finish ? localInput(finish) : undefined}
-                            value={v.started_at ?? ''}
-                            onChange={(e) => set(item.id, { started_at: e.target.value })}
-                          />
+                        {asksStart(gap) ? (
+                          <>
+                            <input
+                              ref={isFirst && !need.includes('so') ? first : undefined}
+                              aria-label="Jam Mulai"
+                              type="datetime-local"
+                              className={field}
+                              max={finish ? localInput(finish) : undefined}
+                              value={v.started_at ?? ''}
+                              onChange={(e) => set(item.id, { started_at: e.target.value })}
+                            />
+                            {!v.started_at && (
+                              <span className="mt-1 block text-body-sm text-muted">
+                                Boleh kosong: menit kerja tidak dihitung
+                              </span>
+                            )}
+                          </>
                         ) : gap.start ? (
                           dayTime(gap.start)
                         ) : (

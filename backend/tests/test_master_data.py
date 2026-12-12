@@ -19,6 +19,7 @@ def _route(product_type: str) -> list[tuple[str, str, bool]]:
 def test_sweater_route_follows_status_persection() -> None:
     assert _route("SWEATER") == [
         ("KNIT", "KNIT", False),
+        ("STAMP", "STAMP", True),  # spec 2026-12-11-excel-flow-design.md §3
         ("LINKING", "LINKING", False),
         ("FIN", "FIN", False),
         ("EMBRO", "EMBRO", True),
