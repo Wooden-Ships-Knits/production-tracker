@@ -130,3 +130,25 @@ export function createReadFilter({ holdFrames = 3, gapMs = 300, quietMs = 1500 }
     },
   }
 }
+
+/** /hp reads only while its button is held (the user, 2026-12-12: the phone must not scan whatever the camera
+ * passes over), and one code per press: release and press again for the next, the same tag included. */
+export function createHoldGate() {
+  let held = false
+  let used = false
+  return {
+    press() {
+      held = true
+      used = false
+    },
+    release() {
+      held = false
+    },
+    /** A code read now counts. */
+    open: () => held && !used,
+    /** A code was read on this press. */
+    consume() {
+      used = true
+    },
+  }
+}
