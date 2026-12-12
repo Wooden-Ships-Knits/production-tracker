@@ -15,6 +15,7 @@ from tests.factories import (
     Stations,
     make_operator,
     make_product,
+    make_transfer,
     pair_all,
     reader,
     scan,
@@ -159,7 +160,12 @@ def test_problem_names_the_line_to_handle_it(client: TestClient) -> None:
         scan(client, st["ST5"], barcode, "SELESAI", qty=1)
         scan(client, st["ST5"], barcode, "SELESAI", qty=1)
     lines = {(p["barcode"], p["kind"]): p["line"] for p in report(client)["problems"]}
-    assert lines == {("PR-M0001", "held"): "PARWATI", ("PR-N0001", "held"): "IMA"}
+    assert lines == {
+        ("PR-M0001", "held"): "PARWATI",
+        # PARWATI worked on it and sent nothing, yet ST5 received a piece.
+        ("PR-M0001", "transfer_mismatch"): "PARWATI",
+        ("PR-N0001", "held"): "IMA",
+    }
 
 
 def test_time_alone_is_no_problem(client: TestClient) -> None:
@@ -190,6 +196,74 @@ def test_a_held_receipt_is_a_problem(client: TestClient) -> None:
         "qty": 1,
     }
     assert problem["text"] == "Ditahan di ST5: barcode diterima lagi, tunggu Terima atau Buang"
+
+
+def finished_at_qc_final(
+    client: TestClient, st: Stations, barcode: str, qty: int, hours_ago: float = 4
+) -> str:
+    at = now_utc() - timedelta(hours=hours_ago)
+    res = scan(client, st["QC FINAL"], barcode, "SELESAI", qty=qty, at=at)
+    assert res["result"] == "OK", res
+    return str(res["scan_id"])
+
+
+def receive(client: TestClient, st: Stations, barcode: str, qty: int, hours_ago: float) -> None:
+    res = scan(
+        client, st["ST5"], barcode, "SELESAI", qty=qty, badge=None,
+        at=now_utc() - timedelta(hours=hours_ago), extra={"repeat_ok": True},
+    )  # fmt: skip
+    assert res["result"] == "OK", res
+
+
+def test_received_unlike_sent_is_a_problem(client: TestClient) -> None:
+    """Selisih kirim vs terima per job (as the /st5 alert): more received than the line sent, or
+    fewer than had been sent by the job's last receipt. Pieces sent after it are in transit."""
+    make_operator()
+    st: Stations = pair_all()
+    now = now_utc()
+    for barcode in ("PR-X0001", "PR-X0002", "PR-X0003", "PR-X0004"):
+        make_product(barcode, qty=8, so_number=SO_A)
+    # X1: 3 sent, 5 received: 2 pcs came without a send.
+    make_transfer(finished_at_qc_final(client, st, "PR-X0001", 3), at=now - timedelta(hours=3))
+    finished_at_qc_final(client, st, "PR-X0001", 2, hours_ago=3.5)
+    receive(client, st, "PR-X0001", 5, hours_ago=2)
+    # X2: 5 sent before its receipt, 3 received: 2 pcs short.
+    make_transfer(finished_at_qc_final(client, st, "PR-X0002", 5), at=now - timedelta(hours=3))
+    receive(client, st, "PR-X0002", 3, hours_ago=1)
+    # X3: 3 sent and received, 2 more sent after that receipt: on their way, no problem.
+    make_transfer(finished_at_qc_final(client, st, "PR-X0003", 3), at=now - timedelta(hours=3))
+    receive(client, st, "PR-X0003", 3, hours_ago=2)
+    later = finished_at_qc_final(client, st, "PR-X0003", 2, hours_ago=1.5)
+    make_transfer(later, at=now - timedelta(hours=1))
+    # X4: sent and received alike: no problem.
+    make_transfer(finished_at_qc_final(client, st, "PR-X0004", 4), at=now - timedelta(hours=3))
+    receive(client, st, "PR-X0004", 4, hours_ago=2)
+    body = report(client)
+    found = {
+        p["barcode"]: (p["qty"], p["text"])
+        for p in body["problems"]
+        if p["kind"] == "transfer_mismatch"
+    }
+    assert found == {
+        "PR-X0001": (2, "Diterima 5, dikirim 3: 2 pcs tanpa kirim"),
+        "PR-X0002": (2, "Dikirim 5, diterima 3: 2 pcs kurang"),
+    }
+    assert body["totals"]["problems"] == 2
+    x2 = next(p for p in body["problems"] if p["barcode"] == "PR-X0002")
+    assert (x2["line"], x2["so_number"]) == ("PARWATI", SO_A)
+    assert x2["since"] is not None  # its last receipt
+
+
+def test_received_without_line_work_here_is_no_transfer_problem(client: TestClient) -> None:
+    """A job no line here worked on (IMA, no stations) and nobody sent: ST5 receives it, nothing
+    to compare. Pieces put at ST5 without scans (an import) neither."""
+    make_operator()
+    st: Stations = pair_all()
+    make_product("PR-I0001", qty=4, line=None, kanban_line="IMA")
+    receive(client, st, "PR-I0001", 4, hours_ago=1)
+    make_product("PR-P0001", qty=4)
+    set_progress("PR-P0001", "ST5", finished=4)
+    assert [p for p in report(client)["problems"] if p["kind"] == "transfer_mismatch"] == []
 
 
 def test_kanban_qty_unlike_the_order(client: TestClient, line: None) -> None:

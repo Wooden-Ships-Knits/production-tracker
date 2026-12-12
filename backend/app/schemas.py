@@ -1226,7 +1226,7 @@ class ProductionSo(BaseModel):
 
 
 class ProductionProblem(BaseModel):
-    kind: Literal["held", "qty_mismatch"]
+    kind: Literal["held", "qty_mismatch", "transfer_mismatch"]
     so_number: str | None
     line: str | None = Field(
         default=None,

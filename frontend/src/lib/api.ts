@@ -913,7 +913,7 @@ export interface ProductionSo {
 }
 
 /** Only a mismatch is a problem, never time alone (no scan for days, pieces on the way to ST5). */
-export type ProblemKind = 'held' | 'qty_mismatch'
+export type ProblemKind = 'held' | 'qty_mismatch' | 'transfer_mismatch'
 
 export interface ProductionProblem {
   kind: ProblemKind

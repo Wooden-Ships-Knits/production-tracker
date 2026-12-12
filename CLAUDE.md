@@ -170,7 +170,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
   pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
-  receipt held at ST5) and `qty_mismatch` (all of an order's jobs vs its order qty).
+  receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
+  `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
+  than sent, for jobs worked at a line here or sent; fewer than sent by the job's last receipt, a
+  later send is in transit; no time window).
 - **Dashboard laporan, Analisis** (`app/analysis_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
   are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also
