@@ -2,10 +2,11 @@
 
 process_scan() validates one confirmed scan, appends it to scan_events (accepted, rejected, or
 flagged: a receipt held for the ST5 operator, see app/flags.py), adds its pieces to its part's
-lane (part_progress, and from the lanes process_progress; at the route's last step to
-process_progress directly), opens or closes the worker's lots, and notifies listeners, all in one
-transaction. A repair card is recorded and timed but adds no pieces. A per-barcode advisory lock
-serializes scans of the same product.
+lane (part_progress, and from the lanes and the style's parts process_progress; a part new to the
+style is learned, app.style_parts; at the route's last step to process_progress directly), opens
+or closes the worker's lots, and notifies listeners, all in one transaction. A repair card is
+recorded and timed but adds no pieces. A per-barcode advisory lock serializes scans of the same
+product.
 """
 
 import re
@@ -18,7 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes
+from app import changes, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -43,6 +44,7 @@ from app.progress import (
     load_lanes,
     load_parts,
     load_progress,
+    required_parts,
     status_text,
     step_values,
 )
@@ -285,7 +287,11 @@ def _quantity_rules(
         if no_start and covered < qty:
             notes.append(warning("NO_START"))
     # How far the step gets with this scan (through its lanes below the last step).
-    reached_after = (after if final else combine({**lanes, lane_of(part): after})).activity
+    if final:
+        reached_after = after.activity
+    else:
+        required = required_parts(session, product.product_type, product.style, step.process_code)
+        reached_after = combine({**lanes, lane_of(part): after}, required).activity
 
     skipped = _skipped(route, step, progress, total, reached_after)
     if not skipped:
@@ -334,7 +340,12 @@ def _apply(
     process_progress at the last step, "none" = a repair) and open/close lots. Returns the lot
     touched; the lots a SELESAI closes are added to `closed`."""
     if count == "lane":
+        # A part the style did not have yet is learned first, so the step counts it (spec
+        # 2026-12-12-style-parts); then every other job of the style is worked out again.
+        new_part = style_parts.learn(session, product, step.process_code, part)
         add_to_lane(session, product.barcode, step.process_code, part, req.action, qty, at)
+        if new_part and part:
+            style_parts.learned(session, product, step.process_code, part)
     elif count == "process":
         _add_to_process(session, product.barcode, step.process_code, req.action, qty, at)
     if req.action == "MULAI":

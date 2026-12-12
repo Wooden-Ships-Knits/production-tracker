@@ -20,7 +20,8 @@ style itu, mis. kartu SWOTCH yang ter-scan untuk sweater); tetap disimpan supaya
 
 - **Belajar**: scan ACCEPTED dengan kartu ber-part, bukan repair, di tahap selain tahap terakhir, menambah
   `(tipe produk job, style job, proses, part, learned)` kalau belum ada (`ON CONFLICT DO NOTHING`; baris yang dibuang
-  admin tetap dibuang).
+  admin tetap dibuang). Job tanpa style tidak mempelajari apa pun (tanpa daftar: aturan lama; ditambahkan saat
+  implementasi, karena style kosong bukan style).
 - **Admin** (Pengaturan › Bagian per style): per style dan proses, bagiannya dengan asal (dipelajari / admin);
   buang dan kembalikan, tambah bagian dari part kartu proses itu. Hanya admin.
 
@@ -42,7 +43,7 @@ Tren harian Analisis (`_step_finished`) memakai `wajib` yang sama.
 
 ## 3. Data lama
 
-Migrasi `0021`: buat tabel, isi `learned` dari `part_progress` (bagian bernama, tahap selain terakhir, bukan repair)
+Migrasi `0022`: buat tabel, isi `learned` dari `part_progress` (bagian bernama, tahap selain terakhir, bukan repair)
 per style, lalu hitung ulang `process_progress` job yang terkena.
 
 ## Batas

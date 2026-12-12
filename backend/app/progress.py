@@ -6,10 +6,11 @@ a product look less advanced than it is.
 
 At every step but the last, a process is counted per part (lane, part_progress): each part of a
 sweater (badan depan, lengan, …) goes up to the job's qty on its own, '' is a card without part.
-The step's process_progress, which every summary reads, is worked out from its lanes.
+The step's process_progress, which every summary reads, is worked out from its lanes and the parts
+the job's style has there (style_parts, spec 2026-12-12-style-parts-design.md; app.style_parts).
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -18,7 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from app.models import PartProgress, ProcessProgress
+from app.models import PartProgress, ProcessProgress, Product
 from app.routing import Route
 
 
@@ -51,14 +52,51 @@ def lane_of(part: str | None) -> str:
     return part or ""
 
 
-def combine(lanes: Mapping[str, Counts]) -> Counts:
-    """A step from its lanes: started as far as any part got; finished when the whole card says so,
-    or when every part named so far is (badan depan 2/2 + badan belakang 1/2: 1 finished)."""
+def garments(finished: Mapping[str, int], required: Collection[str] = ()) -> int:
+    """Garment pieces finished at a step from its lanes' finished pieces: the whole card's lane, or
+    the slowest part. `required` = the parts of the job's style there (style_parts): every one of
+    them counts (a part not scanned yet is 0), parts off the list do not. Without a list: the parts
+    named so far (badan depan 2/2 + badan belakang 1/2: 1)."""
+    if required:
+        named = [finished.get(part, 0) for part in required]
+    else:
+        named = [n for part, n in finished.items() if part]
+    return max(finished.get("", 0), min(named, default=0))
+
+
+def combine(lanes: Mapping[str, Counts], required: Collection[str] = ()) -> Counts:
+    """A step from its lanes: started as far as any part got; finished as `garments`."""
     if not lanes:
         return Counts()
-    named = [c.finished for part, c in lanes.items() if part]
-    whole = lanes[""].finished if "" in lanes else 0
-    return Counts(max(c.started for c in lanes.values()), max(whole, min(named, default=0)))
+    finished = {part: c.finished for part, c in lanes.items()}
+    return Counts(max(c.started for c in lanes.values()), garments(finished, required))
+
+
+def style_lock(
+    session: Session, product_type: str, style: str | None, process_code: str, *, shared: bool
+) -> None:
+    """Serialise a style's part list at a process against the steps worked out from it: a change
+    of the list (learned or admin) holds it exclusively, a scan into a lane shared, so a step is
+    never left counted against a list that changed meanwhile. Held to the commit."""
+    lock = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
+    session.execute(
+        text(f"SELECT {lock}(hashtext('parts:' || :t || '|' || norm_text(:s) || '|' || :p))"),
+        {"t": product_type, "s": style, "p": process_code},
+    )
+
+
+def required_parts(
+    session: Session | Connection, product_type: str, style: str | None, process_code: str
+) -> frozenset[str]:
+    """The parts of a style at a process (not removed by the admin); empty: no list (yet)."""
+    rows = session.execute(
+        text(
+            "SELECT part FROM style_parts WHERE product_type = :t AND style = norm_text(:s)"
+            " AND process_code = :p AND NOT removed"
+        ),
+        {"t": product_type, "s": style, "p": process_code},
+    ).scalars()
+    return frozenset(rows)
 
 
 def load_lanes(session: Session, barcode: str, process_code: str) -> dict[str, Counts]:
@@ -95,6 +133,9 @@ def add_to_lane(
     at: datetime,
 ) -> None:
     """Add pieces to one lane, then work the step's process_progress out from all its lanes."""
+    product = session.get(Product, barcode)
+    if product is not None:
+        style_lock(session, product.product_type, product.style, process_code, shared=True)
     lane = session.get(PartProgress, (barcode, process_code, lane_of(part)))
     if lane is None:
         lane = PartProgress(
@@ -115,7 +156,12 @@ def add_to_lane(
         lane.finished_qty += qty
         lane.last_finished_at = max(lane.last_finished_at or at, at)
     session.flush()
-    refresh_step(session, barcode, process_code)
+    required = (
+        required_parts(session, product.product_type, product.style, process_code)
+        if product is not None
+        else frozenset()
+    )
+    refresh_step(session, barcode, process_code, required)
 
 
 def take_from_lane(
@@ -124,6 +170,9 @@ def take_from_lane(
     """Take pieces of an edited scan back from its lane (app/scan_corrections.py), then work the
     step out again from its lanes like a scan does, so a later scan's recount keeps the edit.
     False (nothing changed) when the lane has fewer pieces than that."""
+    product = session.get(Product, barcode)
+    if product is not None:
+        style_lock(session, product.product_type, product.style, process_code, shared=True)
     lane = session.get(PartProgress, (barcode, process_code, lane_of(part)))
     have = 0 if lane is None else lane.started_qty if action == "MULAI" else lane.finished_qty
     if lane is None or have < qty:
@@ -133,11 +182,18 @@ def take_from_lane(
     else:
         lane.finished_qty -= qty
     session.flush()
-    refresh_step(session, barcode, process_code)
+    required = (
+        required_parts(session, product.product_type, product.style, process_code)
+        if product is not None
+        else frozenset()
+    )
+    refresh_step(session, barcode, process_code, required)
     return True
 
 
-def refresh_step(session: Session, barcode: str, process_code: str) -> None:
+def refresh_step(
+    session: Session, barcode: str, process_code: str, required: Collection[str]
+) -> None:
     """Work a step's process_progress out from its lanes (nothing when it has none)."""
     rows = list(
         session.scalars(
@@ -148,7 +204,7 @@ def refresh_step(session: Session, barcode: str, process_code: str) -> None:
     )
     if not rows:
         return
-    counts = combine({r.part: Counts(r.started_qty, r.finished_qty) for r in rows})
+    counts = combine({r.part: Counts(r.started_qty, r.finished_qty) for r in rows}, required)
     finished = [r.last_finished_at for r in rows if r.last_finished_at is not None]
     step = session.get(ProcessProgress, (barcode, process_code))
     if step is None:

@@ -826,6 +826,59 @@ class CardIn(BaseModel):
     product_type: str | None = Field(default=None, description="Only for this product type")
 
 
+class StylePartIn(BaseModel):
+    """One part of a style at a process (spec 2026-12-12-style-parts-design.md)."""
+
+    product_type: str = Field(min_length=1, max_length=30)
+    style: str = Field(max_length=200, description="Kanban style; stored normalised (norm_text)")
+    process_code: str = Field(min_length=1, max_length=30)
+    part: str = Field(min_length=1, max_length=60)
+
+
+class StylePartPatch(StylePartIn):
+    removed: bool = Field(description="true = remove from the style, false = restore")
+
+
+class StylePartOut(BaseModel):
+    part: str
+    source: Literal["learned", "admin"]
+    removed: bool
+    updated_at: datetime
+    updated_by: str | None
+
+
+class StylePartGroup(BaseModel):
+    product_type: str
+    style: str
+    process_code: str
+    process_name: str
+    jobs: int = Field(description="Kanban jobs of this style")
+    parts: list[StylePartOut]
+
+
+class StylePartChoice(BaseModel):
+    product_type: str
+    process_code: str
+    process_name: str
+    parts: list[str] = Field(description="Parts on this process's cards (no repair)")
+
+
+class StyleRef(BaseModel):
+    product_type: str
+    style: str
+
+
+class StylePartsOut(BaseModel):
+    groups: list[StylePartGroup]
+    choices: list[StylePartChoice] = Field(description="Steps below the last one with part cards")
+    styles: list[StyleRef] = Field(description="Every style of the kanban jobs")
+
+
+class StylePartSaved(BaseModel):
+    group: StylePartGroup
+    recomputed: int = Field(description="Jobs of the style whose step was worked out again")
+
+
 class OperatorIn(BaseModel):
     badge_code: str = Field(pattern=r"^\d{1,6}$")
     name: str = Field(min_length=1, max_length=100)

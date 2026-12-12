@@ -1147,6 +1147,54 @@ export interface ProcessOut {
   sort_order: number
 }
 
+/** One part of a style at a process (spec 2026-12-12-style-parts-design.md); `style` is stored
+ * normalised (trimmed, single spaces, upper case). */
+export interface StylePartIn {
+  product_type: string
+  style: string
+  process_code: string
+  part: string
+}
+
+export interface StylePartOut {
+  part: string
+  source: 'learned' | 'admin'
+  removed: boolean
+  updated_at: string
+  updated_by: string | null
+}
+
+export interface StylePartGroup {
+  product_type: string
+  style: string
+  process_code: string
+  process_name: string
+  /** Kanban jobs of this style. */
+  jobs: number
+  parts: StylePartOut[]
+}
+
+/** The parts on a process's cards (no repair), per product type, for steps below the last one. */
+export interface StylePartChoice {
+  product_type: string
+  process_code: string
+  process_name: string
+  parts: string[]
+}
+
+export interface StylePartsOut {
+  groups: StylePartGroup[]
+  choices: StylePartChoice[]
+  /** Every style of the kanban jobs. */
+  styles: { product_type: string; style: string }[]
+}
+
+export interface StylePartSaved {
+  group: StylePartGroup
+  /** Jobs of the style whose step was worked out again. */
+  recomputed: number
+}
+
 export interface RouteStep {
   process_code: string
   label: string
@@ -1260,6 +1308,11 @@ export const adminApi = {
   saveCard: (body: { code: string; process_code: string; part: string | null; product_type: string | null }) =>
     request<CardOut>('/api/admin/cards', { method: 'PUT', body }),
   deleteCard: (code: string) => request<void>(`/api/admin/cards/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+
+  styleParts: () => request<StylePartsOut>('/api/admin/style-parts'),
+  addStylePart: (body: StylePartIn) => request<StylePartSaved>('/api/admin/style-parts', { method: 'POST', body }),
+  setStylePart: (body: StylePartIn & { removed: boolean }) =>
+    request<StylePartSaved>('/api/admin/style-parts', { method: 'PATCH', body }),
 
   operators: (search?: string) => request<OperatorAdmin[]>(`/api/admin/operators${query({ search })}`),
   createOperator: (body: { badge_code: string; name: string; nickname?: string | null }) =>

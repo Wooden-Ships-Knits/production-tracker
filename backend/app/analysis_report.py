@@ -22,8 +22,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.clock import app_tz, now_utc
+from app.progress import garments
 from app.routing import load_route
 from app.shipment import FINAL_STEP_CTE
+from app.style_parts import required_by_style
 from app.summary import (
     EMPTY_GROUP,
     NET_SCAN_QTY,
@@ -76,7 +78,7 @@ _LANE_SCANS_SQL = (
     + "\nSELECT e.barcode, e.process_code, coalesce(e.part, '') AS lane, "
     + NET_SCAN_QTY
     + """ AS qty,
-       e.scanned_at AS at, p.qty AS job_qty
+       e.scanned_at AS at, p.qty AS job_qty, p.product_type, norm_text(p.style) AS style
 FROM scan_events e JOIN products p ON p.barcode = e.barcode LEFT JOIN lines l ON l.id = p.line_id
 JOIN final_step f ON f.product_type = p.product_type
 WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI' AND e.scanned_at < :end
@@ -111,8 +113,9 @@ def _step_finished(
     session: Session, filters: dict[str, str | None], start: datetime, end: datetime
 ) -> list[tuple[str, datetime, int]]:
     """Garment pieces finished per process in [start, end), as (process, at, pieces): below the last
-    step what the step went up by with each scan (process_progress: the whole card's lane, else the
-    slowest named part, at most the job qty; a new part that is behind lowers nothing already
+    step what the step went up by with each scan (process_progress, `progress.garments`: the whole
+    card's lane, else the slowest part of the style's list as it is now, or of the parts named so
+    far without a list; at most the job qty; a new part that is behind lowers nothing already
     counted), at the last step the receipts net of corrections (`_finished`)."""
     out = [
         (r.process_code, r.at, int(r.qty or 0))
@@ -123,6 +126,7 @@ def _step_finished(
     rows = session.execute(
         text(_LANE_SCANS_SQL.format(where=where)), {**params, "start": start, "end": end}
     ).all()
+    required = required_by_style(session)
     lanes: dict[str, int] = {}
     job: tuple[str, str] | None = None
     done = 0
@@ -130,8 +134,8 @@ def _step_finished(
         if (r.barcode, r.process_code) != job:
             job, lanes, done = (r.barcode, r.process_code), {}, 0
         lanes[r.lane] = lanes.get(r.lane, 0) + int(r.qty)
-        named = [n for lane, n in lanes.items() if lane]
-        now = min(int(r.job_qty), max(lanes.get("", 0), min(named, default=0)))
+        parts = required.get((r.product_type, r.style, r.process_code), frozenset())
+        now = min(int(r.job_qty), garments(lanes, parts))
         if now > done:
             if r.at >= start:
                 out.append((r.process_code, r.at, now - done))
@@ -262,15 +266,16 @@ def _timed(
     """Per process, the lots closed in the period and the minutes of work per garment piece.
 
     Per job: the seconds of every lot of the process (repairs too: work on the garment) over the
-    garment pieces those lots timed, counted as process_progress counts them (`progress.combine`:
-    the whole card's lane, else the slowest named part, at most the job qty), so badan depan 2 in
-    30 min + badan belakang 2 in 30 min is 30 min per sweater, not 15. Repair lots, and parts whose
-    card now belongs to another process (as `_LANE_SCANS_SQL`), add seconds but no pieces; a job
-    with no garment piece timed adds nothing. Summed over the jobs."""
+    garment pieces those lots timed, counted as process_progress counts them (`progress.garments`
+    with the style's parts: the whole card's lane, else the slowest part, at most the job qty), so
+    badan depan 2 in 30 min + badan belakang 2 in 30 min is 30 min per sweater, not 15. Repair
+    lots, and parts whose card now belongs to another process (as `_LANE_SCANS_SQL`), add seconds
+    but no pieces; a job with no garment piece timed adds nothing. Summed over the jobs."""
     where, params = _where(filters)
     rows = session.execute(
         text(
             "SELECT w.barcode, w.process_code, w.qty, w.work_seconds, p.qty AS job_qty,"
+            " p.product_type, norm_text(p.style) AS style,"
             " CASE WHEN coalesce(w.part, '') = '' THEN ''"
             "  WHEN EXISTS (SELECT 1 FROM process_cards c WHERE c.process_code = w.process_code"
             "   AND c.part = w.part AND c.code NOT LIKE 'REPAIR%') THEN w.part END AS lane"
@@ -285,22 +290,24 @@ def _timed(
     seconds: dict[tuple[str, str], int] = defaultdict(int)
     lanes: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: defaultdict(int))
     job_qty: dict[str, int] = {}
+    parts: dict[tuple[str, str], frozenset[str]] = {}
+    required = required_by_style(session)
     for r in rows:
         key = (r.barcode, r.process_code)
         lots[r.process_code] += 1
         seconds[key] += int(r.work_seconds)
         job_qty[r.barcode] = int(r.job_qty)
+        parts[key] = required.get((r.product_type, r.style, r.process_code), frozenset())
         if r.lane is not None:
             lanes[key][r.lane] += int(r.qty)
     total_seconds: dict[str, int] = defaultdict(int)
     total_pcs: dict[str, int] = defaultdict(int)
     for (barcode, code), secs in seconds.items():
         timed = lanes.get((barcode, code), {})
-        named = [n for lane, n in timed.items() if lane]
-        garments = min(job_qty[barcode], max(timed.get("", 0), min(named, default=0)))
-        if garments > 0:
+        pieces = min(job_qty[barcode], garments(timed, parts[(barcode, code)]))
+        if pieces > 0:
             total_seconds[code] += secs
-            total_pcs[code] += garments
+            total_pcs[code] += pieces
     minutes = {code: round(total_seconds[code] / 60 / n, 1) for code, n in total_pcs.items()}
     return dict(lots), minutes
 
