@@ -6,7 +6,7 @@ import { initials, screensFor, useAuth } from '../../lib/auth.ts'
  * nothing of is left out. */
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
   { key: 'main', paths: ['/scan', '/st5', '/hari-ini', '/hp'] },
-  { key: 'reports', title: 'Laporan', paths: ['/dashboard', '/dashboard-laporan', '/laporan'] },
+  { key: 'reports', title: 'Laporan', paths: ['/dashboard', '/dashboard-laporan', '/laporan', '/performa-worker'] },
   { key: 'manage', title: 'Kelola', paths: ['/admin'] },
 ]
 
@@ -23,6 +23,8 @@ const ICONS: Record<string, ReactNode> = {
   '/dashboard': <path d="M3 5h18v11H3zM8 20h8M12 16v4M7 12l3-3 3 2 4-4" />,
   '/laporan': <path d="M7 3h7l5 5v13H7zM14 3v5h5M10 17v-3M13 17v-5M16 17v-2" />,
   '/dashboard-laporan': <path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3M8 8h.01" />,
+  // A person and a clock: who worked, and how long.
+  '/performa-worker': <path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 9-5.2M17 14v3l2 1M22 17a5 5 0 1 1-10 0 5 5 0 0 1 10 0z" />,
   '/admin': <path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4" />,
 }
 

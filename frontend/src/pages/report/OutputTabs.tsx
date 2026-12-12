@@ -8,7 +8,6 @@ import {
   ApiError,
   readApi,
   type OutputCounts,
-  type OutputDaily,
   type OutputMonthly,
   type ReceiptLog,
   type ReceiptLogRow,
@@ -276,21 +275,16 @@ export interface PeriodProps {
   onLines: (lines: string[]) => void
 }
 
-/** Sheet Manpower without manpower: per date, one row per line and a total row. */
-export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }: PeriodProps) {
-  const { problem } = useReport<OutputDaily>(
-    () => readApi.outputDaily({ from, to, line: line || null }, apiKey),
-    `${from}|${to}|${line}|${apiKey ?? ''}`,
-    tick,
-    onAuth,
-    (d) => onLines(d.by_line.map((r) => r.line)),
-  )
-  // Who made it: the workers of the line in the same period (shown also before ST5 received any).
+/** Performa worker (its own screen, /performa-worker; the user, 2026-12-12): each worker's work time and
+ * processes, opened for the Riwayat kerja, exported to Excel. */
+export function WorkerPerformanceTab({ from, to, line, apiKey, tick, onAuth, onLines }: PeriodProps) {
+  // The workers of the line in the period; the line filter offers the lines they worked at.
   const workers = useReport<WorkerOutput>(
     () => readApi.workers({ from, to, line: line || null }, apiKey),
     `${from}|${to}|${line}|${apiKey ?? ''}`,
     tick,
     onAuth,
+    (d) => onLines([...new Set(d.workers.flatMap((w) => w.lines))].filter((l) => l !== EMPTY)),
   )
   // A worker's Riwayat kerja, loaded when the worker is opened; again when the filters change or a scan
   // arrives (`reload`).
@@ -324,39 +318,31 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
     }
   }
   return (
-    // Fills the window's height (Laporan > Output per line); Performa worker takes what is left.
-    // No number cards on top (the user, 2026-12-11): the receipts are only read for the Line filter.
-    <section aria-label="Output per line" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px]">
-      {problem && (
-        <p role="alert" className="shrink-0 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-          {problem}
-        </p>
+    // Fills the window's height (ReportPage `fit`); the table scrolls inside.
+    <section aria-label="Performa worker" className={`${panel} flex min-h-80 min-w-0 flex-1 flex-col`}>
+      {workers.problem && (
+        <div className={`${panelBody} shrink-0`}>
+          <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
+            {workers.problem}
+          </p>
+        </div>
       )}
-      <div className={`${panel} flex min-h-80 flex-1 flex-col`}>
-        {workers.problem && (
-          <div className={`${panelBody} shrink-0`}>
-            <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-              {workers.problem}
-            </p>
-          </div>
-        )}
-        {workers.data ? (
-          <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
-            <WorkerOutputSection
-              rows={workers.data.rows}
-              workers={workers.data.workers}
-              onExport={() => exporting(() => readApi.workersExcel({ from, to, line: line || null }, apiKey))}
-              loadLog={loadLog}
-              reload={tick}
-              onExportLog={(badge) =>
-                exporting(() => readApi.workerLogExcel(badge, { from, to, line: line || null }, apiKey))
-              }
-            />
-          </div>
-        ) : (
-          <Loading text="Memuat performa worker…" className={panelBody} />
-        )}
-      </div>
+      {workers.data ? (
+        <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
+          <WorkerOutputSection
+            rows={workers.data.rows}
+            workers={workers.data.workers}
+            onExport={() => exporting(() => readApi.workersExcel({ from, to, line: line || null }, apiKey))}
+            loadLog={loadLog}
+            reload={tick}
+            onExportLog={(badge) =>
+              exporting(() => readApi.workerLogExcel(badge, { from, to, line: line || null }, apiKey))
+            }
+          />
+        </div>
+      ) : (
+        <Loading text="Memuat performa worker…" className={panelBody} />
+      )}
     </section>
   )
 }

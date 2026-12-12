@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -20,8 +20,7 @@ import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
-import { OutputDailyTab } from '../report/OutputTabs.tsx'
-import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
+import { performaWorkerLink } from '../report/performaWorkerLink.ts'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
@@ -140,14 +139,9 @@ export default function ProductionReportPage() {
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
-  const VIEWS = { realtime: 'Laporan Realtime', output: 'Output per line', analisis: 'Analisis' } as const
+  const VIEWS = { realtime: 'Laporan Realtime', analisis: 'Analisis' } as const
   const asked = params.get('view')
-  const view: keyof typeof VIEWS = asked === 'analisis' || asked === 'output' ? asked : 'realtime'
-  // Output per line (moved here from Laporan gudang): the period, Hari ini by default.
-  const from = params.get('from') ?? daysAgo(0)
-  const to = params.get('to') ?? daysAgo(0)
-  // Lines seen in Output per line, for its Line filter.
-  const [outputLines, setOutputLines] = useState<string[]>([])
+  const view: keyof typeof VIEWS = asked === 'analisis' ? asked : 'realtime'
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
@@ -194,6 +188,9 @@ export default function ProductionReportPage() {
     reconnect: scheduleLoad,
   })
 
+  // Output per line held only the worker report, which is Performa worker now (its own screen in the
+  // menu, the user, 2026-12-12): an old link opens it there with its period and line.
+  if (asked === 'output') return <Navigate to={performaWorkerLink(params)} replace />
   if (needKey) return <KeyPrompt title="Laporan" onKey={acceptKey} />
 
   const totals = data?.totals
@@ -240,33 +237,6 @@ export default function ProductionReportPage() {
       {view === 'analisis' ? (
         <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
-        </main>
-      ) : view === 'output' ? (
-        // Fits the window like Laporan Realtime: Output per worker takes the height left and scrolls.
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">
-          <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
-            <PeriodFilter from={from} to={to} onChange={set} />
-            <FilterSelect
-              label="Line"
-              value={line}
-              onChange={(v) => set({ line: v })}
-              options={[{ value: '', label: 'Semua line' }, ...outputLines.map((l) => ({ value: l, label: l }))]}
-            />
-          </div>
-          <OutputDailyTab
-            from={from}
-            to={to}
-            line={line}
-            apiKey={apiKey}
-            tick={tick}
-            onAuth={askForKey}
-            onLines={(seen) =>
-              setOutputLines((current) => {
-                const next = [...new Set([...current, ...seen])].filter((k) => k !== '(kosong)').sort()
-                return next.length === current.length ? current : next
-              })
-            }
-          />
         </main>
       ) : (
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">

@@ -72,6 +72,14 @@ export default function App() {
         }
       />
       <Route
+        path="/performa-worker"
+        element={
+          <RequireRole screen="/performa-worker">
+            <ReportPage workers />
+          </RequireRole>
+        }
+      />
+      <Route
         path="/dashboard-laporan"
         element={
           <RequireRole screen="/dashboard-laporan">

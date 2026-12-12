@@ -3,7 +3,11 @@
 - Tanggal: 2026-12-12
 - Keputusan user: pilihan "Ringkasan + riwayat": yang ditonjolkan berapa lama worker bekerja dan di proses apa.
   Semua isi laporan ini bisa di-export ke Excel (user, 2026-12-12).
-- Mengubah: bagian "Output per worker" di `/laporan` tab Output per line menjadi **Performa worker**. Baris per
+- Mengubah: bagian "Output per worker" di `/laporan` tab Output per line menjadi **Performa worker**, lalu (user,
+  2026-12-12) dipindah ke layar sendiri `/performa-worker` di sidebar, kelompok Laporan, dengan filter periode dan
+  line yang sama. Tab Output per line (sejak 2026-12-11 di Laporan `/dashboard-laporan?view=output`, tanpa kartu
+  angka) hanya berisi laporan worker itu, jadi tab itu dihapus: link lama `/laporan?tab=output` dan
+  `/dashboard-laporan?view=output` membuka `/performa-worker` dengan periode dan line-nya. Baris per
   worker × proses · bagian (`app/worker_report.py`, `worker_output`) tetap sama.
 
 ## Masalah
