@@ -88,8 +88,8 @@ def test_workers_excel(client: TestClient, st: Stations) -> None:
     scan(client, st["RAJUT"], "5000000004", "SELESAI", at=t(30), qty=4)
     res = client.get(f"/api/v1/report/workers.xlsx?from={DAY}&to={DAY}", headers=reader())
     assert res.status_code == 200, res.text
-    assert 'filename="output-per-worker-2026-12-07.xlsx"' in res.headers["content-disposition"]
-    sheet = load_workbook(BytesIO(res.content)).active
+    assert 'filename="performa-worker-2026-12-07.xlsx"' in res.headers["content-disposition"]
+    sheet = load_workbook(BytesIO(res.content))["Per proses"]
     assert sheet is not None
     header, row = (list(r) for r in sheet.iter_rows(values_only=True))
     assert header[:3] == ["Worker", "Line", "Proses"] and "NIK" not in header
@@ -138,7 +138,7 @@ def test_one_row_per_card_like_the_excel_pivot(client: TestClient, st: Stations)
     ]
 
     xlsx = client.get(f"/api/v1/report/workers.xlsx?from={DAY}&to={DAY}", headers=reader())
-    sheet = load_workbook(BytesIO(xlsx.content)).active
+    sheet = load_workbook(BytesIO(xlsx.content))["Per proses"]
     assert sheet is not None
     labels = [r[2] for r in sheet.iter_rows(min_row=2, values_only=True)]
     assert labels == [

@@ -1,8 +1,8 @@
 // The OutputFinal Excel reports on /laporan: output per line per day (sheet Manpower), per month
 // (sheet Monhtly), the receipt log with its pivot (sheet Report Output), and what each shipment
-// date still needs (SOP "Monitoring Ship per day"), and output per worker of a line (pieces and
-// work minutes from the line's own scans, WorkerOutput.tsx).
-import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+// date still needs (SOP "Monitoring Ship per day"), and Performa worker of a line (work time, process,
+// pieces and Riwayat kerja from the line's own scans, WorkerOutput.tsx).
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -292,8 +292,39 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
     tick,
     onAuth,
   )
+  // A worker's Riwayat kerja, loaded when the worker is opened; again when the filters change or a scan
+  // arrives (`reload`).
+  // onAuth is a new function on every render of the page: read through a ref so an open log does not reload.
+  const auth = useRef(onAuth)
+  useEffect(() => {
+    auth.current = onAuth
+  })
+  const loadLog = useCallback(
+    async (badge: string) => {
+      try {
+        return await readApi.workerLog(badge, { from, to, line: line || null }, apiKey)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) auth.current()
+        throw e
+      }
+    },
+    [from, to, line, apiKey],
+  )
+  const exporting = async (run: () => Promise<void>) => {
+    try {
+      await run()
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onAuth()
+      else
+        toast.add({
+          title: 'Export gagal',
+          description: e instanceof Error ? e.message : undefined,
+          type: 'error',
+        })
+    }
+  }
   return (
-    // Fills the window's height (Laporan > Output per line); Output per worker takes what is left.
+    // Fills the window's height (Laporan > Output per line); Performa worker takes what is left.
     // No number cards on top (the user, 2026-12-11): the receipts are only read for the Line filter.
     <section aria-label="Output per line" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px]">
       {problem && (
@@ -313,23 +344,17 @@ export function OutputDailyTab({ from, to, line, apiKey, tick, onAuth, onLines }
           <div className={`flex min-h-0 flex-1 flex-col transition-opacity ${workers.loading ? 'opacity-60' : ''}`}>
             <WorkerOutputSection
               rows={workers.data.rows}
-              onExport={async () => {
-                try {
-                  await readApi.workersExcel({ from, to, line: line || null }, apiKey)
-                } catch (e) {
-                  if (e instanceof ApiError && e.status === 401) onAuth()
-                  else
-                    toast.add({
-                      title: 'Export gagal',
-                      description: e instanceof Error ? e.message : undefined,
-                      type: 'error',
-                    })
-                }
-              }}
+              workers={workers.data.workers}
+              onExport={() => exporting(() => readApi.workersExcel({ from, to, line: line || null }, apiKey))}
+              loadLog={loadLog}
+              reload={tick}
+              onExportLog={(badge) =>
+                exporting(() => readApi.workerLogExcel(badge, { from, to, line: line || null }, apiKey))
+              }
             />
           </div>
         ) : (
-          <Loading text="Memuat output per worker…" className={panelBody} />
+          <Loading text="Memuat performa worker…" className={panelBody} />
         )}
       </div>
     </section>

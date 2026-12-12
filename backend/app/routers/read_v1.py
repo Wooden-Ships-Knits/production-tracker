@@ -23,7 +23,7 @@ from app.kanban_today import kanban_today
 from app.models import Line
 from app.output_report import output_by_day, output_by_month, receipt_log
 from app.production_report import production_report
-from app.report_export import products_xlsx, workers_xlsx
+from app.report_export import products_xlsx, worker_log_xlsx, workers_xlsx
 from app.schemas import (
     AnalysisOptions,
     AnalysisOutput,
@@ -49,6 +49,7 @@ from app.schemas import (
     StageSummary,
     StationList,
     WipSummary,
+    WorkerLog,
     WorkerOutput,
 )
 from app.shipment import shipment_board
@@ -66,7 +67,7 @@ from app.summary import (
     station_statuses,
     wip_summary,
 )
-from app.worker_report import worker_output
+from app.worker_report import worker_log, worker_output, worker_sessions
 
 router = APIRouter(prefix="/api/v1", tags=["read"], dependencies=[Depends(read_access)])
 
@@ -416,12 +417,47 @@ def report_workers_xlsx(
     to: date | None = None,
     session: Session = Depends(get_session),
 ) -> Response:
-    """Output per worker as an Excel file, same period and line as /report/workers."""
+    """Performa worker as an Excel file, same period and line as /report/workers: the summary
+    per worker, the rows per process · part, and every worker's Riwayat kerja."""
     from_date, to_date = _period(from_, to)
-    rows = worker_output(session, from_date, to_date, line or None)["rows"]
-    name = f"output-per-worker-{from_date}" + ("" if from_date == to_date else f"-{to_date}")
+    report = worker_output(session, from_date, to_date, line or None)
+    sessions = worker_sessions(session, from_date, to_date, line or None, None)
+    return _xlsx(workers_xlsx(report, sessions), "performa-worker", from_date, to_date)
+
+
+@router.get("/report/workers/{badge}/log", response_model=WorkerLog)
+def report_worker_log(
+    badge: str,
+    line: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Riwayat kerja of one worker, same period and line as /report/workers: every lot closed in
+    the period or opened in it and still open, and every SELESAI no MULAI covered (untimed)."""
+    from_date, to_date = _period(from_, to)
+    return worker_log(session, from_date, to_date, line or None, badge)
+
+
+@router.get("/report/workers/{badge}/log.xlsx", response_class=Response)
+def report_worker_log_xlsx(
+    badge: str,
+    line: str | None = None,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> Response:
+    """One worker's Riwayat kerja as an Excel file."""
+    from_date, to_date = _period(from_, to)
+    sessions = worker_sessions(session, from_date, to_date, line or None, badge)
+    safe = "".join(c for c in badge if c.isalnum() or c in "-_") or "worker"
+    return _xlsx(worker_log_xlsx(sessions), f"riwayat-kerja-{safe}", from_date, to_date)
+
+
+def _xlsx(content: bytes, stem: str, from_date: date, to_date: date) -> Response:
+    name = f"{stem}-{from_date}" + ("" if from_date == to_date else f"-{to_date}")
     return Response(
-        workers_xlsx(rows),
+        content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'},
     )

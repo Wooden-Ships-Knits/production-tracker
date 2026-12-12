@@ -178,7 +178,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, one
   row per process × card `part` like the Excel pivot ("KNIT · Badan depan", repairs their own row,
   `repair`), and minutes from the `work_lots` they opened that closed in the period, grouped the same
-  way. A worker's pieces are effort (the sum of their rows), not garment pieces.
+  way. A worker's pieces are effort (the sum of their rows), not garment pieces. That section is
+  "Performa worker" (spec `docs/superpowers/specs/2026-12-12-worker-performance-design.md`): `workers`
+  in the same response is one row per worker, most work time first (hours, process · part labels,
+  pcs, `untimed_qty` = pieces of NO_START SELESAI no lot covered, days over all processes); a worker
+  opens to their rows and the lazily loaded Riwayat kerja (`/report/workers/{badge}/log`,
+  `worker_sessions`: lots closed in the period or opened in it and open, plus the untimed finishes).
+  `/report/workers.xlsx` has sheets Ringkasan, Per proses, Riwayat kerja (every worker);
+  `/report/workers/{badge}/log.xlsx` one worker's Riwayat kerja. Display helpers in
+  `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
 - **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec
