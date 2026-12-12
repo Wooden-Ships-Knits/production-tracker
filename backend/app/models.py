@@ -336,13 +336,14 @@ class ScanCorrection(Base):
 
 
 class St5Transfer(Base):
-    """Kirim ke ST5 (migration 0013): a finished SELESAI scan the line leader sent. Append-only."""
+    """Kirim ke ST5 (migration 0013): pieces of a finished SELESAI scan the line leader sent; a
+    scan may be sent in parts (0021). Append-only."""
 
     __tablename__ = "st5_transfers"
 
     transfer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     scan_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("scan_events.scan_id"), unique=True
+        UUID(as_uuid=True), ForeignKey("scan_events.scan_id")
     )
     barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
     line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))

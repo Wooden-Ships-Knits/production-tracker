@@ -80,7 +80,10 @@ export default function TodayReceipts({
 }) {
   const marks = new Set(items.map((r) => highlight.get(r.barcode)).filter(Boolean))
   const pieces = items.reduce((sum, i) => sum + i.qty, 0)
-  const { rows, title: column, filtered, sorted, clear } = useColumnFilters(items, COLUMNS)
+  // Newest scan first (the user, 2026-12-12), unless a column sort is chosen; a stable sort keeps
+  // the server's order for scans of the same moment.
+  const newest = [...items].sort((a, b) => b.scanned_at.localeCompare(a.scanned_at))
+  const { rows, title: column, filtered, sorted, clear } = useColumnFilters(newest, COLUMNS)
   return (
     <section
       aria-labelledby="today-title"

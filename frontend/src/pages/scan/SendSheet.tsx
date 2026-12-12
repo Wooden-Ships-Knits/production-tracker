@@ -1,22 +1,41 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { num } from '../../lib/format.ts'
+import type { TransferItem } from '../../lib/api.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 import { ActionChip } from '../../components/ActionChip.tsx'
 
 interface SendSheetProps {
-  /** Finished rows not sent yet (confirmed SELESAI at QC FINAL), oldest first. */
+  /** Finished rows with pieces not sent yet (confirmed SELESAI at QC FINAL), oldest first. */
   items: ScanItem[]
-  onSend: (scanIds: string[]) => void
+  /** Pieces of a row not sent yet: the most its − qty + goes to. */
+  left: (item: ScanItem) => number
+  /** How many KIRIM ST5 cards were scanned while the pop-up is open: each new one sends the ticked rows. */
+  confirmScans: number
+  onSend: (items: TransferItem[]) => void
   onClose: () => void
 }
 
+// The barcode glyph of the kiosk's scan boxes (SlotPanel): x and width of each bar.
+const BARS = [[2, 3], [8, 1.5], [12, 4], [19, 1.5], [23, 3], [29, 1.5], [33, 4], [40, 1.5], [44, 3], [50, 1.5], [54, 4], [61, 1.5]] as const
+
 const qtyOf = (item: ScanItem) => item.response?.qty ?? item.body.qty ?? 0
 
+const stepper =
+  'grid size-10 place-items-center rounded-lg border border-line bg-paper font-display text-h3 shadow-sm hover:bg-subtle active:bg-line disabled:opacity-40'
+
 /** Kirim Barang ke ST5: the leader checks which finished goods leave the line. Every row starts
- * ticked; the leader unticks what stays. ST5 still scans each tag when the goods arrive. */
-export default function SendSheet({ items, onSend, onClose }: SendSheetProps) {
+ * ticked with all its pieces not sent yet; the leader unticks what stays or lowers its qty with
+ * − / + (the rest can be sent later), then scans the KIRIM ST5 card to send them (no button: the
+ * user, 2026-12-12). ST5 still scans each tag when the goods arrive. */
+export default function SendSheet({ items, left, confirmScans, onSend, onClose }: SendSheetProps) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(items.map((i) => i.id)))
-  const sendButton = useRef<HTMLButtonElement>(null)
+  // Pieces to send per row, from all that is left down to 1.
+  const [qty, setQty] = useState<ReadonlyMap<string, number>>(() => new Map(items.map((i) => [i.id, left(i)])))
+  const qtyFor = (item: ScanItem) => Math.min(qty.get(item.id) ?? left(item), left(item))
+  const setQtyFor = (item: ScanItem, value: number) =>
+    setQty((now) => new Map(now).set(item.id, Math.max(1, Math.min(left(item), value))))
+  // A KIRIM ST5 scan with nothing ticked: say so in the prompt instead of sending.
+  const [noneTicked, setNoneTicked] = useState(false)
   // Closing plays the pop-up backwards first; `then` runs when the card's animation ends.
   const [closing, setClosing] = useState<null | (() => void)>(null)
   const done = useRef(false)
@@ -34,7 +53,6 @@ export default function SendSheet({ items, onSend, onClose }: SendSheetProps) {
     return () => clearTimeout(timer)
   }, [closing])
   useEffect(() => {
-    sendButton.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') cancel()
     }
@@ -43,7 +61,20 @@ export default function SendSheet({ items, onSend, onClose }: SendSheetProps) {
   }, [])
 
   const picked = items.filter((i) => chosen.has(i.id))
+  const pieces = picked.reduce((sum, i) => sum + qtyFor(i), 0)
   const all = picked.length === items.length
+  // Each new KIRIM ST5 scan (counted by ScanPage, which reads the scanner) sends what is ticked.
+  const confirm = useEffectEvent(() => {
+    if (closing) return
+    if (picked.length === 0) return setNoneTicked(true)
+    close(() => onSend(picked.map((i) => ({ scan_id: i.id, qty: qtyFor(i) }))))
+  })
+  const scansAtOpen = useRef(confirmScans)
+  useEffect(() => {
+    if (confirmScans !== scansAtOpen.current) confirm()
+  }, [confirmScans])
+  // A ticked box keeps no focus: the scanner ignores keys typed into an input.
+  const release = (e: { currentTarget: HTMLElement }) => e.currentTarget.blur()
   const toggle = (id: string) =>
     setChosen((now) => {
       const next = new Set(now)
@@ -83,7 +114,11 @@ export default function SendSheet({ items, onSend, onClose }: SendSheetProps) {
               type="checkbox"
               className="size-5 accent-blue"
               checked={all}
-              onChange={() => setChosen(all ? new Set() : new Set(items.map((i) => i.id)))}
+              onChange={(e) => {
+                release(e)
+                setNoneTicked(false)
+                setChosen(all ? new Set() : new Set(items.map((i) => i.id)))
+              }}
             />
             Pilih semua
           </label>
@@ -95,14 +130,21 @@ export default function SendSheet({ items, onSend, onClose }: SendSheetProps) {
           {items.map((item) => {
             const info = item.info
             const product = [info?.style, info?.color, info?.size].filter(Boolean).join(' ')
+            const on = chosen.has(item.id)
+            const most = left(item)
+            const n = qtyFor(item)
             return (
-              <li key={item.id}>
-                <label className="flex cursor-pointer items-center gap-4 px-6 py-3 hover:bg-subtle">
+              <li key={item.id} className="flex items-center gap-4 px-6 py-3 hover:bg-subtle">
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-4">
                   <input
                     type="checkbox"
                     className="size-5 shrink-0 accent-blue"
                     checked={chosen.has(item.id)}
-                    onChange={() => toggle(item.id)}
+                    onChange={(e) => {
+                      release(e)
+                      setNoneTicked(false)
+                      toggle(item.id)
+                    }}
                     aria-label={`Kirim ${product || 'barang ini'}`}
                   />
                   <span className="grid min-w-0 flex-1 justify-items-start gap-1">
@@ -113,28 +155,73 @@ export default function SendSheet({ items, onSend, onClose }: SendSheetProps) {
                     <span className="block text-body-lg font-semibold">{product || '–'}</span>
                     {info?.so_number && <span className="block text-body-sm text-muted">{info.so_number}</span>}
                   </span>
-                  <span className="shrink-0 font-display text-h3 tabular-nums">{num(qtyOf(item))} pcs</span>
                 </label>
+                {/* − qty + : at most the pieces not sent yet; a button keeps no focus (the next scan is read). */}
+                <div className="grid shrink-0 justify-items-end gap-1">
+                  <div className="flex items-center gap-1.5" role="group" aria-label={`Qty kirim ${product || 'barang ini'}`}>
+                    <button
+                      type="button"
+                      className={stepper}
+                      aria-label="Kurangi qty"
+                      disabled={!on || n <= 1}
+                      onClick={(e) => {
+                        release(e)
+                        setQtyFor(item, n - 1)
+                      }}
+                    >
+                      −
+                    </button>
+                    <output className={`min-w-8 text-center font-display text-h3 tabular-nums ${on ? '' : 'text-muted'}`}>
+                      {num(n)}
+                    </output>
+                    <button
+                      type="button"
+                      className={stepper}
+                      aria-label="Tambah qty"
+                      disabled={!on || n >= most}
+                      onClick={(e) => {
+                        release(e)
+                        setQtyFor(item, n + 1)
+                      }}
+                    >
+                      +
+                    </button>
+                    <span className="text-body text-muted">pcs</span>
+                  </div>
+                  <span className="text-body-sm text-muted tabular-nums">
+                    {most < qtyOf(item)
+                      ? `Sisa ${num(most)} dari ${num(qtyOf(item))} pcs`
+                      : `Maks. ${num(most)} pcs`}
+                  </span>
+                </div>
               </li>
             )
           })}
         </ul>
-        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line bg-snow px-6 py-4">
+        {/* No send button: the leader scans the KIRIM ST5 card to confirm. */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-snow px-6 py-4">
+          <div role="status" aria-live="polite" className="flex min-w-0 items-center gap-3">
+            <svg viewBox="0 0 64 40" aria-hidden="true" className="h-8 w-12 shrink-0 text-blue" fill="currentColor">
+              {BARS.map(([x, w]) => (
+                <rect key={x} x={x} y="2" width={w} height="36" />
+              ))}
+            </svg>
+            {noneTicked ? (
+              <p className="text-body font-semibold text-red">Belum ada barang dicentang. Centang dulu, lalu scan lagi.</p>
+            ) : (
+              <p className="text-body">
+                Scan barcode <strong className="font-semibold">KIRIM ST5</strong> untuk mengirim{' '}
+                <strong className="tabular-nums">{num(picked.length)}</strong> barang (
+                <strong className="tabular-nums">{num(pieces)}</strong> pcs)
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => close(onClose)}
-            className="h-12 rounded-lg px-5 text-body font-semibold text-ink hover:bg-subtle"
+            className="h-12 shrink-0 rounded-lg border border-blue bg-paper px-5 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
           >
             Batal
-          </button>
-          <button
-            ref={sendButton}
-            type="button"
-            disabled={picked.length === 0}
-            onClick={() => close(() => onSend(picked.map((i) => i.id)))}
-            className="h-12 rounded-lg bg-blue px-7 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Konfirmasi
           </button>
         </footer>
       </div>

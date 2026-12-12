@@ -186,6 +186,12 @@ export interface TransferOut {
   sent_at: string
 }
 
+/** Kirim ke ST5 with a qty: the pieces of one scan sent now, at most what is left of it. */
+export interface TransferItem {
+  scan_id: string
+  qty: number
+}
+
 /** /st5 "Dikirim dari line": a job with pieces sent from the line, not received yet. */
 export interface IncomingOut {
   barcode: string
@@ -440,8 +446,8 @@ export const stationApi = {
   /** Daftar Produksi: every confirmed scan of the station's line today. */
   lineScans: (token: string) => request<LineScan[]>('/api/station/scans', { token }),
   /** Kirim ke ST5 (the logged-in leader): finished SELESAI scans at the last production step. */
-  sendToSt5: (token: string, scanIds: string[]) =>
-    request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),
+  sendToSt5: (token: string, items: TransferItem[]) =>
+    request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { items }, token }),
   /** What this station's line sent to ST5 today. */
   transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
   /** /st5: pieces the lines sent that are not received yet. */

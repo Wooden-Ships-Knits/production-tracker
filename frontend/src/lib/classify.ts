@@ -1,6 +1,6 @@
 // What a scanned code is. The order of scans is free, so the content alone decides: an
-// operator's NIK, a production barcode, the MULAI/SELESAI card, the PULANG card, or a process
-// card such as "RAJUT-BDN DPN".
+// operator's NIK, a production barcode, the MULAI/SELESAI card, the PULANG card, the KIRIM ST5
+// card (the leader confirms Kirim ke ST5), or a process card such as "RAJUT-BDN DPN".
 import type { Action, CardOut } from './api.ts'
 
 export type Scanned =
@@ -8,12 +8,16 @@ export type Scanned =
   | { kind: 'operator'; badge: string }
   | { kind: 'action'; action: Action }
   | { kind: 'logout' }
+  /** KIRIM ST5: confirms the open Kirim Barang ke ST5 pop-up (or opens it). */
+  | { kind: 'send' }
   /** `card` is null when the code is not a registered process card. */
   | { kind: 'card'; code: string; card: CardOut | null }
   | { kind: 'invalid'; raw: string }
 
 const ACTION = /^(?:CMD-)?(MULAI|SELESAI)$/
 const LOGOUT = /^(?:CMD-)?(?:LOGOUT|PULANG)$/
+// "KIRIM ST5", also "CMD-KIRIM ST5", "KIRIM-ST5" or "KIRIMST5" (spaces collapsed first).
+const SEND = /^(?:CMD-)?KIRIM[ _-]?ST5$/
 const NIK = /^\d{1,6}$/
 // GENERATE CODE: 9-13 digits; a few carry a suffix such as 219151-EXC3.
 const PRODUCT = /^\d[0-9A-Z-]{5,15}$/
@@ -35,6 +39,7 @@ export function classifyScan(raw: string, cards: Map<string, CardOut> = new Map(
   const action = ACTION.exec(code)
   if (action) return { kind: 'action', action: action[1] as Action }
   if (LOGOUT.test(code)) return { kind: 'logout' }
+  if (SEND.test(code.replace(/\s+/g, ' '))) return { kind: 'send' }
   if (code.startsWith('CMD-')) return { kind: 'invalid', raw: raw.trim() } // unknown command card
   if (NIK.test(code)) return { kind: 'operator', badge: code }
   if (PRODUCT.test(code)) return { kind: 'product', barcode: code }

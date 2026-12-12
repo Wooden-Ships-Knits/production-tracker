@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { Action, ScanResponse } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
-import { confirmation, lineScanItem, minutesOf, missing, sendable, workTimes } from '../pages/scan/draftText.ts'
+import {
+  confirmation,
+  leftToSend,
+  lineScanItem,
+  mergeTransfers,
+  minutesOf,
+  missing,
+  sendable,
+  workTimes,
+} from '../pages/scan/draftText.ts'
 
 function item(
   id: string,
@@ -252,5 +261,24 @@ describe('Daftar Produksi from the server (every computer of the line)', () => {
     expect(sendable(lowered)).toBe(true)
     const cancelled = lineScanItem({ ...base, qty: 0, original_qty: 6, edited: 'Salah scan', response: finished })
     expect(sendable(cancelled)).toBe(false)
+  })
+})
+
+describe('Kirim ke ST5 in parts', () => {
+  const t = (scan_id: string, qty: number, sent_at: string) => ({ scan_id, barcode: '9900000000072', qty, sent_at })
+
+  it('adds up the sends of one scan and keeps the last time', () => {
+    const sent = mergeTransfers(new Map(), [t('a', 3, '2026-12-12T01:00:00Z'), t('b', 2, '2026-12-12T01:05:00Z')])
+    const later = mergeTransfers(sent, [t('a', 1, '2026-12-12T02:00:00Z')])
+    expect(later.get('a')).toMatchObject({ qty: 4, sent_at: '2026-12-12T02:00:00Z' })
+    expect(later.get('b')).toMatchObject({ qty: 2 })
+    expect(sent.get('a')?.qty).toBe(3) // the map it started from is unchanged
+  })
+
+  it('leaves what a scan has not sent yet, never below zero', () => {
+    const row = item('a', 'SELESAI', '2026-12-12T00:30:00Z', { state: 'done', body: { qty: 4 } })
+    expect(leftToSend(row, new Map())).toBe(4)
+    expect(leftToSend(row, mergeTransfers(new Map(), [t('a', 3, '2026-12-12T01:00:00Z')]))).toBe(1)
+    expect(leftToSend(row, mergeTransfers(new Map(), [t('a', 5, '2026-12-12T01:00:00Z')]))).toBe(0)
   })
 })

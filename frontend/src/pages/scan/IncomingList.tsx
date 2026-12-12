@@ -24,7 +24,9 @@ const COLUMNS: FilterColumn<IncomingOut>[] = [
  * yet, newest first, by SO, style, color and size (no barcode column; the user, 2026-12-11). Scanning a tag here receives it; the row goes once every sent piece is in. */
 export default function IncomingList({ items }: { items: IncomingOut[] }) {
   const waiting = items.reduce((sum, i) => sum + i.waiting, 0)
-  const { rows, title, filtered, sorted, clear } = useColumnFilters(items, COLUMNS)
+  // Newest sent first (the user, 2026-12-12), unless a column sort is chosen.
+  const newest = [...items].sort((a, b) => b.last_sent_at.localeCompare(a.last_sent_at))
+  const { rows, title, filtered, sorted, clear } = useColumnFilters(newest, COLUMNS)
   return (
     <section
       aria-labelledby="incoming-title"

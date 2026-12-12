@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Action = Literal["MULAI", "SELESAI"]
 
@@ -298,10 +298,23 @@ class LineScan(BaseModel):
     response: dict[str, Any]
 
 
-class TransferIn(BaseModel):
-    """Kirim ke ST5: the SELESAI scans (last production step) the leader sends to the warehouse."""
+class TransferItem(BaseModel):
+    scan_id: uuid.UUID
+    qty: int = Field(ge=1, description="Pieces sent now; at most what is left of the scan")
 
-    scan_ids: list[uuid.UUID] = Field(min_length=1)
+
+class TransferIn(BaseModel):
+    """Kirim ke ST5: the SELESAI scans (last production step) the leader sends to the warehouse.
+    `items` send a chosen qty of each; `scan_ids` send all that is left of each."""
+
+    scan_ids: list[uuid.UUID] = Field(default_factory=list)
+    items: list[TransferItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _something(self) -> "TransferIn":
+        if not self.scan_ids and not self.items:
+            raise ValueError("scan_ids or items is required")
+        return self
 
 
 class TransferOut(BaseModel):

@@ -335,8 +335,11 @@ def station_send_to_st5(
     user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> list[dict[str, Any]]:
-    """Kirim ke ST5 from Daftar Produksi: the logged-in leader sends finished SELESAI scans."""
-    return send_to_st5(session, station, user, body.scan_ids)
+    """Kirim ke ST5 from Daftar Produksi: the logged-in leader sends finished SELESAI scans,
+    each with the qty chosen in the pop-up (`items`) or all that is left of it (`scan_ids`)."""
+    wanted: list[tuple[uuid.UUID, int | None]] = [(i.scan_id, i.qty) for i in body.items]
+    wanted += [(scan_id, None) for scan_id in body.scan_ids]
+    return send_to_st5(session, station, user, wanted)
 
 
 @router.get("/station/transfers", response_model=list[TransferOut])
