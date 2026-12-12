@@ -85,7 +85,12 @@ kartu yang bagiannya sama), kartu repair memakai qty job.
 - Catatan: tanpa daftar bagian per job, badan depan 2 saja sudah membuat Knit selesai 2 (`combine`); badan
   belakang 2 keesokan harinya tidak menambah apa-apa.
 
-## Masalah terbuka: bagian apa yang dimiliki sebuah style (dicatat 2026-12-11, diselesaikan user nanti)
+## Bagian apa yang dimiliki sebuah style (dicatat 2026-12-11, diputuskan 2026-12-12)
+
+**Keputusan user 2026-12-12: cukup seperti Excel dulu.** Setiap bagian dicatat dan dijumlah sendiri (laporan
+Output per worker per kartu, seperti pivot Excel); status Knit per job tetap perkiraan dari bagian yang sudah
+di-scan. Daftar bagian per style bukan syarat untuk mengikuti Excel: itu peningkatan di atasnya, ditambahkan nanti
+kalau status per job perlu lebih akurat (pilihan di bawah tetap berlaku untuk saat itu).
 
 Sistem tidak tahu bagian rajut apa saja yang dimiliki sebuah style: kanban tidak mencatatnya, dan Excel juga
 tidak (Excel hanya mencatat baris per kartu dan menjumlah qty di pivot; tidak ada status per job). Akibatnya Knit
