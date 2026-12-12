@@ -56,8 +56,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
   sends them (`POST /api/station/transfers`, one row per scan with its qty, all or none, idempotent).
   ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
-  (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` lists sent-not-received jobs
-  ("Dikirim dari line", `GET /api/station/incoming`).
+  (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` does not list what the lines
+  sent (the user, 2026-12-11); `GET /api/station/incoming` (sent, not received yet) stays in the API
+  but the frontend no longer calls it.
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned
@@ -70,8 +71,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   admin or the warehouse account, reason required): CANCEL / QTY / BARCODE are new events, never
   updates. Taking pieces back is an UNRECEIVE linked by `warehouse_events.scan_id` (migration
   `0010`); adding pieces is a new ACCEPTED event (source `admin`, `detail.corrects`) through
-  `scans.receive_pieces` (same limits as a scan). Lists show the receipt's qty after its edits;
-  reports count a linked UNRECEIVE on the receipt's day. Edit from `/st5` "Sudah disimpan" or the
+  `scans.receive_pieces` (same limits as a scan), part of the receipt it corrects (same barcode):
+  its qty = scanned + added − taken back (`corrections.net_qty`), and the per-receipt lists (/st5
+  receipts, /laporan log) fold it into that receipt's row (`summary.RECEIPT_EDITS_CTE`; an edit
+  of the added part edits the receipt); a BARCODE edit stays the old row cancelled plus a receipt
+  on the new barcode. Reports count a linked UNRECEIVE on the receipt's day. Edit from `/st5` "Sudah disimpan" or the
   `/laporan` log (`pages/shared/ReceiptEditDialog.tsx`).
 - **Editing a confirmed production scan** (`app/scan_corrections.py`, `POST /api/scans/{scan_id}/correct`,
   migration `0020`, `scan_corrections`, append-only; Edit in Daftar Produksi, the same
@@ -107,7 +111,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   30 s, plus this computer's confirmed scans the server does not have yet (`outbox.recent`); a later
   scan of the same job is a new draft. Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
-  lists Dikirim dari line and Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
+  list Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO cannot be confirmed: the
   leader fills it in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`), where a SELESAI
   without a known start may get a Jam Mulai too (optional); they travel
@@ -169,15 +173,21 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
   pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
-  receipt held at ST5) and `qty_mismatch` (all of an order's jobs vs its order qty).
+  receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
+  `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
+  than sent, for jobs worked at a line here or sent; fewer than sent by the job's last receipt, a
+  later send is in transit; no time window).
 - **Dashboard laporan, Analisis** (`app/analysis_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
   are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also
   for the plan line; `summary.daily_summary` (`/summary/daily`) still counts every correction on the
   day it was made. Below the last step, pieces per process (Tren output, Per proses) are garment
   pieces: `_step_finished` replays each job's SELESAI per lane in time order (history before the
-  period included) and a day gets what `combine` went up by (never down); repairs add nothing. Pcs
-  per worker stay effort (every part), repairs left out. The tab is plain tables, no charts (the
+  period included) and a day gets what `combine` went up by (never down); repairs add nothing.
+  Menit kerja / pcs per process (`_timed`) is per garment piece too: per job, the seconds of all its
+  lots there (repairs included) over the garment pieces those lots timed (`combine` over the lots'
+  part pieces; repair lots add no pieces; a job with none adds nothing). Pcs and minutes per worker
+  stay effort (every part piece), pcs without repairs. The tab is plain tables, no charts (the
   user, 2026-12-10).
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
@@ -207,7 +217,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Ed
   A card whose code starts with `REPAIR` (`master_data.is_repair_card`, kiosk `isRepair`) is
   accepted at its process, at most the job's qty per scan, opens/closes lots (minutes count) but
   adds no pieces to `part_progress` / `process_progress` (warning `REPAIR`).
-- **No business data in git**: `*.xlsm`, `*.xlsx` and `data/local/` are ignored. Tests build fixtures.
+- **No business data in git**: `*.xlsm`, `*.xlsx`, `data/local/` and `sample_*.csv` (local sample
+  data such as `sample_kanban.csv`, `sample_transaksi.csv`) are ignored. Tests build fixtures.
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the

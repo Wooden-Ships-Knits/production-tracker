@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from app.clock import now_utc
+from app.clock import now_utc, today_local
 from app.db import get_engine
 from tests.factories import (
     USER_PASSWORD,
@@ -85,7 +85,8 @@ def test_qty_down_and_up(client: TestClient, st: Stations) -> None:
     assert up.status_code == 200, up.text
     assert up.json()["new_scan_id"] is not None
     assert received(EIGHT) == 2
-    same = correct(client, sid, kind="QTY", qty=1)  # the receipt itself is at 1
+    # The receipt is at 2 now: the added piece is part of it, not a receipt of its own.
+    same = correct(client, sid, kind="QTY", qty=2)
     assert same.status_code == 422
     over = correct(client, sid, kind="QTY", qty=9)
     assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
@@ -167,6 +168,57 @@ def test_lists_and_reports_show_the_edit(client: TestClient, st: Stations) -> No
     row = next(r for r in rows if r["scan_id"] == today)
     assert (row["qty"], row["original_qty"]) == (1, 2)
     assert row["note"] == "Dikoreksi: Satu tag ter-scan dua kali"
+
+
+def test_an_edit_upward_shows_in_the_receipts_row(client: TestClient, st: Stations) -> None:
+    """Pieces added by an edit belong to the receipt they correct: one receipt is one row in the
+    /st5 list and the report log, its qty after every edit; the totals stay the same."""
+    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=3, at=now_utc())
+    sid = str(res["scan_id"])
+    login(client)
+    up = correct(client, sid, kind="QTY", qty=5, reason="Kurang scan")
+    assert (up.status_code, up.json()["qty"]) == (200, 5)
+    added = up.json()["new_scan_id"]
+    rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()
+    assert [(r["scan_id"], r["qty"], r["original_qty"], r["note"]) for r in rows] == [
+        (sid, 5, 3, "Dikoreksi: Kurang scan")
+    ]
+    # Down from the receipt's 5, not from the 3 first scanned; an edit of the added part is
+    # an edit of the receipt.
+    down = correct(client, sid, kind="QTY", qty=4, reason="Satu tag dobel")
+    assert (down.status_code, down.json()["qty"]) == (200, 4)
+    again = correct(client, added, kind="QTY", qty=4)
+    assert (again.status_code, again.json()["error"]["code"]) == (422, "same_qty")
+    assert received(EIGHT) == 4
+    rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()
+    assert [(r["scan_id"], r["qty"], r["original_qty"], r["note"]) for r in rows] == [
+        (sid, 4, 3, "Dikoreksi: Satu tag dobel")
+    ]
+    # Report log: one SCAN row with every piece received, the take-back its own KOREKSI row.
+    day = {"from": today_local().isoformat(), "to": today_local().isoformat()}
+    log = client.get("/api/v1/report/output/log", params=day, headers=reader()).json()
+    assert sorted((r["kind"], r["scan_id"], r["qty"], r["editable_qty"]) for r in log["rows"]) == [
+        ("KOREKSI", None, -1, 0),
+        ("SCAN", sid, 5, 4),
+    ]
+    assert log["total"] == 4
+    assert [p["qty"] for p in log["pivot"]] == [4]
+    daily = client.get("/api/v1/report/output", params=day, headers=reader()).json()
+    assert daily["total"]["total"] == 4
+
+
+def test_a_barcode_edit_stays_two_rows(client: TestClient, st: Stations) -> None:
+    """The pieces of another job: the old receipt shows cancelled, the new barcode its own row."""
+    res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=2, at=now_utc())
+    sid = str(res["scan_id"])
+    login(client)
+    moved = correct(client, sid, kind="BARCODE", barcode=FOUR, reason="Tag salah tempel")
+    new_id = moved.json()["new_scan_id"]
+    rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()
+    assert sorted((r["barcode"], r["scan_id"], r["qty"], r["note"]) for r in rows) == [
+        (FOUR, new_id, 2, "Hasil koreksi: Tag salah tempel"),
+        (EIGHT, sid, 0, "Dikoreksi: Tag salah tempel"),
+    ]
 
 
 def test_edits_are_changes(client: TestClient, st: Stations) -> None:

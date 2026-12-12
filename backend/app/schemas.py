@@ -1226,7 +1226,7 @@ class ProductionSo(BaseModel):
 
 
 class ProductionProblem(BaseModel):
-    kind: Literal["held", "qty_mismatch"]
+    kind: Literal["held", "qty_mismatch", "transfer_mismatch"]
     so_number: str | None
     line: str | None = Field(
         default=None,
@@ -1333,7 +1333,9 @@ class AnalysisProcess(BaseModel):
     label: str
     pcs: int
     lots: int = Field(description="Worker lots finished in the period")
-    work_minutes_per_pcs: float | None
+    work_minutes_per_pcs: float | None = Field(
+        description="Minutes of the lots (repairs included) per garment piece they timed"
+    )
     wait_hours_median: float | None = Field(
         description="First scan here minus the first piece finished at the step before"
     )

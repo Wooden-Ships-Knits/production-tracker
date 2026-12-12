@@ -288,6 +288,21 @@ def set_progress(
         )
 
 
+def make_transfer(scan_id: str, *, at: datetime | None = None) -> None:
+    """Kirim ke ST5 of an accepted scan (the leader's send, as POST /api/station/transfers), at a
+    chosen time: whether a send came before or after a receipt matters."""
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO st5_transfers (transfer_id, scan_id, barcode, line_id, station_id,"
+                " qty, sent_at, sent_by)"
+                " SELECT gen_random_uuid(), e.scan_id, e.barcode, e.line_id, e.station_id,"
+                " e.qty, :at, 'leader' FROM scan_events e WHERE e.scan_id = :s"
+            ),
+            {"s": scan_id, "at": at or now_utc()},
+        )
+
+
 def accept_flag(
     client: TestClient, station: tuple[int, str], held: dict[str, Any], badge: str = "1001"
 ) -> dict[str, Any]:

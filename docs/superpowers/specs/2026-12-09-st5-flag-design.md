@@ -86,8 +86,12 @@ kemudian ditahan atau dikonfirmasi, bukan dibuang.
 scan, Tag salah tempel, Qty salah, Ter-scan dua kali, atau tulis sendiri). Dicatat atas nama admin /
 leader yang login (leader hanya line-nya). Tidak ada data yang ditimpa: pengurangan jadi UNRECEIVE
 yang terhubung ke scan aslinya, penambahan jadi penerimaan baru (dengan batas qty job dan order).
-Daftar menampilkan qty setelah koreksi ("2 dari 3", "Dibatalkan") dan alasannya; laporan menghitung
-koreksi pada hari scan aslinya.
+Daftar menampilkan qty setelah koreksi ("2 dari 3", "5 dari 3", "Dibatalkan") dan alasannya; laporan
+menghitung koreksi pada hari scan aslinya. Penambahan (2026-12-12) termasuk penerimaan yang dikoreksi:
+satu penerimaan tetap satu baris (qty = di-scan + ditambah − dikurangi, bukan baris "Hasil koreksi"
+sendiri), di log `/laporan` baris SCAN-nya memuat pcs tambahan dan pengurangan tetap baris KOREKSI;
+total tidak berubah. Ganti barcode tetap dua baris: yang lama dibatalkan, barcode baru penerimaan
+sendiri (job lain).
 
 ## 3. Data
 

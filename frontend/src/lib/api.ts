@@ -195,21 +195,6 @@ export interface TransferOut {
   sent_at: string
 }
 
-/** /st5 "Dikirim dari line": a job with pieces sent from the line, not received yet. */
-export interface IncomingOut {
-  barcode: string
-  so_number: string | null
-  style: string | null
-  color: string | null
-  size: string | null
-  line: string | null
-  total: number
-  sent: number
-  received: number
-  waiting: number
-  last_sent_at: string
-}
-
 export interface OrderBrief {
   so_number: string
   order_qty: number
@@ -282,8 +267,9 @@ export interface StationReceipt {
   style: string | null
   color: string | null
   size: string | null
-  /** Pieces after the edits linked to this receipt (0 = cancelled). */
+  /** Pieces after the edits of this receipt, added ones included (0 = cancelled). */
   qty: number
+  /** Pieces as first scanned. */
   original_qty: number
   account: string | null
   line: string | null
@@ -453,8 +439,6 @@ export const stationApi = {
     request<TransferOut[]>('/api/station/transfers', { method: 'POST', body: { scan_ids: scanIds }, token }),
   /** What this station's line sent to ST5 today. */
   transfers: (token: string) => request<TransferOut[]>('/api/station/transfers', { token }),
-  /** /st5: pieces the lines sent that are not received yet. */
-  incoming: (token: string) => request<IncomingOut[]>('/api/station/incoming', { token }),
   resolveFlag: (
     token: string,
     stationId: number,
@@ -880,9 +864,10 @@ export interface ReceiptLogRow {
   account: string | null
   category: 'sy' | 'wh0' | 'sample' | 'swatch'
   line: string
-  /** SCAN rows: pieces left after edits (0: nothing left to edit). */
+  /** SCAN rows: pieces left after edits (0: nothing left to edit). A SCAN row's `qty` includes
+   * pieces an edit added to it; pieces taken back are KOREKSI rows. */
   editable_qty: number
-  /** Reason of a correction, or of the edit that made this row. */
+  /** Reason of a correction, of an edit that added pieces, or of the edit that made this row. */
   note: string | null
 }
 
@@ -930,7 +915,7 @@ export interface ProductionSo {
 }
 
 /** Only a mismatch is a problem, never time alone (no scan for days, pieces on the way to ST5). */
-export type ProblemKind = 'held' | 'qty_mismatch'
+export type ProblemKind = 'held' | 'qty_mismatch' | 'transfer_mismatch'
 
 export interface ProductionProblem {
   kind: ProblemKind
@@ -980,6 +965,7 @@ export interface AnalysisProcess {
   label: string
   pcs: number
   lots: number
+  /** Minutes of the lots (repairs included) per garment piece they timed, not per part piece. */
   work_minutes_per_pcs: number | null
   /** First scan here minus the first piece finished at the step before (median, hours). */
   wait_hours_median: number | null
@@ -1026,6 +1012,7 @@ export interface AnalysisWorkers {
     by_process: Record<string, number>
     lots: number
     work_hours: number
+    /** Effort: minutes per part piece of the worker's lots (repairs included). */
     minutes_per_pcs: number | null
   }[]
 }

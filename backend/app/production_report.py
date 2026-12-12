@@ -7,6 +7,9 @@ Pieces use the same cumulative definitions as every summary (summary._cum_cte, a
 
 - held: a receipt held at the final step for its operator (app/flags.py).
 - qty_mismatch: the kanban qty of all of an order's jobs is not the order qty of the plan.
+- transfer_mismatch: a job received at the final step with other pieces than its line sent
+  (Kirim ke ST5, app/transfers.py), as the /st5 alert "Selisih kirim vs terima": more received
+  than sent, or fewer than had been sent by the job's last receipt (a later send is in transit).
 
 Only a mismatch is a problem, never time alone: pieces on their way to ST5 or a job with no scan
 for days are not (the user, 2026-12-11; there were `transit` and `stalled` rules before).
@@ -98,7 +101,12 @@ def production_report(
                 waiting[s.process_code] += max(0, available - r.reached)
                 available = r.done
 
-    problems = _held(session, scope, jobs) + _qty_mismatch(session, jobs)
+    received_at_final = {barcode: int(at[final.process_code].fi) for barcode, at in per_job.items()}
+    problems = (
+        _held(session, scope, jobs)
+        + _qty_mismatch(session, jobs)
+        + _transfer_mismatch(session, jobs, final.process_code, received_at_final)
+    )
     problems.sort(key=lambda p: (p["since"] is None, p["since"] or now))
     # Who handles it: the line that last worked on the job (it may have taken it over from the
     # kanban's line), else the kanban's line.
@@ -301,3 +309,52 @@ def _qty_mismatch(session: Session, jobs: dict[str, Any]) -> list[dict[str, Any]
         for r in rows
         if int(r.kanban or 0) != r.order_qty
     ]
+
+
+def _transfer_mismatch(
+    session: Session, jobs: dict[str, Any], final: str, received: dict[str, int]
+) -> list[dict[str, Any]]:
+    """Selisih kirim vs terima, per job. `received` is the pieces finished at the final step, net
+    of receipt corrections (process_progress); `sent` the pieces of its Kirim ke ST5.
+
+    - more received than sent (none sent included): only for a job worked at a line here (an
+      accepted scan before the final step) or sent at all; a line without stations here cannot
+      send, so its jobs arrive unsent.
+    - fewer received than had been sent by the job's last receipt: what was sent after it is
+      still on its way, not missing.
+
+    No time window: the dashboard is a snapshot under its filters."""
+    if not jobs:
+        return []
+    rows = session.execute(
+        text(
+            "SELECT p.barcode, r.last_received_at,"
+            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = p.barcode), 0)"
+            "  AS sent,"
+            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = p.barcode"
+            "   AND t.sent_at <= r.last_received_at), 0) AS sent_by_receipt,"
+            " EXISTS (SELECT 1 FROM scan_events e WHERE e.barcode = p.barcode"
+            "   AND e.status = 'ACCEPTED' AND e.process_code <> :final) AS worked"
+            " FROM products p LEFT JOIN LATERAL ("
+            "  SELECT max(e.scanned_at) AS last_received_at FROM scan_events e"
+            "  WHERE e.barcode = p.barcode AND e.status = 'ACCEPTED' AND e.action = 'SELESAI'"
+            "   AND e.process_code = :final) r ON true"
+            " WHERE p.barcode = ANY(:b) ORDER BY p.barcode"
+        ),
+        {"b": list(jobs), "final": final},
+    ).all()
+    out = []
+    for r in rows:
+        got, sent, by_receipt = received.get(r.barcode, 0), int(r.sent), int(r.sent_by_receipt)
+        if not (r.worked or sent):
+            continue
+        if got > sent:
+            qty = got - sent
+            text_ = f"Diterima {got}, dikirim {sent}: {qty} pcs tanpa kirim"
+        elif got < by_receipt:
+            qty = by_receipt - got
+            text_ = f"Dikirim {by_receipt}, diterima {got}: {qty} pcs kurang"
+        else:
+            continue
+        out.append(_problem("transfer_mismatch", jobs[r.barcode], qty, text_, r.last_received_at))
+    return out
