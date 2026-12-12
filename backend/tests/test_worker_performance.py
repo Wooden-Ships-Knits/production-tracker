@@ -198,6 +198,7 @@ def test_excel_has_summary_rows_and_history(client: TestClient, st: Stations) ->
         "Worker",
         "Line",
         "Total jam kerja",
+        "Total menit kerja",
         "Proses",
         "Pcs selesai",
         "Pcs tanpa MULAI",
@@ -210,6 +211,7 @@ def test_excel_has_summary_rows_and_history(client: TestClient, st: Stations) ->
         "Operator Satu",
         "PARWATI",
         1.4,  # 85 minutes
+        85.0,  # a sum Excel can add up, also for a short day (0,0 jam)
         "KNIT, KNIT · Repair lengan, LINKING, FINISHING",
         12,
         5,

@@ -31,7 +31,7 @@ const jamKerja = (seconds: number) =>
 
 const COLUMNS: FilterColumn<WorkerSummary>[] = [
   { key: 'worker', label: 'Worker', value: (w) => `${workerName(w.name)} (${w.badge})` },
-  { key: 'hours', label: 'Total jam kerja', value: (w) => hoursText(w.work_seconds), sortBy: (w) => key(w.work_seconds) },
+  { key: 'hours', label: 'Total waktu kerja', value: (w) => hoursText(w.work_seconds), sortBy: (w) => key(w.work_seconds) },
   { key: 'process', label: 'Proses', value: (w) => w.processes.join(', ') },
   { key: 'finished', label: 'Pcs selesai', value: (w) => num(w.finished_qty), sortBy: (w) => key(w.finished_qty) },
   { key: 'perPiece', label: 'Menit/pcs', value: (w) => oneDecimal(perPiece(w)), sortBy: (w) => key(perPiece(w)) },
@@ -136,7 +136,7 @@ export default function WorkerOutput({
             <thead className={`sticky top-0 z-10 ${panelThead}`}>
               <tr>
                 <th className={th}>{title('worker', 'Worker')}</th>
-                <th className={thNum}>{title('hours', 'Total jam kerja')}</th>
+                <th className={thNum}>{title('hours', 'Total waktu kerja')}</th>
                 <th className={th}>{title('process', 'Proses')}</th>
                 <th className={thNum}>{title('finished', 'Pcs selesai')}</th>
                 <th className={thNum}>{title('perPiece', 'Menit/pcs')}</th>
@@ -176,7 +176,7 @@ export default function WorkerOutput({
                         </button>
                       </td>
                       <td className={`${tdNum} font-display text-h3 text-ink`}>
-                        {w.work_seconds > 0 ? hoursText(w.work_seconds) : <span className="text-muted">0,0 jam</span>}
+                        {w.work_seconds > 0 ? hoursText(w.work_seconds) : <span className="text-muted">{hoursText(0)}</span>}
                       </td>
                       <td className={`${td} font-semibold`}>{w.processes.join(', ')}</td>
                       <td className={tdNum}>

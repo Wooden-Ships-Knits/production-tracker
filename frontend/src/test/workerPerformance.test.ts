@@ -42,7 +42,9 @@ describe('work time and rates', () => {
   it('writes hours with one decimal, Indonesian style', () => {
     expect(hoursText(14.5 * 3600)).toBe('14,5 jam')
     expect(hoursText(2 * 3600)).toBe('2,0 jam')
-    expect(hoursText(0)).toBe('0,0 jam')
+    // Under an hour in minutes: a short test day is not "0,0 jam" (the user's test, 2026-12-12).
+    expect(hoursText(168)).toBe('2,8 menit')
+    expect(hoursText(0)).toBe('–') // only work without MULAI: no time at all
   })
 
   it('divides only over timed pieces', () => {

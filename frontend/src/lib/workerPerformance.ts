@@ -8,8 +8,14 @@ const FACTORY_TZ = 'Asia/Makassar'
 const decimal = (value: number, digits: { min: number; max: number }) =>
   value.toLocaleString('id-ID', { minimumFractionDigits: digits.min, maximumFractionDigits: digits.max })
 
-/** "14,5 jam": work time in hours with one decimal. */
-export const hoursText = (seconds: number) => `${decimal(seconds / 3600, { min: 1, max: 1 })} jam`
+/** "14,5 jam": work time in hours with one decimal; under an hour in minutes ("2,8 menit"), so a short day is
+ * not "0,0 jam"; none at all (only work without MULAI) is "–". */
+export const hoursText = (seconds: number) =>
+  seconds <= 0
+    ? '–'
+    : seconds < 3600
+      ? `${decimal(seconds / 60, { min: 1, max: 1 })} menit`
+      : `${decimal(seconds / 3600, { min: 1, max: 1 })} jam`
 
 /** Minutes per piece over the timed pieces; null when none was timed. */
 export const minutesPerPiece = (seconds: number, timed: number) => (timed > 0 && seconds > 0 ? seconds / 60 / timed : null)

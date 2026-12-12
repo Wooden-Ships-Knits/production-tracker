@@ -128,6 +128,7 @@ SUMMARY_COLUMNS = [
     ("Worker", 24),
     ("Line", 14),
     ("Total jam kerja", 15),
+    ("Total menit kerja", 17),
     ("Proses", 44),
     ("Pcs selesai", 12),
     ("Pcs tanpa MULAI", 16),
@@ -170,6 +171,7 @@ def _summary_sheet(sheet: Worksheet, workers: list[dict[str, Any]]) -> None:
                 w["name"] or "Tidak terdaftar",
                 ", ".join(_line(line) for line in w["lines"]),
                 _one(seconds / 3600),
+                _one(seconds / 60),
                 ", ".join(w["processes"]),
                 w["finished_qty"],
                 w["untimed_qty"],
@@ -179,7 +181,7 @@ def _summary_sheet(sheet: Worksheet, workers: list[dict[str, Any]]) -> None:
             ]
         )
     for row in sheet.iter_rows(min_row=2):
-        for cell in (row[3], row[7], row[8]):  # jam, menit/pcs, pcs/jam
+        for cell in (row[3], row[4], row[8], row[9]):  # jam, menit, menit/pcs, pcs/jam
             cell.number_format = "0.0"
     _style(sheet, SUMMARY_COLUMNS)
 
