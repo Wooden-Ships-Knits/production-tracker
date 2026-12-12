@@ -22,13 +22,12 @@ const date = (iso: string) =>
 /** A moment as factory wall time (WITA, UTC+8, no daylight saving): '2026-12-10T09:30:00.000Z'. */
 const factoryAt = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString()
 
-/** The receipts in the table's columns: Date and Time in factory time, Qty after edits (0 =
+/** The receipts in the table's columns, without the barcode (the user, 2026-12-12): Date and Time in factory time, Qty after edits (0 =
  * cancelled) next to the qty first scanned. */
 const receiptSheet = (items: StationReceipt[]) =>
   sheet<StationReceipt>(
     'Sudah disimpan',
     [
-      { header: 'Code', value: (r) => r.barcode },
       { header: 'Date', value: (r) => factoryAt(r.scanned_at).slice(0, 10), kind: 'date' },
       { header: 'Time', value: (r) => factoryAt(r.scanned_at).slice(11, 16) },
       { header: 'SO', value: (r) => r.so_number },

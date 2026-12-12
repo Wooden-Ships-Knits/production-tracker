@@ -8,7 +8,7 @@ export type Scanned =
   | { kind: 'operator'; badge: string }
   | { kind: 'action'; action: Action }
   | { kind: 'logout' }
-  /** KIRIM ST5: confirms the open Kirim Barang ke ST5 pop-up (or opens it). */
+  /** KIRIM ST5: opens the Kirim Barang ke ST5 pop-up (sending there is a product scan). */
   | { kind: 'send' }
   /** `card` is null when the code is not a registered process card. */
   | { kind: 'card'; code: string; card: CardOut | null }

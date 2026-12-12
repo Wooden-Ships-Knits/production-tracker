@@ -9,11 +9,18 @@ interface SendSheetProps {
   items: ScanItem[]
   /** Pieces of a row not sent yet: the most its − qty + goes to. */
   left: (item: ScanItem) => number
-  /** How many KIRIM ST5 cards were scanned while the pop-up is open: each new one sends the ticked rows. */
-  confirmScans: number
-  onSend: (items: TransferItem[]) => void
+  /** The last product barcode scanned while the pop-up is open (`n` counts scans, so the same
+   * barcode twice is two scans): it sends the ticked rows of that product. */
+  confirmScan: { barcode: string; n: number } | null
+  /** Sends the rows; true when the server took them. */
+  onSend: (items: TransferItem[]) => Promise<boolean>
   onClose: () => void
 }
+
+/** The line under the list: what to scan, or what the last scan did. */
+type Note =
+  | { tone: 'ok'; text: string }
+  | { tone: 'error'; text: string }
 
 // The barcode glyph of the kiosk's scan boxes (SlotPanel): x and width of each bar.
 const BARS = [[2, 3], [8, 1.5], [12, 4], [19, 1.5], [23, 3], [29, 1.5], [33, 4], [40, 1.5], [44, 3], [50, 1.5], [54, 4], [61, 1.5]] as const
@@ -25,17 +32,21 @@ const stepper =
 
 /** Kirim Barang ke ST5: the leader checks which finished goods leave the line. Every row starts
  * ticked with all its pieces not sent yet; the leader unticks what stays or lowers its qty with
- * − / + (the rest can be sent later), then scans the KIRIM ST5 card to send them (no button: the
- * user, 2026-12-12). ST5 still scans each tag when the goods arrive. */
-export default function SendSheet({ items, left, confirmScans, onSend, onClose }: SendSheetProps) {
+ * − / + (the rest can be sent later), then scans the product's own barcode to send its ticked rows
+ * (no button, no command card: the user, 2026-12-12). Sent rows leave the list and the pop-up
+ * stays open for the others; it closes when none is left. ST5 still scans each tag on arrival. */
+export default function SendSheet({ items, left, confirmScan, onSend, onClose }: SendSheetProps) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(items.map((i) => i.id)))
   // Pieces to send per row, from all that is left down to 1.
   const [qty, setQty] = useState<ReadonlyMap<string, number>>(() => new Map(items.map((i) => [i.id, left(i)])))
   const qtyFor = (item: ScanItem) => Math.min(qty.get(item.id) ?? left(item), left(item))
   const setQtyFor = (item: ScanItem, value: number) =>
     setQty((now) => new Map(now).set(item.id, Math.max(1, Math.min(left(item), value))))
-  // A KIRIM ST5 scan with nothing ticked: say so in the prompt instead of sending.
-  const [noneTicked, setNoneTicked] = useState(false)
+  // Rows sent while the pop-up is open: they leave the list.
+  const [sentIds, setSentIds] = useState<ReadonlySet<string>>(() => new Set())
+  // What the last scan did (sent, not in the list, nothing ticked); cleared by the next tick or scan.
+  const [note, setNote] = useState<Note | null>(null)
+  const sending = useRef(false)
   // Closing plays the pop-up backwards first; `then` runs when the card's animation ends.
   const [closing, setClosing] = useState<null | (() => void)>(null)
   const done = useRef(false)
@@ -60,19 +71,39 @@ export default function SendSheet({ items, left, confirmScans, onSend, onClose }
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
-  const picked = items.filter((i) => chosen.has(i.id))
+  const shown = items.filter((i) => !sentIds.has(i.id))
+  const picked = shown.filter((i) => chosen.has(i.id))
   const pieces = picked.reduce((sum, i) => sum + qtyFor(i), 0)
-  const all = picked.length === items.length
-  // Each new KIRIM ST5 scan (counted by ScanPage, which reads the scanner) sends what is ticked.
-  const confirm = useEffectEvent(() => {
-    if (closing) return
-    if (picked.length === 0) return setNoneTicked(true)
-    close(() => onSend(picked.map((i) => ({ scan_id: i.id, qty: qtyFor(i) }))))
+  const all = shown.length > 0 && picked.length === shown.length
+  const productOf = (item: ScanItem) =>
+    [item.info?.style, item.info?.color, item.info?.size].filter(Boolean).join(' ') || item.body.barcode
+  // Each product scan (read by ScanPage, which owns the scanner) sends that product's ticked rows.
+  const confirm = useEffectEvent(async (barcode: string) => {
+    if (closing || sending.current) return
+    const rows = shown.filter((i) => i.body.barcode === barcode)
+    const [first] = rows
+    if (!first) return setNote({ tone: 'error', text: `Barcode ${barcode} tidak ada di daftar kirim ini.` })
+    const ticked = rows.filter((i) => chosen.has(i.id))
+    if (ticked.length === 0)
+      return setNote({ tone: 'error', text: `${productOf(first)} belum dicentang. Centang dulu, lalu scan lagi.` })
+    sending.current = true
+    const ok = await onSend(ticked.map((i) => ({ scan_id: i.id, qty: qtyFor(i) })))
+    sending.current = false
+    // A failed send keeps the rows (ScanPage says why).
+    if (!ok) return setNote(null)
+    const sentPieces = ticked.reduce((sum, i) => sum + qtyFor(i), 0)
+    setNote({ tone: 'ok', text: `${productOf(first)} terkirim ke ST5 (${num(sentPieces)} pcs).` })
+    const next = new Set(sentIds)
+    for (const i of ticked) next.add(i.id)
+    setSentIds(next)
+    if (shown.every((i) => next.has(i.id))) close(onClose)
   })
-  const scansAtOpen = useRef(confirmScans)
+  const lastScan = useRef(confirmScan?.n ?? 0)
   useEffect(() => {
-    if (confirmScans !== scansAtOpen.current) confirm()
-  }, [confirmScans])
+    if (!confirmScan || confirmScan.n === lastScan.current) return
+    lastScan.current = confirmScan.n
+    void confirm(confirmScan.barcode)
+  }, [confirmScan])
   // A ticked box keeps no focus: the scanner ignores keys typed into an input.
   const release = (e: { currentTarget: HTMLElement }) => e.currentTarget.blur()
   const toggle = (id: string) =>
@@ -116,18 +147,18 @@ export default function SendSheet({ items, left, confirmScans, onSend, onClose }
               checked={all}
               onChange={(e) => {
                 release(e)
-                setNoneTicked(false)
-                setChosen(all ? new Set() : new Set(items.map((i) => i.id)))
+                setNote(null)
+                setChosen(all ? new Set() : new Set(shown.map((i) => i.id)))
               }}
             />
             Pilih semua
           </label>
           <span className="text-body text-muted tabular-nums">
-            {num(picked.length)} dari {num(items.length)} dipilih
+            {num(picked.length)} dari {num(shown.length)} dipilih
           </span>
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
-          {items.map((item) => {
+          {shown.map((item) => {
             const info = item.info
             const product = [info?.style, info?.color, info?.size].filter(Boolean).join(' ')
             const on = chosen.has(item.id)
@@ -142,7 +173,7 @@ export default function SendSheet({ items, left, confirmScans, onSend, onClose }
                     checked={chosen.has(item.id)}
                     onChange={(e) => {
                       release(e)
-                      setNoneTicked(false)
+                      setNote(null)
                       toggle(item.id)
                     }}
                     aria-label={`Kirim ${product || 'barang ini'}`}
@@ -198,7 +229,7 @@ export default function SendSheet({ items, left, confirmScans, onSend, onClose }
             )
           })}
         </ul>
-        {/* No send button: the leader scans the KIRIM ST5 card to confirm. */}
+        {/* No send button: the leader scans the product's barcode to send it. */}
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-snow px-6 py-4">
           <div role="status" aria-live="polite" className="flex min-w-0 items-center gap-3">
             <svg viewBox="0 0 64 40" aria-hidden="true" className="h-8 w-12 shrink-0 text-blue" fill="currentColor">
@@ -206,15 +237,19 @@ export default function SendSheet({ items, left, confirmScans, onSend, onClose }
                 <rect key={x} x={x} y="2" width={w} height="36" />
               ))}
             </svg>
-            {noneTicked ? (
-              <p className="text-body font-semibold text-red">Belum ada barang dicentang. Centang dulu, lalu scan lagi.</p>
-            ) : (
+            <div className="grid gap-0.5">
+              {note && (
+                <p className={`text-body font-semibold ${note.tone === 'ok' ? 'text-kale-ink' : 'text-red'}`}>
+                  {note.tone === 'ok' ? '✓ ' : '! '}
+                  {note.text}
+                </p>
+              )}
               <p className="text-body">
-                Scan barcode <strong className="font-semibold">KIRIM ST5</strong> untuk mengirim{' '}
-                <strong className="tabular-nums">{num(picked.length)}</strong> barang (
-                <strong className="tabular-nums">{num(pieces)}</strong> pcs)
+                Scan <strong className="font-semibold">barcode produk</strong> yang mau dikirim (
+                <strong className="tabular-nums">{num(picked.length)}</strong> barang,{' '}
+                <strong className="tabular-nums">{num(pieces)}</strong> pcs dicentang)
               </p>
-            )}
+            </div>
           </div>
           <button
             type="button"

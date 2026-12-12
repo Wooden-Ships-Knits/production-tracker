@@ -58,6 +58,7 @@ import FlagsSection from './FlagsSection.tsx'
 import IncomingList from './IncomingList.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
 import RemoveSheet from './RemoveSheet.tsx'
+import { draftAsk, receivingAsk } from './removeAsk.ts'
 import SendSheet from './SendSheet.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
@@ -332,19 +333,22 @@ function Kiosk({
   const [removing, setRemoving] = useState<{ row: ReceivingRow; answer: (error: string | null) => void } | null>(
     null,
   )
+  // /scan Hapus in Menunggu Konfirmasi waits for "Ya" in RemoveSheet.
+  const [removingDraft, setRemovingDraft] = useState<ScanItem | null>(null)
   const otherLineOk = useRef(new Set<string>())
   // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
   const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
   const [sendList, setSendList] = useState<ScanItem[] | null>(null)
   // KIRIM ST5 cards scanned so far: a new one confirms the open Kirim Barang ke ST5 pop-up.
-  const [sendScans, setSendScans] = useState(0)
+  const [sendScan, setSendScan] = useState<{ barcode: string; n: number } | null>(null)
   // The phone's back gesture closes the pop-up on top (confirm, complete, edit), not the page.
   const sheetHistory = useSheetHistory(() => {
     setAsking(false)
     setCompleting(null)
     setEditing(null)
     setSendList(null)
-    // Back on Hapus / Buang keeps the tag.
+    // Back on Hapus / Buang keeps the tag or the draft.
+    setRemovingDraft(null)
     if (removing) {
       removing.answer(null)
       setRemoving(null)
@@ -543,7 +547,7 @@ function Kiosk({
   })
 
   /** Kirim ke ST5 (Daftar Produksi footer, or the KIRIM ST5 card): the pop-up lists every finished
-   * row not sent yet, all ticked; scanning KIRIM ST5 there sends them. */
+   * row not sent yet, all ticked; scanning a product's barcode there sends its ticked rows. */
   function openSend() {
     const ready = produced
       .filter((item) => sendable(item) && leftToSend(item, sentToSt5) > 0)
@@ -556,17 +560,20 @@ function Kiosk({
     setSendList(ready)
   }
 
-  async function sendToSt5(items: TransferItem[]) {
+  async function sendToSt5(items: TransferItem[]): Promise<boolean> {
     try {
       const sent = await stationApi.sendToSt5(token, items)
-      // No toast: each sent row now shows "Dikirim ke ST5" (or "Dikirim 3 dari 4") in Daftar Produksi.
+      // No toast: the pop-up says what went, and each sent row shows "Dikirim ke ST5" (or
+      // "Dikirim 3 dari 4") in Daftar Produksi.
       setSentToSt5((now) => mergeTransfers(now, sent))
+      return true
     } catch (e) {
       showToast({
         tone: 'error',
         text: 'Gagal kirim ke ST5',
         detail: e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi',
       })
+      return false
     }
   }
 
@@ -1245,14 +1252,17 @@ function Kiosk({
       }
       return
     }
-    if (asking || completing || otherLineAsk || removing) {
+    if (asking || completing || otherLineAsk || removing || removingDraft) {
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
     }
     if (sendList) {
-      // Kirim Barang ke ST5 is open: only the KIRIM ST5 card means something here.
-      if (classifyScan(raw, cardMap).kind === 'send') setSendScans((n) => n + 1)
-      else showToast({ tone: 'warn', text: 'Scan barcode KIRIM ST5 untuk mengirim, atau tekan Batal' })
+      // Kirim Barang ke ST5 is open: only a product barcode means something here (it sends that product).
+      const code = classifyScan(raw, cardMap)
+      if (code.kind === 'product') {
+        const barcode = code.barcode
+        setSendScan((now) => ({ barcode, n: (now?.n ?? 0) + 1 }))
+      } else showToast({ tone: 'warn', text: 'Scan barcode produk yang mau dikirim, atau tekan Batal' })
       return
     }
     if (edit && !receiving) {
@@ -1530,7 +1540,13 @@ function Kiosk({
                   onQty={(id, qty) =>
                     id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void outbox.current?.updateDraft(id, { qty })
                   }
-                  onRemove={(id) => void outbox.current?.removeDraft(id)}
+                  // Hapus asks first (RemoveSheet); the draft goes only on "Ya, hapus".
+                  onRemove={(id) => {
+                    const item = drafts.find((d) => d.id === id)
+                    if (!item) return
+                    sheetHistory.open()
+                    setRemovingDraft(item)
+                  }}
                   onEdit={startEdit}
                   editingId={edit?.id ?? null}
                 />
@@ -1636,7 +1652,7 @@ function Kiosk({
       )}
       {removing && (
         <RemoveSheet
-          row={removing.row}
+          ask={receivingAsk(removing.row)}
           onConfirm={() => {
             sheetHistory.close()
             setRemoving(null)
@@ -1649,16 +1665,26 @@ function Kiosk({
           }}
         />
       )}
+      {removingDraft && (
+        <RemoveSheet
+          ask={draftAsk(removingDraft)}
+          onConfirm={() => {
+            sheetHistory.close()
+            setRemovingDraft(null)
+            void outbox.current?.removeDraft(removingDraft.id)
+          }}
+          onClose={() => {
+            sheetHistory.close()
+            setRemovingDraft(null)
+          }}
+        />
+      )}
       {sendList && (
         <SendSheet
           items={sendList}
           left={(item) => leftToSend(item, sentToSt5)}
-          confirmScans={sendScans}
-          onSend={(items) => {
-            sheetHistory.close()
-            setSendList(null)
-            void sendToSt5(items)
-          }}
+          confirmScan={sendScan}
+          onSend={sendToSt5}
           onClose={() => {
             sheetHistory.close()
             setSendList(null)

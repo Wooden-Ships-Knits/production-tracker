@@ -1,17 +1,17 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { num } from '../../lib/format.ts'
-import type { ReceivingRow } from './RecentScans.tsx'
+import type { RemoveAsk } from './removeAsk.ts'
 
 interface RemoveSheetProps {
-  /** The tag the operator wants out of Daftar terima: a draft (Hapus) or a held tag (Buang). */
-  row: ReceivingRow
+  ask: RemoveAsk
   onConfirm: () => void
   onClose: () => void
 }
 
-/** /st5: asked before Hapus or Buang takes a tag out of Daftar terima (the user, 2026-12-12).
- * Batal has the focus: the safe answer is the default. */
-export default function RemoveSheet({ row, onConfirm, onClose }: RemoveSheetProps) {
+/** Asked before an item leaves a list for good: Hapus / Buang in Daftar terima (/st5) and Hapus
+ * in Menunggu Konfirmasi (/scan) (the user, 2026-12-12). Batal has the focus: the safe answer is
+ * the default. */
+export default function RemoveSheet({ ask, onConfirm, onClose }: RemoveSheetProps) {
   const cancelButton = useRef<HTMLButtonElement>(null)
   // Closing plays the pop-up backwards first; `then` runs when the card's animation ends.
   const [closing, setClosing] = useState<null | (() => void)>(null)
@@ -38,11 +38,6 @@ export default function RemoveSheet({ row, onConfirm, onClose }: RemoveSheetProp
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
-  const held = row.kind === 'held'
-  const p = row.product
-  const product = p ? [p.style, p.color, p.size].filter(Boolean).join(' ') : row.barcode
-  const verb = held ? 'buang' : 'hapus'
-
   return (
     <div
       className={`fixed inset-0 z-50 grid place-items-center bg-ink/30 p-4 backdrop-blur-sm sm:p-8 ${
@@ -66,20 +61,17 @@ export default function RemoveSheet({ row, onConfirm, onClose }: RemoveSheetProp
       >
         <header className="border-b border-line px-6 py-4">
           <h2 id="remove-title" className="font-display text-h2">
-            {held ? 'Buang tag ini?' : 'Hapus dari Daftar terima?'}
+            {ask.title}
           </h2>
         </header>
         <div id="remove-text" className="grid gap-2 px-6 py-5 text-body-lg">
           <p>
-            <strong>{product}</strong>
-            {p?.so && <span className="text-muted"> · {p.so}</span>}{' '}
-            <span className="tabular-nums">({num(row.qty)} pcs)</span>
+            <strong>{ask.product}</strong>
+            {ask.so && <span className="text-muted"> · {ask.so}</span>}{' '}
+            {ask.qty > 0 && <span className="tabular-nums">({num(ask.qty)} pcs)</span>}
           </p>
-          <p className="text-body text-muted">
-            {held
-              ? 'Tag ini sudah tersimpan tapi ditahan. Kalau dibuang, barangnya tidak dihitung sebagai diterima.'
-              : 'Tag ini belum disimpan. Kalau ternyata perlu, scan tag-nya lagi.'}
-          </p>
+          {ask.detail && <p className="text-body">{ask.detail}</p>}
+          {ask.note && <p className="text-body text-muted">{ask.note}</p>}
         </div>
         <footer className="flex items-center justify-end gap-3 border-t border-line bg-snow px-6 py-4">
           <button
@@ -95,7 +87,7 @@ export default function RemoveSheet({ row, onConfirm, onClose }: RemoveSheetProp
             onClick={() => close(onConfirm)}
             className="h-12 rounded-lg bg-red px-7 text-body font-semibold text-paper shadow-sm hover:opacity-90"
           >
-            Ya, {verb}
+            Ya, {ask.verb}
           </button>
         </footer>
       </div>

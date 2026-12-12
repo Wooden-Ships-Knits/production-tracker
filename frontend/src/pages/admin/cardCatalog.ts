@@ -29,7 +29,7 @@ const ACTION_CARDS: CatalogCard[] = [
   { code: 'MULAI', title: 'Ambil bundel untuk dikerjakan. Lalu scan kartu proses.' },
   { code: 'SELESAI', title: 'Bundel selesai dikerjakan, atau diterima gudang.' },
   { code: 'PULANG', title: 'Scan saat pulang. Pekerjaan yang belum selesai dijeda sampai besok.' },
-  { code: 'KIRIM ST5', title: 'Leader: konfirmasi Kirim ke ST5 untuk barang yang dicentang.' },
+  { code: 'KIRIM ST5', title: 'Leader: buka Kirim ke ST5 (kirimnya dengan scan barcode produk).' },
 ].map((c) => ({ ...c, kind: 'action' as const, part: null, productType: null }))
 
 /** 'SWATCH' -> 'Swatch': the product type as the screens write it. */

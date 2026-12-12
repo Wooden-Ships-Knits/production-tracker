@@ -49,9 +49,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   SELESAI at the route step before ST5 (QC FINAL; `send_step`, mirrored by `sendable` in
   `draftText.ts`) can be sent: "Kirim ke ST5 (N)", the primary button left of Export Excel in the Daftar Produksi header, opens
   `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
-  sends them by scanning the KIRIM ST5 card (no send button; also `CMD-KIRIM ST5`, `classify.ts`
-  kind `send`; scanned outside the pop-up it opens it; the button is always shown, greyed out while
-  nothing waits) (`POST /api/station/transfers`, `items` with a qty per scan chosen with − / + in
+  sends them by scanning each product's own barcode in the pop-up (it sends that product's ticked
+  rows, which leave the list; the pop-up closes when none is left; no send button; the KIRIM ST5 card,
+  `CMD-KIRIM ST5`, `classify.ts` kind `send`, only opens the pop-up; the button is always shown,
+  greyed out while nothing waits) (`POST /api/station/transfers`, `items` with a qty per scan chosen with − / + in
   the pop-up, or `scan_ids` for all that is left; all or none). A scan may go in parts (migration
   `0021`): the pieces sent never pass its qty after edits (`over_left`), the rest stays sendable and
   the row shows "Dikirim 3 dari 4" (`mergeTransfers` / `leftToSend` in `draftText.ts`).
@@ -91,7 +92,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   MULAI/SELESAI and product are scanned (product known, another line's job answered) the scan becomes a
   draft in the kiosk outbox (IndexedDB, state `draft`) by itself and lands in "Menunggu Konfirmasi" above
   Daftar Produksi (both `DraftList.tsx`, `variant` new / list, same columns). There the leader
-  changes the qty, removes a draft, or presses Edit: the draft goes back into the scan boxes and
+  changes the qty, removes a draft (Hapus asks first, `RemoveSheet.tsx` with `removeAsk.ts`), or presses Edit: the draft goes back into the scan boxes and
   scanning a code again replaces that part (`outbox.replaceDraft`, same scan_id; no LOGIN/LOGOUT for
   another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Menunggu Konfirmasi (then a
   yes/no pop-up, `ConfirmSheet.tsx`) flips all drafts to `pending` in one transaction. Daftar
