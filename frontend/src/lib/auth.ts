@@ -12,7 +12,6 @@ export const SCREENS = [
   { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/laporan', label: 'Laporan gudang', note: 'Diterima ST5 per kanal, line, hari', roles: ['admin', 'warehouse'] },
   { to: '/dashboard-laporan', label: 'Laporan', note: 'Target kanban vs WIP per SO, realtime', roles: ['admin'] },
-  { to: '/shipment', label: 'Shipment', note: 'Order per tanggal shipment', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/admin', label: 'Pengaturan', note: 'Alur proses, pengguna, produk, pengaturan', roles: ['admin'] },
 ] as const satisfies readonly { to: string; label: string; note: string; roles: readonly UserRole[] }[]
 

@@ -3,7 +3,6 @@
 // date still needs (SOP "Monitoring Ship per day"), and output per worker of a line (pieces and
 // work minutes from the line's own scans, WorkerOutput.tsx).
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -680,11 +679,6 @@ export function RemainingShipmentTab({
                 value={num(data.totals.wip)}
                 unit="pcs"
                 tone={data.totals.wip > 0 ? 'sun' : 'kale'}
-                hint={
-                  <Link className="font-semibold text-blue hover:underline" to={`/shipment?date=${data.date}`}>
-                    Detail di Shipment
-                  </Link>
-                }
               />
             </div>
             <div className="grid gap-6 xl:grid-cols-2">
