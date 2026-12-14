@@ -391,7 +391,8 @@ Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every `<select
 another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
 `shadow-sm`, `py-5`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the
-band, the intro opening the body, 15px between cards; its tables edge to edge in `tableWrap` with a `panelThead`
+band, the intro opening the body, 15px between cards (also every card, number card and filter bar of
+Laporan produksi and Laporan gudang; the user, 2026-12-14); its tables edge to edge in `tableWrap` with a `panelThead`
 and no max width. A row of `Field`s aligns from the top (`items-start`, so a hint never lifts its box) and puts
 its button in `FieldAction`, level with the boxes. Every page part (title, tabs, filters, cards) starts on one left edge,
 `components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits

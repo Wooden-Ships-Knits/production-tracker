@@ -168,7 +168,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
       </header>
 
       <main
-        className={`min-w-0 gap-6 py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
+        className={`min-w-0 gap-[15px] py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
@@ -254,8 +254,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
           )
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
-          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-            <section aria-label="Ringkasan" className="grid shrink-0 gap-4 sm:grid-cols-3">
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] transition-opacity ${loading ? 'opacity-60' : ''}`}>
+            <section aria-label="Ringkasan" className="grid shrink-0 gap-[15px] sm:grid-cols-3">
               <Kpi
                 label="Sudah diterima"
                 value={num(report.received_in_period)}
