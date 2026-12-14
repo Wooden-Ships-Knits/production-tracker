@@ -236,7 +236,8 @@ export default function SheetGrid<R, F extends string>({
                 }
                 if (editing && sameCell(editing.cell, cell)) {
                   return (
-                    <td key={column.key} className="border-b border-r border-line bg-paper p-0">
+                    // h-px: a cell's height as a floor, so the editor (h-full) fills the whole row height.
+                    <td key={column.key} className="h-px border-b border-r border-line bg-paper p-0">
                       <input
                         // The editor opens where the cell was and takes the keys: opened with Enter
                         // or a click its text is selected (typing replaces it), else the caret is
@@ -260,7 +261,9 @@ export default function SheetGrid<R, F extends string>({
                   )
                 }
                 return (
-                  <td key={column.key} className="border-b border-r border-line bg-blue-soft p-0">
+                  // The whole cell is the button (the user, 2026-12-14: an empty cell only took clicks in
+                  // its middle): h-px gives the cell a height its h-full child can fill.
+                  <td key={column.key} className="h-px border-b border-r border-line bg-blue-soft p-0">
                     <button
                       type="button"
                       ref={(el) => {
@@ -275,7 +278,7 @@ export default function SheetGrid<R, F extends string>({
                       onFocus={() => setActive(cell)}
                       onClick={() => begin(cell)}
                       onKeyDown={(e) => onCellKey(cell, e)}
-                      className={`relative block h-full w-full px-2 py-1.5 text-right outline-none hover:bg-blue/10 focus-visible:ring-2 focus-visible:ring-blue focus-visible:ring-inset ${
+                      className={`relative flex h-full min-h-9 w-full items-center justify-end px-2 py-1.5 text-right outline-none hover:bg-blue/10 focus-visible:ring-2 focus-visible:ring-blue focus-visible:ring-inset ${
                         st?.state === 'error' ? 'ring-2 ring-red ring-inset' : ''
                       } ${sameCell(active, cell) ? 'ring-2 ring-blue ring-inset' : ''}`}
                     >
