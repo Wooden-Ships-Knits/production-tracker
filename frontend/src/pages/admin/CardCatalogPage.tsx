@@ -4,7 +4,8 @@ import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { cardGroups, catalogRows, typeName, type CatalogRow } from './cardCatalog.ts'
 import { Barcode, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, td, th } from './styles.ts'
+import { btn, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { useLoad } from './helpers.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 
@@ -74,32 +75,34 @@ export default function CardCatalogPage() {
       </div>
 
       {list ? (
-        <div className="overflow-x-auto">
-          <table className="w-full max-w-4xl border-collapse">
-            <thead>
-              <tr>
-                {COLUMNS.map((c) => (
-                  <th key={c.header} className={th}>
-                    {c.header}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.code} className="break-inside-avoid">
-                  <td className={`${td} font-semibold`}>{row.code}</td>
-                  <td className={td}>{row.kind}</td>
-                  <td className={row.kind === 'Perintah' ? `${td} text-muted` : td}>{row.process}</td>
-                  <td className={`${td} text-muted`}>{row.part}</td>
-                  <td className={row.productType === 'Semua' ? `${td} text-muted` : `${td} font-semibold`}>
-                    {row.productType === 'Semua' ? 'Semua' : `Khusus ${row.productType}`}
-                  </td>
+        <Section title="Daftar kartu">
+          <div className={tableWrap}>
+            <table className="w-full border-collapse">
+              <thead className={panelThead}>
+                <tr>
+                  {COLUMNS.map((c) => (
+                    <th key={c.header} className={th}>
+                      {c.header}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.code} className="break-inside-avoid">
+                    <td className={`${td} font-semibold`}>{row.code}</td>
+                    <td className={td}>{row.kind}</td>
+                    <td className={row.kind === 'Perintah' ? `${td} text-muted` : td}>{row.process}</td>
+                    <td className={`${td} text-muted`}>{row.part}</td>
+                    <td className={row.productType === 'Semua' ? `${td} text-muted` : `${td} font-semibold`}>
+                      {row.productType === 'Semua' ? 'Semua' : `Khusus ${row.productType}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
       ) : (
         groups.map((group) => (
           <Section key={group.title} title={group.title}>

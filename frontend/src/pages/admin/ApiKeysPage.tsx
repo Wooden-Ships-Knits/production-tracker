@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { adminApi, type ApiKeyOut } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad, when } from './helpers.ts'
 
 /** Name, prefix and dates only: a key itself is never in the list, nor in the file. */
@@ -70,66 +71,72 @@ export default function ApiKeysPage() {
       {error && <Notice tone="error">{error}</Notice>}
       {data && (
         <>
-          <div className="mb-3 flex max-w-4xl justify-end">
-            <ExportButton
-              fileName={excelFileName(['API key'], factoryToday())}
-              sheets={() => [keySheet(data)]}
-              disabled={data.length === 0}
-            />
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full max-w-4xl border-collapse">
-              <thead>
-                <tr>
-                  <th className={th}>Nama</th>
-                  <th className={th}>Awalan key</th>
-                  <th className={th}>Dibuat</th>
-                  <th className={th}>Terakhir dipakai</th>
-                  <th className={th}>
-                    <span className="sr-only">Aksi</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.map((k) => (
-                  <tr key={k.id} className={k.revoked_at ? 'text-muted' : ''}>
-                    <td className={`${td} font-semibold`}>{k.name}</td>
-                    <td className={`${td} tabular-nums`}>{k.key_prefix}…</td>
-                    <td className={td}>{when(k.created_at)}</td>
-                    <td className={td}>{when(k.last_used_at)}</td>
-                    <td className={`${td} text-right`}>
-                      {k.revoked_at ? (
-                        'Dicabut'
-                      ) : (
-                        <button
-                          type="button"
-                          className={btn.danger}
-                          onClick={() => {
-                            if (window.confirm(`Cabut key ${k.name}? Dashboard yang memakainya akan berhenti mendapat data.`))
-                              void adminApi.revokeApiKey(k.id).then(reload)
-                          }}
-                        >
-                          Cabut
-                        </button>
-                      )}
-                    </td>
+          <Section
+            title="Daftar key"
+            aside={
+              <ExportButton
+                fileName={excelFileName(['API key'], factoryToday())}
+                sheets={() => [keySheet(data)]}
+                disabled={data.length === 0}
+              />
+            }
+          >
+            <div className={tableWrap}>
+              <table className="w-full border-collapse">
+                <thead className={panelThead}>
+                  <tr>
+                    <th className={th}>Nama</th>
+                    <th className={th}>Awalan key</th>
+                    <th className={th}>Dibuat</th>
+                    <th className={th}>Terakhir dipakai</th>
+                    <th className={th}>
+                      <span className="sr-only">Aksi</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {data.map((k) => (
+                    <tr key={k.id} className={k.revoked_at ? 'text-muted' : ''}>
+                      <td className={`${td} font-semibold`}>{k.name}</td>
+                      <td className={`${td} tabular-nums`}>{k.key_prefix}…</td>
+                      <td className={td}>{when(k.created_at)}</td>
+                      <td className={td}>{when(k.last_used_at)}</td>
+                      <td className={`${td} text-right`}>
+                        {k.revoked_at ? (
+                          'Dicabut'
+                        ) : (
+                          <button
+                            type="button"
+                            className={btn.danger}
+                            onClick={() => {
+                              if (window.confirm(`Cabut key ${k.name}? Dashboard yang memakainya akan berhenti mendapat data.`))
+                                void adminApi.revokeApiKey(k.id).then(reload)
+                            }}
+                          >
+                            Cabut
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
         </>
       )}
       <Section title="Buat key baru">
-        <form onSubmit={(e) => void create(e)} className="flex max-w-xl flex-wrap items-end gap-4">
+        <form onSubmit={(e) => void create(e)} className="flex max-w-xl flex-wrap items-start gap-4">
           <div className="min-w-60 flex-1">
             <Field label="Nama dashboard">
               <input className={input} value={name} required onChange={(e) => setName(e.target.value)} placeholder="Contoh: Dashboard PPIC" />
             </Field>
           </div>
-          <button type="submit" className={btn.primary}>
-            Buat key
-          </button>
+          <FieldAction>
+            <button type="submit" className={btn.primary}>
+              Buat key
+            </button>
+          </FieldAction>
         </form>
       </Section>
     </>

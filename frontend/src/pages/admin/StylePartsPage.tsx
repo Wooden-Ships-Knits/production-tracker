@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { adminApi, type StylePartGroup, type StylePartOut, type StylePartsOut } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, tableEmpty, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { typeName } from './cardCatalog.ts'
 import { addableParts, filterGroups, partLabel, processChoices } from './styleParts.ts'
@@ -46,7 +47,7 @@ function AddForm({ data, onSaved, onError }: { data: StylePartsOut; onSaved: (te
   }
 
   return (
-    <form onSubmit={(e) => void save(e)} className="grid max-w-5xl gap-4 sm:grid-cols-[1fr_2fr_1fr_1fr_auto] sm:items-end">
+    <form onSubmit={(e) => void save(e)} className="grid max-w-5xl gap-4 sm:grid-cols-[1fr_2fr_1fr_1fr_auto] sm:items-start">
       <Field label="Tipe produk">
         <select className={input} value={form.product_type} onChange={(e) => setForm({ ...form, product_type: e.target.value, process_code: '', part: '' })}>
           {types.map((type) => (
@@ -92,9 +93,11 @@ function AddForm({ data, onSaved, onError }: { data: StylePartsOut; onSaved: (te
           ))}
         </select>
       </Field>
-      <button type="submit" className={btn.primary} disabled={!part || !form.style.trim()}>
-        Tambah bagian
-      </button>
+      <FieldAction>
+        <button type="submit" className={btn.primary} disabled={!part || !form.style.trim()}>
+          Tambah bagian
+        </button>
+      </FieldAction>
     </form>
   )
 }
@@ -141,66 +144,70 @@ export default function StylePartsPage() {
       {!data && !error && <Loading />}
       {data && (
         <>
-          <div className="mb-3 flex max-w-5xl flex-wrap items-end justify-between gap-3">
-            <div className="w-full max-w-sm">
+          <Section
+            title="Daftar bagian"
+            aside={
+              <ExportButton
+                fileName={excelFileName(['Bagian per style', search && `cari ${search}`], factoryToday())}
+                sheets={() => [
+                  sheet<{ group: StylePartGroup; part: StylePartOut }>(
+                    'Bagian per style',
+                    [
+                      { header: 'Tipe produk', value: (r) => typeName(r.group.product_type) },
+                      { header: 'Style', value: (r) => r.group.style },
+                      { header: 'Proses', value: (r) => r.group.process_name },
+                      { header: 'Bagian', value: (r) => r.part.part },
+                      { header: 'Asal', value: (r) => (r.part.source === 'admin' ? 'Admin' : 'Dipelajari') },
+                      { header: 'Status', value: (r) => (r.part.removed ? 'Dibuang' : 'Dihitung') },
+                    ],
+                    groups.flatMap((group) => group.parts.map((part) => ({ group, part }))),
+                  ),
+                ]}
+                disabled={groups.length === 0}
+              />
+            }
+          >
+            <div className="mb-4 w-full max-w-sm">
               <Field label="Cari style, tipe produk atau proses">
                 <input className={input} value={search} onChange={(e) => setSearch(e.target.value)} />
               </Field>
             </div>
-            <ExportButton
-              fileName={excelFileName(['Bagian per style', search && `cari ${search}`], factoryToday())}
-              sheets={() => [
-                sheet<{ group: StylePartGroup; part: StylePartOut }>(
-                  'Bagian per style',
-                  [
-                    { header: 'Tipe produk', value: (r) => typeName(r.group.product_type) },
-                    { header: 'Style', value: (r) => r.group.style },
-                    { header: 'Proses', value: (r) => r.group.process_name },
-                    { header: 'Bagian', value: (r) => r.part.part },
-                    { header: 'Asal', value: (r) => (r.part.source === 'admin' ? 'Admin' : 'Dipelajari') },
-                    { header: 'Status', value: (r) => (r.part.removed ? 'Dibuang' : 'Dihitung') },
-                  ],
-                  groups.flatMap((group) => group.parts.map((part) => ({ group, part }))),
-                ),
-              ]}
-              disabled={groups.length === 0}
-            />
-          </div>
-          <div className="mb-10 overflow-x-auto">
-            <table className="w-full max-w-5xl border-collapse">
-              <thead>
-                <tr>
-                  <th className={th}>Tipe produk</th>
-                  <th className={th}>Style</th>
-                  <th className={th}>Proses</th>
-                  <th className={`${th} text-right`}>Job</th>
-                  <th className={th}>Bagian</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((group) => (
-                  <tr key={`${group.product_type}|${group.style}|${group.process_code}`}>
-                    <td className={td}>{typeName(group.product_type)}</td>
-                    <td className={`${td} font-semibold`}>{group.style}</td>
-                    <td className={td}>{group.process_name}</td>
-                    <td className={`${td} text-right tabular-nums`}>{group.jobs}</td>
-                    <td className={td}>
-                      <span className="flex flex-wrap gap-2">
-                        {group.parts.map((part) => (
-                          <PartChip key={part.part} part={part} onToggle={() => void toggle(group, part)} />
-                        ))}
-                      </span>
-                    </td>
+            <div className={tableWrap}>
+              <table className="w-full border-collapse">
+                <thead className={panelThead}>
+                  <tr>
+                    <th className={th}>Tipe produk</th>
+                    <th className={th}>Style</th>
+                    <th className={th}>Proses</th>
+                    <th className={`${th} text-right`}>Job</th>
+                    <th className={th}>Bagian</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {groups.length === 0 && (
-              <p className="mt-3 text-muted">
-                {data.groups.length === 0 ? 'Belum ada bagian. Bagian dipelajari saat kartu ber-bagian di-scan, atau tambahkan di bawah.' : 'Tidak ada style yang cocok.'}
-              </p>
-            )}
-          </div>
+                </thead>
+                <tbody>
+                  {groups.map((group) => (
+                    <tr key={`${group.product_type}|${group.style}|${group.process_code}`}>
+                      <td className={td}>{typeName(group.product_type)}</td>
+                      <td className={`${td} font-semibold`}>{group.style}</td>
+                      <td className={td}>{group.process_name}</td>
+                      <td className={`${td} text-right tabular-nums`}>{group.jobs}</td>
+                      <td className={td}>
+                        <span className="flex flex-wrap gap-2">
+                          {group.parts.map((part) => (
+                            <PartChip key={part.part} part={part} onToggle={() => void toggle(group, part)} />
+                          ))}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {groups.length === 0 && (
+                <p className={tableEmpty}>
+                  {data.groups.length === 0 ? 'Belum ada bagian. Bagian dipelajari saat kartu ber-bagian di-scan, atau tambahkan di bawah.' : 'Tidak ada style yang cocok.'}
+                </p>
+              )}
+            </div>
+          </Section>
           <Section title="Tambah bagian" intro="Untuk style mana pun, juga yang belum pernah di-scan. Bagian dipilih dari kartu proses itu; bagian yang pernah dibuang bisa ditambahkan lagi.">
             <AddForm
               data={data}

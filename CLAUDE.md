@@ -260,7 +260,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Pengaturan while one is open, and who is logged in at the bottom; clicking the name opens a menu with Keluar
   (Base UI Menu in a portal, `finalFocus` only after a keyboard close; the user, 2026-12-14; no user chip in page headers).
   It is a 68px icon rail below `lg`, and when folded (kept on the device, `sidebar.ts` `SIDEBAR_KEY`); folding
-  animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); while it is
+  animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); opening Pengaturan slides its admin pages open, the links
+  one after another (`menu-item-in`), and leaving it folds them shut (the user, 2026-12-14); while it is
   a rail `AdminApp` shows the admin pages as a row of links. A click blurs the link or button, so a scanner's
   Enter on /scan or /st5 never presses it. Nobody logged in (login, a TV with a read key): no sidebar.
 - **Dashboard laporan** (Laporan › Produksi › Realtime, `app/production_report.py`, spec
@@ -382,7 +383,13 @@ Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page ti
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
-Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`. Every page part (title, tabs, filters, cards) starts on one left edge,
+Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
+another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
+`shadow-sm`, `py-5`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
+panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the
+band, the intro opening the body, 15px between cards; its tables edge to edge in `tableWrap` with a `panelThead`
+and no max width. A row of `Field`s aligns from the top (`items-start`, so a hint never lifts its box) and puts
+its button in `FieldAction`, level with the boxes. Every page part (title, tabs, filters, cards) starts on one left edge,
 `components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
 20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the

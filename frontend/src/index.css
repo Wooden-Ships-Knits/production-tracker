@@ -100,6 +100,19 @@ body {
   outline-offset: 2px;
 }
 
+/* Every dropdown has the filter dropdowns' arrow (the user, 2026-12-14; FilterSelect, "Semua line" on
+   Kanban): not the browser's, which sits against the edge, but a 16px muted chevron 13px from it, with
+   room for it on the right. Outside Tailwind's layers on purpose, so a select's own px-* never puts its
+   text under the arrow. The colour is --color-muted (a data URL cannot read a variable). */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  background-size: 16px 16px;
+  padding-right: 2.5rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
