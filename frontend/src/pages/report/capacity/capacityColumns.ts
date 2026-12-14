@@ -1,5 +1,6 @@
 // The columns of Kapasitas line in the order of the OutputFinal sheet Menu (row 7), grouped as its
-// header is (Output, Manpower, Kapasitas, NOT FULL TIME, FINISHING, SPECIAL PROJECT, SAMPLE REP/DEV).
+// header is (Output, Manpower, Kapasitas, Per MP). NOT FULL TIME, FINISHING, SPECIAL PROJECT and
+// SAMPLE REP/DEV are tables of their own beside it, as in the sheet (EXTRA_TABLES; the user, 2026-12-14).
 // Typed cells (light blue in the sheet) have `input`; the rest is read-only: from the ST5 receipts
 // or worked out by the server (app/capacity_report.py).
 import type { CapacityComputed, CapacityInputKey, CapacityInputs, CapacityRow } from '../../../lib/api.ts'
@@ -75,10 +76,10 @@ export function debtNote(row: MenuRow): string | null {
 /** "–" where a line has no capacity yet (no manpower and hours). */
 const noCapacity = (r: MenuRow) => (r.filled === false ? '–' : null)
 
-const extra = (prefix: 'nft' | 'fin' | 'sp' | 'rep', group: string): SheetColumn<MenuRow, CapacityInputKey>[] => [
-  typed(`${prefix}_mp`, 'MP', group),
-  typed(`${prefix}_hours`, 'Jam', group, { max: 24 }),
-  shown(`${prefix}_capacity`, 'Kapasitas', group),
+const extra = (prefix: 'nft' | 'fin' | 'sp' | 'rep'): SheetColumn<MenuRow, CapacityInputKey>[] => [
+  typed(`${prefix}_mp`, 'MP tersedia', ''),
+  typed(`${prefix}_hours`, 'Jam kerja', '', { max: 24 }),
+  shown(`${prefix}_capacity`, 'Kapasitas', ''),
 ]
 
 export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
@@ -116,10 +117,15 @@ export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
   typed('output_sample_rep', 'Output sample rep', 'Sample rep', { max: PCS }),
   shown('total_mp_all', 'Semua MP', 'Per MP', { digits: 2 }),
   shown('qty_as_per_mp', 'Qty sesuai MP', 'Per MP'),
-  ...extra('nft', 'Tidak full time'),
-  ...extra('fin', 'Finishing'),
-  ...extra('sp', 'Special project'),
-  ...extra('rep', 'Sample rep / dev'),
+]
+
+/** The sheet's four extra groups, each a table of its own: MENPOWER AVAIL, WORKING HOUR, CAPACITY per line.
+ * Their capacity adds to the line's (CAPACITY above). */
+export const EXTRA_TABLES: { key: string; title: string; columns: SheetColumn<MenuRow, CapacityInputKey>[] }[] = [
+  { key: 'nft', title: 'Tidak full time', columns: extra('nft') },
+  { key: 'fin', title: 'Finishing', columns: extra('fin') },
+  { key: 'sp', title: 'Special project', columns: extra('sp') },
+  { key: 'rep', title: 'Sample rep / dev', columns: extra('rep') },
 ]
 
 export interface ColumnGroup {
