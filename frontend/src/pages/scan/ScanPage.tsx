@@ -1773,7 +1773,7 @@ function CapacityStrip({ day }: { day: CapacityDay | null }) {
       {day.total.unfilled > 0 && (
         <span className="text-body-sm text-sun-ink">{day.total.unfilled} line belum diisi</span>
       )}
-      <Link to="/laporan?tab=kapasitas" className="ml-auto font-semibold text-blue hover:underline">
+      <Link to="/kapasitas-line" className="ml-auto font-semibold text-blue hover:underline">
         Isi manpower
       </Link>
     </div>

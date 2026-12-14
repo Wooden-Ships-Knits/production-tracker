@@ -260,8 +260,8 @@ export default function CapacityTab({
         <div className={`${panelBody} grid gap-2 border-t border-line text-body-sm text-muted`}>
           <p className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <span className="flex items-center gap-2">
-              <span className="size-3 rounded-sm border border-blue/30 bg-blue-soft" aria-hidden="true" />
-              Biru: diisi {canEdit ? '(klik, Enter atau ketik angka; Enter / Tab / panah pindah sel)' : 'oleh gudang atau admin'}
+              <span className="size-3 rounded-sm border border-yellow-ink/30 bg-yellow-soft" aria-hidden="true" />
+              Kuning: diisi {canEdit ? '(klik, Enter atau ketik angka; Enter / Tab / panah pindah sel)' : 'oleh gudang atau admin'}
             </span>
             <span className="flex items-center gap-2">
               <span className="size-3 rounded-sm border border-line bg-subtle" aria-hidden="true" />

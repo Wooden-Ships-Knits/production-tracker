@@ -200,7 +200,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
   manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
   `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
-  line per day, its blue cells typed in on `/laporan` tab Kapasitas line (admin and gudang; divisors per line
+  line per day, its input cells (yellow) typed in on its own screen `/kapasitas-line` in the menu's Laporan
+  group (the user, 2026-12-14; `ReportPage capacity`, `/laporan?tab=kapasitas` redirects; admin and gudang; divisors per line
   and the MINUTE PRODUCE import admin only), actuals from the same receipts, and the sheet's formulas
   (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
   variance, typed over if needed). Rekap bulanan and /st5 (totals, capacity marks on its chart) read it too.

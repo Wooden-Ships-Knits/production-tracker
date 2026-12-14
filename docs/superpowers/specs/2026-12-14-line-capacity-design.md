@@ -13,7 +13,7 @@
   juga line tanpa stasiun di sini), kode pendek (SV, SI, SP, SR1, SR2, SS1, SS2, SA) dan pembagi per line
   (NULL = pengaturan). Dari workbook: SELMA / SRI / ASTIN 190 (line) dan 180 (kelompok tambahan), DEV 212
   dan SAMPLE REP × 0,8.
-- `line_capacity_days`: per tanggal pabrik × line, sel yang diketik (sel biru sheet): SERVICE, RAJUT,
+- `line_capacity_days`: per tanggal pabrik × line, sel yang diketik (sel biru sheet; di layar kuning): SERVICE, RAJUT,
   LINKING, FINSHING, QC+LEADER, MP absence (MP yang membantu line lain atau Dev, SOP), Working Hour, NOT FULL
   TIME / FINISHING / SPECIAL PROJECT / SAMPLE REP-DEV (MP + jam), OUTPUT SAMPLE REP, QC SAMPLE DEV, dan debt
   yang diketik menimpa debt otomatis. Ditimpa seperti di sheet (bukan append-only); setiap tulis mencatat
@@ -49,14 +49,16 @@ disembunyikan.
 
 ## Tampilan
 
-- **Laporan gudang › Kapasitas line** (satu tanggal): tabel seperti sheet Menu. Sel biru bisa diedit di
+- **Kapasitas line** (`/kapasitas-line`, layar sendiri di menu kelompok Laporan sejak user 2026-12-14; link lama
+  `/laporan?tab=kapasitas` diarahkan ke sini), satu tanggal: tabel seperti sheet Menu. Sel input **kuning** (user,
+  2026-12-14) bisa diedit di
   tempat (klik atau Enter, Enter / Tab / panah pindah, simpan saat keluar sel, status simpan / gagal per sel);
   kolom otomatis dan rumus abu-abu, hanya baca. Baris TOTAL, angka Actual / Capacity / Variance di atas,
   "Salin dari hari sebelumnya", Export Excel, tabel Data HR, QC samples, kode line, pembagi per line dan
   import MINUTE PRODUCE (admin). Debt menyebut asalnya ("dari variance …") atau "diubah manual".
 - **Rekap bulanan**: kapasitas, actual dan variance per line per bulan (sheet Monhtly).
 - **/st5**: Actual / Capacity / Variance hari ini, tanda kapasitas per line di grafik "Output ST5 hari ini",
-  dan link "Isi manpower" ke tab di atas.
+  dan link "Isi manpower" ke layar itu.
 - Yang boleh mengedit: admin dan akun gudang (seperti workbook ST5 sekarang). Pembagi per line dan import menit:
   admin. Melihat: yang membuka /laporan.
 
