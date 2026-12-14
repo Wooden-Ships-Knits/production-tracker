@@ -1,0 +1,42 @@
+# reports-vm only, on top of docker-compose.yml: COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+# in .env. The VM builds nothing: backend and frontend are the images CI pushed to GHCR for the deployed
+# commit, tagged :deployed on the VM by deploy/update.sh (which pulls them; compose never does).
+services:
+  backend:
+    build: !reset null
+    image: ghcr.io/wooden-ships-knits/production-tracker-backend:deployed
+    pull_policy: never
+
+  frontend:
+    build: !reset null
+    image: ghcr.io/wooden-ships-knits/production-tracker-frontend:deployed
+    pull_policy: never
+
+  # Nightly pg_dump at 02:00 factory time (18:00 UTC) into ./backups, 14 days kept (deploy/update.sh adds
+  # one before every deploy). Restore into an empty database:
+  #   docker compose exec -T db pg_restore -U tracker -d tracker < backups/<file>.dump
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-tracker}
+      PGDATABASE: ${POSTGRES_DB:-tracker}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-tracker}
+    volumes:
+      - ./backups:/backups
+    command:
+      - sh
+      - -c
+      - |
+        while :; do
+          now=$$(date -u +%s); next=$$(( now / 86400 * 86400 + 18 * 3600 ))
+          [ "$$next" -gt "$$now" ] || next=$$(( next + 86400 ))
+          sleep $$(( next - now ))
+          f=/backups/tracker-$$(date -u +%Y%m%d-%H%M).dump
+          if pg_dump -Fc -f "$$f.part" && mv "$$f.part" "$$f"; then echo "backup: $$f"; else rm -f "$$f.part"; echo "backup FAILED" >&2; fi
+          find /backups -name 'tracker-*.dump' -mtime +14 -delete
+        done
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped

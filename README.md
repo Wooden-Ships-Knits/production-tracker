@@ -135,7 +135,7 @@ Kalau dashboard membaca dari browser di domain lain, tambahkan origin-nya ke `CO
 
 ```bash
 KEY=ptk_...
-BASE=https://tracker.pt-infashion.com
+BASE=https://production.pt-infashion.com
 # Sweater per koleksi: TOTAL / QUEUE / WIP / QC FINAL / DONE (ST5) / NOT DONE / %
 curl -H "X-API-Key: $KEY" "$BASE/api/v1/summary/collections?product_type=SWEATER&season=F27"
 # Hanging swatch per tahap: done / not yet
@@ -202,14 +202,52 @@ FINAL atau lebih jauh; **done** pcs yang SELESAI di tahap terakhir (diterima gud
 
 ## Deploy ke reports-vm
 
+**Push ke `main` = deploy ke produksi.** GitHub Actions (`.github/workflows/ci.yml`) menjalankan cek
+backend (ruff, mypy, pytest dengan Postgres) dan frontend (oxlint, vitest, build) di setiap push dan PR.
+Push ke `main` yang lolos membangun image backend dan frontend ke GHCR
+(`ghcr.io/wooden-ships-knits/production-tracker-{backend,frontend}:<commit>`). Setelah
+image jadi, job `deploy` masuk ke VM lewat SSH dan menjalankan `deploy/update.sh`: ia menarik image commit
+itu, membuat `pg_dump` ke `backups/`, memindahkan checkout ke commit itu, lalu `docker compose up` (migrasi
+jalan saat backend start). Tidak ada cron. CI merah = tidak ada image = tidak deploy. Log: job `deploy` di
+tab Actions GitHub.
+
+Sekali di VM, di `~/production-tracker` (user `ai_automation`; Docker di VM sudah login ke `ghcr.io`):
+
 ```bash
-git clone <repo> production-tracker && cd production-tracker
-cp .env.example .env    # isi ADMIN_PASSWORD, SESSION_SECRET, CORS_ORIGINS, COOKIE_SECURE=true
-docker compose up -d --build
+cp .env.example .env && chmod 600 .env
+# isi: ADMIN_PASSWORD, SESSION_SECRET (openssl rand -hex 32), POSTGRES_PASSWORD (openssl rand -hex 24,
+# sebelum start pertama), FRONTEND_PORT=8230 (8098 sudah dipakai di VM),
+# COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+sh deploy/update.sh                   # deploy pertama (butuh CI main sudah hijau sekali)
+
+sudo cp deploy/host-nginx.conf /etc/nginx/sites-available/production-tracker
+sudo ln -s /etc/nginx/sites-available/production-tracker /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d production.pt-infashion.com
+# lalu COOKIE_SECURE=true di .env dan: docker compose up -d backend
+
 ```
 
-Port container hanya di `127.0.0.1`. Host nginx + certbot: `deploy/host-nginx.conf` (termasuk lokasi
-`/api/v1/stream` tanpa buffering). Deploy ulang: `git pull` lalu `docker compose up -d --build`.
+Key untuk job `deploy` (sekali, di komputer admin). `restrict,command=...` membuat key ini hanya bisa
+menjalankan `update.sh`, bukan membuka shell di VM:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C github-actions-production-tracker -f deploy_key
+echo "restrict,command=\"sh /home/ai_automation/production-tracker/deploy/update.sh\" $(cat deploy_key.pub)" |
+  ssh reports-vm 'cat >> ~/.ssh/authorized_keys'
+# isi file deploy_key -> GitHub: Settings > Secrets and variables > Actions > secret DEPLOY_SSH_KEY
+rm deploy_key deploy_key.pub
+```
+
+- **Port** container hanya di `127.0.0.1`; host nginx memberi HTTPS (`deploy/host-nginx.conf`, termasuk
+  lokasi `/api/v1/stream` tanpa buffering).
+- **Backup**: service `backup` (`docker-compose.prod.yml`) menulis `pg_dump` tiap malam pukul 02:00 WITA
+  ke `backups/`, plus satu sebelum setiap deploy; 14 hari disimpan.
+- **Deploy gagal** (backend tidak sehat dalam 5 menit, `pg_dump` gagal, checkout bentrok): job `deploy`
+  merah. Push perbaikan, atau "Re-run failed jobs" di Actions untuk mencoba lagi.
+- **Rollback**: isi `DEPLOY_PIN=<commit>` di `.env` lalu `sh deploy/update.sh` di VM (migrasi tidak dibalik: kembali ke
+  sebelum migrasi = restore `backups/pre-deploy-*.dump`); hapus baris itu dan jalankan lagi untuk ikut `main`.
+- Di VM tidak ada `--build` dan tidak ada edit kode: checkout-nya diatur `update.sh`. Jangan `make seed`.
 
 Server lokal di LAN pabrik juga bisa: `BIND_ADDR=0.0.0.0` di `.env`. Halaman scan butuh HTTPS untuk
 service worker dan wake lock; di LAN pakai sertifikat (mis. mkcert) yang dipasang di tiap perangkat.
