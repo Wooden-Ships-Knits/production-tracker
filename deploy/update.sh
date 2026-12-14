@@ -1,38 +1,48 @@
 #!/bin/sh
-# Deploy on reports-vm: main's latest commit once CI built its images (.github/workflows/ci.yml).
-# Run by cron every 2 minutes (README.md, "Deploy ke reports-vm"):
+# Deploy on reports-vm: main's latest commit, with the images CI built for it (.github/workflows/ci.yml).
+# The workflow's deploy job runs this over SSH after every push to main; its key can run nothing else
+# (README.md, "Deploy ke reports-vm"). By hand on the VM: sh deploy/update.sh
 #
-#   */2 * * * * sh $HOME/production-tracker/deploy/update.sh >> $HOME/production-tracker/deploy.log 2>&1
-#
-# Nothing to do while main's commit is deployed or its images are not in GHCR yet (CI still running, or red).
-# Otherwise: pg_dump into backups/, the checkout moves to that commit, its images become :deployed, and
-# `docker compose up` starts them (the backend migrates on start). A failed deploy is not tried again each
-# run: push a fix, or rm .deploy/failed to retry. DEPLOY_PIN=<commit> in .env deploys that commit instead of
-# main (a rollback); remove it to follow main again.
+# pg_dump into backups/, the checkout moves to that commit, its images become :deployed, and
+# `docker compose up` starts them (the backend migrates on start). Nothing to do when that commit is
+# deployed already. Any failure exits non-zero, so the deploy job is red; "Re-run failed jobs" or running
+# this again retries. DEPLOY_PIN=<commit> in .env deploys that commit instead of main (a rollback); remove
+# it to follow main again.
 #
 # All in one function: sh reads a script as it runs, and the git checkout below may rewrite this file.
 deploy() {
   set -eu
   cd "$(dirname "$0")/.."
   mkdir -p .deploy backups
+  # One deploy at a time. Wait for the other one: nothing runs this again later, so giving up would skip
+  # a commit.
   exec 9> .deploy/lock
-  flock -n 9 || return 0
+  flock -w 900 9 || { echo "another deploy is still running after 15 minutes" >&2; return 1; }
 
   export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
   repo=ghcr.io/wooden-ships-knits/production-tracker
 
+  # The commit the deploy job built, sent as its SSH command. Only compared, never run.
+  built=${SSH_ORIGINAL_COMMAND:-}
   pin=$(sed -n 's/^DEPLOY_PIN=//p' .env | tail -n 1 | tr -d "\"' ")
   git fetch -q origin main
   target=$(git rev-parse --verify "${pin:-origin/main}^{commit}")
-  [ "$target" = "$(cat .deploy/deployed 2>/dev/null || true)" ] && return 0
-  [ "$target" = "$(cat .deploy/failed 2>/dev/null || true)" ] && return 0
+  if [ "$target" = "$(cat .deploy/deployed 2>/dev/null || true)" ]; then
+    echo "$(date -u +%FT%TZ) $target is already deployed${pin:+ (DEPLOY_PIN)}"
+    return 0
+  fi
 
-  # The images exist only once CI passed for this commit; until then, the next run looks again.
-  docker pull -q "$repo-backend:$target" > /dev/null 2>&1 || return 0
-  docker pull -q "$repo-frontend:$target" > /dev/null 2>&1 || return 0
+  for name in backend frontend; do
+    docker pull -q "$repo-$name:$target" && continue
+    if [ -z "$pin" ] && [ -n "$built" ] && [ "$built" != "$target" ]; then
+      echo "main moved on to $target, its images are not built yet: its own CI run deploys it"
+      return 0
+    fi
+    echo "$(date -u +%FT%TZ) cannot pull $repo-$name:$target, deploy stopped" >&2
+    return 1
+  done
 
   echo "$(date -u +%FT%TZ) deploy $target${pin:+ (DEPLOY_PIN)}"
-  echo "$target" > .deploy/failed # removed below once it is up
 
   if [ -n "$(docker compose ps -q --status running db)" ]; then
     f=backups/pre-deploy-$(date -u +%Y%m%d-%H%M)-$(echo "$target" | cut -c1-7).dump
@@ -46,13 +56,14 @@ deploy() {
     find backups -name 'pre-deploy-*.dump' -mtime +14 -delete
   fi
 
+  # From here the old commit no longer runs as it was: if this fails, a DEPLOY_PIN back to it must deploy.
+  rm -f .deploy/deployed
   git checkout -q -B main "$target"
   docker tag "$repo-backend:$target" "$repo-backend:deployed"
   docker tag "$repo-frontend:$target" "$repo-frontend:deployed"
   docker compose up -d --wait --wait-timeout 300 --remove-orphans
 
   echo "$target" > .deploy/deployed
-  rm -f .deploy/failed
   echo "$(date -u +%FT%TZ) deployed $target"
 
   # Only :deployed and this commit's tag stay on the VM (disk is tight); a rollback pulls again.
