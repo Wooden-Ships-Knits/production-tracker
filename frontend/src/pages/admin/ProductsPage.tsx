@@ -3,7 +3,8 @@ import { adminApi, type ImportReport, type InitialStatusReport, type ItemRow, ty
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { btn, fileInput, input, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 
 const PAGE = 50
@@ -79,9 +80,10 @@ function ImportForm<T>({
   }
   return (
     <form onSubmit={submit} className="grid max-w-3xl gap-4">
-      <div className="grid gap-4 sm:grid-cols-[2fr_1fr] sm:items-end">
+      {/* Top-aligned: a hint under the extra field must not lift its box above the File box. */}
+      <div className="grid gap-4 sm:grid-cols-[2fr_1fr] sm:items-start">
         <Field label="File">
-          <input type="file" accept={accept} className={input} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <input type="file" accept={accept} className={fileInput} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </Field>
         {extra}
       </div>
@@ -139,8 +141,22 @@ function ProductList() {
   const query = { search: search || null, status: status || null, limit: PAGE, offset }
   const { data, error } = useLoad(() => adminApi.products(query), JSON.stringify(query))
   return (
-    <>
-      <div className="mb-3 grid max-w-3xl gap-4 sm:grid-cols-[2fr_1fr]">
+    <Section
+      title="Daftar produk"
+      aside={
+        data && (
+          <ExportButton
+            fileName={excelFileName(
+              ['Daftar produk', search && `cari ${search}`, status && STATUS_LABEL[status]],
+              factoryToday(),
+            )}
+            sheets={() => productSheets(search || null, status || null)}
+            disabled={data.total === 0}
+          />
+        )
+      }
+    >
+      <div className="mb-4 grid max-w-3xl gap-4 sm:grid-cols-[2fr_1fr]">
         <Field label="Cari barcode, style, warna atau SO">
           <input
             className={input}
@@ -172,20 +188,10 @@ function ProductList() {
       {error && <Notice tone="error">{error}</Notice>}
       {data && (
         <>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-muted">{data.total.toLocaleString('id-ID')} produk</p>
-            <ExportButton
-              fileName={excelFileName(
-                ['Daftar produk', search && `cari ${search}`, status && STATUS_LABEL[status]],
-                factoryToday(),
-              )}
-              sheets={() => productSheets(search || null, status || null)}
-              disabled={data.total === 0}
-            />
-          </div>
-          <div className="overflow-x-auto">
+          <p className="mb-3 text-muted">{data.total.toLocaleString('id-ID')} produk</p>
+          <div className={tableWrap}>
             <table className="w-full border-collapse">
-              <thead>
+              <thead className={panelThead}>
                 <tr>
                   <th className={th}>Barcode</th>
                   <th className={th}>Style</th>
@@ -220,7 +226,7 @@ function ProductList() {
               </tbody>
             </table>
           </div>
-          <div className="mt-3 flex gap-3">
+          <div className="mt-4 flex gap-3">
             <button type="button" className={btn.secondary} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
               Sebelumnya
             </button>
@@ -235,7 +241,7 @@ function ProductList() {
           </div>
         </>
       )}
-    </>
+    </Section>
   )
 }
 
@@ -269,9 +275,7 @@ export default function ProductsPage() {
       >
         <ImportForm accept=".csv" run={adminApi.importInitialStatus} describe={describeStatus} label="Import status awal" />
       </Section>
-      <Section title="Daftar produk">
-        <ProductList />
-      </Section>
+      <ProductList />
     </>
   )
 }

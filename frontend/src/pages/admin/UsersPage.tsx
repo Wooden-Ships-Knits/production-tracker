@@ -3,8 +3,9 @@ import { adminApi, type LineOut, type UserAdmin, type UserRole } from '../../lib
 import { ROLE_LABEL } from '../../lib/auth.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, tableEmpty, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 
 type Message = { tone: 'ok' | 'error'; text: string }
@@ -72,7 +73,7 @@ export default function UsersPage() {
         title="Pengguna dan login"
         intro={
           <>
-            Leader line hanya bisa membuka Produksi, Scanner HP, Dashboard line dan Shipment, dan hanya stasiun di
+            Leader Line hanya bisa membuka Produksi, Scanner HP, Dashboard line dan Shipment, dan hanya stasiun di
             line-nya sendiri. Admin bisa membuka semua layar. Akun <code className="font-code">admin</code> bawaan
             (password dari <code className="font-code">ADMIN_PASSWORD</code>) selalu bisa masuk.
           </>
@@ -86,44 +87,48 @@ export default function UsersPage() {
       {error && <Notice tone="error">{error}</Notice>}
       {users && (
         <>
-          <div className="mb-3 flex max-w-5xl justify-end">
-            <ExportButton
-              fileName={excelFileName(['Pengguna'], factoryToday())}
-              sheets={() => [userSheet(users)]}
-              disabled={users.length === 0}
-            />
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full max-w-5xl border-collapse">
-              <thead>
-                <tr>
-                  <th className={th}>Username</th>
-                  <th className={th}>Nama</th>
-                  <th className={th}>Role</th>
-                  <th className={th}>Line</th>
-                  <th className={th}>Status</th>
-                  <th className={th}>
-                    <span className="sr-only">Aksi</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((user) => (
-                  <UserRow key={user.id} user={user} lines={lines} run={run} />
-                ))}
-              </tbody>
-            </table>
-            {users.length === 0 && (
-              <p className="mt-3 text-muted">Belum ada akun. Tambahkan leader line di bawah.</p>
-            )}
-          </div>
+          <Section
+            title="Daftar akun"
+            aside={
+              <ExportButton
+                fileName={excelFileName(['Pengguna'], factoryToday())}
+                sheets={() => [userSheet(users)]}
+                disabled={users.length === 0}
+              />
+            }
+          >
+            <div className={tableWrap}>
+              <table className="w-full border-collapse">
+                <thead className={panelThead}>
+                  <tr>
+                    <th className={th}>Username</th>
+                    <th className={th}>Nama</th>
+                    <th className={th}>Role</th>
+                    <th className={th}>Line</th>
+                    <th className={th}>Status</th>
+                    <th className={th}>
+                      <span className="sr-only">Aksi</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((user) => (
+                    <UserRow key={user.id} user={user} lines={lines} run={run} />
+                  ))}
+                </tbody>
+              </table>
+              {users.length === 0 && (
+                <p className={tableEmpty}>Belum ada akun. Tambahkan leader line di bawah.</p>
+              )}
+            </div>
+          </Section>
         </>
       )}
 
       <Section title="Tambah akun">
         <form
           onSubmit={(e) => void create(e)}
-          className="grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_1fr_1fr_1.2fr_auto] lg:items-end"
+          className="grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_1fr_1fr_1.2fr_auto] sm:items-start"
         >
           <Field label="Username" hint="Huruf kecil, angka, titik, - atau _">
             <input
@@ -173,9 +178,11 @@ export default function UsersPage() {
               onChange={(e) => setForm({ ...form, password: e.target.value })}
             />
           </Field>
-          <button type="submit" className={btn.primary}>
-            Tambah
-          </button>
+          <FieldAction>
+            <button type="submit" className={btn.primary}>
+              Tambah
+            </button>
+          </FieldAction>
         </form>
       </Section>
     </>

@@ -249,7 +249,7 @@ function CountCells({ row, strong = false }: { row: OutputCounts; strong?: boole
 /** The headline numbers of a period: total, then SY, WH0, Sample, Swatch with their chart colour. */
 function OutputKpis({ total, hint }: { total: OutputCounts; hint: string }) {
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-[15px] md:grid-cols-3 xl:grid-cols-5">
       <Kpi label="Total diterima" value={num(total.total)} unit="pcs" hint={hint} />
       {COLS.filter((c) => c.key !== 'total').map((c) => (
         <Kpi key={c.key} label={c.label} value={num(total[c.key])} unit="pcs" swatch={SERIES_COLOR[c.key]} />
@@ -372,10 +372,10 @@ export function OutputMonthlyTab({
     (d) => onLines(d.rows.map((r) => r.line)),
   )
   return (
-    <section aria-label="Rekap bulanan" className="grid gap-6">
+    <section aria-label="Rekap bulanan" className="grid gap-[15px]">
       <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
         {data && (
-          <div className="grid gap-6">
+          <div className="grid gap-[15px]">
             <OutputKpis total={data.total} hint={`Tahun ${data.year}`} />
             <Card
               title={`Rekap bulanan ${data.year}`}
@@ -573,10 +573,10 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
     return words.every((w) => text.includes(w))
   })
   return (
-    <section aria-label="Log scan ST5" className="grid gap-6">
+    <section aria-label="Log scan ST5" className="grid gap-[15px]">
       <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
         {data && (
-          <div className="grid gap-6 2xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <div className="grid gap-[15px] 2xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
             <Card
               title={
                 <>
@@ -789,7 +789,7 @@ export function RemainingShipmentTab({
   )
   const open = (data?.orders ?? []).filter((o) => o.wip > 0)
   return (
-    <section aria-label="Sisa shipment" className="grid gap-6">
+    <section aria-label="Sisa shipment" className="grid gap-[15px]">
       <State
         loading={loading}
         problem={problem}
@@ -797,8 +797,8 @@ export function RemainingShipmentTab({
         emptyText="Tidak ada order di rencana shipment untuk tanggal ini."
       >
         {data && (
-          <div className="grid gap-6">
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="grid gap-[15px]">
+            <div className="grid grid-cols-2 gap-[15px] md:grid-cols-4">
               <Kpi label="Order" value={num(data.totals.orders)} hint={`Shipment ${shortDate(data.date)}`} />
               <Kpi label="Qty order" value={num(data.totals.order_qty)} unit="pcs" />
               <Kpi label="Sudah diterima" value={num(data.totals.received)} unit="pcs" tone="kale" />
@@ -809,7 +809,7 @@ export function RemainingShipmentTab({
                 tone={data.totals.wip > 0 ? 'sun' : 'kale'}
               />
             </div>
-            <div className="grid gap-6 xl:grid-cols-2">
+            <div className="grid gap-[15px] xl:grid-cols-2">
               <RemainingGroups title="Per account" rows={data.by_channel} nameOf={accountName} />
               <RemainingGroups title="Per line" rows={data.by_line} nameOf={lineName} />
             </div>

@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ShipmentBoard, ShipmentDate, ShipmentGroup, ShipmentOrder } from '../../lib/api.ts'
 import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { num } from '../../lib/format.ts'
@@ -105,34 +106,41 @@ export function DateChooser({
   dates: ShipmentDate[]
   onChange: (date: string) => void
 }) {
+  const id = useId()
   return (
-    <div className="flex flex-wrap items-end gap-3" aria-label="Tanggal shipment">
-      <label className="grid gap-1 text-body-sm font-semibold text-muted">
+    // "Tanggal shipment" above the row like the Nama petugas label above it; the date box in the middle of
+    // the row of date buttons (the user, 2026-12-14). -mb-1 takes the scroll row's room for its scroll bar
+    // out of the centring.
+    <div role="group" aria-labelledby={`${id}-label`}>
+      <label id={`${id}-label`} htmlFor={id} className="text-body-sm font-medium text-ink">
         Tanggal shipment
+      </label>
+      <div className="mt-1.5 flex flex-wrap items-center gap-3">
         <input
+          id={id}
           type="date"
           className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
           value={value}
           onChange={(e) => e.target.value && onChange(e.target.value)}
         />
-      </label>
-      <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
-        {dates.map((d) => (
-          <button
-            key={d.date}
-            type="button"
-            aria-pressed={d.date === value}
-            onClick={() => onChange(d.date)}
-            className={`shrink-0 rounded-lg border px-3 py-2 text-left ${
-              d.date === value ? 'border-blue bg-blue text-paper shadow-sm' : 'border-line bg-paper hover:border-blue'
-            }`}
-          >
-            <span className="block font-semibold">{dateLabel(d.date)}</span>
-            <span className="block text-body-sm tabular-nums opacity-80">
-              {num(d.order_qty)} pcs{d.closed ? ' · ditutup' : ''}
-            </span>
-          </button>
-        ))}
+        <div className="-mb-1 flex max-w-full min-w-60 flex-1 gap-2 overflow-x-auto pb-1">
+          {dates.map((d) => (
+            <button
+              key={d.date}
+              type="button"
+              aria-pressed={d.date === value}
+              onClick={() => onChange(d.date)}
+              className={`shrink-0 rounded-lg border px-3 py-2 text-left ${
+                d.date === value ? 'border-blue bg-blue text-paper shadow-sm' : 'border-line bg-paper hover:border-blue'
+              }`}
+            >
+              <span className="block font-semibold">{dateLabel(d.date)}</span>
+              <span className="block text-body-sm tabular-nums opacity-80">
+                {num(d.order_qty)} pcs{d.closed ? ' · ditutup' : ''}
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   )

@@ -39,16 +39,16 @@ export function initials(name: string): string {
   return letters.toUpperCase()
 }
 
-export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'Leader line', warehouse: 'Gudang ST5' }
+export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'Leader Line', warehouse: 'Gudang ST5' }
 
-/** "Parwati · Leader line Parwati" / "Admin · Admin". */
+/** "Parwati · Leader Line" / "Admin · Admin". */
 export function whoText(user: AuthUser): string {
   return `${user.name} · ${roleText(user)}`
 }
 
-/** "Leader line Parwati" / "Admin" / "Gudang ST5": the account's role, under its name in the sidebar menu. */
+/** "Leader Line" / "Admin" / "Gudang ST5": the account's role, under its name in the sidebar menu (the
+ * user, 2026-12-14: "Leader Line", not "Leader line Parwati"). */
 export function roleText(user: AuthUser): string {
-  if (user.role === 'leader' && user.line) return `Leader ${user.line.name.replace(/^line\s+/i, 'line ')}`
   return ROLE_LABEL[user.role]
 }
 

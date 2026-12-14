@@ -4,8 +4,9 @@ import { adminApi, type CardOut } from '../../lib/api.ts'
 import { normalizeCard } from '../../lib/classify.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { typeName } from './cardCatalog.ts'
 import { Loading } from '../../components/ui/loading.tsx'
@@ -66,78 +67,82 @@ export default function CardsPage() {
             <Notice tone={message.tone}>{message.text}</Notice>
           </div>
         )}
-        <div className="mb-3 flex max-w-4xl justify-end">
-          <ExportButton
-            fileName={excelFileName(['Kartu proses'], factoryToday())}
-            sheets={() => [
-              sheet<CardOut>(
-                'Kartu proses',
-                [
-                  { header: 'Kartu', value: (card) => card.code },
-                  { header: 'Proses', value: (card) => card.process_name },
-                  { header: 'Bagian', value: (card) => card.part },
-                  {
-                    header: 'Untuk produk',
-                    value: (card) => (card.product_type ? `Khusus ${typeName(card.product_type)}` : 'Semua'),
-                  },
-                ],
-                cards,
-              ),
-            ]}
-            disabled={cards.length === 0}
-          />
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full max-w-4xl border-collapse">
-            <thead>
-              <tr>
-                <th className={th}>Kartu</th>
-                <th className={th}>Proses</th>
-                <th className={th}>Bagian</th>
-                <th className={th}>Untuk produk</th>
-                <th className={th}>
-                  <span className="sr-only">Aksi</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {cards.map((card) => (
-                <tr key={card.code}>
-                  <td className={`${td} font-semibold`}>{card.code}</td>
-                  <td className={td}>{card.process_name}</td>
-                  <td className={`${td} text-muted`}>{card.part ?? '–'}</td>
-                  <td className={card.product_type ? `${td} font-semibold` : `${td} text-muted`}>
-                    {card.product_type ? `Khusus ${typeName(card.product_type)}` : 'Semua'}
-                  </td>
-                  <td className={`${td} whitespace-nowrap text-right`}>
-                    <span className="inline-flex gap-2">
-                      <button
-                        type="button"
-                        className={btn.small}
-                        onClick={() =>
-                          setForm({
-                            code: card.code,
-                            process_code: card.process_code,
-                            part: card.part ?? '',
-                            product_type: card.product_type ?? '',
-                          })
-                        }
-                      >
-                        Ubah
-                      </button>
-                      <button type="button" className={btn.small} onClick={() => void remove(card)}>
-                        Hapus
-                      </button>
-                    </span>
-                  </td>
+        <Section
+          title="Daftar kartu"
+          aside={
+            <ExportButton
+              fileName={excelFileName(['Kartu proses'], factoryToday())}
+              sheets={() => [
+                sheet<CardOut>(
+                  'Kartu proses',
+                  [
+                    { header: 'Kartu', value: (card) => card.code },
+                    { header: 'Proses', value: (card) => card.process_name },
+                    { header: 'Bagian', value: (card) => card.part },
+                    {
+                      header: 'Untuk produk',
+                      value: (card) => (card.product_type ? `Khusus ${typeName(card.product_type)}` : 'Semua'),
+                    },
+                  ],
+                  cards,
+                ),
+              ]}
+              disabled={cards.length === 0}
+            />
+          }
+        >
+          <div className={tableWrap}>
+            <table className="w-full border-collapse">
+              <thead className={panelThead}>
+                <tr>
+                  <th className={th}>Kartu</th>
+                  <th className={th}>Proses</th>
+                  <th className={th}>Bagian</th>
+                  <th className={th}>Untuk produk</th>
+                  <th className={th}>
+                    <span className="sr-only">Aksi</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {cards.map((card) => (
+                  <tr key={card.code}>
+                    <td className={`${td} font-semibold`}>{card.code}</td>
+                    <td className={td}>{card.process_name}</td>
+                    <td className={`${td} text-muted`}>{card.part ?? '–'}</td>
+                    <td className={card.product_type ? `${td} font-semibold` : `${td} text-muted`}>
+                      {card.product_type ? `Khusus ${typeName(card.product_type)}` : 'Semua'}
+                    </td>
+                    <td className={`${td} whitespace-nowrap text-right`}>
+                      <span className="inline-flex gap-2">
+                        <button
+                          type="button"
+                          className={btn.small}
+                          onClick={() =>
+                            setForm({
+                              code: card.code,
+                              process_code: card.process_code,
+                              part: card.part ?? '',
+                              product_type: card.product_type ?? '',
+                            })
+                          }
+                        >
+                          Ubah
+                        </button>
+                        <button type="button" className={btn.small} onClick={() => void remove(card)}>
+                          Hapus
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
 
         <Section title="Tambah atau ubah kartu">
-          <form onSubmit={save} className="grid max-w-5xl gap-4 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-end">
+          <form onSubmit={save} className="grid max-w-5xl gap-4 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-start">
             <Field label="Tulisan di kartu" hint={preview && preview !== form.code ? `Dibaca sebagai ${preview}` : undefined}>
               <input
                 className={input}
@@ -182,9 +187,11 @@ export default function CardsPage() {
                 ))}
               </select>
             </Field>
-            <button type="submit" className={btn.primary}>
-              Simpan kartu
-            </button>
+            <FieldAction>
+              <button type="submit" className={btn.primary}>
+                Simpan kartu
+              </button>
+            </FieldAction>
           </form>
         </Section>
 

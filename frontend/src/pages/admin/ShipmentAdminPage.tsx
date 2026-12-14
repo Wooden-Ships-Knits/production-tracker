@@ -13,7 +13,8 @@ import { num } from '../../lib/format.ts'
 import { basisLabel, dateLabel, orderName, orderStatus, todayIso } from '../shipment/format.ts'
 import { DateChooser, ShipmentSummary, StatusBadge } from '../shipment/ShipmentParts.tsx'
 import { errorText, useLoad } from './helpers.ts'
-import { btn, input, td, th } from './styles.ts'
+import { btn, fileInput, input, tableBleed, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 
 const ACTOR_KEY = 'shipment-actor'
@@ -157,7 +158,7 @@ function ImportPlan({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={submit} className="grid max-w-3xl gap-4">
       <Field label="File rencana shipment (.xlsx atau .csv)">
-        <input type="file" accept=".xlsx,.xlsm,.csv" className={input} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <input type="file" accept=".xlsx,.xlsm,.csv" className={fileInput} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </Field>
       <div>
         <button type="submit" className={btn.primary} disabled={!file || busy}>
@@ -226,9 +227,9 @@ function OrderTable({
   act: Act
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className={tableBleed}>
       <table className="w-full min-w-[60rem] text-left tabular-nums">
-        <thead>
+        <thead className={panelThead}>
           <tr>
             <th className={th}>SO</th>
             <th className={th}>Style / warna / size</th>
