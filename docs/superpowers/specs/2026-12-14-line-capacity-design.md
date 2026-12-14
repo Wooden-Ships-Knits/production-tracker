@@ -55,7 +55,8 @@ disembunyikan.
   tampil di layar ini (user 2026-12-14). Data HR dan QC samples diketik di sini (user 2026-12-14).
   NOT FULL TIME, FINISHING, SPECIAL PROJECT dan SAMPLE REP/DEV adalah empat tabel sendiri di bawahnya (Line, MP
   tersedia, Jam kerja, Kapasitas), seperti di sheet (user, 2026-12-14); kapasitasnya ditambahkan ke kapasitas line.
-  MP dan jamnya diketik di halaman Kanban, di bawah tabel utama.
+  MP dan jamnya diketik di halaman Kanban, di bawah tabel utama, dan juga di tabel-tabel ini di `/kapasitas-line`
+  (admin dan gudang; user 2026-12-14).
 - **Mengisi** (user 2026-12-14; sempat berupa pop-up): container "Kapasitas line" di halaman Kanban, di atas
   "Target hari ini", bisa disembunyikan (melipat dan membuka dengan animasi 0,3 detik, user 2026-12-14). Tanggal dan line mengikuti filter halaman (`/hari-ini?day=<tanggal>`).
   Admin dan gudang semua line, leader hanya baris line-nya sendiri tanpa TOTAL. Supaya tidak dobel dengan `/kapasitas-line`

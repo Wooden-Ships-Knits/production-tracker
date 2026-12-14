@@ -126,7 +126,7 @@ export default function CapacityInput({ dayText, day, line, ownLine, tick, open,
                 ownLine={ownLine}
                 edit={saved}
               />
-              <ExtraTables key={`extra|${data.date}|${line ?? ''}`} data={data} line={line} ownLine={ownLine} edit={saved} />
+              <ExtraTables key={`extra|${data.date}|${line ?? ''}`} data={data} line={line} ownLine={ownLine} edit={saved} inPanel />
             </div>
           )}
         </div>

@@ -3,7 +3,8 @@
 // over every line, the four extra groups, Data HR, QC samples and, for admins, the
 // divisors per line and the MINUTE PRODUCE import. The sheet's own per-line table is not shown here
 // (the user, 2026-12-14). The sheet's yellow cells are typed in on the Kanban page
-// (pages/today/CapacityInput.tsx), Data HR and QC samples here (the user, 2026-12-14).
+// (pages/today/CapacityInput.tsx); Data HR, QC samples and the extra groups' MP and hours here too (the
+// user, 2026-12-14).
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   capacityApi,
@@ -58,8 +59,8 @@ export default function CapacityTab({
   apiKey?: string
   tick: number
   onAuth: () => void
-  /** Admin and the warehouse account: Data HR and QC samples are typed in here, and the button leads to
-   * the Kanban page, where the sheet is filled in. */
+  /** Admin and the warehouse account: Data HR, QC samples and the extra groups' MP and hours are typed in
+   * here; the rest of the sheet on the Kanban page. */
   canEdit: boolean
   isAdmin: boolean
 }) {
@@ -131,7 +132,7 @@ export default function CapacityTab({
         </Card>
       )}
 
-      <ExtraTables data={data} />
+      <ExtraTables data={data} edit={canEdit ? saved : undefined} />
 
       <HrAndQc data={data} edit={canEdit ? saved : undefined} />
 

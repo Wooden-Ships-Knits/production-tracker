@@ -210,7 +210,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   not repeat each other (the user, 2026-12-14): the Kanban page has only the typed cells plus Total MP and
   Kapasitas (`fillColumns`; a leader, who cannot open /kapasitas-line, also Actual and Variance), and
   `/kapasitas-line` ("Laporan Line" in the menu's Laporan group and its title, the user, 2026-12-14) shows the day's
-  Actual / Kapasitas / Variance totals and the four extra-group tables, read-only, but not the sheet's per-line table
+  Actual / Kapasitas / Variance totals and the four extra-group tables (their MP tersedia and Jam kerja typed in
+  there too by admin and gudang, as on the Kanban page; the user, 2026-12-14), but not the sheet's per-line table
   (removed there, the user, 2026-12-14; the day's Export Excel, `/report/capacity.xlsx` with sheets Menu,
   Manpower and Data HR, is now left of "Salin dari hari sebelumnya" in the Kanban page's container); Data HR and QC samples are typed in there, not on the Kanban page (the user, 2026-12-14) (`ReportPage capacity`, `/laporan?tab=kapasitas` redirects; admin and gudang; divisors per line
   and the MINUTE PRODUCE import admin only), actuals from the same receipts, and the sheet's formulas

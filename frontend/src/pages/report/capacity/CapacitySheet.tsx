@@ -158,18 +158,22 @@ export function CapacitySheet({
 }
 
 /** NOT FULL TIME, FINISHING, SPECIAL PROJECT and SAMPLE REP/DEV: four tables of their own, as in the
- * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's. Typed in on the Kanban
- * page (`edit`, inside its container: no cards of their own), read on /kapasitas-line (each a card). */
+ * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's. MP tersedia and Jam kerja
+ * are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their own) and on
+ * /kapasitas-line by admin and gudang (each a card; the user, 2026-12-14). */
 export function ExtraTables({
   data,
   edit,
   line,
   ownLine = false,
+  inPanel = false,
 }: {
   data: CapacityDay
   edit?: Saved
   line?: string
   ownLine?: boolean
+  /** Inside the Kanban page's container: sections divided by lines instead of cards. */
+  inPanel?: boolean
 }) {
   const rows = ofLine(data.rows, line)
   const tables = EXTRA_TABLES.map((t) => {
@@ -179,7 +183,7 @@ export function ExtraTables({
         head="Line"
         columns={t.columns}
         wrap={line !== undefined}
-        fit={edit !== undefined}
+        fit={inPanel}
         rows={rows}
         rowKey={(r) => r.line ?? ''}
         rowHead={ownLine ? undefined : (r) => r.line}
@@ -189,7 +193,7 @@ export function ExtraTables({
         }
       />
     )
-    return edit ? (
+    return inPanel ? (
       <section key={t.key} aria-label={t.title} className="min-w-0 bg-paper">
         <h3 className="px-5 pt-3 pb-2 text-body font-semibold">{t.title}</h3>
         {grid}
@@ -200,7 +204,7 @@ export function ExtraTables({
       </Card>
     )
   })
-  return edit ? (
+  return inPanel ? (
     <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
   ) : (
     <div className="grid gap-[15px] md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
