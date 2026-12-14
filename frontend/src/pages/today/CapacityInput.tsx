@@ -19,7 +19,8 @@ interface Props {
   /** Moves on every change of the stream, so the sheet loads again. */
   tick: number
   open: boolean
-  onToggle: () => void
+  /** Sembunyikan / Isi kapasitas line; without it (its own tab on the Kanban page) there is no fold. */
+  onToggle?: () => void
 }
 
 /** Kapasitas line on the Kanban page, above the day's jobs (the user, 2026-12-14; it was a pop-up
@@ -83,7 +84,7 @@ export default function CapacityInput({ dayText, day, line, ownLine, tick, open,
               {copying ? 'Menyalin…' : 'Salin dari hari sebelumnya'}
             </button>
           )}
-          <button
+          {onToggle && <button
             type="button"
             aria-expanded={open}
             aria-controls="capacity-body"
@@ -94,7 +95,7 @@ export default function CapacityInput({ dayText, day, line, ownLine, tick, open,
             <span aria-hidden="true" className={`transition-transform duration-300 ${open ? 'rotate-180' : ''}`}>
               ▾
             </span>
-          </button>
+          </button>}
         </div>
       </header>
       {/* Folds up and down (the user, 2026-12-14): the row goes between its content's height and 0. The

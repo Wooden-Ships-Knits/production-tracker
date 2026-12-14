@@ -190,6 +190,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
+  The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=kapasitas`): **Data Barang**,
+  this list (it was titled "Target hari ini"), opened by default, and **Kapasitas line** for whoever may fill
+  it; the day and line filters serve both.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
@@ -201,8 +204,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
   manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
   `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
-  line per day. Its input cells (yellow) are typed in on the Kanban page, in the container above "Target
-  hari ini" (`today/CapacityInput.tsx`, not a pop-up; day and line follow the page's filters; admin and gudang every
+  line per day. Its input cells (yellow) are typed in on the Kanban page, in its tab Kapasitas line next to
+  Data Barang (`today/CapacityInput.tsx`, not a pop-up, no fold since it is a tab; day and line follow the page's filters; admin and gudang every
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
   2026-12-14). One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
   `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to

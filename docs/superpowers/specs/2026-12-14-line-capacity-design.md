@@ -58,8 +58,9 @@ disembunyikan.
   tersedia, Jam kerja, Kapasitas), seperti di sheet (user, 2026-12-14); kapasitasnya ditambahkan ke kapasitas line.
   MP dan jamnya diketik di halaman Kanban, di bawah tabel utama, dan juga di tabel-tabel ini di `/kapasitas-line`
   (admin dan gudang; user 2026-12-14).
-- **Mengisi** (user 2026-12-14; sempat berupa pop-up): container "Kapasitas line" di halaman Kanban, di atas
-  "Target hari ini", bisa disembunyikan (melipat dan membuka dengan animasi 0,3 detik, user 2026-12-14). Tanggal dan line mengikuti filter halaman (`/hari-ini?day=<tanggal>`).
+- **Mengisi** (user 2026-12-14; sempat berupa pop-up, lalu container yang bisa dilipat di atas daftar): tab
+  **Kapasitas line** di halaman Kanban, di samping tab **Data Barang** (daftar job, dulu "Target hari ini"; tab yang
+  terbuka pertama). Tanggal dan line mengikuti filter halaman (`/hari-ini?tab=kapasitas&day=<tanggal>`).
   Admin dan gudang semua line, leader hanya baris line-nya sendiri tanpa TOTAL. Supaya tidak dobel dengan `/kapasitas-line`
   (user 2026-12-14), isinya hanya yang diketik ditambah Total MP dan Kapasitas sebagai pengecek (`fillColumns`), dan link ke
   hasil lengkapnya; leader tidak bisa membuka `/kapasitas-line`, jadi Actual dan Variance tetap ada untuk mereka. Tanpa Data HR

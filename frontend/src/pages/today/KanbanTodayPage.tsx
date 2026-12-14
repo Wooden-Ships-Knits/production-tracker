@@ -13,6 +13,7 @@ import { daysAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
+import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
@@ -67,10 +68,10 @@ export default function KanbanTodayPage() {
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Upload Kanban (admin): a file or pasted cells, checked in a pop-up before they are imported.
   const [uploading, setUploading] = useState(false)
-  // Kapasitas line above the list (admin and the warehouse account every line, a leader their own, as the
-  // server allows), open until it is hidden.
+  // Two tabs (the user, 2026-12-14): Data Barang, the day's jobs, and Kapasitas line (admin and the warehouse
+  // account every line, a leader their own, as the server allows). The day and line filters serve both.
   const canFillCapacity = user != null && (user.role !== 'leader' || leaderLine !== null)
-  const [capacityOpen, setCapacityOpen] = useState(true)
+  const tab = kanbanTab(params, canFillCapacity)
   const [tick, setTick] = useState(0)
 
   const set = (changes: Record<string, string>) => {
@@ -126,6 +127,23 @@ export default function KanbanTodayPage() {
             <h1 className="font-display text-h2">Kanban</h1>
           </div>
         </div>
+        {canFillCapacity && (
+          <nav aria-label="Bagian kanban" className="mt-4 -mb-5 flex gap-1">
+            {KANBAN_TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                aria-current={tab === t.key ? 'page' : undefined}
+                onClick={() => set({ tab: t.key === 'barang' ? '' : t.key })}
+                className={`shrink-0 rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold whitespace-nowrap ${
+                  tab === t.key ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
 
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
@@ -172,121 +190,116 @@ export default function KanbanTodayPage() {
           </p>
         )}
 
-        {canFillCapacity && (
+        {tab === 'kapasitas' ? (
           <CapacityInput
             dayText={isToday ? 'hari ini' : dayName(day)}
             day={day}
             line={line || undefined}
             ownLine={leaderLine !== null}
             tick={tick}
-            open={capacityOpen}
-            onToggle={() => setCapacityOpen((v) => !v)}
+            open
           />
-        )}
-
-        {/* Under an open Kapasitas line the list keeps room for a good number of rows and the page scrolls. */}
-        <section
-          aria-labelledby="kanban-title"
-          className={`${panel} flex ${canFillCapacity && capacityOpen ? 'min-h-128' : 'min-h-80'} flex-1 flex-col transition-[min-height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]`}
-        >
-          <header className={panelHeader}>
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 id="kanban-title" className={panelTitle}>
-                {isToday ? 'Target hari ini' : `Target ${dayName(day)}`}
-              </h2>
-              <FilterSummary shown={rows.length} total={jobs.length} unit="job" filtered={filtered} sorted={sorted} onClear={clear} />
-            </div>
-            {user?.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => setUploading(true)}
-                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
-                </svg>
-                Upload Kanban
-              </button>
-            )}
-          </header>
-          {loading && !data ? (
-            <Loading text="Memuat kanban…" className="px-5 py-4" />
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto">
-              <table className="w-full border-collapse text-body">
-                <thead className={`${panelThead} sticky top-0 z-10`}>
-                  <tr>
-                    <th className={th}>{title('hari', 'Hari')}</th>
-                    <th className={th}>{title('so', 'SO')}</th>
-                    <th className={th}>{title('style', 'Style')}</th>
-                    <th className={th}>{title('color', 'Warna')}</th>
-                    <th className={th}>{title('size', 'Ukuran')}</th>
-                    <th className={th}>{title('account', 'Account')}</th>
-                    <th className={th}>{title('line', 'Line')}</th>
-                    <th className={thNum}>{title('qty', 'Qty')}</th>
-                    <th className={th}>{title('progress', 'Proses')}</th>
-                    <th className={thNum}>{title('received', 'Diterima ST5')}</th>
-                    <th className={th}>{title('state', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {rows.length === 0 && (
+        ) : (
+          <section aria-labelledby="kanban-title" className={`${panel} flex min-h-80 flex-1 flex-col`}>
+            <header className={panelHeader}>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h2 id="kanban-title" className={panelTitle}>
+                  Data Barang
+                </h2>
+                <FilterSummary shown={rows.length} total={jobs.length} unit="job" filtered={filtered} sorted={sorted} onClear={clear} />
+              </div>
+              {user?.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => setUploading(true)}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+                  </svg>
+                  Upload Kanban
+                </button>
+              )}
+            </header>
+            {loading && !data ? (
+              <Loading text="Memuat kanban…" className="px-5 py-4" />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-auto">
+                <table className="w-full border-collapse text-body">
+                  <thead className={`${panelThead} sticky top-0 z-10`}>
                     <tr>
-                      <td colSpan={11} className={`${cellX} py-6 text-center text-muted`}>
-                        {jobs.length === 0
-                          ? 'Tidak ada job yang harus selesai di hari ini.'
-                          : 'Tidak ada job yang cocok dengan filter.'}
-                      </td>
+                      <th className={th}>{title('hari', 'Hari')}</th>
+                      <th className={th}>{title('so', 'SO')}</th>
+                      <th className={th}>{title('style', 'Style')}</th>
+                      <th className={th}>{title('color', 'Warna')}</th>
+                      <th className={th}>{title('size', 'Ukuran')}</th>
+                      <th className={th}>{title('account', 'Account')}</th>
+                      <th className={th}>{title('line', 'Line')}</th>
+                      <th className={thNum}>{title('qty', 'Qty')}</th>
+                      <th className={th}>{title('progress', 'Proses')}</th>
+                      <th className={thNum}>{title('received', 'Diterima ST5')}</th>
+                      <th className={th}>{title('state', 'Status')}</th>
                     </tr>
-                  )}
-                  {rows.map((r) => (
-                    // A late job in light red (the word Terlambat stays under the day); one already received
-                    // at ST5 in light grey, like a finished order on Laporan's Per SO.
-                    <tr
-                      key={r.barcode}
-                      className={r.state === 'received' ? 'bg-subtle' : r.overdue ? 'bg-red-soft' : undefined}
-                    >
-                      <td className={`${td} whitespace-nowrap`}>
-                        {dayName(r.target_date)}
-                        {/* The darker red: plain red on the red row is under 4.5:1. */}
-                        {r.overdue && <span className="block text-body-sm font-semibold text-red-hover">Terlambat</span>}
-                      </td>
-                      <td className={`${td} whitespace-nowrap font-semibold`}>{r.so_number ?? '–'}</td>
-                      <td className={td}>{r.style ?? '–'}</td>
-                      <td className={td}>{r.color ?? '–'}</td>
-                      <td className={`${td} whitespace-nowrap`}>{r.size ?? '–'}</td>
-                      <td className={`${td} text-muted`}>{r.account ?? '–'}</td>
-                      <td className={td}>{r.line ?? '–'}</td>
-                      <td className={tdNum}>{num(r.qty)}</td>
-                      <td className={`${td} whitespace-nowrap tabular-nums`}>
-                        {r.current ? (
-                          <>
-                            {r.current.label} <span className="text-muted">{r.current.done}/{r.qty} selesai</span>
-                          </>
-                        ) : (
-                          <span className="text-muted">–</span>
-                        )}
-                      </td>
-                      <td className={tdNum}>{num(r.received)}</td>
-                      <td className={td}>
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-body-sm font-semibold whitespace-nowrap ${STATE[r.state].chip}`}
-                        >
-                          {STATE[r.state].label}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <footer className={panelFooter}>
-            <p>
-              Total <strong className="tabular-nums">{num(shownQty)} pcs</strong>
-            </p>
-          </footer>
-        </section>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={11} className={`${cellX} py-6 text-center text-muted`}>
+                          {jobs.length === 0
+                            ? 'Tidak ada job yang harus selesai di hari ini.'
+                            : 'Tidak ada job yang cocok dengan filter.'}
+                        </td>
+                      </tr>
+                    )}
+                    {rows.map((r) => (
+                      // A late job in light red (the word Terlambat stays under the day); one already received
+                      // at ST5 in light grey, like a finished order on Laporan's Per SO.
+                      <tr
+                        key={r.barcode}
+                        className={r.state === 'received' ? 'bg-subtle' : r.overdue ? 'bg-red-soft' : undefined}
+                      >
+                        <td className={`${td} whitespace-nowrap`}>
+                          {dayName(r.target_date)}
+                          {/* The darker red: plain red on the red row is under 4.5:1. */}
+                          {r.overdue && <span className="block text-body-sm font-semibold text-red-hover">Terlambat</span>}
+                        </td>
+                        <td className={`${td} whitespace-nowrap font-semibold`}>{r.so_number ?? '–'}</td>
+                        <td className={td}>{r.style ?? '–'}</td>
+                        <td className={td}>{r.color ?? '–'}</td>
+                        <td className={`${td} whitespace-nowrap`}>{r.size ?? '–'}</td>
+                        <td className={`${td} text-muted`}>{r.account ?? '–'}</td>
+                        <td className={td}>{r.line ?? '–'}</td>
+                        <td className={tdNum}>{num(r.qty)}</td>
+                        <td className={`${td} whitespace-nowrap tabular-nums`}>
+                          {r.current ? (
+                            <>
+                              {r.current.label} <span className="text-muted">{r.current.done}/{r.qty} selesai</span>
+                            </>
+                          ) : (
+                            <span className="text-muted">–</span>
+                          )}
+                        </td>
+                        <td className={tdNum}>{num(r.received)}</td>
+                        <td className={td}>
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-body-sm font-semibold whitespace-nowrap ${STATE[r.state].chip}`}
+                          >
+                            {STATE[r.state].label}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <footer className={panelFooter}>
+              <p>
+                Total <strong className="tabular-nums">{num(shownQty)} pcs</strong>
+              </p>
+            </footer>
+          </section>
+        )}
       </main>
       {uploading && (
         <KanbanUpload
