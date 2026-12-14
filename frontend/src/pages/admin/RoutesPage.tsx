@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { adminApi, type ProcessOut, type RouteStep } from '../../lib/api.ts'
-import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
+import { btn, input, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 
@@ -33,9 +34,9 @@ function ProcessEditor({ processes, onSaved }: { processes: ProcessOut[]; onSave
       title="Proses"
       intro="Proses baru langsung bisa dipakai di alur dan di kartu proses. Kode tidak bisa diubah karena tercatat di setiap scan; urutan menentukan posisi di andon (di bawah 10 = tahap PPIC, tidak tampil di WIP)."
     >
-      <div className="overflow-x-auto">
-        <table className="w-full max-w-3xl border-collapse">
-          <thead>
+      <div className={tableWrap}>
+        <table className="w-full border-collapse">
+          <thead className={panelThead}>
             <tr>
               <th className={th}>Kode</th>
               <th className={th}>Nama</th>
@@ -65,7 +66,7 @@ function ProcessEditor({ processes, onSaved }: { processes: ProcessOut[]; onSave
           </tbody>
         </table>
       </div>
-      <form onSubmit={save} className="mt-4 grid max-w-3xl gap-4 sm:grid-cols-[1fr_2fr_1fr_auto] sm:items-end">
+      <form onSubmit={save} className="mt-5 grid max-w-3xl gap-4 sm:grid-cols-[1fr_2fr_1fr_auto] sm:items-start">
         <Field label="Kode" hint={form.editing ? 'Kode tetap' : 'Huruf besar, angka, _'}>
           <input
             className={input}
@@ -88,16 +89,18 @@ function ProcessEditor({ processes, onSaved }: { processes: ProcessOut[]; onSave
             placeholder="Paling akhir"
           />
         </Field>
-        <span className="flex gap-2">
-          <button type="submit" className={btn.primary}>
-            {form.editing ? 'Simpan proses' : 'Tambah proses'}
-          </button>
-          {form.editing && (
-            <button type="button" className={btn.secondary} onClick={() => setForm(NEW_PROCESS)}>
-              Batal
+        <FieldAction>
+          <span className="flex gap-2">
+            <button type="submit" className={btn.primary}>
+              {form.editing ? 'Simpan proses' : 'Tambah proses'}
             </button>
-          )}
-        </span>
+            {form.editing && (
+              <button type="button" className={btn.secondary} onClick={() => setForm(NEW_PROCESS)}>
+                Batal
+              </button>
+            )}
+          </span>
+        </FieldAction>
       </form>
       {message && (
         <div className="mt-3 max-w-3xl">
@@ -135,9 +138,9 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
 
   return (
     <Section title={productType === 'SWATCH' ? 'Hanging swatch' : productType === 'SWEATER' ? 'Sweater' : productType}>
-      <div className="overflow-x-auto">
-        <table className="w-full max-w-4xl border-collapse">
-          <thead>
+      <div className={tableWrap}>
+        <table className="w-full border-collapse">
+          <thead className={panelThead}>
             <tr>
               <th className={th}>Urutan</th>
               <th className={th}>Proses</th>
@@ -177,7 +180,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
                 <td className={td}>
                   <input
                     type="checkbox"
-                    className="size-5"
+                    className="size-5 align-middle"
                     checked={step.is_optional}
                     aria-label={`Tahap ${index + 1} boleh dilewati`}
                     onChange={(e) => update(index, { is_optional: e.target.checked })}
@@ -206,7 +209,7 @@ function RouteEditor({ productType, initial, processes }: { productType: string;
           </tbody>
         </table>
       </div>
-      <div className="mt-3 flex flex-wrap gap-3">
+      <div className="mt-4 flex flex-wrap gap-3">
         <button
           type="button"
           className={btn.secondary}

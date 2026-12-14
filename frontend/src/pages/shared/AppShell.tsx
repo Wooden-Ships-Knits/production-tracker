@@ -174,19 +174,32 @@ export default function AppShell({ children }: { children: ReactNode }) {
                           <span className={current ? 'text-blue' : 'text-muted group-hover:text-ink'}>{ICONS[s.to]}</span>
                           <span className={label}>{s.label}</span>
                         </Link>
-                        {/* The admin pages, while one is open and the sidebar is wide: they fold away with it. */}
-                        {s.to === '/admin' && current && (
+                        {/* The admin pages, while one is open and the sidebar is wide. Always in the tree so
+                            opening Pengaturan slides them open (and leaving it or folding the sidebar
+                            closes them), the links following one after another; moving between admin
+                            pages keeps them still. */}
+                        {s.to === '/admin' && (
                           <div
-                            inert={collapsed}
-                            className={`grid transition-[grid-template-rows,opacity] ${MOTION} ${
-                              collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] max-lg:hidden'
+                            inert={!current || collapsed}
+                            className={`grid transition-[grid-template-rows,opacity] max-lg:hidden ${MOTION} ${
+                              current && !collapsed ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0'
                             }`}
                           >
-                            <ul className="mt-0.5 ml-[1.4rem] flex min-h-0 flex-col gap-0.5 overflow-hidden border-l border-line py-0.5 pl-3">
-                              {ADMIN_NAV.map((a) => {
+                            {/* No margin or padding on the grid's child: folded, it must take no room at all. */}
+                            <div className="min-h-0 overflow-hidden">
+                            <ul className="mt-0.5 ml-[1.4rem] flex flex-col gap-0.5 border-l border-line py-0.5 pl-3">
+                              {ADMIN_NAV.map((a, i) => {
                                 const here = isCurrent(pathname, a.to)
                                 return (
-                                  <li key={a.to}>
+                                  <li
+                                    key={a.to}
+                                    className={
+                                      current && !collapsed
+                                        ? 'animate-[menu-item-in_300ms_cubic-bezier(0.32,0.72,0,1)_both] motion-reduce:animate-none'
+                                        : undefined
+                                    }
+                                    style={current && !collapsed ? { animationDelay: `${i * 25}ms` } : undefined}
+                                  >
                                     <Link
                                       to={a.to}
                                       onClick={dropFocus}
@@ -201,6 +214,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                                 )
                               })}
                             </ul>
+                            </div>
                           </div>
                         )}
                       </li>

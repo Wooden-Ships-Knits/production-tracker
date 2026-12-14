@@ -3,7 +3,8 @@ import { adminApi, type LineOut, type ProcessOut } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
-import { btn, input, td, th } from './styles.ts'
+import { btn, input, tableWrap, td, th } from './styles.ts'
+import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 
@@ -45,8 +46,18 @@ function Targets({ lines, processes }: { lines: LineOut[]; processes: ProcessOut
   }
 
   return (
-    <Section title="Target per jam" intro="Dipakai papan output per jam di dashboard. Kosongkan bila proses tidak punya target.">
-      <div className="mb-3 max-w-xs">
+    <Section
+      title="Target per jam"
+      intro="Dipakai papan output per jam di dashboard. Kosongkan bila proses tidak punya target."
+      aside={
+        <ExportButton
+          fileName={excelFileName(['Target per jam', lineCode], factoryToday())}
+          sheets={targetSheets}
+          disabled={!data}
+        />
+      }
+    >
+      <div className="mb-4 max-w-xs">
         <Field label="Line">
           <select
             className={input}
@@ -64,38 +75,33 @@ function Targets({ lines, processes }: { lines: LineOut[]; processes: ProcessOut
           </select>
         </Field>
       </div>
-      <div className="mb-2 flex max-w-md justify-end">
-        <ExportButton
-          fileName={excelFileName(['Target per jam', lineCode], factoryToday())}
-          sheets={targetSheets}
-          disabled={!data}
-        />
-      </div>
-      <table className="w-full max-w-md border-collapse">
-        <thead>
-          <tr>
-            <th className={th}>Proses</th>
-            <th className={th}>Pcs per jam</th>
-          </tr>
-        </thead>
-        <tbody>
-          {processes.map((p) => (
-            <tr key={p.code}>
-              <td className={`${td} font-semibold`}>{p.name}</td>
-              <td className={td}>
-                <input
-                  className="w-28 rounded-lg border border-line bg-paper px-2 py-1 tabular-nums"
-                  inputMode="numeric"
-                  aria-label={`Target per jam ${p.name}`}
-                  value={values[p.code] ?? ''}
-                  onChange={(e) => setDraft({ ...values, [p.code]: e.target.value.replace(/\D/g, '') })}
-                />
-              </td>
+      <div className={tableWrap}>
+        <table className="w-full border-collapse">
+          <thead className={panelThead}>
+            <tr>
+              <th className={th}>Proses</th>
+              <th className={th}>Pcs per jam</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <button type="button" className={`${btn.primary} mt-3`} onClick={() => void save()}>
+          </thead>
+          <tbody>
+            {processes.map((p) => (
+              <tr key={p.code}>
+                <td className={`${td} font-semibold`}>{p.name}</td>
+                <td className={td}>
+                  <input
+                    className="w-28 rounded-lg border border-line bg-paper px-2 py-1 tabular-nums"
+                    inputMode="numeric"
+                    aria-label={`Target per jam ${p.name}`}
+                    value={values[p.code] ?? ''}
+                    onChange={(e) => setDraft({ ...values, [p.code]: e.target.value.replace(/\D/g, '') })}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button type="button" className={`${btn.primary} mt-4`} onClick={() => void save()}>
         Simpan target
       </button>
       {message && (

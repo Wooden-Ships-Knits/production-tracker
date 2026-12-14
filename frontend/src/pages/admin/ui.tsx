@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import JsBarcode from 'jsbarcode'
 import { pageBleed, pageX, titleRow } from '../../components/page.ts'
+import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 
 export function PageHeader({ title, intro }: { title: string; intro?: ReactNode }) {
   return (
@@ -9,7 +10,8 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
           content passes under it); the intro scrolls away with the page. Neither is printed (the
           card pages print only the cards). Keep PageHeader a direct child of the page: a sticky
           element only stays pinned inside its own parent. */}
-      <header className={`sticky top-0 z-20 -mt-5 border-b border-line bg-snow pt-5 pb-3 print:hidden ${pageBleed} ${pageX}`}>
+      {/* The title bar of /scan and /st5 (the user, 2026-12-14): white with a soft shadow, 20px above and below. */}
+      <header className={`sticky top-0 z-20 -mt-5 border-b border-line bg-paper py-5 shadow-sm print:hidden ${pageBleed} ${pageX}`}>
         <div className={titleRow}>
           <h1 className="font-display text-h2">{title}</h1>
         </div>
@@ -19,12 +21,33 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
   )
 }
 
-export function Section({ title, children, intro }: { title: string; children: ReactNode; intro?: ReactNode }) {
+/** One block of an admin page, in the card every other screen uses (components/panel.ts, like Daftar
+ * Produksi; the user, 2026-12-14), spaced like the /st5 lists: only the title in the header band, an
+ * action such as Export Excel on its right; the intro opens the padded body, as /st5's "Scan tag
+ * barang: …" does. A table runs edge to edge in `tableWrap` (styles.ts),
+ * its header row `panelThead`. Printed (Semua kartu) it is plain, without border or shadow. */
+export function Section({
+  title,
+  children,
+  intro,
+  aside,
+}: {
+  title: string
+  children: ReactNode
+  intro?: ReactNode
+  aside?: ReactNode
+}) {
   return (
-    <section className="mb-10">
-      <h2 className="font-display text-h3">{title}</h2>
-      {intro && <p className="mt-0.5 max-w-3xl text-body-sm text-muted">{intro}</p>}
-      <div className="mt-3">{children}</div>
+    // 15px between cards, like the /st5 lists (Daftar terima, Sudah disimpan hari ini; the user, 2026-12-14).
+    <section className={`${panel} mb-[15px] print:overflow-visible print:rounded-none print:border-0 print:shadow-none`}>
+      <header className={`${panelHeader} print:px-0`}>
+        <h2 className={panelTitle}>{title}</h2>
+        {aside}
+      </header>
+      <div className={`${panelBody} print:px-0`}>
+        {intro && <p className="mb-4 max-w-3xl text-body text-muted">{intro}</p>}
+        {children}
+      </div>
     </section>
   )
 }
@@ -36,6 +59,21 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
       <span className="mt-1.5 block">{children}</span>
       {hint && <span className="mt-1 block text-caption font-normal text-muted">{hint}</span>}
     </label>
+  )
+}
+
+/** The button(s) at the end of a row of Fields. The row aligns from the top (`items-start`), so a hint
+ * under one field never lifts that box above the others; this keeps an empty line where a Field has its
+ * label, so the button sits level with the boxes (the user, 2026-12-14). Stacked on a phone, no gap. */
+export function FieldAction({ children }: { children: ReactNode }) {
+  return (
+    <div>
+      {/* Built like Field's label line (an inline span in a block), so it is exactly as tall. */}
+      <span aria-hidden="true" className="hidden sm:block">
+        <span className="text-body-sm font-medium">&nbsp;</span>
+      </span>
+      <span className="block sm:mt-1.5">{children}</span>
+    </div>
   )
 }
 
