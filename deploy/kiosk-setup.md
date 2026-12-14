@@ -15,7 +15,7 @@ Satu stasiun = satu perangkat (PC mini atau tablet) + satu scanner USB/Bluetooth
 2. Buat shortcut dengan target:
 
    ```
-   "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk https://tracker.pt-infashion.com/scan --autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0 --disable-pinch --noerrdialogs --disable-session-crashed-bubble
+   "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk https://production.pt-infashion.com/scan --autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0 --disable-pinch --noerrdialogs --disable-session-crashed-bubble
    ```
 
    `--autoplay-policy` supaya bunyi OK/ditolak langsung keluar tanpa klik dulu.
@@ -25,7 +25,7 @@ Satu stasiun = satu perangkat (PC mini atau tablet) + satu scanner USB/Bluetooth
 
 ## Tablet Android
 
-1. Chrome: buka `https://tracker.pt-infashion.com/scan`, menu > **Add to Home screen**. Ikon Tracker
+1. Chrome: buka `https://production.pt-infashion.com/scan`, menu > **Add to Home screen**. Ikon Tracker
    membuka halaman scan layar penuh.
 2. Settings > Display: Screen timeout paling lama. Halaman scan juga meminta layar tetap menyala.
 3. Kunci tablet ke aplikasi ini dengan **Screen pinning** (Settings > Security), atau pakai aplikasi
