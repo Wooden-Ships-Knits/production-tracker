@@ -3,7 +3,7 @@ import ScanPage from './pages/scan/ScanPage.tsx'
 import DashboardPage from './pages/dashboard/DashboardPage.tsx'
 import AdminApp from './pages/admin/AdminApp.tsx'
 import ReportPage from './pages/report/ReportPage.tsx'
-import ProductionReportPage from './pages/production/ProductionReportPage.tsx'
+import LaporanPage, { DashboardLaporanRedirect } from './pages/report/LaporanPage.tsx'
 import RemoteScannerPage from './pages/remote/RemoteScannerPage.tsx'
 import KanbanTodayPage from './pages/today/KanbanTodayPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
@@ -67,7 +67,7 @@ export default function App() {
         path="/laporan"
         element={
           <RequireRole screen="/laporan">
-            <ReportPage />
+            <LaporanPage />
           </RequireRole>
         }
       />
@@ -89,11 +89,8 @@ export default function App() {
       />
       <Route
         path="/dashboard-laporan"
-        element={
-          <RequireRole screen="/dashboard-laporan">
-            <ProductionReportPage />
-          </RequireRole>
-        }
+        // Laporan and Laporan gudang are one screen now (the user, 2026-12-14): an old link opens /laporan.
+        element={<DashboardLaporanRedirect />}
       />
       <Route
         path="/hari-ini"

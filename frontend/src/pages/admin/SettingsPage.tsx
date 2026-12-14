@@ -92,7 +92,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
       <fieldset>
         <legend className="font-display text-h3">Kapasitas line</legend>
         <p className="mt-1 text-muted">
-          Angka di rumus sheet Menu (Laporan gudang › Kapasitas line). Sebuah line bisa punya angkanya sendiri di tab itu.
+          Angka di rumus sheet Menu (menu Kapasitas line). Sebuah line bisa punya angkanya sendiri di layar itu.
         </p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {DIVISORS.map(([key, label, hint]) => (

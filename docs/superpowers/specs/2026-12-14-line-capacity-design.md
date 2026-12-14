@@ -53,7 +53,9 @@ disembunyikan.
   `/laporan?tab=kapasitas` diarahkan ke sini), satu tanggal: tabel seperti sheet Menu. Sel input **kuning** (user,
   2026-12-14) bisa diedit di
   tempat (klik atau Enter, Enter / Tab / panah pindah, simpan saat keluar sel, status simpan / gagal per sel);
-  kolom otomatis dan rumus abu-abu, hanya baca. Baris TOTAL, angka Actual / Capacity / Variance di atas,
+  kolom otomatis dan rumus abu-abu, hanya baca. NOT FULL TIME, FINISHING, SPECIAL PROJECT dan SAMPLE REP/DEV
+  adalah empat tabel sendiri di bawahnya (Line, MP tersedia, Jam kerja, Kapasitas), seperti di sheet (user,
+  2026-12-14); kapasitasnya ditambahkan ke kapasitas line. Baris TOTAL, angka Actual / Capacity / Variance di atas,
   "Salin dari hari sebelumnya", Export Excel, tabel Data HR, QC samples, kode line, pembagi per line dan
   import MINUTE PRODUCE (admin). Debt menyebut asalnya ("dari variance …") atau "diubah manual".
 - **Rekap bulanan**: kapasitas, actual dan variance per line per bulan (sheet Monhtly).

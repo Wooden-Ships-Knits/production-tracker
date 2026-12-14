@@ -23,7 +23,7 @@ import { panelBody } from '../../../components/panel.ts'
 import { Loading } from '../../../components/ui/loading.tsx'
 import { toast } from '../../../components/ui/toast-manager.ts'
 import SheetGrid from './SheetGrid.tsx'
-import { CAPACITY_COLUMNS, MENU_GROUPS, type MenuRow, type SheetColumn } from './capacityColumns.ts'
+import { CAPACITY_COLUMNS, EXTRA_TABLES, MENU_GROUPS, type MenuRow, type SheetColumn } from './capacityColumns.ts'
 
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
@@ -299,6 +299,24 @@ export default function CapacityTab({
           </div>
         </Card>
       )}
+
+      {/* NOT FULL TIME, FINISHING, SPECIAL PROJECT, SAMPLE REP/DEV: tables of their own, as in the sheet. */}
+      <div className="grid gap-6 md:grid-cols-2 2xl:grid-cols-4">
+        {EXTRA_TABLES.map((t) => (
+          <Card key={t.key} title={t.title}>
+            <SheetGrid<MenuRow & Partial<CapacityRow>, CapacityInputKey>
+              label={`${t.title} per line`}
+              head="Line"
+              columns={t.columns}
+              rows={data.rows}
+              rowKey={(r) => r.line ?? ''}
+              rowHead={(r) => r.line}
+              canEdit={canEdit}
+              onSave={(r, field, value) => saved(capacityApi.setCells(date, r.line!, { [field]: value }))}
+            />
+          </Card>
+        ))}
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card title="Data HR">

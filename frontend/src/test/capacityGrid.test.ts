@@ -6,7 +6,7 @@ import {
   parseCell,
   startsEdit,
 } from '../pages/report/capacity/sheetGrid.ts'
-import { CAPACITY_COLUMNS, debtNote, MENU_GROUPS } from '../pages/report/capacity/capacityColumns.ts'
+import { CAPACITY_COLUMNS, debtNote, EXTRA_TABLES, MENU_GROUPS } from '../pages/report/capacity/capacityColumns.ts'
 import type { CapacityRow } from '../lib/api.ts'
 
 describe('parseCell', () => {
@@ -103,19 +103,21 @@ describe('the Menu columns', () => {
       'hours',
       'debt_override',
       'output_sample_rep',
-      'nft_mp',
-      'nft_hours',
-      'fin_mp',
-      'fin_hours',
-      'sp_mp',
-      'sp_hours',
-      'rep_mp',
-      'rep_hours',
     ])
     expect(CAPACITY_COLUMNS.find((c) => c.input?.field === 'hours')!.input!.max).toBe(24)
     expect(CAPACITY_COLUMNS.find((c) => c.input?.field === 'debt_override')!.input!.allowNegative).toBe(true)
     // every column belongs to a group shown in the header, in order
     expect(MENU_GROUPS.reduce((n, g) => n + g.span, 0)).toBe(CAPACITY_COLUMNS.length)
+    expect(labels.at(-1)).toBe('Qty sesuai MP') // the main table ends there, as the sheet's does
+  })
+
+  it('has the four extra groups as their own tables, as the sheet does (the user, 2026-12-14)', () => {
+    expect(EXTRA_TABLES.map((t) => t.title)).toEqual(['Tidak full time', 'Finishing', 'Special project', 'Sample rep / dev'])
+    for (const [t, prefix] of EXTRA_TABLES.map((t, i) => [t, ['nft', 'fin', 'sp', 'rep'][i]] as const)) {
+      expect(t.columns.map((c) => c.label)).toEqual(['MP tersedia', 'Jam kerja', 'Kapasitas'])
+      expect(t.columns.filter((c) => c.input).map((c) => c.input!.field)).toEqual([`${prefix}_mp`, `${prefix}_hours`])
+    }
+    expect(CAPACITY_COLUMNS.some((c) => /^(nft|fin|sp|rep)_/.test(c.key))).toBe(false)
   })
 
   it('says where a debt comes from', () => {
