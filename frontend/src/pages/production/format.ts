@@ -1,4 +1,5 @@
 import type { ProblemKind } from '../../lib/api.ts'
+import { idNumber } from '../../lib/intl.ts'
 
 /** How long ago, in the screens' words: "baru saja", "12 mnt lalu", "3 jam lalu", "5 hari lalu". */
 export function agoText(iso: string | null, now: number): string | null {
@@ -29,7 +30,7 @@ export function period(days: number, today: string): { from: string; to: string 
 }
 
 /** A difference with its sign: "+5", "0", "-3". */
-export const signed = (n: number) => (n > 0 ? `+${n.toLocaleString('id-ID')}` : n.toLocaleString('id-ID'))
+export const signed = (n: number) => (n > 0 ? `+${idNumber(n)}` : idNumber(n))
 
 /** `part` as a whole percent of `whole`; "–" when there is no whole. */
 export const share = (part: number, whole: number) => (whole ? `${Math.round((part * 100) / whole)}%` : '–')

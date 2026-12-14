@@ -8,6 +8,7 @@ import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { Pagination } from '../../components/Pagination.tsx'
 import { DEFAULT_PAGE_SIZE } from '../../lib/pagination.ts'
+import { idNumber } from '../../lib/intl.ts'
 
 /** The most rows the products list sends in one page (the export asks page by page). */
 const EXPORT_PAGE = 500
@@ -191,7 +192,7 @@ function ProductList() {
       {error && <Notice tone="error">{error}</Notice>}
       {data && (
         <>
-          <p className="mb-3 text-muted">{data.total.toLocaleString('id-ID')} produk</p>
+          <p className="mb-3 text-muted">{idNumber(data.total)} produk</p>
           <div className={tableWrap}>
             <table className="w-full border-collapse">
               <thead className={panelThead}>

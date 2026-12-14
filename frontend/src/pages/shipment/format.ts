@@ -1,13 +1,14 @@
 import type { ShipmentOrder } from '../../lib/api.ts'
+import { dateFormat } from '../../lib/intl.ts'
 
 /** "Sab, 20 Des 2026". */
 export const dateLabel = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
+  dateFormat({
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-  })
+  }).format(new Date(`${iso}T00:00:00`))
 
 export const todayIso = () => {
   const d = new Date()

@@ -15,6 +15,7 @@ import KanbanUpload from './KanbanUpload.tsx'
 import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
+import { dateFormat } from '../../lib/intl.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
@@ -24,7 +25,7 @@ const tdNum = `${td} text-right tabular-nums`
 
 /** "Sen, 7 Des". */
 const dayName = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
+  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 
 // Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 // columns, titles and cells (`KanbanJob.sheet`, app/kanban_today.py SHEET_COLUMNS), nothing added.

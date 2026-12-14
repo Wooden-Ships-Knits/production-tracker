@@ -22,6 +22,7 @@ import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
+import { numberFormat } from '../../lib/intl.ts'
 
 /** Sorts numbers as numbers: the collator reads digits, so pad them to one width. */
 const key = (value: number | null) => (value === null ? '' : String(Math.round(value * 100)).padStart(14, '0'))
@@ -29,7 +30,7 @@ const perPiece = (w: { work_seconds: number; timed_qty: number }) => minutesPerP
 const perHour = (w: { work_seconds: number; timed_qty: number }) => piecesPerHour(w.work_seconds, w.timed_qty)
 /** Jam kerja of a row per process: hours, up to two decimals (10 minutes is 0,17). */
 const jamKerja = (seconds: number) =>
-  seconds ? (seconds / 3600).toLocaleString('id-ID', { maximumFractionDigits: 2 }) : '–'
+  seconds ? numberFormat({ maximumFractionDigits: 2 }).format((seconds / 3600)) : '–'
 
 const COLUMNS: FilterColumn<WorkerSummary>[] = [
   { key: 'worker', label: 'Worker', value: (w) => `${workerName(w.name)} (${w.badge})` },

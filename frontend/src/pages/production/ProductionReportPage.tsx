@@ -24,8 +24,9 @@ import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { pageX } from '../../components/page.ts'
+import { idNumber } from '../../lib/intl.ts'
 
-const pcs = (n: number) => n.toLocaleString('id-ID')
+const pcs = (n: number) => idNumber(n)
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
 
 /** Target to ST5 of a row: yellow while any piece is not received at the last step yet, light gray

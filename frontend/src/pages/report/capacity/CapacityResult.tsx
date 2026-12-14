@@ -19,6 +19,7 @@ import { Loading } from '../../../components/ui/loading.tsx'
 import { toast } from '../../../components/ui/toast-manager.ts'
 import SheetGrid from './SheetGrid.tsx'
 import { longDate, ofLine, oneDigit as one, type SheetColumn } from './capacityColumns.ts'
+import { dateFormat } from '../../../lib/intl.ts'
 
 const lineName = (key: string) => (key === '(kosong)' ? 'Tanpa line' : key)
 const signed = (n: number) => `${n > 0 ? '+' : ''}${one(n)}`
@@ -209,7 +210,7 @@ export function MinutesImport({ onImported }: { onImported: () => void }) {
               <dt className="text-muted">Terakhir</dt>
               <dd>
                 {status.imported_at
-                  ? new Date(status.imported_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+                  ? dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(status.imported_at))
                   : '–'}
                 {status.imported_by && ` · ${status.imported_by}`}
               </dd>

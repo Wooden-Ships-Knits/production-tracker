@@ -4,6 +4,7 @@
 // and write-excel-file turns a Date into a serial from its UTC value, so the wall time goes in.
 // The library is loaded only when a button is pressed.
 import type { CellObject } from 'write-excel-file/browser'
+import { idNumber } from './intl.ts'
 
 export type ExcelKind = 'text' | 'number' | 'date' | 'datetime'
 
@@ -76,7 +77,7 @@ export function sheet<T>(name: string, columns: ExcelColumn<T>[], rows: T[]): Ex
 
 function textOf(cell: CellObject): string {
   if (cell.value instanceof Date) return cell.format === 'dd/mm/yyyy' ? 'dd/mm/yyyy' : 'dd/mm/yyyy hh:mm'
-  if (typeof cell.value === 'number') return cell.value.toLocaleString('id-ID')
+  if (typeof cell.value === 'number') return idNumber(cell.value)
   return String(cell.value ?? '')
 }
 

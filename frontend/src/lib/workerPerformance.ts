@@ -2,11 +2,12 @@
 // which process, and the Riwayat kerja of each session. Times are factory time (Asia/Makassar),
 // whatever the browser's own zone is.
 import type { WorkerOutputRow, WorkerSession } from './api.ts'
+import { dateFormat, numberFormat } from './intl.ts'
 
 const FACTORY_TZ = 'Asia/Makassar'
 
 const decimal = (value: number, digits: { min: number; max: number }) =>
-  value.toLocaleString('id-ID', { minimumFractionDigits: digits.min, maximumFractionDigits: digits.max })
+  numberFormat({ minimumFractionDigits: digits.min, maximumFractionDigits: digits.max }).format(value)
 
 /** "14,5 jam": work time in hours with one decimal; under an hour in minutes ("2,8 menit"), so a short day is
  * not "0,0 jam"; none at all (only work without MULAI) is "–". */
@@ -34,15 +35,10 @@ export const rowsOfWorker = (rows: WorkerOutputRow[], badge: string) => rows.fil
 
 const parts = (iso: string) => {
   const out: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {}
-  for (const p of new Intl.DateTimeFormat('en-GB', {
-    timeZone: FACTORY_TZ,
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(iso)))
+  for (const p of dateFormat(
+    { timeZone: FACTORY_TZ, year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+    'en-GB',
+  ).formatToParts(new Date(iso)))
     out[p.type] = p.value
   return out
 }

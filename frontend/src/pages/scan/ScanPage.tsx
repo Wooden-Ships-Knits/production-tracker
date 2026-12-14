@@ -74,6 +74,7 @@ import AutoStation from './AutoStation.tsx'
 import { useScanner } from './useScanner.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
 import { pageX } from '../../components/page.ts'
+import { numberFormat } from '../../lib/intl.ts'
 
 const APP_VERSION = '0.2.0'
 const WAIT_FOR_ANSWER_MS = 4000
@@ -406,6 +407,9 @@ function Kiosk({
     () => [...produced, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at)),
     [produced, drafts],
   )
+  // /st5 Sudah disimpan hari ini: the same array while the receipts are the same, so its filters and
+  // sort are not worked out again on every scan or render (thousands of tags a day).
+  const savedReceipts = useMemo(() => receipts.filter((r) => r.status === 'ACCEPTED'), [receipts])
 
   // Outbox: open it, keep the lists fresh, retry every 2 s and as soon as the network returns.
   useEffect(() => {
@@ -1600,7 +1604,7 @@ function Kiosk({
                   onSave={() => void saveReceiving()}
                 />
                 <TodayReceipts
-                  items={receipts.filter((r) => r.status === 'ACCEPTED')}
+                  items={savedReceipts}
                   loading={!serverLoaded}
                   highlight={decideBarcodes}
                   onEdit={(r) => {
@@ -1739,7 +1743,7 @@ function Kiosk({
 }
 
 
-const oneDecimal = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+const oneDecimal = (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n)
 
 /** /st5: today's Actual / Kapasitas / Variance of Kapasitas line, and the way to fill it in. */
 function CapacityStrip({ day }: { day: CapacityDay | null }) {

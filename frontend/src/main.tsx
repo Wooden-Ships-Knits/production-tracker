@@ -15,6 +15,18 @@ import App from './App.tsx'
 import { Toaster } from './components/ui/toast.tsx'
 import AuthProvider from './pages/shared/AuthProvider.tsx'
 
+// A screen's code is loaded when it is opened. A tab left open across a deploy asks for a file name
+// the new build no longer has: load the page again, which brings the new build. At most once a
+// minute, so a file that is really missing (offline, never cached) shows its error instead of looping.
+window.addEventListener('vite:preloadError', (event) => {
+  const key = 'pt-reloaded-for-chunk'
+  const last = Number(sessionStorage.getItem(key) ?? 0)
+  if (Date.now() - last < 60_000) return
+  sessionStorage.setItem(key, String(Date.now()))
+  event.preventDefault()
+  location.reload()
+})
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => undefined)

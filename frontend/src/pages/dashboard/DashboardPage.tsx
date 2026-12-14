@@ -20,6 +20,7 @@ import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { pageBleed, pageX, titleRow } from '../../components/page.ts'
+import { dateFormat } from '../../lib/intl.ts'
 
 const FEED_SIZE = 5
 
@@ -38,10 +39,10 @@ function Clock() {
   return (
     <p className="text-right">
       <span className="block font-display text-5xl font-bold leading-none tabular-nums">
-        {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        {dateFormat({ hour: '2-digit', minute: '2-digit' }).format(now)}
       </span>
       <span className="text-lg text-muted">
-        {now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}
+        {dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(now)}
       </span>
     </p>
   )

@@ -404,6 +404,14 @@ and no max width. A row of `Field`s aligns from the top (`items-start`, so a hin
 its button in `FieldAction`, level with the boxes. Every page part (title, tabs, filters, cards) starts on one left edge,
 `components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
 20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
+**Low-spec PCs** (the user, 2026-12-14): format dates and numbers with the cached formatters of
+`lib/intl.ts` (`dateFormat`, `numberFormat`, `idNumber`), never `toLocaleString` / `toLocaleDateString` per
+row (each call builds a formatter: seconds on a list of thousands); pass `useColumnFilters` the same array
+while the data is the same (state or `useMemo`) and its columns as a constant, so filter and sort run only
+when they change; a filter menu draws at most 200 values (search finds the rest). Every screen but the kiosk
+(`ScanPage`, cached by the service worker for offline starts) is `lazy` in `App.tsx`; `main.tsx` reloads once
+when a tab left open across a deploy asks for a file the new build no longer has. A hidden tab skips the
+change feed and catches up once when shown (`hiddenGate` in `lib/useEventStream.ts`, screens with `reconnect`).
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
 shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
 after 8 s.

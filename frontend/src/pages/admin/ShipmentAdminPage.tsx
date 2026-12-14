@@ -17,6 +17,7 @@ import { btn, fileInput, input, tableBleed, td, th } from './styles.ts'
 import { panelThead } from '../../components/panel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
+import { dateFormat } from '../../lib/intl.ts'
 
 const ACTOR_KEY = 'shipment-actor'
 type Act = (run: (actor: string) => Promise<unknown>, done: string) => Promise<boolean>
@@ -462,7 +463,7 @@ function CloseForm({ board, act }: { board: ShipmentBoard; act: Act }) {
     return (
       <Notice tone="ok">
         ✓ Shipment {dateLabel(board.date)} ditutup{' '}
-        {new Date(board.closed.closed_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} oleh{' '}
+        {dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(board.closed.closed_at))} oleh{' '}
         {board.closed.actor}, {num(board.closed.box_count)} box.
       </Notice>
     )

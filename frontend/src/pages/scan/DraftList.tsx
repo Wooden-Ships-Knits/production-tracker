@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { ActionChip } from '../../components/ActionChip.tsx'
@@ -462,9 +462,14 @@ export default function DraftList({
   const titleId = fresh ? 'new-scans-title' : 'drafts-title'
   // Newest scan first (the user, 2026-12-12), unless a column sort is chosen. Column filters and
   // the sort; Konfirmasi and Kirim ke ST5 still cover every row.
-  const allRows = [...items]
-    .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
-    .map((item) => rowOf(item))
+  // Worked out again only when the scans change (rowOf formats dates: slow for thousands of rows).
+  const allRows = useMemo(
+    () =>
+      [...items]
+        .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
+        .map((item) => rowOf(item)),
+    [items],
+  )
   const { rows, title, filtered, sorted, clear, key } = useColumnFilters(allRows, FILTERS)
   // Daftar Produksi draws a page of the day's scans (it reloads by itself and stays on that page);
   // Menunggu Konfirmasi shows every draft, all of which Konfirmasi sends.

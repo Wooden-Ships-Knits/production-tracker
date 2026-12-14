@@ -19,6 +19,7 @@ import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysis
 import { agoText, period, share, signed, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
+import { idNumber } from '../../lib/intl.ts'
 
 const PANELS = [
   { key: 'tren', label: 'Tren output' },
@@ -29,7 +30,7 @@ const PANELS = [
 type Panel = (typeof PANELS)[number]['key']
 const PRESETS = [7, 14, 30]
 
-const pcs = (n: number) => n.toLocaleString('id-ID')
+const pcs = (n: number) => idNumber(n)
 const todayIso = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10) // factory day (WITA)
 const dayLabel = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
@@ -126,7 +127,7 @@ function Table<T>({
 }
 
 const num = (n: number) => (n ? pcs(n) : <span className="text-muted">0</span>)
-const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : n.toLocaleString('id-ID'))
+const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : idNumber(n))
 
 /** `action` sits in the first card's title band (Export Excel of the whole panel; the user, 2026-12-11). */
 function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode }) {
@@ -295,7 +296,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
             { header: 'Worker', cell: (w: Worker) => w.name },
             { header: 'Pcs selesai', numeric: true, cell: (w) => num(w.pcs) },
             { header: 'Lot selesai', numeric: true, cell: (w) => num(w.lots) },
-            { header: 'Jam kerja', numeric: true, cell: (w) => w.work_hours.toLocaleString('id-ID') },
+            { header: 'Jam kerja', numeric: true, cell: (w) => idNumber(w.work_hours) },
             { header: 'Menit / pcs', numeric: true, cell: (w) => orDash(w.minutes_per_pcs) },
           ]}
           rows={data.workers}

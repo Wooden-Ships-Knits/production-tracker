@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { ApiError } from '../../lib/api.ts'
+import { dateFormat } from '../../lib/intl.ts'
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.message
@@ -26,5 +27,5 @@ export function useLoad<T>(load: () => Promise<T>, key = ''): { data: T | undefi
 
 export function when(iso: string | null): string {
   if (!iso) return '–'
-  return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return dateFormat({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 }

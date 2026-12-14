@@ -1,16 +1,27 @@
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+// The kiosk (/scan, /st5) is in the main file, so the service worker has it cached for a restart
+// without network. Every other screen loads its code when it is first opened (the user,
+// 2026-12-14: no lag on low-spec PCs; a kiosk no longer parses the admin, report and card-printing
+// code it never shows).
 import ScanPage from './pages/scan/ScanPage.tsx'
-import DashboardPage from './pages/dashboard/DashboardPage.tsx'
-import AdminApp from './pages/admin/AdminApp.tsx'
-import ReportPage from './pages/report/ReportPage.tsx'
-import LaporanProduksiPage, { DashboardLaporanRedirect, LaporanRedirect } from './pages/report/LaporanPage.tsx'
-import RemoteScannerPage from './pages/remote/RemoteScannerPage.tsx'
-import KanbanTodayPage from './pages/today/KanbanTodayPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
+import { Loading } from './components/ui/loading.tsx'
 import RequireRole from './pages/shared/RequireRole.tsx'
 import AppShell from './pages/shared/AppShell.tsx'
 import { firstScreen, useAuth } from './lib/auth.ts'
 import { capacityLink } from './pages/report/capacityLink.ts'
+
+const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage.tsx'))
+const AdminApp = lazy(() => import('./pages/admin/AdminApp.tsx'))
+const ReportPage = lazy(() => import('./pages/report/ReportPage.tsx'))
+const LaporanProduksiPage = lazy(() => import('./pages/report/LaporanPage.tsx'))
+const LaporanRedirect = lazy(() => import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.LaporanRedirect })))
+const DashboardLaporanRedirect = lazy(() =>
+  import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.DashboardLaporanRedirect })),
+)
+const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
+const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
 function FirstScreen() {
@@ -29,6 +40,8 @@ export default function App() {
   return (
     // Every screen with the sidebar on its left, for whoever is logged in (the user, 2026-12-14).
     <AppShell>
+      {/* While a screen's code arrives (the first time it is opened). */}
+      <Suspense fallback={<Loading className="p-6" />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route
@@ -132,6 +145,7 @@ export default function App() {
           }
         />
       </Routes>
+      </Suspense>
     </AppShell>
   )
 }

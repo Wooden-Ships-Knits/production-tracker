@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Change, FeedItem, StationStatus } from '../lib/api.ts'
-import { bindStream } from '../lib/useEventStream.ts'
+import { bindStream, hiddenGate } from '../lib/useEventStream.ts'
 
 function setup() {
   const source = new EventTarget()
@@ -37,5 +37,32 @@ describe('bindStream', () => {
     send('ready', { seq: 4 })
     send('reset', { seq: 9 })
     expect(got).toEqual(['refetch'])
+  })
+})
+
+describe('hiddenGate', () => {
+  it('skips events while hidden and catches up once when shown', () => {
+    let hidden = false
+    const gate = hiddenGate(() => hidden, () => true)
+    const got: string[] = []
+    const scan = gate.wrap((n: number) => got.push(`scan ${n}`))
+    scan(1)
+    hidden = true
+    scan(2)
+    scan(3)
+    expect(got).toEqual(['scan 1'])
+    gate.shown(() => got.push('catch up')) // still hidden: nothing yet
+    hidden = false
+    gate.shown(() => got.push('catch up'))
+    gate.shown(() => got.push('catch up')) // nothing missed since
+    scan(4)
+    expect(got).toEqual(['scan 1', 'catch up', 'scan 4'])
+  })
+
+  it('passes every event on when the screen cannot catch up', () => {
+    const gate = hiddenGate(() => true, () => false)
+    const got: number[] = []
+    gate.wrap((n: number) => got.push(n))(1)
+    expect(got).toEqual([1])
   })
 })

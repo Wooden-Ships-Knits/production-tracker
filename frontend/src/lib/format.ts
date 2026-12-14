@@ -1,13 +1,14 @@
+import { dateFormat, idNumber } from './intl.ts'
 // Times and numbers the way the line writes them: 16.40, 7 Des 16.40, 1.250.
 
-export const num = (n: number) => n.toLocaleString('id-ID')
+export const num = (n: number) => idNumber(n)
 
 export const hhmm = (iso: string) =>
-  new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  dateFormat({ hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 
 /** "9/12/26": day, month, two-digit year, as the line's scan sheet writes the date. */
 export const shortDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'numeric', year: '2-digit' })
+  dateFormat({ day: 'numeric', month: 'numeric', year: '2-digit' }).format(new Date(iso))
 
 /** "16.40" today, "6 Des 16.40" on another day. */
 /** "Sweater" / "Hanging swatch": what a product is, by its kanban type (as on the admin pages). */
@@ -19,7 +20,7 @@ export function productTypeLabel(type: string | null | undefined): string | null
 export function dayTime(iso: string): string {
   const at = new Date(iso)
   if (at.toDateString() === new Date().toDateString()) return hhmm(iso)
-  return `${at.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} ${hhmm(iso)}`
+  return `${dateFormat({ day: 'numeric', month: 'short' }).format(at)} ${hhmm(iso)}`
 }
 
 /** A process with the part of the scanned card: "KNIT · Badan depan", "FINISHING · Repair"; the

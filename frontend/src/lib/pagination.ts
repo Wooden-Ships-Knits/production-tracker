@@ -1,6 +1,7 @@
 // Paging a list on screen (the user, 2026-12-14: every list shows all its data, a page at a time).
 // The page gets every row from the server; filters, sort and Export Excel work on all of them and
 // only the rows drawn are cut into pages. Pure functions here, the bar in components/Pagination.tsx.
+import { idNumber } from './intl.ts'
 
 /** Rows per page the bar offers; DEFAULT_PAGE_SIZE is where every list starts. */
 export const PAGE_SIZES = [25, 50, 100, 200] as const
@@ -26,8 +27,7 @@ export function pageSlice<R>(rows: readonly R[], page: number, size: number): R[
 export function rangeText(page: number, size: number, total: number): string {
   if (total === 0) return '0 dari 0'
   const start = clampPage(page, total, size) * size
-  const fmt = (n: number) => n.toLocaleString('id-ID')
-  return `${fmt(start + 1)}–${fmt(Math.min(start + size, total))} dari ${fmt(total)}`
+  return `${idNumber(start + 1)}–${idNumber(Math.min(start + size, total))} dari ${idNumber(total)}`
 }
 
 /** The page buttons (1-based numbers, '…' for a gap): always the first and the last page and the

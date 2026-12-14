@@ -27,18 +27,19 @@ import { SERIES_COLOR } from './series.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
+import { dateFormat, numberFormat } from '../../lib/intl.ts'
 
 const EMPTY = '(kosong)'
 const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
 const accountName = (key: string) => (key === EMPTY ? 'Tanpa account' : key)
 
 const shortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
+  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 /** The factory date of a timestamp, as the line writes it. */
 const dayOf = (iso: string) =>
-  new Date(iso).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
+  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso))
 const monthName = (ym: string) =>
-  new Date(`${ym}-01T00:00:00`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+  dateFormat({ month: 'long', year: 'numeric' }).format(new Date(`${ym}-01T00:00:00`))
 
 /** Load data for a tab; reloads when its inputs (`key`) change or `tick` moves (a new scan arrived). */
 function useReport<T>(
@@ -442,7 +443,7 @@ export function OutputMonthlyTab({
   )
 }
 
-const decimal = (n: number | null) => (n === null ? '–' : n.toLocaleString('id-ID', { maximumFractionDigits: 1 }))
+const decimal = (n: number | null) => (n === null ? '–' : numberFormat({ maximumFractionDigits: 1 }).format(n))
 
 type CapacityMonthRow = CapacityMonthly['rows'][number]
 
