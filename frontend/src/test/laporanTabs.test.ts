@@ -27,7 +27,7 @@ describe('old /laporan links (one screen with both groups until 2026-12-14)', ()
   })
 
   it('still send Kapasitas line and Output per line to their own screens', () => {
-    expect(go('tab=kapasitas&date=2026-12-14')).toBe('/kapasitas-line?date=2026-12-14')
+    expect(go('tab=kapasitas&date=2026-12-14')).toBe('/hari-ini?tab=kapasitas&day=2026-12-14')
     expect(go('tab=output&line=PARWATI')).toBe('/performa-worker?line=PARWATI')
   })
 })

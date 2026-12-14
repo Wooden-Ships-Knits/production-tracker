@@ -29,7 +29,6 @@ describe('who opens which screen', () => {
       '/dashboard',
       '/laporan-gudang',
       '/performa-worker',
-      '/kapasitas-line',
     ])
     expect(firstScreen(warehouse)).toBe('/st5')
   })
@@ -50,10 +49,10 @@ describe('who opens which screen', () => {
     expect(canOpen(user('leader'), '/performa-worker')).toBe(false)
   })
 
-  it('Kapasitas line is its own screen in the menu, for admin and gudang (the user, 2026-12-14)', () => {
-    expect(canOpen(user('admin'), '/kapasitas-line')).toBe(true)
-    expect(canOpen(user('warehouse'), '/kapasitas-line')).toBe(true)
-    expect(canOpen(user('leader'), '/kapasitas-line')).toBe(false)
+  it('Laporan Line is no screen of its own: it joined the Kanban page (the user, 2026-12-14)', () => {
+    for (const role of ['admin', 'leader', 'warehouse'] as const) {
+      expect(screensFor(user(role)).map((s) => s.to)).not.toContain('/kapasitas-line')
+    }
   })
 
   it('Laporan produksi and Laporan gudang are two menu entries, no Dashboard laporan (the user, 2026-12-14)', () => {

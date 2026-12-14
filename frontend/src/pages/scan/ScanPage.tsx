@@ -365,7 +365,7 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
-  // /st5: today's Kapasitas line (manpower typed in on /laporan): totals and a mark per line.
+  // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and a mark per line.
   const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
   // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
   // list (outbox) and what comes from the server (receipts, output chart).
@@ -541,7 +541,7 @@ function Kiosk({
     change: (change) => {
       // transfer: the line sent goods (Kirim ke ST5) on another computer, so Daftar Produksi shows it.
       if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
-      // Manpower typed in on /laporan Kapasitas line moves the capacity marks of the chart.
+      // Manpower typed in on the Kanban page (tab Kapasitas line) moves the capacity marks of the chart.
       if (receiving && change.type === 'master' && String(change.keys.what ?? '').startsWith('capacity')) scheduleFlags()
     },
     reconnect: () => void loadFlags(),

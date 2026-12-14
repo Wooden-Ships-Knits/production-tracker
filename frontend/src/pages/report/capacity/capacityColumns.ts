@@ -168,8 +168,9 @@ export function groupsOf<R>(columns: SheetColumn<R>[]): ColumnGroup[] {
 export const MENU_GROUPS = groupsOf(CAPACITY_COLUMNS)
 
 /** What is filled in on the Kanban page (the user, 2026-12-14): the typed cells, with Total MP and the
- * capacity they make as a check on what is typed. The whole sheet is on /kapasitas-line, which a line
- * leader cannot open, so on their own line (`own`) Actual and Variance stay too. */
+ * capacity they make as a check on what is typed. Admin and gudang read the day's Actual / Kapasitas /
+ * Variance above it (CapacityTotals); a line leader does not get those, so on their own line (`own`)
+ * Actual and Variance stay in the row. */
 export function fillColumns(own: boolean): SheetColumn<MenuRow, CapacityInputKey>[] {
   const checks = own ? ['total_mp', 'capacity', 'actual', 'variance'] : ['total_mp', 'capacity']
   return CAPACITY_COLUMNS.filter((c) => c.input !== undefined || checks.includes(c.key)).map((c) =>

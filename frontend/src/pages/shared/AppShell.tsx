@@ -6,13 +6,15 @@ import { ADMIN_NAV } from '../admin/adminNav.ts'
 import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
 
 /** The sidebar's groups, top to bottom (the first has no heading); a group the user may open nothing
- * of is left out. Laporan produksi and Laporan gudang are two entries (the user, 2026-12-14). */
+ * of is left out. Laporan produksi and Laporan gudang are two entries (the user, 2026-12-14). Dashboard
+ * line (/dashboard, the andon on the TVs) is not in the sidebar (the user, 2026-12-14); its address still
+ * opens it. */
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
   { key: 'main', paths: ['/scan', '/st5', '/hari-ini', '/hp'] },
   {
     key: 'reports',
     title: 'Laporan',
-    paths: ['/dashboard', '/laporan-produksi', '/laporan-gudang', '/performa-worker', '/kapasitas-line'],
+    paths: ['/laporan-produksi', '/laporan-gudang', '/performa-worker'],
   },
   { key: 'manage', title: 'Kelola', paths: ['/admin'] },
 ]
@@ -42,7 +44,6 @@ const ICONS: Record<string, ReactNode> = {
   // A calendar with a tick: what is due today.
   '/hari-ini': icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4'),
   '/hp': icon('M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2'),
-  '/dashboard': icon('M3 5h18v11H3zM8 20h8M12 16v4M7 12l3-3 3 2 4-4'),
   // Bars: the line's pieces per step.
   '/laporan-produksi': icon('M4 4v16h16M8 16v-5M12 16V8M16 16v-3'),
   // A box on a shelf: what came into the warehouse.
@@ -51,8 +52,6 @@ const ICONS: Record<string, ReactNode> = {
   '/performa-worker': icon(
     'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 9-5.2M17 14v3l2 1M22 17a5 5 0 1 1-10 0 5 5 0 0 1 10 0z',
   ),
-  // A gauge: how much of its capacity a line used.
-  '/kapasitas-line': icon('M3 18a9 9 0 1 1 18 0M12 18l4-6M7 18h.01M17 18h.01M12 9v.01'),
   '/admin': icon('M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4'),
 }
 

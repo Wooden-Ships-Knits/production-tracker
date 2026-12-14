@@ -111,6 +111,28 @@ def test_preview_reads_master_data_and_writes_nothing(admin: TestClient) -> None
         "upc": "8108791347473",
         "sku": "K56C3W323-SOFT APRICOT-S/M",  # MASTER DATA's LINE ITEM SKU
         "note": "PRE PRODUCE",
+        # The whole row as the sheet shows it, kept for Data Barang.
+        "cells": {
+            "LINE ITEM SKU": "K56C3W323-SOFT APRICOT-S/M",
+            "SO": "70712",
+            "UPC BARCODE": "8108791347473",
+            "GENERATE CODE": "47428707121",
+            "ACCOUNT": "WH0",
+            "#": "1",
+            "SO (5 DIGITS)": "SO-250609-0070712",
+            "PRODUCT FAMILY": "S26 - ESSENTIALS",
+            "PRODUCT CODE": "K56C3W323",
+            "PRODUCT: PRODUCT NAME": "JULIANNA CHUNKY TOP COTTON",
+            "COLOR": "SOFT APRICOT",
+            "SIZE": "S/M",
+            "QTY": "2",
+            "STOCK?": "PRE PRODUCE",
+            "LINE": "PARWATI",
+            "HARI": "JUMAT, 11 DES 2026",
+            "KANBAN": "8-Dec",
+            "FINISHING": "FAF",
+            "SKU": "K56C3W323-SOFT APRICOT-S/M",  # LINE ITEM SKU read as SKU
+        },
         "exists": True,
     }
     assert (rows[1]["target_date"], rows[1]["target_text"], rows[1]["qty"]) == (
@@ -201,6 +223,7 @@ def test_import_writes_the_rows_as_corrected(admin: TestClient) -> None:
     swatch = jobs["47999707121"]
     assert (swatch.product_type, swatch.line_id, swatch.kanban_line) == ("SWATCH", None, "ASTIN")
     assert [c["keys"] for c in changes("import")] == [{"what": "kanban"}]
+    assert updated.kanban_cells == rows[0]["cells"]
 
 
 def test_import_is_all_or_nothing(admin: TestClient) -> None:
