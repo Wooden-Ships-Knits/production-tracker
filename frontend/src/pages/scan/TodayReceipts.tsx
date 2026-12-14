@@ -6,6 +6,7 @@ import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '..
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2`
@@ -82,7 +83,9 @@ export default function TodayReceipts({
   // Newest scan first (the user, 2026-12-12), unless a column sort is chosen; a stable sort keeps
   // the server's order for scans of the same moment.
   const newest = [...items].sort((a, b) => b.scanned_at.localeCompare(a.scanned_at))
-  const { rows, title: column, filtered, sorted, clear } = useColumnFilters(newest, COLUMNS)
+  const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(newest, COLUMNS)
+  // Every receipt of the day is here; the table draws one page (Export takes every filtered row).
+  const paged = usePagination(rows, key, 'scan')
   return (
     <section
       aria-labelledby="today-title"
@@ -127,7 +130,8 @@ export default function TodayReceipts({
       ) : items.length === 0 ? (
         <p className={`${panelBody} text-body-lg text-muted`}>Belum ada barang disimpan hari ini.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <div ref={paged.top} className="scroll-mt-24 overflow-x-auto">
           <table className="w-full min-w-4xl border-collapse text-body">
             <thead className={panelThead}>
               <tr>
@@ -152,7 +156,7 @@ export default function TodayReceipts({
                   </td>
                 </tr>
               )}
-              {rows.map((r) => (
+              {paged.rows.map((r) => (
                 <tr
                   key={r.scan_id}
                   className={`border-t border-line ${r.qty === 0 ? 'text-muted' : ROW_MARK[highlight.get(r.barcode) ?? 'none']}`}
@@ -208,6 +212,8 @@ export default function TodayReceipts({
             </tbody>
           </table>
         </div>
+        {paged.pager}
+        </>
       )}
     </section>
   )

@@ -6,10 +6,12 @@ import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, tableEmpty, tableWrap, td, th } from './styles.ts'
 import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { usePagination } from '../../components/usePagination.tsx'
 
 export default function OperatorsPage() {
   const [search, setSearch] = useState('')
   const { data, error, reload } = useLoad(() => adminApi.operators(search || undefined), search)
+  const paged = usePagination(data ?? [], search, 'operator')
   const [form, setForm] = useState({ badge_code: '', name: '', nickname: '' })
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
@@ -78,7 +80,7 @@ export default function OperatorsPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.map((op) => (
+                {paged.rows.map((op) => (
                   <tr key={op.id}>
                     <td className={`${td} tabular-nums`}>{op.badge_code}</td>
                     <td className={`${td} font-semibold`}>{op.name}</td>
@@ -103,6 +105,7 @@ export default function OperatorsPage() {
               </tbody>
             </table>
             {data.length === 0 && <p className={tableEmpty}>Belum ada operator. Import sheet EMPLOYE di menu Produk dan import.</p>}
+            {paged.pager}
           </div>
         )}
       </Section>

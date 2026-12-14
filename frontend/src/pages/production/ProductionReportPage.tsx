@@ -22,6 +22,7 @@ import LaporanNav from '../report/LaporanNav.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 import { pageX } from '../../components/page.ts'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
@@ -164,7 +165,9 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const [data, setData] = useState<ProductionReport | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { rows, title, filtered, sorted, clear } = useColumnFilters(data?.sos ?? NO_SOS, COLUMNS)
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(data?.sos ?? NO_SOS, COLUMNS)
+  // Every row of the filters is loaded (Export takes them all); the table draws a page.
+  const paged = usePagination(rows, `${key}|${productType}|${line}|${season}|${account}`)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -216,7 +219,8 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   return (
     // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
     // window it keeps a minimum height and the page scrolls instead.
-    <div className={view !== 'analisis' ? 'flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
+    // relative: anything absolutely placed inside scrolls with this box and never stretches the window.
+    <div className={view !== 'analisis' ? 'relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
       <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
@@ -311,7 +315,8 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
             {data.sos.length === 0 ? (
               <p className={`${panelBody} text-muted`}>Tidak ada job untuk filter ini.</p>
             ) : (
-              <div className="min-h-0 flex-1 overflow-auto">
+              <>
+              <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-body-sm">
                   <thead className={`sticky top-0 z-10 ${panelThead}`}>
                     <tr className="text-left text-muted">
@@ -338,7 +343,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                         </td>
                       </tr>
                     )}
-                    {rows.map((so) => (
+                    {paged.rows.map((so) => (
                       <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
                         <td className={`border-b border-line ${cellX} py-2 font-semibold whitespace-nowrap`}>{so.so_number}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.style || '–'}</td>
@@ -368,6 +373,8 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                   </tbody>
                 </table>
               </div>
+              {paged.pager}
+              </>
             )}
           </Card>
         )}

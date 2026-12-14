@@ -16,6 +16,7 @@ import { errorText, useLoad } from './helpers.ts'
 import { btn, fileInput, input, tableBleed, td, th } from './styles.ts'
 import { panelThead } from '../../components/panel.ts'
 import { Field, Notice, PageHeader, Section } from './ui.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 
 const ACTOR_KEY = 'shipment-actor'
 type Act = (run: (actor: string) => Promise<unknown>, done: string) => Promise<boolean>
@@ -226,8 +227,11 @@ function OrderTable({
   onToggle: (key: string) => void
   act: Act
 }) {
+  // Every order of the date is loaded (Export takes them all); the table draws a page.
+  const paged = usePagination(board.orders, board.date, 'order')
   return (
-    <div className={tableBleed}>
+    <>
+    <div ref={paged.top} className={`${tableBleed} scroll-mt-24`}>
       <table className="w-full min-w-[60rem] text-left tabular-nums">
         <thead className={panelThead}>
           <tr>
@@ -244,7 +248,7 @@ function OrderTable({
           </tr>
         </thead>
         <tbody>
-          {board.orders.map((o) => (
+          {paged.rows.map((o) => (
             <OrderRow
               key={o.order_key}
               order={o}
@@ -257,6 +261,9 @@ function OrderTable({
         </tbody>
       </table>
     </div>
+    {/* Outside the sideways-scrolling box, so the pager stays put on a narrow screen. */}
+    <div className="-mx-5">{paged.pager}</div>
+    </>
   )
 }
 

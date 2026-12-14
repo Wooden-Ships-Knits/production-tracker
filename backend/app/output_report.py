@@ -153,10 +153,11 @@ def output_by_month(session: Session, year: int, line: str | None) -> dict[str, 
 
 
 def receipt_log(
-    session: Session, from_date: date, to_date: date, line: str | None, limit: int
+    session: Session, from_date: date, to_date: date, line: str | None, limit: int | None = None
 ) -> dict[str, Any]:
     """Every receipt and correction (sheet Report Output), newest first, plus the pivot of
-    pieces per SO + style + color + size over the whole period."""
+    pieces per SO + style + color + size over the whole period. `limit` keeps only the newest rows
+    (none: every row)."""
     start, _ = local_day_bounds(from_date)
     _, end = local_day_bounds(to_date)
     rows = receipt_rows(session, start, end, line)
@@ -187,7 +188,7 @@ def receipt_log(
             }
             for r in newest[:limit]
         ],
-        "truncated": len(newest) > limit,
+        "truncated": limit is not None and len(newest) > limit,
         "pivot": [
             {"so_number": so, "style": style, "color": color, "size": size, "qty": qty}
             for (so, style, color, size), qty in sorted(pivot.items())

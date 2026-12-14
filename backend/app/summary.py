@@ -1093,7 +1093,8 @@ def report_st5(
         "seasons": seasons(session),
         "received_products": received_products,
         # The products at the warehouse (the list under the headline numbers), newest receipt
-        # first, at most 200, with the pieces of the period; products_total counts them all.
+        # first, at most `list_max` (every one when None), with the pieces of the period;
+        # products_total counts them all.
         "products": [
             {**item(r), "period_qty": max(in_period.get(r.barcode, 0), 0)}
             for r in at_warehouse[:list_max]

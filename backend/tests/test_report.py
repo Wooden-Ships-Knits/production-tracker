@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
+from app.routers import read_v1
 from tests.factories import (
     Stations,
     accept_flag,
@@ -90,6 +91,20 @@ def test_product_list(client: TestClient, received: None) -> None:
     url = "/api/v1/report/st5?from=2026-12-07&to=2026-12-07"
     one_day = {i["barcode"]: i for i in client.get(url, headers=reader()).json()["products"]}
     assert one_day["200000104"]["period_qty"] == 0
+
+
+def test_product_list_all(
+    client: TestClient, received: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The lists stop at the newest REPORT_LIST_MAX unless ?all=1 (the report page asks for all and
+    # pages through them); products_total counts them all either way.
+    monkeypatch.setattr(read_v1, "REPORT_LIST_MAX", 1)
+    capped = client.get(f"/api/v1/report/st5?{DAY}", headers=reader()).json()
+    assert len(capped["products"]) == 1
+    assert capped["products_total"] >= 3
+    every = client.get(f"/api/v1/report/st5?{DAY}&all=1", headers=reader()).json()
+    assert len(every["products"]) == every["products_total"] == capped["products_total"]
+    assert [i["barcode"] for i in every["partial"]] == ["200000101"]
 
 
 def test_products_excel(client: TestClient, received: None) -> None:

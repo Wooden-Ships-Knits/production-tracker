@@ -81,7 +81,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     setLoading(true)
     try {
       const data = await readApi.report(
-        { from, to, channel: channel || null, line: line || null, season: season || null },
+        // all: every product at the warehouse, not only the newest 200 (Produk di gudang pages them).
+        { from, to, channel: channel || null, line: line || null, season: season || null, all: '1' },
         apiKey,
       )
       setReport(data)

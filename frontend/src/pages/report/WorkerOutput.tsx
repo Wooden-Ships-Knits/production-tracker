@@ -21,6 +21,7 @@ import { cellX, panelBody, panelHeader, panelThead, panelTitle } from '../../com
 import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 
 /** Sorts numbers as numbers: the collator reads digits, so pad them to one width. */
 const key = (value: number | null) => (value === null ? '' : String(Math.round(value * 100)).padStart(14, '0'))
@@ -102,7 +103,8 @@ export default function WorkerOutput({
   // scroll (the user, 2026-12-12).
   const [openBadge, setOpenBadge] = useState<string | null>(null)
   const opened = all.find((w) => w.badge === openBadge) ?? null
-  const { rows: shown, title, filtered, sorted, clear } = useColumnFilters(all, COLUMNS)
+  const { rows: shown, title, filtered, sorted, clear, key } = useColumnFilters(all, COLUMNS)
+  const paged = usePagination(shown, key, 'worker')
   return (
     // Fills the card's height: the header band stays, the table scrolls inside with its header on top.
     <section aria-labelledby="workers-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -128,7 +130,7 @@ export default function WorkerOutput({
       {all.length === 0 ? (
         <p className={`${panelBody} text-center text-body-lg text-muted`}>Belum ada scan worker di periode ini.</p>
       ) : (
-        <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+        <div ref={paged.top} className="min-h-0 min-w-0 flex-1 overflow-auto">
           <table aria-label="Performa worker" className="w-full min-w-[60rem] border-collapse text-body">
             <thead className={`sticky top-0 z-10 ${panelThead}`}>
               <tr>
@@ -149,7 +151,7 @@ export default function WorkerOutput({
                   </td>
                 </tr>
               )}
-              {shown.map((w) => (
+              {paged.rows.map((w) => (
                 <tr key={w.badge} className={w.badge === openBadge ? 'bg-blue-soft' : undefined}>
                   <td className={td}>
                     <button
@@ -186,6 +188,7 @@ export default function WorkerOutput({
           </table>
         </div>
       )}
+      {paged.pager}
       <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>
         Jam kerja dari lot yang worker mulai (MULAI) dan selesaikan (SELESAI) di periode ini, jeda pulang tidak dihitung;
         Menit/pcs dan Pcs/jam hanya memakai pcs yang punya waktu itu. Pcs tanpa MULAI tetap dihitung selesai, tapi tanpa
@@ -286,6 +289,8 @@ function WorkerDetail({
 }) {
   const [log, setLog] = useState<WorkerLog | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  // Riwayat kerja can be long (a month of lots): a page at a time; its Export takes every session.
+  const sessions = usePagination(log?.sessions ?? [], worker.badge, 'sesi')
   useEffect(() => {
     let live = true
     loadLog(worker.badge).then(
@@ -354,7 +359,8 @@ function WorkerDetail({
         ) : log.sessions.length === 0 ? (
           <p className="px-4 py-3 text-muted">Tidak ada sesi kerja di periode ini.</p>
         ) : (
-          <div className="max-h-[28rem] overflow-auto">
+          <>
+          <div ref={sessions.top} className="max-h-[28rem] overflow-auto">
             <table aria-label={`Riwayat kerja ${workerName(worker.name)}`} className="w-full min-w-[56rem] border-collapse text-body">
               <thead className={`sticky top-0 ${panelThead}`}>
                 <tr>
@@ -369,7 +375,7 @@ function WorkerDetail({
                 </tr>
               </thead>
               <tbody>
-                {log.sessions.map((s, i) => (
+                {sessions.rows.map((s, i) => (
                   <tr key={`${s.kind}|${s.barcode}|${s.process_code}|${s.part ?? ''}|${s.started_at ?? ''}|${s.finished_at ?? ''}|${i}`}>
                     <td className={`${td} tabular-nums`}>{shortDay(s.day)}</td>
                     <td className={td}>
@@ -408,6 +414,8 @@ function WorkerDetail({
               </tbody>
             </table>
           </div>
+          {sessions.pager}
+          </>
         )}
       </div>
     </div>

@@ -6,8 +6,9 @@ import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, fileInput, input, tableWrap, td, th } from './styles.ts'
 import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { Pagination } from '../../components/Pagination.tsx'
+import { DEFAULT_PAGE_SIZE } from '../../lib/pagination.ts'
 
-const PAGE = 50
 /** The most rows the products list sends in one page (the export asks page by page). */
 const EXPORT_PAGE = 500
 
@@ -137,8 +138,10 @@ function describeStatus(r: InitialStatusReport): string[] {
 function ProductList() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
-  const [offset, setOffset] = useState(0)
-  const query = { search: search || null, status: status || null, limit: PAGE, offset }
+  // Paged on the server (every product would be too many to send): `page` of `size` rows.
+  const [page, setPage] = useState(0)
+  const [size, setSize] = useState(DEFAULT_PAGE_SIZE)
+  const query = { search: search || null, status: status || null, limit: size, offset: page * size }
   const { data, error } = useLoad(() => adminApi.products(query), JSON.stringify(query))
   return (
     <Section
@@ -163,7 +166,7 @@ function ProductList() {
             value={search}
             onChange={(e) => {
               setSearch(e.target.value)
-              setOffset(0)
+              setPage(0)
             }}
           />
         </Field>
@@ -173,7 +176,7 @@ function ProductList() {
             value={status}
             onChange={(e) => {
               setStatus(e.target.value)
-              setOffset(0)
+              setPage(0)
             }}
           >
             <option value="">Semua</option>
@@ -226,18 +229,18 @@ function ProductList() {
               </tbody>
             </table>
           </div>
-          <div className="mt-4 flex gap-3">
-            <button type="button" className={btn.secondary} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-              Sebelumnya
-            </button>
-            <button
-              type="button"
-              className={btn.secondary}
-              disabled={offset + PAGE >= data.total}
-              onClick={() => setOffset(offset + PAGE)}
-            >
-              Berikutnya
-            </button>
+          <div className="-mx-5 -mb-4">
+            <Pagination
+              page={page}
+              size={size}
+              total={data.total}
+              unit="produk"
+              onPage={setPage}
+              onSize={(to) => {
+                setPage(Math.floor((page * size) / to))
+                setSize(to)
+              }}
+            />
           </div>
         </>
       )}

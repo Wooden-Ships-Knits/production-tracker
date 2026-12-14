@@ -9,6 +9,7 @@ import FilterSelect from '../../components/FilterSelect.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 import { daysAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import CapacityInput from './CapacityInput.tsx'
@@ -33,12 +34,14 @@ const SHEET = [
   'CHECK', 'SETOR', 'CC',
 ] as const
 const NUMBERS = new Set<string>(['#', 'Qty'])
-const cell = (r: KanbanJob, title: string) => r.sheet[title] ?? ''
+const cell = (r: KanbanJob, title: string) => (r.sheet[title] ?? '').trim()
+/** An empty cell shows a dash, like every list (the user, 2026-12-14); the filter's Kosong finds it. */
+const EMPTY = '–'
 
 const COLUMNS: FilterColumn<KanbanJob>[] = SHEET.map((title, i) => ({
   key: String(i),
   label: title,
-  value: (r) => cell(r, title) || '(kosong)',
+  value: (r) => cell(r, title) || EMPTY,
   ...(NUMBERS.has(title) && { sortBy: (r: KanbanJob) => cell(r, title).padStart(8, '0') }),
   ...(title === 'HARI' && { sortBy: (r: KanbanJob) => r.target_date }),
   ...(title === 'KANBAN' && { sortBy: (r: KanbanJob) => r.kanban_date ?? '' }),
@@ -105,13 +108,17 @@ export default function KanbanTodayPage() {
   })
 
   const jobs = data?.rows ?? []
-  const { rows, title, filtered, sorted, clear } = useColumnFilters(jobs, COLUMNS)
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(jobs, COLUMNS)
+  // Every job of the day is loaded; the list draws a page (a new day or line starts at page 1).
+  const paged = usePagination(rows, `${key}|${day}|${line}`, 'job')
   const shownQty = rows.reduce((sum, r) => sum + r.qty, 0)
   const isToday = day === daysAgo(0)
 
   return (
-    // Fills the browser's height like Laporan: the list takes what is left and scrolls inside.
-    <div className="flex h-dvh flex-col overflow-y-auto bg-snow text-ink">
+    // Fills the browser's height like Laporan: the list takes what is left and scrolls inside. relative:
+    // anything absolutely placed inside (a hidden file input) scrolls with this box, never stretching the
+    // window past the screen, which made the whole page scroll away into an empty one.
+    <div className="relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink">
       <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
@@ -216,7 +223,7 @@ export default function KanbanTodayPage() {
             {loading && !data ? (
               <Loading text="Memuat kanban…" className="px-5 py-4" />
             ) : (
-              <div className="min-h-0 flex-1 overflow-auto">
+              <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-body">
                   <thead className={`${panelThead} sticky top-0 z-10`}>
                     <tr>
@@ -237,11 +244,11 @@ export default function KanbanTodayPage() {
                         </td>
                       </tr>
                     )}
-                    {rows.map((r) => (
+                    {paged.rows.map((r) => (
                       <tr key={r.barcode}>
                         {SHEET.map((t) => (
                           <td key={t} className={NUMBERS.has(t) ? tdNum : td}>
-                            {cell(r, t)}
+                            {cell(r, t) || <span className="text-muted">{EMPTY}</span>}
                           </td>
                         ))}
                       </tr>
@@ -250,10 +257,12 @@ export default function KanbanTodayPage() {
                 </table>
               </div>
             )}
+            {/* The pager on the row of the Total (the user, 2026-12-14). */}
             <footer className={panelFooter}>
               <p>
                 Total <strong className="tabular-nums">{num(shownQty)} pcs</strong>
               </p>
+              {paged.inlinePager}
             </footer>
           </section>
         )}

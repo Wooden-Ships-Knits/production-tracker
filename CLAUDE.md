@@ -387,7 +387,14 @@ Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page ti
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
-Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
+Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page
+at a time (the user, 2026-12-14): the page loads every row (`/report/st5?all=1`, the ST5 log and Analisis
+lists uncapped), filters, sort and Export work on all of them, and `components/usePagination.tsx` draws one
+page with the `Pagination` bar under the rows (a list with a totals band has it on the row of its Total,
+`inlinePager`: Kanban Data Barang, Daftar Produksi; the user, 2026-12-14) (50 by default, 25/50/100/200; hidden while one page holds
+them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a reload; rules in
+`lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
+stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
 another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
 `shadow-sm`, `py-5`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the

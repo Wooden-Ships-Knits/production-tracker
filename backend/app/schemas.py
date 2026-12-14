@@ -712,11 +712,12 @@ class Report(BaseModel):
     seasons: list[str]
     # Products with pieces received in the period.
     received_products: int
-    # Products at the warehouse, complete or in part, newest receipt first, at most 200;
-    # products_total counts them all.
+    # Products at the warehouse, complete or in part, newest receipt first, at most 200 (every
+    # one with ?all=1); products_total counts them all.
     products: list[ReceivedItem]
     products_total: int
-    # Products received in part (e.g. 4/8), newest receipt first, at most 200.
+    # Products received in part (e.g. 4/8), newest receipt first, at most 200 (every one with
+    # ?all=1).
     partial: list[PartialItem]
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}

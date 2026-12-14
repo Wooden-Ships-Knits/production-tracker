@@ -9,6 +9,7 @@ import { errorText, useLoad } from './helpers.ts'
 import { typeName } from './cardCatalog.ts'
 import { addableParts, filterGroups, partLabel, processChoices } from './styleParts.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 
 type Message = { tone: 'ok' | 'error'; text: string }
 
@@ -129,6 +130,7 @@ export default function StylePartsPage() {
   }
 
   const groups = data ? filterGroups(data.groups, search) : []
+  const paged = usePagination(groups, search, 'baris')
   return (
     <>
       <PageHeader
@@ -184,7 +186,7 @@ export default function StylePartsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {groups.map((group) => (
+                  {paged.rows.map((group) => (
                     <tr key={`${group.product_type}|${group.style}|${group.process_code}`}>
                       <td className={td}>{typeName(group.product_type)}</td>
                       <td className={`${td} font-semibold`}>{group.style}</td>
@@ -206,6 +208,7 @@ export default function StylePartsPage() {
                   {data.groups.length === 0 ? 'Belum ada bagian. Bagian dipelajari saat kartu ber-bagian di-scan, atau tambahkan di bawah.' : 'Tidak ada style yang cocok.'}
                 </p>
               )}
+              {paged.pager}
             </div>
           </Section>
           <Section title="Tambah bagian" intro="Untuk style mana pun, juga yang belum pernah di-scan. Bagian dipilih dari kartu proses itu; bagian yang pernah dibuang bisa ditambahkan lagi.">

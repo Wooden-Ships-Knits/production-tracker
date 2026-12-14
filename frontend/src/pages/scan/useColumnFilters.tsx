@@ -59,6 +59,8 @@ export function useColumnFilters<R>(all: R[], columns: FilterColumn<R>[]) {
     title,
     filtered: active.length > 0,
     sorted: sort !== null,
+    /** Changes with every filter or sort: a pager (usePagination) goes back to its first page. */
+    key: JSON.stringify([active, sort]),
     clear: () => {
       setFilters({})
       setSort(null)

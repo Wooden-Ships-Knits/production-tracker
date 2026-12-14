@@ -10,6 +10,7 @@ import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { typeName } from './cardCatalog.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 
 const EMPTY = { code: '', process_code: '', part: '', product_type: '' }
 
@@ -20,6 +21,7 @@ export default function CardsPage() {
   const { data, error, reload } = useLoad(() => Promise.all([adminApi.cards(), adminApi.processes(), adminApi.routes()]))
   const [form, setForm] = useState(EMPTY)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const paged = usePagination(data?.[0] ?? [], '', 'kartu')
 
   if (error) return <Notice tone="error">{error}</Notice>
   if (!data) return <Loading />
@@ -105,7 +107,7 @@ export default function CardsPage() {
                 </tr>
               </thead>
               <tbody>
-                {cards.map((card) => (
+                {paged.rows.map((card) => (
                   <tr key={card.code}>
                     <td className={`${td} font-semibold`}>{card.code}</td>
                     <td className={td}>{card.process_name}</td>
@@ -138,6 +140,7 @@ export default function CardsPage() {
                 ))}
               </tbody>
             </table>
+            {paged.pager}
           </div>
         </Section>
 
