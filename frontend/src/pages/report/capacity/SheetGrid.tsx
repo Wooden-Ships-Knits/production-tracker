@@ -220,6 +220,9 @@ export default function SheetGrid<R, F extends string>({
               else el.select()
             }}
             aria-label={`${column.label}, ${rowKey(row)}`}
+            // size 1: the input's own default width (about 20 characters) no longer widens the column
+            // while a cell is edited (the user, 2026-12-14); w-full makes it as wide as its cell.
+            size={1}
             inputMode="decimal"
             autoComplete="off"
             value={editing.text}
@@ -227,7 +230,7 @@ export default function SheetGrid<R, F extends string>({
             onKeyDown={onEditorKey}
             onBlur={() => commit(null)}
             className={`h-full w-full rounded-none border-2 border-blue bg-paper px-2 py-1.5 text-right text-body tabular-nums outline-none ${
-              wrap ? 'min-h-11 min-w-0' : fit ? 'min-w-0' : 'min-w-[4.75rem]'
+              wrap ? 'min-h-11 min-w-0' : 'min-w-0'
             }`}
           />
         ),
