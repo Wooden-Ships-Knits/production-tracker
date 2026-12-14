@@ -93,6 +93,9 @@ def test_receipt_log_and_pivot(client: TestClient, received: Stations) -> None:
         "SO-4": 1,
         "SO-5": 3,
     }
+    # Every row of the period by default (the log tab pages through them), none held back.
+    assert body["truncated"] is False
+    assert sum(r["qty"] for r in body["rows"]) == body["total"]
     limited = get(client, "/log", **{"from": DAY1, "to": DAY2, "limit": 2})
     assert (len(limited["rows"]), limited["truncated"], limited["total"]) == (2, True, 11)
 

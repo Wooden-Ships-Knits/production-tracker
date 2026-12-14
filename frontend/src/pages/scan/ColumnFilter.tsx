@@ -8,6 +8,10 @@ import {
   type ConditionOp,
   type SortDir,
 } from './columnFilterRules.ts'
+import { idNumber } from '../../lib/intl.ts'
+
+/** The most values the menu draws at once (Excel's list does the same); search finds the rest. */
+const LISTED_MAX = 200
 
 function Funnel({ filled }: { filled: boolean }) {
   return (
@@ -49,7 +53,7 @@ function Fold({ title, open, onToggle, children }: { title: string; open: boolea
  * it closes, so the next scan is. */
 export function ColumnFilter({
   label,
-  options,
+  options: listOptions,
   state,
   sort,
   onApply,
@@ -57,8 +61,9 @@ export function ColumnFilter({
   children,
 }: {
   label: string
-  /** Every value in today's list for this column, in order. */
-  options: string[]
+  /** Every value in the list for this column, in order: made when the menu opens (with thousands
+   * of rows, making every column's list on every render of the table was slow on a weak PC). */
+  options: () => string[]
   state: ColumnFilterState | undefined
   sort: SortDir | null
   onApply: (state: ColumnFilterState) => void
@@ -66,6 +71,7 @@ export function ColumnFilter({
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  const [options, setOptions] = useState<string[]>([])
   // What the leader is choosing; applied only with OK.
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const [condition, setCondition] = useState<Condition | null>(null)
@@ -76,8 +82,10 @@ export function ColumnFilter({
 
   function onOpenChange(next: boolean) {
     if (next) {
-      // Start from what is applied now.
-      setTicked(new Set(state?.values ?? options))
+      // Start from what is applied now, with the values the list has now.
+      const now = listOptions()
+      setOptions(now)
+      setTicked(new Set(state?.values ?? now))
       setCondition(state?.condition ?? null)
       setShowCondition(Boolean(state?.condition))
       setShowValues(true)
@@ -87,6 +95,9 @@ export function ColumnFilter({
   }
 
   const shown = options.filter((o) => o.toLowerCase().includes(search.trim().toLowerCase()))
+  // At most LISTED_MAX values are drawn: a menu of thousands of checkboxes took a third of a second
+  // to open on a slow PC. Pilih semua / Hapus still cover every match; typing narrows the list.
+  const listed = shown.length > LISTED_MAX ? shown.slice(0, LISTED_MAX) : shown
   const allTicked = options.every((o) => ticked.has(o))
   const conditionDef = condition ? CONDITIONS.find((c) => c.op === condition.op) : null
 
@@ -188,13 +199,18 @@ export function ColumnFilter({
                     <button
                       type="button"
                       className={link}
-                      onClick={() => setTicked((now) => new Set([...now].filter((o) => !shown.includes(o))))}
+                      onClick={() => {
+                        const gone = new Set(shown)
+                        setTicked((now) => new Set([...now].filter((o) => !gone.has(o))))
+                      }}
                     >
                       Hapus
                     </button>
                   </span>
                   <span className="text-muted">
-                    {allTicked ? `Semua ${options.length} dicentang` : `${ticked.size} dari ${options.length} dicentang`}
+                    {allTicked
+                      ? `Semua ${idNumber(options.length)} dicentang`
+                      : `${idNumber(ticked.size)} dari ${idNumber(options.length)} dicentang`}
                   </span>
                 </div>
                 <input
@@ -206,7 +222,7 @@ export function ColumnFilter({
                 />
                 <ul className="max-h-60 overflow-y-auto py-1">
                   {shown.length === 0 && <li className="px-1 py-1.5 text-body-sm text-muted">Tidak ada nilai yang cocok</li>}
-                  {shown.map((o) => (
+                  {listed.map((o) => (
                     <li key={o}>
                       <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1.5 text-body-sm text-ink hover:bg-subtle">
                         <input
@@ -227,6 +243,12 @@ export function ColumnFilter({
                       </label>
                     </li>
                   ))}
+                  {shown.length > listed.length && (
+                    <li className="px-1 py-1.5 text-body-sm text-muted">
+                      {idNumber(listed.length)} dari {idNumber(shown.length)} nilai ditampilkan; ketik di Cari nilai untuk
+                      yang lain.
+                    </li>
+                  )}
                 </ul>
               </Fold>
               <div className="flex justify-end gap-2 border-t border-line px-3 py-3">
@@ -269,7 +291,7 @@ export function FilterSummary({
   if (!filtered && !sorted) return null
   return (
     <p className="text-body-sm text-muted">
-      {filtered && `${shown.toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')} ${unit} · `}
+      {filtered && `${idNumber(shown)} dari ${idNumber(total)} ${unit} · `}
       <button type="button" onClick={onClear} className="font-semibold text-blue hover:underline">
         {filtered ? 'Hapus filter' : 'Hapus urutan'}
       </button>

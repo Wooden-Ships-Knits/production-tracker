@@ -57,6 +57,7 @@ from app.schemas import (
 )
 from app.shipment import shipment_board
 from app.summary import (
+    REPORT_LIST_MAX,
     Filters,
     collections_summary,
     daily_summary,
@@ -281,13 +282,21 @@ def report(
     collection: str | None = None,
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = None,
+    all_: bool = Query(
+        default=False,
+        alias="all",
+        description="every product at the warehouse and every partial one, not only the newest 200",
+    ),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Warehouse report: pieces received at the last step (ST5) against the kanban, per channel
     (SY / Wholesale), line, collection and day, plus barcodes received only in part (4/8).
-    `season` takes one season or several, comma-separated (`?season=F27,S27`)."""
+    `season` takes one season or several, comma-separated (`?season=F27,S27`). The lists hold the
+    newest 200 unless `all` (the report page pages through every product itself)."""
     filters, from_date, to_date = _report_args(channel, line, season, collection, from_, to)
-    return report_st5(session, filters, from_date, to_date)
+    return report_st5(
+        session, filters, from_date, to_date, list_max=None if all_ else REPORT_LIST_MAX
+    )
 
 
 @router.get("/report/st5/products.xlsx", response_class=Response)
@@ -526,11 +535,14 @@ def output_log(
     line: str | None = None,
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = None,
-    limit: int = Query(default=2000, ge=1, le=20000),
+    limit: int | None = Query(
+        default=None, ge=1, description="at most this many rows, newest first; none: every row"
+    ),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Every receipt at ST5 and every correction, newest first (OutputFinal sheet Report Output),
-    plus pieces per SO + style + color + size over the period."""
+    plus pieces per SO + style + color + size over the period. Every row of the period unless
+    `limit` (the log tab pages through them itself)."""
     from_date, to_date = _period(from_, to, days=1)
     return receipt_log(session, from_date, to_date, line or None, limit)
 

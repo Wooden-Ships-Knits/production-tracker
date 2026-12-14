@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
 import type { StationReceipt } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
@@ -6,6 +7,8 @@ import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '..
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
+import { dateFormat } from '../../lib/intl.ts'
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2`
@@ -17,7 +20,7 @@ const ROW_MARK = {
 } as const
 
 const date = (iso: string) =>
-  new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  dateFormat({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
 
 /** A moment as factory wall time (WITA, UTC+8, no daylight saving): '2026-12-10T09:30:00.000Z'. */
 const factoryAt = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString()
@@ -81,8 +84,10 @@ export default function TodayReceipts({
   const pieces = items.reduce((sum, i) => sum + i.qty, 0)
   // Newest scan first (the user, 2026-12-12), unless a column sort is chosen; a stable sort keeps
   // the server's order for scans of the same moment.
-  const newest = [...items].sort((a, b) => b.scanned_at.localeCompare(a.scanned_at))
-  const { rows, title: column, filtered, sorted, clear } = useColumnFilters(newest, COLUMNS)
+  const newest = useMemo(() => [...items].sort((a, b) => b.scanned_at.localeCompare(a.scanned_at)), [items])
+  const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(newest, COLUMNS)
+  // Every receipt of the day is here; the table draws one page (Export takes every filtered row).
+  const paged = usePagination(rows, key, 'scan')
   return (
     <section
       aria-labelledby="today-title"
@@ -127,7 +132,8 @@ export default function TodayReceipts({
       ) : items.length === 0 ? (
         <p className={`${panelBody} text-body-lg text-muted`}>Belum ada barang disimpan hari ini.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <div ref={paged.top} className="scroll-mt-24 overflow-x-auto">
           <table className="w-full min-w-4xl border-collapse text-body">
             <thead className={panelThead}>
               <tr>
@@ -152,7 +158,7 @@ export default function TodayReceipts({
                   </td>
                 </tr>
               )}
-              {rows.map((r) => (
+              {paged.rows.map((r) => (
                 <tr
                   key={r.scan_id}
                   className={`border-t border-line ${r.qty === 0 ? 'text-muted' : ROW_MARK[highlight.get(r.barcode) ?? 'none']}`}
@@ -208,6 +214,8 @@ export default function TodayReceipts({
             </tbody>
           </table>
         </div>
+        {paged.pager}
+        </>
       )}
     </section>
   )

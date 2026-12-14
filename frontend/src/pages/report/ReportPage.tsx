@@ -19,6 +19,7 @@ import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from './LaporanNav.tsx'
 import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
 import { pageX } from '../../components/page.ts'
+import { dateFormat } from '../../lib/intl.ts'
 
 /** The tabs of Laporan gudang (/laporan-gudang; Laporan produksi is ProductionReportPage). */
 const TABS = GUDANG_TABS
@@ -28,7 +29,7 @@ type Tab = (typeof TABS)[number]['key'] | 'workers'
 const EMPTY = '(kosong)'
 
 const longDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+  dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${iso}T00:00:00`))
 
 /** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. With `workers`
  * it is /performa-worker: the same period and line filters over Performa worker alone. */
@@ -81,7 +82,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     setLoading(true)
     try {
       const data = await readApi.report(
-        { from, to, channel: channel || null, line: line || null, season: season || null },
+        // all: every product at the warehouse, not only the newest 200 (Produk di gudang pages them).
+        { from, to, channel: channel || null, line: line || null, season: season || null, all: '1' },
         apiKey,
       )
       setReport(data)
@@ -281,7 +283,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             <p className="shrink-0 text-body-sm text-muted">
               Produk lengkap dan belum lengkap dihitung sampai saat ini; periode hanya mengatur sudah diterima.
               Data per{' '}
-              {new Date(report.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}.
+              {dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.as_of))}.
             </p>
           </div>
         )}

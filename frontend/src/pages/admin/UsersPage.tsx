@@ -7,6 +7,7 @@ import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, tableEmpty, tableWrap, td, th } from './styles.ts'
 import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad } from './helpers.ts'
+import { usePagination } from '../../components/usePagination.tsx'
 
 type Message = { tone: 'ok' | 'error'; text: string }
 
@@ -34,6 +35,7 @@ const userSheet = (users: UserAdmin[]) =>
 export default function UsersPage() {
   const { data, error, reload } = useLoad(() => Promise.all([adminApi.users(), adminApi.lines()]))
   const [users, lines] = data ?? [undefined, []]
+  const paged = usePagination(users ?? [], '', 'akun')
   const [form, setForm] = useState(EMPTY)
   const [message, setMessage] = useState<Message | null>(null)
 
@@ -112,7 +114,7 @@ export default function UsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((user) => (
+                  {paged.rows.map((user) => (
                     <UserRow key={user.id} user={user} lines={lines} run={run} />
                   ))}
                 </tbody>
@@ -120,6 +122,7 @@ export default function UsersPage() {
               {users.length === 0 && (
                 <p className={tableEmpty}>Belum ada akun. Tambahkan leader line di bawah.</p>
               )}
+              {paged.pager}
             </div>
           </Section>
         </>

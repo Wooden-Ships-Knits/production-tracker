@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import ExportButton from '../../components/ExportButton.tsx'
 import { ActionChip } from '../../components/ActionChip.tsx'
@@ -22,6 +22,7 @@ import {
 } from './draftText.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 
 /** Status is never colour alone: each state has a glyph and a word. */
@@ -461,10 +462,19 @@ export default function DraftList({
   const titleId = fresh ? 'new-scans-title' : 'drafts-title'
   // Newest scan first (the user, 2026-12-12), unless a column sort is chosen. Column filters and
   // the sort; Konfirmasi and Kirim ke ST5 still cover every row.
-  const allRows = [...items]
-    .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
-    .map((item) => rowOf(item))
-  const { rows, title, filtered, sorted, clear } = useColumnFilters(allRows, FILTERS)
+  // Worked out again only when the scans change (rowOf formats dates: slow for thousands of rows).
+  const allRows = useMemo(
+    () =>
+      [...items]
+        .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
+        .map((item) => rowOf(item)),
+    [items],
+  )
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(allRows, FILTERS)
+  // Daftar Produksi draws a page of the day's scans (it reloads by itself and stays on that page);
+  // Menunggu Konfirmasi shows every draft, all of which Konfirmasi sends.
+  const paged = usePagination(rows, key, 'scan')
+  const shown = fresh ? rows : paged.rows
   const countOf = (list: Row[]) =>
     list.reduce((sum, { item }) => {
       if (confirmation(item).kind === 'reject') return sum
@@ -556,7 +566,7 @@ export default function DraftList({
           {/* Never scrolls sideways; the layout follows the screen width instead. From 1680px every
               field has its own column. From 1280px (the scan boxes in a row) related fields share a
               cell: Jenis, Warna and Size under the style, Line under the account, Total menit under Menit/pcs. Below 1280px each scan is a card. Nothing is left out. */}
-          <div className="relative hidden xl:block">
+          <div ref={paged.top} className="relative hidden scroll-mt-24 xl:block">
             <table className="w-full border-collapse text-body">
               <thead className={panelThead}>
                 <tr>
@@ -592,7 +602,7 @@ export default function DraftList({
                     </td>
                   </tr>
                 )}
-                {rows.map((row) => {
+                {shown.map((row) => {
                   const { item } = row
                   const info = item.info
                   return (
@@ -660,7 +670,7 @@ export default function DraftList({
             </table>
           </div>
           <ul className="divide-y divide-line xl:hidden">
-            {rows.map((row) => {
+            {shown.map((row) => {
               const { item } = row
               const info = item.info
               return (
@@ -706,13 +716,14 @@ export default function DraftList({
         </>
       )}
       {/* The totals sit under the rows, like the sum line of the scan sheet (rejected scans not
-          counted). */}
-      {pieces > 0 && (
+          counted); Daftar Produksi's pager on the same row (the user, 2026-12-14). */}
+      {(pieces > 0 || (!fresh && rows.length > 0)) && (
         <footer className={panelFooter}>
           <p>
             Total <strong className="tabular-nums">{num(filtered ? shownPieces : pieces)} pcs</strong>
             {filtered && <span className="text-muted"> dari {num(pieces)} pcs</span>}
           </p>
+          {!fresh && paged.inlinePager}
         </footer>
       )}
     </section>

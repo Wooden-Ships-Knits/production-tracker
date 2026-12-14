@@ -5,6 +5,7 @@
 // or worked out by the server (app/capacity_report.py).
 import type { CapacityComputed, CapacityInputKey, CapacityInputs, CapacityRow } from '../../../lib/api.ts'
 import type { CellRules } from './sheetGrid.ts'
+import { dateFormat, idNumber, numberFormat } from '../../../lib/intl.ts'
 
 /** A line's row or the TOTAL row of the sheet. */
 export type MenuRow = CapacityComputed & {
@@ -71,20 +72,20 @@ export const ofLine = <R extends { line: string }>(rows: R[], line: string | und
 
 /** "14 Des". */
 export const shortDay = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+  dateFormat({ day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 
 /** "Senin, 14 Desember 2026". */
 export const longDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
+  dateFormat({
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  })
+  }).format(new Date(`${iso}T00:00:00`))
 
 /** A number with at most one decimal, "–" without one. */
 export const oneDigit = (n: number | null) =>
-  n === null ? '–' : n.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+  n === null ? '–' : numberFormat({ maximumFractionDigits: 1 }).format(n)
 
 /** Where a line's debt comes from: the previous report's variance, or typed over it. In a narrow column
  * it breaks once, before the day (no-break spaces). */
@@ -111,7 +112,7 @@ export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
   shown('swatch', 'Swatch', 'Output', { digits: 0 }),
   shown('percentage', 'Persentase', '', { percent: true, blank: noCapacity }),
   shown('total_minutes', 'Total menit', '', {
-    note: (r) => (r.no_minutes_qty ? `${r.no_minutes_qty.toLocaleString('id-ID')} pcs tanpa menit` : null),
+    note: (r) => (r.no_minutes_qty ? `${idNumber(r.no_minutes_qty)} pcs tanpa menit` : null),
   }),
   typed('mp_rajut', 'Rajut', 'Manpower'),
   typed('mp_linking', 'Linking', 'Manpower'),

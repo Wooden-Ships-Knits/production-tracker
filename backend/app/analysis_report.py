@@ -38,8 +38,6 @@ from app.summary import (
 )
 
 MAX_DAYS = 92
-TOP_STYLES = 15
-TOP_SOS = 10
 
 # Accepted SELESAI pieces per process (repairs left out; `final`: at the route's last step), and
 # receipt corrections as negative pieces at the last step.
@@ -416,11 +414,12 @@ def products_now(session: Session, filters: dict[str, str | None]) -> dict[str, 
     ]
     return {
         "as_of": now_utc(),
-        "by_style": styles[:TOP_STYLES],
+        # Every style and every SO with pieces left, most left first: the page pages through them.
+        "by_style": styles,
         "styles_total": len(styles),
         "by_type": sorted(groups["type"].values(), key=lambda r: r["key"]),
         "by_account": sorted(groups["account"].values(), key=lambda r: r["key"]),
-        "top_sos": sos[:TOP_SOS],
+        "top_sos": sos,
     }
 
 

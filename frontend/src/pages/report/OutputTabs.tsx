@@ -2,7 +2,7 @@
 // (sheet Monhtly), the receipt log with its pivot (sheet Report Output), and what each shipment
 // date still needs (SOP "Monitoring Ship per day"), and Performa worker of a line (work time, process,
 // pieces and Riwayat kerja from the line's own scans, WorkerOutput.tsx).
-import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -25,19 +25,21 @@ import { cellX, panel, panelBody, panelThead } from '../../components/panel.ts'
 import WorkerOutputSection from './WorkerOutput.tsx'
 import { SERIES_COLOR } from './series.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
+import { dateFormat, numberFormat } from '../../lib/intl.ts'
 
 const EMPTY = '(kosong)'
 const lineName = (key: string) => (key === EMPTY ? 'Tanpa line' : key)
 const accountName = (key: string) => (key === EMPTY ? 'Tanpa account' : key)
 
 const shortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
+  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 /** The factory date of a timestamp, as the line writes it. */
 const dayOf = (iso: string) =>
-  new Date(iso).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
+  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso))
 const monthName = (ym: string) =>
-  new Date(`${ym}-01T00:00:00`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+  dateFormat({ month: 'long', year: 'numeric' }).format(new Date(`${ym}-01T00:00:00`))
 
 /** Load data for a tab; reloads when its inputs (`key`) change or `tick` moves (a new scan arrived). */
 function useReport<T>(
@@ -116,15 +118,18 @@ function Table({
   children,
   tall = false,
   narrow = false,
+  top,
 }: {
   label: string
   children: ReactNode
+  /** The scrolling box, for a pager (usePagination's `top`): a new page starts at its first row. */
+  top?: Ref<HTMLDivElement>
   tall?: boolean
   /** A few columns: fits a half-width card without scrolling sideways. */
   narrow?: boolean
 }) {
   return (
-    <div className={`overflow-auto ${tall ? 'max-h-[70vh]' : ''}`}>
+    <div ref={top} className={`scroll-mt-24 overflow-auto ${tall ? 'max-h-[70vh]' : ''}`}>
       <table
         aria-label={label}
         className={`w-full ${narrow ? 'min-w-[22rem]' : 'min-w-[40rem]'} border-collapse text-body [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10`}
@@ -438,7 +443,7 @@ export function OutputMonthlyTab({
   )
 }
 
-const decimal = (n: number | null) => (n === null ? '–' : n.toLocaleString('id-ID', { maximumFractionDigits: 1 }))
+const decimal = (n: number | null) => (n === null ? '–' : numberFormat({ maximumFractionDigits: 1 }).format(n))
 
 type CapacityMonthRow = CapacityMonthly['rows'][number]
 
@@ -572,6 +577,9 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
     const text = [r.barcode, r.so_number, r.style, r.color, r.size, r.account, r.line].join(' ').toUpperCase()
     return words.every((w) => text.includes(w))
   })
+  // The server sends every row of the period; the tables draw a page (Export takes them all).
+  const logPage = usePagination(rows, `${from}|${to}|${line}|${search}`)
+  const pivotPage = usePagination(data?.pivot ?? [], `${from}|${to}|${line}`)
   return (
     <section aria-label="Log scan ST5" className="grid gap-[15px]">
       <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
@@ -613,7 +621,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                   Menampilkan {num(data.rows.length)} baris terbaru; persempit periode untuk melihat semua.
                 </p>
               )}
-              <Table label="Log scan ST5" tall>
+              <Table label="Log scan ST5" tall top={logPage.top}>
                 <thead className={panelThead}>
                   <tr>
                     <th className={th}>Code</th>
@@ -637,7 +645,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                       </td>
                     </tr>
                   )}
-                  {rows.map((r, i) => (
+                  {logPage.rows.map((r, i) => (
                     <tr
                       key={`${r.barcode}-${r.at}-${i}`}
                       className={`border-t border-line ${r.kind === 'KOREKSI' ? 'bg-red-soft' : ''}`}
@@ -688,9 +696,10 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                   ))}
                 </tbody>
               </Table>
+              {logPage.pager}
             </Card>
             <Card title="Qty per SO, style, color, size">
-              <Table label="Qty per SO, style, color, size" tall>
+              <Table label="Qty per SO, style, color, size" tall top={pivotPage.top}>
                 <thead className={panelThead}>
                   <tr>
                     <th className={th}>SO</th>
@@ -701,7 +710,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                   </tr>
                 </thead>
                 <tbody>
-                  {data.pivot.map((p) => (
+                  {pivotPage.rows.map((p) => (
                     <tr key={`${p.so_number}|${p.style}|${p.color}|${p.size}`} className="border-t border-line">
                       <td className={`${td} whitespace-nowrap`}>{p.so_number || '–'}</td>
                       <td className={td}>{p.style || '–'}</td>
@@ -712,6 +721,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                   ))}
                 </tbody>
               </Table>
+              {pivotPage.pager}
             </Card>
           </div>
         )}
@@ -788,6 +798,7 @@ export function RemainingShipmentTab({
     onAuth,
   )
   const open = (data?.orders ?? []).filter((o) => o.wip > 0)
+  const openPage = usePagination(open, date, 'item')
   return (
     <section aria-label="Sisa shipment" className="grid gap-[15px]">
       <State
@@ -833,7 +844,8 @@ export function RemainingShipmentTab({
               {open.length === 0 ? (
                 <p className={`${panelBody} text-body-lg text-kale-ink`}>✓ Semua order untuk tanggal ini sudah diterima gudang.</p>
               ) : (
-                <Table label="Sisa per item">
+                <>
+                <Table label="Sisa per item" top={openPage.top}>
                   <thead className={panelThead}>
                     <tr>
                       <th className={th}>SO</th>
@@ -848,7 +860,7 @@ export function RemainingShipmentTab({
                     </tr>
                   </thead>
                   <tbody>
-                    {open.map((o) => (
+                    {openPage.rows.map((o) => (
                       <tr key={o.order_key} className="border-t border-line">
                         <td className={`${td} whitespace-nowrap`}>{o.so_number}</td>
                         <td className={td}>{o.style}</td>
@@ -863,6 +875,8 @@ export function RemainingShipmentTab({
                     ))}
                   </tbody>
                 </Table>
+                {openPage.pager}
+                </>
               )}
             </Card>
           </div>

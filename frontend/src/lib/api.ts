@@ -785,11 +785,11 @@ export interface Report {
   seasons: string[]
   /** Products with pieces received in the period. */
   received_products: number
-  /** Products at the warehouse, complete or in part, newest receipt first, at most 200;
-   * products_total counts them all. */
+  /** Products at the warehouse, complete or in part, newest receipt first, at most 200 (every one
+   * with `all`, as the report page asks); products_total counts them all. */
   products: ReceivedItem[]
   products_total: number
-  /** Products received in part (e.g. 4/8), newest receipt first, at most 200. */
+  /** Products received in part (e.g. 4/8), newest receipt first, at most 200 (every one with `all`). */
   partial: PartialItem[]
 }
 

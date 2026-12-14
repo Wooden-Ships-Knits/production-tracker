@@ -387,7 +387,14 @@ Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page ti
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
-Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
+Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page
+at a time (the user, 2026-12-14): the page loads every row (`/report/st5?all=1`, the ST5 log and Analisis
+lists uncapped), filters, sort and Export work on all of them, and `components/usePagination.tsx` draws one
+page with the `Pagination` bar under the rows (a list with a totals band has it on the row of its Total,
+`inlinePager`: Kanban Data Barang, Daftar Produksi; the user, 2026-12-14) (50 by default, 25/50/100/200; hidden while one page holds
+them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a reload; rules in
+`lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
+stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
 another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
 `shadow-sm`, `py-5`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the
@@ -397,6 +404,14 @@ and no max width. A row of `Field`s aligns from the top (`items-start`, so a hin
 its button in `FieldAction`, level with the boxes. Every page part (title, tabs, filters, cards) starts on one left edge,
 `components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
 20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
+**Low-spec PCs** (the user, 2026-12-14): format dates and numbers with the cached formatters of
+`lib/intl.ts` (`dateFormat`, `numberFormat`, `idNumber`), never `toLocaleString` / `toLocaleDateString` per
+row (each call builds a formatter: seconds on a list of thousands); pass `useColumnFilters` the same array
+while the data is the same (state or `useMemo`) and its columns as a constant, so filter and sort run only
+when they change; a filter menu draws at most 200 values (search finds the rest). Every screen but the kiosk
+(`ScanPage`, cached by the service worker for offline starts) is `lazy` in `App.tsx`; `main.tsx` reloads once
+when a tab left open across a deploy asks for a file the new build no longer has. A hidden tab skips the
+change feed and catches up once when shown (`hiddenGate` in `lib/useEventStream.ts`, screens with `reconnect`).
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
 shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
 after 8 s.

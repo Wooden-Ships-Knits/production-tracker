@@ -1,3 +1,4 @@
+import { numberFormat } from '../../../lib/intl.ts'
 // An Excel-like grid of numbers (Kapasitas line): what a typed cell means, how a number is written,
 // and where the keys move. Pure, so the rules are tested without a browser.
 
@@ -26,7 +27,7 @@ export function parseCell(text: string, rules: CellRules = {}): ParsedCell {
 export function cellText(value: number | null | undefined, digits = 2, percent = false): string {
   if (value === null || value === undefined) return ''
   const shown = percent ? value * 100 : value
-  const text = shown.toLocaleString('id-ID', { maximumFractionDigits: digits })
+  const text = numberFormat({ maximumFractionDigits: digits }).format(shown)
   return percent ? `${text}%` : text
 }
 

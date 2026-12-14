@@ -4,6 +4,7 @@ import { num } from '../../lib/format.ts'
 import { cellX, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
 
 /** The API groups a missing line or account as "(kosong)"; the table shows a dash. */
 const shown = (value: string) => (value === '(kosong)' ? '–' : value)
@@ -38,8 +39,8 @@ function StatusChip({ item }: { item: ReceivedItem }) {
 }
 
 /** Produk di gudang: every product with pieces at the warehouse (complete or in part), newest
- * receipt first. Each column has the sheet-style
- * filter menu of Daftar Produksi (over the rows loaded here). */
+ * receipt first, a page at a time. Each column has the sheet-style filter menu of Daftar Produksi
+ * (over every product, not only the page on screen). */
 export default function ProductTable({
   items,
   total,
@@ -54,7 +55,8 @@ export default function ProductTable({
   // The header row stays at the top while the rows scroll (the thead is sticky).
   const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted`
   const td = `border-b border-line ${cellX} py-2`
-  const { rows, title, filtered, sorted, clear } = useColumnFilters(items, COLUMNS)
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(items, COLUMNS)
+  const paged = usePagination(rows, key, 'produk')
   return (
     // Fills the card's height: the header band stays, the table scrolls inside.
     <section aria-labelledby="products-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -84,7 +86,7 @@ export default function ProductTable({
         <p className={`${panelBody} text-muted`}>Belum ada produk diterima gudang.</p>
       ) : (
         <>
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
             <table className="w-full border-collapse">
               <thead className={`sticky top-0 z-10 ${panelThead}`}>
                 <tr>
@@ -106,7 +108,7 @@ export default function ProductTable({
                     </td>
                   </tr>
                 )}
-                {rows.map((item) => (
+                {paged.rows.map((item) => (
                   <tr key={item.barcode}>
                     <td className={`${td} whitespace-nowrap`}>{item.so_number ?? '–'}</td>
                     <td className={td}>{item.style ?? '–'}</td>
@@ -126,6 +128,7 @@ export default function ProductTable({
               </tbody>
             </table>
           </div>
+          {paged.pager}
           {total > items.length && (
             <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>Menampilkan {num(items.length)} terbaru dari {num(total)}.</p>
           )}

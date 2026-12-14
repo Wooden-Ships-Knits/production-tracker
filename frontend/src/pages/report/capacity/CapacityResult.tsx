@@ -19,6 +19,7 @@ import { Loading } from '../../../components/ui/loading.tsx'
 import { toast } from '../../../components/ui/toast-manager.ts'
 import SheetGrid from './SheetGrid.tsx'
 import { longDate, ofLine, oneDigit as one, type SheetColumn } from './capacityColumns.ts'
+import { dateFormat } from '../../../lib/intl.ts'
 
 const lineName = (key: string) => (key === '(kosong)' ? 'Tanpa line' : key)
 const signed = (n: number) => `${n > 0 ? '+' : ''}${one(n)}`
@@ -170,7 +171,10 @@ export function MinutesImport({ onImported }: { onImported: () => void }) {
       title="Menit standar (MINUTE PRODUCE)"
       className="shrink-0"
       aside={
-        <label className="inline-flex h-10 cursor-pointer items-center rounded-lg border border-blue bg-paper px-4 font-semibold text-blue shadow-sm hover:bg-blue-soft has-disabled:cursor-not-allowed has-disabled:opacity-50">
+        // relative: the hidden file input (sr-only, position absolute) stays inside the button. Without it
+        // the input was placed against the page and, at the bottom of Kanban's own scroll box, made the
+        // whole window scroll on into an empty page (the user's recording, 2026-12-14).
+        <label className="relative inline-flex h-10 cursor-pointer items-center rounded-lg border border-blue bg-paper px-4 font-semibold text-blue shadow-sm hover:bg-blue-soft has-disabled:cursor-not-allowed has-disabled:opacity-50">
           {busy ? 'Mengimpor…' : 'Upload Excel'}
           <input
             ref={input}
@@ -206,7 +210,7 @@ export function MinutesImport({ onImported }: { onImported: () => void }) {
               <dt className="text-muted">Terakhir</dt>
               <dd>
                 {status.imported_at
-                  ? new Date(status.imported_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+                  ? dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(status.imported_at))
                   : '–'}
                 {status.imported_by && ` · ${status.imported_by}`}
               </dd>

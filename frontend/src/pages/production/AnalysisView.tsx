@@ -18,6 +18,8 @@ import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysisExport.ts'
 import { agoText, period, share, signed, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
+import { idNumber } from '../../lib/intl.ts'
 
 const PANELS = [
   { key: 'tren', label: 'Tren output' },
@@ -28,7 +30,7 @@ const PANELS = [
 type Panel = (typeof PANELS)[number]['key']
 const PRESETS = [7, 14, 30]
 
-const pcs = (n: number) => n.toLocaleString('id-ID')
+const pcs = (n: number) => idNumber(n)
 const todayIso = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10) // factory day (WITA)
 const dayLabel = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
@@ -63,7 +65,9 @@ function Loading({ state, children }: { state: { data: unknown; error: string | 
 const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
 const ALL = { value: '', label: 'Semua' }
 
-/** A plain table inside a Card, edge to edge: the header, then one row per item; numbers right-aligned. */
+/** A plain table inside a Card, edge to edge: the header, then one row per item; numbers right-aligned.
+ * A long list (every style, every SO with pieces left, every worker) is drawn a page at a time; the
+ * foot still totals every row. */
 function Table<T>({
   columns,
   rows,
@@ -77,9 +81,11 @@ function Table<T>({
   empty?: string
   foot?: ReactNode[]
 }) {
+  const paged = usePagination(rows)
   if (rows.length === 0) return <p className={`${panelBody} text-muted`}>{empty}</p>
   return (
-    <div className="max-h-[36rem] overflow-auto">
+    <>
+    <div ref={paged.top} className="max-h-[36rem] scroll-mt-24 overflow-auto">
       <table className="w-full border-collapse text-body-sm">
         <thead className={`sticky top-0 ${panelThead}`}>
           <tr className="text-left text-muted">
@@ -92,7 +98,7 @@ function Table<T>({
         </thead>
         {/* No line under the last row when the card's edge follows it. */}
         <tbody className={foot ? undefined : '[&>tr:last-child>td]:border-b-0'}>
-          {rows.map((row) => (
+          {paged.rows.map((row) => (
             <tr key={rowKey(row)} className="hover:bg-snow">
               {columns.map((c, i) => (
                 <td key={c.header} className={`border-b border-line ${cellX} py-2 ${c.numeric ? 'text-right tabular-nums' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''}`}>
@@ -115,11 +121,13 @@ function Table<T>({
         )}
       </table>
     </div>
+    {paged.pager}
+    </>
   )
 }
 
 const num = (n: number) => (n ? pcs(n) : <span className="text-muted">0</span>)
-const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : n.toLocaleString('id-ID'))
+const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : idNumber(n))
 
 /** `action` sits in the first card's title band (Export Excel of the whole panel; the user, 2026-12-11). */
 function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode }) {
@@ -212,7 +220,7 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
   return (
     <div className="grid gap-[15px]">
       <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
-      <Card title="Per style" aside={<p className="text-body-sm text-muted">{data.by_style.length} dari {data.styles_total} style, pcs belum diterima terbanyak</p>}>
+      <Card title="Per style" aside={<p className="text-body-sm text-muted">{data.styles_total} style, pcs belum diterima terbanyak dulu</p>}>
         <GroupTable groups={data.by_style} label="Style" />
       </Card>
       <div className="grid gap-[15px] xl:grid-cols-2">
@@ -288,7 +296,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
             { header: 'Worker', cell: (w: Worker) => w.name },
             { header: 'Pcs selesai', numeric: true, cell: (w) => num(w.pcs) },
             { header: 'Lot selesai', numeric: true, cell: (w) => num(w.lots) },
-            { header: 'Jam kerja', numeric: true, cell: (w) => w.work_hours.toLocaleString('id-ID') },
+            { header: 'Jam kerja', numeric: true, cell: (w) => idNumber(w.work_hours) },
             { header: 'Menit / pcs', numeric: true, cell: (w) => orDash(w.minutes_per_pcs) },
           ]}
           rows={data.workers}

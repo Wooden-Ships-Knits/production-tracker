@@ -6,6 +6,7 @@ import { Field, FieldAction, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input, tableWrap, td, th } from './styles.ts'
 import { panelThead } from '../../components/panel.ts'
 import { errorText, useLoad, when } from './helpers.ts'
+import { usePagination } from '../../components/usePagination.tsx'
 
 /** Name, prefix and dates only: a key itself is never in the list, nor in the file. */
 const keySheet = (keys: ApiKeyOut[]) =>
@@ -23,6 +24,7 @@ const keySheet = (keys: ApiKeyOut[]) =>
 
 export default function ApiKeysPage() {
   const { data, error, reload } = useLoad(() => adminApi.apiKeys())
+  const paged = usePagination(data ?? [], '', 'key')
   const [name, setName] = useState('')
   const [created, setCreated] = useState<{ name: string; key: string } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -95,7 +97,7 @@ export default function ApiKeysPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.map((k) => (
+                  {paged.rows.map((k) => (
                     <tr key={k.id} className={k.revoked_at ? 'text-muted' : ''}>
                       <td className={`${td} font-semibold`}>{k.name}</td>
                       <td className={`${td} tabular-nums`}>{k.key_prefix}…</td>
@@ -121,6 +123,7 @@ export default function ApiKeysPage() {
                   ))}
                 </tbody>
               </table>
+              {paged.pager}
             </div>
           </Section>
         </>

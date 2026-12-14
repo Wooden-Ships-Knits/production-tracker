@@ -17,6 +17,7 @@ import {
   type Edits,
   type Scope,
 } from './kanbanImport.ts'
+import { dateFormat } from '../../lib/intl.ts'
 
 const PAGE = 50
 
@@ -48,15 +49,15 @@ const pager =
 
 /** "Jum, 11 Des 2026". */
 const dayName = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
+  dateFormat({
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-  })
+  }).format(new Date(`${iso}T00:00:00`))
 /** "21 Sep 2026". */
 const dayLabel = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+  dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${iso}T00:00:00`))
 
 interface Props {
   preview: KanbanPreview
