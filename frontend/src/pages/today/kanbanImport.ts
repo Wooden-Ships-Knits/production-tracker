@@ -96,6 +96,7 @@ export function toImport(row: DraftRow): KanbanImportRow {
     upc: row.upc,
     sku: row.sku,
     note: row.note,
+    cells: row.cells ?? null,
   }
 }
 

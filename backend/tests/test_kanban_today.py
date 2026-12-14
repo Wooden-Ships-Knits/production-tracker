@@ -1,6 +1,8 @@
 """Kanban hari ini (app/kanban_today.py): the jobs due on a day (HARI) plus earlier ones still
 owed, with their progress from confirmed scans, for every role; a leader sees only their line."""
 
+import json
+
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
@@ -111,3 +113,68 @@ def test_a_leader_sees_only_their_line_others_choose(client: TestClient, st: Sta
 
 def test_needs_a_login_or_a_key(client: TestClient) -> None:
     assert client.get("/api/v1/report/kanban-today").status_code == 401
+
+
+def test_data_barang_is_the_databarang_row(client: TestClient, st: Stations) -> None:
+    """Data Barang shows the kanban's DATABARANG sheet as it is (the user, 2026-12-14): the cells as
+    imported, where a column the system keeps shows what it keeps now."""
+    make_product("7000000030", qty=3, upc="8108791426318", product_code="K57Y2W235")
+    make_product("7000000031", qty=1, season=None, collection=None)
+    due("7000000030", "2026-12-04")  # HARI below says JUMAT, 4 DES
+    due("7000000031", DAY)
+    cells = {
+        "SO": "74124", "#": "15", "SO (5 DIGITS)": "SO-261119-0074124",
+        "PRODUCT FAMILY": "F27 - LUXE", "HARI": "JUMAT (2), 4 DES", "KANBAN": "4-Dec",
+        "DELIVER": "FAH", "STATUS": "- C - (FRONT&BACK)",
+        "SIZE": "X/S",  # since corrected to S/M
+    }  # fmt: skip
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE products SET kanban_cells = CAST(:c AS jsonb), note = 'ASAP',"
+                " sku = 'K57Y2W235-NIGHT NAVY-S/M' WHERE barcode = '7000000030'"
+            ),
+            {"c": json.dumps(cells)},
+        )
+
+    rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
+    sheet = rows["7000000030"]["sheet"]
+    assert list(sheet) == [
+        "SKU", "SO", "UPC BARCODE", "GENERATE CODE", "ACCOUNT", "#", "SO (5 digits)",
+        "Product Family", "Product Code", "Product: Product Name", "COLOR", "SIZE", "Qty", "STOCK?",
+        "LINE", "HARI", "KANBAN", "DELIVER", "Status", "DATE", "CHECK", "SETOR", "CC",
+    ]  # fmt: skip
+    assert sheet == {
+        "SKU": "K57Y2W235-NIGHT NAVY-S/M",
+        "SO": "74124",
+        "UPC BARCODE": "8108791426318",
+        "GENERATE CODE": "7000000030",
+        "ACCOUNT": None,
+        "#": "15",
+        "SO (5 digits)": "SO-261119-0074124",
+        "Product Family": "F27 - LUXE",
+        "Product Code": "K57Y2W235",
+        "Product: Product Name": "MERRY CREW CHUNKY",
+        "COLOR": "NIGHT NAVY/RED PAPRIKA",
+        "SIZE": "S/M",
+        "Qty": "3",
+        "STOCK?": "ASAP",
+        "LINE": "PARWATI",
+        "HARI": "JUMAT (2), 4 DES",
+        "KANBAN": "4-Dec",
+        "DELIVER": "FAH",
+        "Status": "- C - (FRONT&BACK)",
+        "DATE": None,
+        "CHECK": None,
+        "SETOR": None,
+        "CC": None,
+    }
+    # A job imported before the cells were kept: what the system has, HARI and KANBAN in the
+    # sheet's style.
+    other = rows["7000000031"]["sheet"]
+    assert (other["SO"], other["SO (5 digits)"], other["Product Family"]) == (
+        None,
+        "SO-261119-0074124",
+        None,
+    )
+    assert (other["HARI"], other["KANBAN"]) == ("SENIN, 7 DES 2026", "7-Dec")

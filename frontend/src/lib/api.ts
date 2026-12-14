@@ -1370,6 +1370,8 @@ export interface KanbanJob {
   current: { process_code: string; label: string; done: number } | null
   received: number
   state: KanbanState
+  /** The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang). */
+  sheet: Record<string, string | null>
 }
 
 export interface KanbanToday {
@@ -1561,6 +1563,8 @@ export interface KanbanRowBase {
   upc: string | null
   sku: string | null
   note: string | null
+  /** The row's cells as text by the sheet's title (Data Barang). */
+  cells?: Record<string, string> | null
 }
 
 export interface KanbanPreviewRow extends KanbanRowBase {

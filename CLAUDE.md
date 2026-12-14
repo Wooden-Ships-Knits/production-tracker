@@ -192,7 +192,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
   The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=kapasitas`): **Data Barang**,
   this list (it was titled "Target hari ini"), opened by default, and **Kapasitas line** for whoever may fill
-  it; the day and line filters serve both.
+  it; the day and line filters serve both. Data Barang is the kanban's DATABARANG sheet as it is (the user,
+  2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
+  line per job, nothing added (no progress or status columns; the API still returns them). The import keeps
+  every cell of the kanban row as text by its title (`products.kanban_cells`, migration `0025`,
+  `importer.kanban_cells`; a date as `1-Oct`; Upload Kanban carries them through the pop-up as `cells`), and
+  `kanban_today._sheet_row` shows them, except that a column the system keeps (SKU, UPC, SO (5 digits),
+  family, product code, name, color, size, qty, STOCK?, LINE, HARI, KANBAN) shows what it keeps when that
+  differs (an edit since; HARI / KANBAN as written while they still read as the kept day).
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column

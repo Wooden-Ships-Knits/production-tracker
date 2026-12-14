@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ApiError, readApi, type KanbanJob, type KanbanState, type KanbanToday } from '../../lib/api.ts'
+import { ApiError, readApi, type KanbanJob, type KanbanToday } from '../../lib/api.ts'
 import { useAuth } from '../../lib/auth.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
@@ -17,41 +17,32 @@ import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
-const td = `${cellX} py-2.5 align-top`
+// One line per job, like the sheet; the list scrolls sideways.
+const td = `${cellX} py-2.5 align-top whitespace-nowrap`
 const tdNum = `${td} text-right tabular-nums`
-
-/** What the line has done with a job, in words (status is never colour alone). */
-const STATE: Record<KanbanState, { label: string; chip: string }> = {
-  not_started: { label: 'Belum mulai', chip: 'bg-snow text-muted ring-1 ring-line' },
-  in_progress: { label: 'Dikerjakan', chip: 'bg-sun-soft text-sun-ink' },
-  line_done: { label: 'Selesai di line', chip: 'bg-blue-soft text-blue' },
-  received: { label: 'Diterima ST5', chip: 'bg-kale-soft text-kale-ink' },
-}
 
 /** "Sen, 7 Des". */
 const dayName = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
 
-const progressText = (r: KanbanJob) => (r.current ? `${r.current.label} ${r.current.done}/${r.qty}` : '–')
+// Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
+// columns, titles and cells (`KanbanJob.sheet`, app/kanban_today.py SHEET_COLUMNS), nothing added.
+const SHEET = [
+  'SKU', 'SO', 'UPC BARCODE', 'GENERATE CODE', 'ACCOUNT', '#', 'SO (5 digits)', 'Product Family', 'Product Code',
+  'Product: Product Name', 'COLOR', 'SIZE', 'Qty', 'STOCK?', 'LINE', 'HARI', 'KANBAN', 'DELIVER', 'Status', 'DATE',
+  'CHECK', 'SETOR', 'CC',
+] as const
+const NUMBERS = new Set<string>(['#', 'Qty'])
+const cell = (r: KanbanJob, title: string) => r.sheet[title] ?? ''
 
-const COLUMNS: FilterColumn<KanbanJob>[] = [
-  { key: 'hari', label: 'Hari', value: (r) => dayName(r.target_date), sortBy: (r) => r.target_date },
-  { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
-  { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
-  { key: 'color', label: 'Warna', value: (r) => r.color ?? '–' },
-  { key: 'size', label: 'Ukuran', value: (r) => r.size ?? '–' },
-  { key: 'account', label: 'Account', value: (r) => r.account ?? '–' },
-  { key: 'line', label: 'Line', value: (r) => r.line ?? '–' },
-  { key: 'qty', label: 'Qty', value: (r) => String(r.qty), sortBy: (r) => String(r.qty).padStart(8, '0') },
-  { key: 'progress', label: 'Proses', value: progressText },
-  {
-    key: 'received',
-    label: 'Diterima ST5',
-    value: (r) => String(r.received),
-    sortBy: (r) => String(r.received).padStart(8, '0'),
-  },
-  { key: 'state', label: 'Status', value: (r) => (r.overdue ? `${STATE[r.state].label} · Terlambat` : STATE[r.state].label) },
-]
+const COLUMNS: FilterColumn<KanbanJob>[] = SHEET.map((title, i) => ({
+  key: String(i),
+  label: title,
+  value: (r) => cell(r, title) || '(kosong)',
+  ...(NUMBERS.has(title) && { sortBy: (r: KanbanJob) => cell(r, title).padStart(8, '0') }),
+  ...(title === 'HARI' && { sortBy: (r: KanbanJob) => r.target_date }),
+  ...(title === 'KANBAN' && { sortBy: (r: KanbanJob) => r.kanban_date ?? '' }),
+}))
 
 /** Kanban hari ini: what each line must finish today (the kanban's HARI) and how far it is, for every
  * role; a line leader sees only their own line. Progress comes from confirmed scans, so a job moves as
@@ -228,23 +219,17 @@ export default function KanbanTodayPage() {
                 <table className="w-full border-collapse text-body">
                   <thead className={`${panelThead} sticky top-0 z-10`}>
                     <tr>
-                      <th className={th}>{title('hari', 'Hari')}</th>
-                      <th className={th}>{title('so', 'SO')}</th>
-                      <th className={th}>{title('style', 'Style')}</th>
-                      <th className={th}>{title('color', 'Warna')}</th>
-                      <th className={th}>{title('size', 'Ukuran')}</th>
-                      <th className={th}>{title('account', 'Account')}</th>
-                      <th className={th}>{title('line', 'Line')}</th>
-                      <th className={thNum}>{title('qty', 'Qty')}</th>
-                      <th className={th}>{title('progress', 'Proses')}</th>
-                      <th className={thNum}>{title('received', 'Diterima ST5')}</th>
-                      <th className={th}>{title('state', 'Status')}</th>
+                      {COLUMNS.map((c) => (
+                        <th key={c.key} className={NUMBERS.has(c.label) ? thNum : th}>
+                          {title(c.key, c.label)}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {rows.length === 0 && (
                       <tr>
-                        <td colSpan={11} className={`${cellX} py-6 text-center text-muted`}>
+                        <td colSpan={COLUMNS.length} className={`${cellX} py-6 text-center text-muted`}>
                           {jobs.length === 0
                             ? 'Tidak ada job yang harus selesai di hari ini.'
                             : 'Tidak ada job yang cocok dengan filter.'}
@@ -252,41 +237,12 @@ export default function KanbanTodayPage() {
                       </tr>
                     )}
                     {rows.map((r) => (
-                      // A late job in light red (the word Terlambat stays under the day); one already received
-                      // at ST5 in light grey, like a finished order on Laporan's Per SO.
-                      <tr
-                        key={r.barcode}
-                        className={r.state === 'received' ? 'bg-subtle' : r.overdue ? 'bg-red-soft' : undefined}
-                      >
-                        <td className={`${td} whitespace-nowrap`}>
-                          {dayName(r.target_date)}
-                          {/* The darker red: plain red on the red row is under 4.5:1. */}
-                          {r.overdue && <span className="block text-body-sm font-semibold text-red-hover">Terlambat</span>}
-                        </td>
-                        <td className={`${td} whitespace-nowrap font-semibold`}>{r.so_number ?? '–'}</td>
-                        <td className={td}>{r.style ?? '–'}</td>
-                        <td className={td}>{r.color ?? '–'}</td>
-                        <td className={`${td} whitespace-nowrap`}>{r.size ?? '–'}</td>
-                        <td className={`${td} text-muted`}>{r.account ?? '–'}</td>
-                        <td className={td}>{r.line ?? '–'}</td>
-                        <td className={tdNum}>{num(r.qty)}</td>
-                        <td className={`${td} whitespace-nowrap tabular-nums`}>
-                          {r.current ? (
-                            <>
-                              {r.current.label} <span className="text-muted">{r.current.done}/{r.qty} selesai</span>
-                            </>
-                          ) : (
-                            <span className="text-muted">–</span>
-                          )}
-                        </td>
-                        <td className={tdNum}>{num(r.received)}</td>
-                        <td className={td}>
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-body-sm font-semibold whitespace-nowrap ${STATE[r.state].chip}`}
-                          >
-                            {STATE[r.state].label}
-                          </span>
-                        </td>
+                      <tr key={r.barcode}>
+                        {SHEET.map((t) => (
+                          <td key={t} className={NUMBERS.has(t) ? tdNum : td}>
+                            {cell(r, t)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>

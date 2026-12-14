@@ -997,6 +997,9 @@ class KanbanRowBase(BaseModel):
     upc: str | None
     sku: str | None
     note: str | None
+    cells: dict[str, str] | None = Field(
+        default=None, description="The row's cells as text by the sheet's title (Data Barang)"
+    )
 
 
 class KanbanPreviewRow(KanbanRowBase):
@@ -1453,6 +1456,9 @@ class KanbanJob(BaseModel):
     current: KanbanStep | None = Field(description="The furthest step with any piece, or null")
     received: int = Field(description="Pieces done at the route's last step (ST5)")
     state: Literal["not_started", "in_progress", "line_done", "received"]
+    sheet: dict[str, str | None] = Field(
+        description="The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang)"
+    )
 
 
 class KanbanTodayTotals(BaseModel):
