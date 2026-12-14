@@ -199,9 +199,11 @@ export default function ReportPage({ workers = false, capacity = false }: { work
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
             place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
             Penerimaan ST5). */}
+        {/* Kapasitas line's date scrolls away with the page (the user, 2026-12-14): its tables are long
+            and are read after the day is chosen. */}
         <div
-          style={{ top: fit ? 0 : headerHeight + 12 }}
-          className="sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
+          style={tab === 'kapasitas' ? undefined : { top: fit ? 0 : headerHeight + 12 }}
+          className={`${tab === 'kapasitas' ? '' : 'sticky'} z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur`}
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (
