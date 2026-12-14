@@ -250,9 +250,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Realtime and Analisis (the former Dashboard laporan), `/laporan-gudang` (`ReportPage`, admin and gudang) has
   Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`LaporanNav.tsx`,
   `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
-  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` / `output` to their screens, the
+  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to the Kanban tab Kapasitas line,
+  `output` to Performa worker, the
   rest to Laporan gudang), `/dashboard-laporan` to Laporan produksi (`laporanLink`, `?view=output` still to
-  `/performa-worker`). Performa worker and Kapasitas line stay their own menu entries.
+  `/performa-worker`). Performa worker stays its own sidebar entry; Kapasitas line is a tab of Kanban.
 - **Sidebar** (the user, 2026-12-14, like the wholesale dashboard; it was a drawer behind a menu button):
   `pages/shared/AppShell.tsx` wraps every route in `App.tsx`; a logged-in user gets a sticky sidebar with the
   screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
@@ -323,6 +324,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Ed
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
   `frontend/src/lib/auth.ts` (`SCREENS`); a TV with a read key may show /dashboard without login.
+  Dashboard line (/dashboard) is not in the sidebar (the user, 2026-12-14; `GROUPS` in `AppShell.tsx`): its
+  address still opens it.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,
