@@ -14,6 +14,8 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
   Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
   bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
+- **Kapasitas line** `/kapasitas-line`: sheet Menu, per line per hari: manpower dan jam diketik di sel kuning
+  seperti di Excel; actual dari ST5, capacity, variance, efisiensi dan debt dihitung.
 - **Dashboard laporan** `/dashboard-laporan`: target kanban vs produksi di line, realtime, per tipe produk
   (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
   (pcs belum sampai ST5, penerimaan ditahan, job macet, qty kanban beda dengan order). Filter line,

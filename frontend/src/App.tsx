@@ -72,6 +72,14 @@ export default function App() {
         }
       />
       <Route
+        path="/kapasitas-line"
+        element={
+          <RequireRole screen="/kapasitas-line">
+            <ReportPage capacity />
+          </RequireRole>
+        }
+      />
+      <Route
         path="/performa-worker"
         element={
           <RequireRole screen="/performa-worker">

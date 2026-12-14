@@ -13,9 +13,13 @@ import { panel } from '../../components/panel.ts'
 import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab, WorkerPerformanceTab } from './OutputTabs.tsx'
 import PeriodFilter, { daysAgo } from './PeriodFilter.tsx'
 import { performaWorkerLink } from './performaWorkerLink.ts'
+import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { useAuth } from '../../lib/auth.ts'
+import CapacityTab from './capacity/CapacityTab.tsx'
+import DayFilter from './DayFilter.tsx'
 
 /** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
 const TABS = [
@@ -25,7 +29,8 @@ const TABS = [
   { key: 'sisa', label: 'Sisa shipment' },
 ] as const
 // 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of /laporan.
-type Tab = (typeof TABS)[number]['key'] | 'workers'
+// 'kapasitas' is /kapasitas-line, also its own screen (the user, 2026-12-14).
+type Tab = (typeof TABS)[number]['key'] | 'workers' | 'kapasitas'
 
 const EMPTY = '(kosong)'
 
@@ -34,17 +39,29 @@ const longDate = (iso: string) =>
 
 /** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. With `workers`
  * it is /performa-worker: the same period and line filters over Performa worker alone. */
-export default function ReportPage({ workers = false }: { workers?: boolean }) {
+export default function ReportPage({ workers = false, capacity = false }: { workers?: boolean; capacity?: boolean }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
+  const { user } = useAuth()
+  // Kapasitas line is filled in by the warehouse account and admins (as the ST5 admin types the
+  // manpower into the Excel); a reader with only an API key sees it.
+  const canEditCapacity = user?.role === 'admin' || user?.role === 'warehouse'
+
   const to = params.get('to') ?? daysAgo(0)
   const from = params.get('from') ?? daysAgo(0)
   const channel = params.get('channel') ?? ''
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
-  const tab: Tab = workers ? 'workers' : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
+  const tab: Tab = workers
+    ? 'workers'
+    : capacity
+      ? 'kapasitas'
+      : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
+  const own = workers || capacity
+  const screenTitle = workers ? 'Performa worker' : capacity ? 'Kapasitas line' : 'Laporan gudang'
   const thisYear = Number(daysAgo(0).slice(0, 4))
   const year = Number(params.get('year')) || thisYear
+  // `date`: the shipment date of Sisa shipment, the factory date of Kapasitas line.
   const shipDate = params.get('date') || daysAgo(0)
   // Moves on every new scan, so the open tab reloads.
   const [tick, setTick] = useState(0)
@@ -116,8 +133,9 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
 
   // Output per line held only the worker report, which is Performa worker now (its own screen, the
   // user, 2026-12-12): an old link opens it there with its period and line.
-  if (!workers && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
-  if (needKey) return <KeyPrompt title={workers ? 'Performa worker' : 'Laporan gudang'} onKey={acceptKey} />
+  if (!own && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
+  if (!own && params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
+  if (needKey) return <KeyPrompt title={screenTitle} onKey={acceptKey} />
 
   const addLines = (seen: string[]) =>
     setLines((current) => {
@@ -153,10 +171,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
       >
         <div className="flex items-center gap-4">
           <AppMenu />
-          <h1 className="font-display text-h2">{workers ? 'Performa worker' : 'Laporan gudang'}</h1>
+          <h1 className="font-display text-h2">{screenTitle}</h1>
         </div>
-        <nav aria-label="Jenis laporan" className={workers ? 'mt-4' : 'mt-4 flex gap-1 overflow-x-auto'}>
-          {!workers && TABS.map((t) => (
+        <nav aria-label="Jenis laporan" className={own ? 'mt-4' : 'mt-4 flex gap-1 overflow-x-auto'}>
+          {!own && TABS.map((t) => (
             <button
               key={t.key}
               type="button"
@@ -197,6 +215,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
               })}
             />
           )}
+          {tab === 'kapasitas' && <DayFilter day={shipDate} onChange={(day) => set({ date: day })} />}
           {tab === 'sisa' && (
             <label className="grid gap-1 text-body-sm font-semibold text-muted">
               Tanggal shipment
@@ -221,7 +240,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
               ]}
             />
           )}
-          {tab !== 'sisa' && (
+          {tab !== 'sisa' && tab !== 'kapasitas' && (
             <FilterSelect
               label="Line"
               value={line}
@@ -243,6 +262,16 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
         {tab === 'bulanan' && <OutputMonthlyTab year={year} {...periodProps} />}
         {tab === 'log' && <ReceiptLogTab {...periodProps} />}
         {tab === 'sisa' && <RemainingShipmentTab date={shipDate} apiKey={apiKey} tick={tick} onAuth={askForKey} />}
+        {tab === 'kapasitas' && (
+          <CapacityTab
+            date={shipDate}
+            apiKey={apiKey}
+            tick={tick}
+            onAuth={askForKey}
+            canEdit={canEditCapacity}
+            isAdmin={user?.role === 'admin'}
+          />
+        )}
 
         {tab === 'ringkasan' && problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">

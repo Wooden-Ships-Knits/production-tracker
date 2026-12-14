@@ -190,11 +190,22 @@ def test_settings(admin: TestClient) -> None:
         "debounce_seconds": 5,
         "offline_after_seconds": 120,
         "dashboard_season": "F27",
+        "capacity_divisor": 212.5,
+        "capacity_rep_divisor": 230,
+        "capacity_qty_mp_divisor": 212,
+        "capacity_qty_mp_factor": 0.9,
     }
     res = admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF)
     assert res.json()["sequence_mode"] == "strict"
     bad = admin.patch("/api/admin/settings", json={"sequence_mode": "foo"}, headers=CSRF)
     assert bad.status_code == 422
+    # Kapasitas line: minutes of one standard piece, used by every line without its own divisor.
+    res = admin.patch("/api/admin/settings", json={"capacity_divisor": 200}, headers=CSRF)
+    assert res.json()["capacity_divisor"] == 200
+    lines = admin.get("/api/v1/report/capacity/lines").json()
+    assert next(x for x in lines if x["code"] == "VERA")["divisors"]["main"] == 200
+    zero = admin.patch("/api/admin/settings", json={"capacity_divisor": 0}, headers=CSRF)
+    assert zero.status_code == 422
 
 
 def test_master_data_edits_are_changes(admin: TestClient) -> None:

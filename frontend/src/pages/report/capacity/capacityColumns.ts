@@ -1,0 +1,141 @@
+// The columns of Kapasitas line in the order of the OutputFinal sheet Menu (row 7), grouped as its
+// header is (Output, Manpower, Kapasitas, NOT FULL TIME, FINISHING, SPECIAL PROJECT, SAMPLE REP/DEV).
+// Typed cells (light blue in the sheet) have `input`; the rest is read-only: from the ST5 receipts
+// or worked out by the server (app/capacity_report.py).
+import type { CapacityComputed, CapacityInputKey, CapacityInputs, CapacityRow } from '../../../lib/api.ts'
+import type { CellRules } from './sheetGrid.ts'
+
+/** A line's row or the TOTAL row of the sheet. */
+export type MenuRow = CapacityComputed & {
+  inputs: CapacityInputs
+  filled?: boolean
+  debt_source?: CapacityRow['debt_source']
+  debt_from?: string | null
+}
+
+export interface SheetColumn<R, F extends string = string> {
+  key: string
+  label: string
+  /** The header group above the column ('' = none). */
+  group: string
+  /** A cell typed in: which field it sets and its limits. */
+  input?: CellRules & { field: F }
+  /** The number shown. */
+  value: (row: R) => number | null
+  /** The number put in the editor when the cell is opened (default `value`). */
+  editValue?: (row: R) => number | null
+  digits?: number
+  percent?: boolean
+  /** A second line under the number (where a debt comes from, pieces without minutes). */
+  note?: (row: R) => string | null
+  /** Shown instead of an empty value (a capacity of a line not filled in: "–"). */
+  blank?: (row: R) => string | null
+}
+
+const MP = 1000
+const PCS = 100000
+
+const typed = (
+  field: CapacityInputKey,
+  label: string,
+  group: string,
+  rules: CellRules = { max: MP },
+): SheetColumn<MenuRow, CapacityInputKey> => ({
+  key: field,
+  label,
+  group,
+  input: { field, ...rules },
+  value: (r) => r.inputs[field],
+})
+
+const shown = (
+  key: keyof CapacityComputed,
+  label: string,
+  group: string,
+  more: Partial<SheetColumn<MenuRow, CapacityInputKey>> = {},
+): SheetColumn<MenuRow, CapacityInputKey> => ({
+  key,
+  label,
+  group,
+  value: (r) => r[key],
+  digits: 1,
+  ...more,
+})
+
+const longDay = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+
+/** Where a line's debt comes from: the previous report's variance, or typed over it. */
+export function debtNote(row: MenuRow): string | null {
+  if (row.debt_source === 'manual') return 'diubah manual'
+  if (row.debt_source === 'auto' && row.debt_from) return `dari variance ${longDay(row.debt_from)}`
+  return null
+}
+
+/** "–" where a line has no capacity yet (no manpower and hours). */
+const noCapacity = (r: MenuRow) => (r.filled === false ? '–' : null)
+
+const extra = (prefix: 'nft' | 'fin' | 'sp' | 'rep', group: string): SheetColumn<MenuRow, CapacityInputKey>[] => [
+  typed(`${prefix}_mp`, 'MP', group),
+  typed(`${prefix}_hours`, 'Jam', group, { max: 24 }),
+  shown(`${prefix}_capacity`, 'Kapasitas', group),
+]
+
+export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
+  typed('service', 'Service', 'Output', { max: PCS }),
+  shown('sample', 'Sample', 'Output', { digits: 0 }),
+  shown('sy', 'SY', 'Output', { digits: 0 }),
+  shown('wh0', 'WH0', 'Output', { digits: 0 }),
+  shown('swatch', 'Swatch', 'Output', { digits: 0 }),
+  shown('percentage', 'Persentase', '', { percent: true, blank: noCapacity }),
+  shown('total_minutes', 'Total menit', '', {
+    note: (r) => (r.no_minutes_qty ? `${r.no_minutes_qty.toLocaleString('id-ID')} pcs tanpa menit` : null),
+  }),
+  typed('mp_rajut', 'Rajut', 'Manpower'),
+  typed('mp_linking', 'Linking', 'Manpower'),
+  typed('mp_finishing', 'Finishing', 'Manpower'),
+  typed('mp_qc_leader', 'QC + leader', 'Manpower'),
+  shown('total_mp', 'Total', 'Manpower', { digits: 2 }),
+  typed('mp_absent', 'MP absen / bantu', 'Manpower'),
+  typed('hours', 'Jam kerja', 'Manpower', { max: 24 }),
+  shown('avail_minutes', 'Menit tersedia', 'Kapasitas', { digits: 0 }),
+  shown('efficiency', 'Efisiensi', 'Kapasitas', { percent: true }),
+  shown('capacity', 'Kapasitas', 'Kapasitas', {
+    blank: noCapacity,
+    note: (r) => (r.filled === false ? 'belum diisi' : null),
+  }),
+  shown('actual', 'Actual', 'Kapasitas', { digits: 2 }),
+  shown('variance', 'Variance', 'Kapasitas', { blank: noCapacity }),
+  {
+    ...typed('debt_override', 'Debt', 'Kapasitas', { allowNegative: true, max: PCS }),
+    value: (r) => r.debt,
+    editValue: (r) => r.inputs.debt_override,
+    digits: 1,
+    note: debtNote,
+  },
+  typed('output_sample_rep', 'Output sample rep', 'Sample rep', { max: PCS }),
+  shown('total_mp_all', 'Semua MP', 'Per MP', { digits: 2 }),
+  shown('qty_as_per_mp', 'Qty sesuai MP', 'Per MP'),
+  ...extra('nft', 'Tidak full time'),
+  ...extra('fin', 'Finishing'),
+  ...extra('sp', 'Special project'),
+  ...extra('rep', 'Sample rep / dev'),
+]
+
+export interface ColumnGroup {
+  label: string
+  span: number
+}
+
+/** Consecutive columns of one group as one header cell above them. */
+export function groupsOf<R>(columns: SheetColumn<R>[]): ColumnGroup[] {
+  const groups: ColumnGroup[] = []
+  for (const c of columns) {
+    const last = groups.at(-1)
+    if (last && last.label === c.group) last.span += 1
+    else groups.push({ label: c.group, span: 1 })
+  }
+  return groups
+}
+
+export const MENU_GROUPS = groupsOf(CAPACITY_COLUMNS)

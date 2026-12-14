@@ -198,7 +198,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `/laporan?tab=output` and `/dashboard-laporan?view=output` open `/performa-worker`) are in
   `app/output_report.py`: ST5 receipts by the job's kanban line, split
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
-  manpower, capacity or minutes. Performa worker is its own screen, `/performa-worker` in the menu's
+  manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
+  `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
+  line per day, its input cells (yellow) typed in on its own screen `/kapasitas-line` in the menu's Laporan
+  group (the user, 2026-12-14; `ReportPage capacity`, `/laporan?tab=kapasitas` redirects; admin and gudang; divisors per line
+  and the MINUTE PRODUCE import admin only), actuals from the same receipts, and the sheet's formulas
+  (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
+  variance, typed over if needed). Rekap bulanan and /st5 (totals, capacity marks on its chart) read it too.
+  Performa worker is its own screen, `/performa-worker` in the menu's
   Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
   gudang like /laporan), built on `app/worker_report.py`
   (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, one

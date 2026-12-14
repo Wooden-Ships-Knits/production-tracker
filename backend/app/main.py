@@ -19,6 +19,7 @@ from app.routers import (
     admin_shipment,
     admin_style_parts,
     auth,
+    capacity,
     health,
     read_v1,
     receipts,
@@ -128,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_import.router)
     app.include_router(admin_shipment.router)
     app.include_router(admin_style_parts.router)
+    app.include_router(capacity.router)
     return app
 
 

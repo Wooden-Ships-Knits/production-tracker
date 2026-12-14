@@ -3,9 +3,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, Form, UploadFile
 from sqlalchemy.orm import Session
 
-from app import kanban_import
+from app import capacity_report, kanban_import
 from app.db import get_session
-from app.deps import admin_required
+from app.deps import SessionUser, admin_required
 from app.errors import ApiError
 from app.importer import import_initial_status, import_products_file, import_so_reps
 from app.schemas import (
@@ -14,6 +14,8 @@ from app.schemas import (
     KanbanImportIn,
     KanbanPasteIn,
     KanbanPreview,
+    MinutesAdminStatus,
+    MinutesImportReport,
     ProductImportReport,
     SoRepReport,
 )
@@ -77,3 +79,26 @@ def kanban_preview_text(
 def kanban(body: KanbanImportIn, session: Session = Depends(get_session)) -> dict[str, Any]:
     """Upload Kanban, step 2: the rows confirmed in the pop-up, as sent (all or nothing)."""
     return kanban_import.import_rows(session, [r.model_dump() for r in body.rows])
+
+
+@router.post("/standard-minutes", response_model=MinutesImportReport)
+def standard_minutes(
+    file: UploadFile,
+    user: SessionUser = Depends(admin_required),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Sheet MINUTE PRODUCE of the OutputFinal workbook (.xlsx / .xlsm): the standard minutes
+    per product code and style that TOTAL MINUTES of Kapasitas line uses. Replaces the earlier
+    import; reports how many kanban jobs find their minutes."""
+    report = capacity_report.import_minutes(session, _read(file), user.username)
+    session.commit()
+    return report
+
+
+@router.get("/standard-minutes", response_model=MinutesAdminStatus)
+def standard_minutes_status(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """The MINUTE PRODUCE rows imported and how many kanban jobs find their minutes."""
+    return {
+        **capacity_report.minutes_status(session),
+        "products": capacity_report.product_match(session),
+    }

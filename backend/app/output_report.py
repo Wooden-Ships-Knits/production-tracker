@@ -2,10 +2,12 @@
 pieces received at the last route step (ST5) per line and day or month, split SY / WH0 / SAMPLE /
 SWATCH, and the log of every receipt with a pivot per SO + style + color + size.
 
-The line is the job's line from the kanban (products.line_id), like column LINE in the Excel.
+The line is the job's line from the kanban, like column LINE in the Excel: a line known here
+(products.line_id), else the kanban's LINE text (products.kanban_line: IMA, VERA, "PARWATI - SRI").
 Corrections (warehouse_events UNRECEIVE) count as negative pieces: an edit of a receipt on the
 receipt's day, an older correction on the day it was made, so the numbers match what the warehouse
-holds. Manpower, capacity and minutes are left out on purpose.
+holds. Manpower, capacity and minutes are in app/capacity_report.py (Kapasitas line), which reads
+these same rows (`receipt_rows`).
 """
 
 from collections import defaultdict
@@ -21,6 +23,9 @@ from app.summary import EMPTY_GROUP, RECEIPT_EDITS_CTE, local_day_bounds
 
 CATEGORIES = ("sy", "wh0", "sample", "swatch")
 
+# The job's line: a line known here, else the kanban's LINE text (lines without stations here).
+LINE_OF_JOB = "coalesce(l.code, nullif(btrim(p.kanban_line), ''))"
+
 _ROWS_SQL = (
     "WITH RECURSIVE "
     + FINAL_STEP_CTE
@@ -32,7 +37,7 @@ _ROWS_SQL = (
 SELECT e.scan_id, e.barcode, e.scanned_at AS at, e.qty + coalesce(d.added, 0) AS qty,
        'SCAN' AS kind,
        p.so_number, p.style, p.color, p.size, p.account, p.channel, p.product_type,
-       l.code AS line_code,
+       p.product_code, {line} AS line_code,
        coalesce('Dikoreksi: ' || d.added_reason, e.detail ->> 'reason') AS note,
        e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS editable
 FROM scan_events e
@@ -43,11 +48,11 @@ LEFT JOIN receipt_edits d ON d.root = e.scan_id
 WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'
   AND e.scan_id NOT IN (SELECT scan_id FROM receipt_of)
   AND e.scanned_at >= :start AND e.scanned_at < :end
-  AND (CAST(:line AS text) IS NULL OR coalesce(l.code, :empty) = :line)
+  AND (CAST(:line AS text) IS NULL OR coalesce({line}, :empty) = :line)
 UNION ALL
 SELECT NULL, w.barcode, coalesce(se.scanned_at, w.created_at), -w.qty, 'KOREKSI',
        p.so_number, p.style, p.color, p.size, p.account, p.channel, p.product_type,
-       l.code, w.reason, 0
+       p.product_code, {line}, w.reason, 0
 FROM warehouse_events w
 JOIN products p ON p.barcode = w.barcode
 LEFT JOIN lines l ON l.id = p.line_id
@@ -56,9 +61,9 @@ LEFT JOIN scan_events se ON se.scan_id = w.scan_id
 WHERE w.kind = 'UNRECEIVE'
   AND coalesce(se.scanned_at, w.created_at) >= :start
   AND coalesce(se.scanned_at, w.created_at) < :end
-  AND (CAST(:line AS text) IS NULL OR coalesce(l.code, :empty) = :line)
+  AND (CAST(:line AS text) IS NULL OR coalesce({line}, :empty) = :line)
 ORDER BY at
-"""
+""".replace("{line}", LINE_OF_JOB)
 )
 
 
@@ -74,7 +79,9 @@ def category(product_type: str | None, channel: str | None) -> str:
     return "sample"
 
 
-def _rows(session: Session, start: datetime, end: datetime, line: str | None) -> list[Any]:
+def receipt_rows(session: Session, start: datetime, end: datetime, line: str | None) -> list[Any]:
+    """Every receipt at the last step in [start, end) and every UNRECEIVE correction counted then
+    (negative qty), oldest first, with its product, category fields and line (`line_code`)."""
     return list(
         session.execute(
             text(_ROWS_SQL), {"start": start, "end": end, "line": line, "empty": EMPTY_GROUP}
@@ -105,7 +112,7 @@ def output_by_day(
     cells: dict[tuple[date, str], dict[str, int]] = defaultdict(_counts)
     lines: dict[str, dict[str, int]] = defaultdict(_counts)
     total = _counts()
-    for r in _rows(session, start, end, line):
+    for r in receipt_rows(session, start, end, line):
         day = r.at.astimezone(app_tz()).date()
         for acc in (cells[(day, _line(r))], lines[_line(r)], total):
             _add(acc, r)
@@ -129,7 +136,7 @@ def output_by_month(session: Session, year: int, line: str | None) -> dict[str, 
     cells: dict[tuple[str, str], dict[str, int]] = defaultdict(_counts)
     months: dict[str, dict[str, int]] = defaultdict(_counts)
     total = _counts()
-    for r in _rows(session, start, end, line):
+    for r in receipt_rows(session, start, end, line):
         month = r.at.astimezone(app_tz()).strftime("%Y-%m")
         for acc in (cells[(month, _line(r))], months[month], total):
             _add(acc, r)
@@ -152,7 +159,7 @@ def receipt_log(
     pieces per SO + style + color + size over the whole period."""
     start, _ = local_day_bounds(from_date)
     _, end = local_day_bounds(to_date)
-    rows = _rows(session, start, end, line)
+    rows = receipt_rows(session, start, end, line)
     pivot: dict[tuple[str, str, str, str], int] = defaultdict(int)
     for r in rows:
         pivot[(r.so_number or "", r.style or "", r.color or "", r.size or "")] += int(r.qty or 0)

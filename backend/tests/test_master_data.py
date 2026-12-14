@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import sqlalchemy as sa
 
 from app.db import get_engine
@@ -116,7 +118,38 @@ def test_default_settings() -> None:
         "debounce_seconds": 5,
         "offline_after_seconds": 120,
         "dashboard_season": "F27",
+        "capacity_divisor": 212.5,
+        "capacity_rep_divisor": 230,
+        "capacity_qty_mp_divisor": 212,
+        "capacity_qty_mp_factor": 0.9,
     }
+
+
+def test_capacity_lines_seeded() -> None:
+    """Kapasitas line (migration 0024): the nine lines of sheet Menu with the short codes of its
+    legend and the divisors the workbook uses per line (NULL = the setting)."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            sa.text(
+                "SELECT code, short_code, divisor, nft_divisor, rep_factor FROM capacity_lines"
+                " ORDER BY sort_order"
+            )
+        ).all()
+    assert [(r.code, r.short_code) for r in rows] == [
+        ("VERA", "SV"),
+        ("IMA", "SI"),
+        ("PARWATI", "SP"),
+        ("RINCE", "SR1"),
+        ("RUPI", "SR2"),
+        ("SELMA", "SS1"),
+        ("SRI", "SS2"),
+        ("ASTIN", "SA"),
+        ("DEV", None),
+    ]
+    by_code = {r.code: r for r in rows}
+    assert (by_code["SELMA"].divisor, by_code["SELMA"].nft_divisor) == (190, 180)
+    assert by_code["VERA"].divisor is None
+    assert (by_code["DEV"].nft_divisor, by_code["DEV"].rep_factor) == (212, Decimal("0.8"))
 
 
 def test_processes_sorted_for_display() -> None:

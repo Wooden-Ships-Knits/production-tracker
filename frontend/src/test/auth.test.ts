@@ -21,7 +21,15 @@ describe('who opens which screen', () => {
 
   it('the warehouse opens ST5 and its reports, not the line kiosk or the settings', () => {
     const warehouse = user('warehouse')
-    expect(screensFor(warehouse).map((s) => s.to)).toEqual(['/st5', '/hari-ini', '/hp', '/dashboard', '/laporan', '/performa-worker'])
+    expect(screensFor(warehouse).map((s) => s.to)).toEqual([
+      '/st5',
+      '/hari-ini',
+      '/hp',
+      '/dashboard',
+      '/laporan',
+      '/performa-worker',
+      '/kapasitas-line',
+    ])
     expect(firstScreen(warehouse)).toBe('/st5')
   })
 
@@ -39,6 +47,12 @@ describe('who opens which screen', () => {
     expect(canOpen(user('admin'), '/performa-worker')).toBe(true)
     expect(canOpen(user('warehouse'), '/performa-worker')).toBe(true)
     expect(canOpen(user('leader'), '/performa-worker')).toBe(false)
+  })
+
+  it('Kapasitas line is its own screen in the menu, for admin and gudang (the user, 2026-12-14)', () => {
+    expect(canOpen(user('admin'), '/kapasitas-line')).toBe(true)
+    expect(canOpen(user('warehouse'), '/kapasitas-line')).toBe(true)
+    expect(canOpen(user('leader'), '/kapasitas-line')).toBe(false)
   })
 
   it('an admin opens everything', () => {
