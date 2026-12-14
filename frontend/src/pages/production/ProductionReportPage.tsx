@@ -22,6 +22,8 @@ import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
 import { isProduksiTab, type LaporanTab, type ProduksiTab } from '../report/laporanTabs.ts'
+import { FilterSummary } from '../scan/ColumnFilter.tsx'
+import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
@@ -48,6 +50,20 @@ const shownLines = (so: ProductionSo) => [
   ),
 ]
 
+const orDash = (values: string[]) => (values.length ? values : ['–'])
+
+/** The columns of Per SO with the sheet-style filter menu of Daftar Produksi. An order's jobs can be
+ * at several lines: each line is its own choice, and the row shows when one of them is ticked. */
+const COLUMNS: FilterColumn<ProductionSo>[] = [
+  { key: 'so', label: 'SO', value: (so) => so.so_number },
+  { key: 'style', label: 'Style', value: (so) => so.style || '–' },
+  { key: 'color', label: 'Warna', value: (so) => so.color || '–' },
+  { key: 'size', label: 'Ukuran', value: (so) => so.size || '–' },
+  { key: 'line', label: 'Line', value: (so) => orDash(shownLines(so)).join(', '), parts: (so) => orDash(shownLines(so)) },
+  { key: 'account', label: 'Account', value: (so) => orDash(so.accounts).join(', '), parts: (so) => orDash(so.accounts) },
+]
+const NO_SOS: ProductionSo[] = []
+
 /** A filter's values with "Semua" (no filter) first. */
 const withAll = (values: string[] | undefined) => [
   { value: '', label: 'Semua' },
@@ -55,8 +71,9 @@ const withAll = (values: string[] | undefined) => [
 ]
 
 /** The Realtime view as one workbook, for the filters on screen: the headline figures, the steps,
- * the SOs, the problems. */
-function realtimeSheets(data: ProductionReport) {
+ * the SOs, the problems. `sos` are the Per SO rows on screen, after the column filters; the other
+ * sheets follow the filters above the cards only, like the cards. */
+function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
   const t = data.totals
   const figures: [string, number | null][] = [
     ['Target kanban', t.target],
@@ -112,7 +129,7 @@ function realtimeSheets(data: ProductionReport) {
         })),
         { header: '%', value: (so) => so.pct, kind: 'number' },
       ],
-      data.sos,
+      sos,
     ),
     sheet<ProductionProblem>(
       'Masalah',
@@ -150,6 +167,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const [data, setData] = useState<ProductionReport | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { rows, title, filtered, sorted, clear } = useColumnFilters(data?.sos ?? NO_SOS, COLUMNS)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -274,6 +292,9 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
           <Card
             className="flex min-h-80 flex-1 flex-col"
             title="Per SO"
+            note={
+              <FilterSummary shown={rows.length} total={data.sos.length} unit="baris" filtered={filtered} sorted={sorted} onClear={clear} />
+            }
             aside={
               <ExportButton
                 fileName={excelFileName(
@@ -287,7 +308,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                   ],
                   factoryToday(),
                 )}
-                sheets={() => (data ? realtimeSheets(data) : [])}
+                sheets={() => (data ? realtimeSheets(data, rows) : [])}
                 disabled={!data}
               />
             }
@@ -297,14 +318,14 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
             ) : (
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-body-sm">
-                  <thead className={`sticky top-0 ${panelThead}`}>
+                  <thead className={`sticky top-0 z-10 ${panelThead}`}>
                     <tr className="text-left text-muted">
-                      <th className={`${cellX} py-2 font-semibold`}>SO</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Style</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Warna</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Ukuran</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Line</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Account</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('so', 'SO')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('style', 'Style')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('color', 'Warna')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('size', 'Ukuran')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('line', 'Line')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('account', 'Account')}</th>
                       <th className={`${cellX} py-2 text-right font-semibold`}>Target</th>
                       {stages.map((s) => (
                         <th key={s.process_code} className={`${cellX} py-2 text-right font-semibold whitespace-nowrap`}>
@@ -315,7 +336,14 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.sos.map((so) => (
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={COLUMNS.length + stages.length + 2} className={`${cellX} py-4 text-body text-muted`}>
+                          Tidak ada baris yang cocok dengan filter.
+                        </td>
+                      </tr>
+                    )}
+                    {rows.map((so) => (
                       <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
                         <td className={`border-b border-line ${cellX} py-2 font-semibold whitespace-nowrap`}>{so.so_number}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.style || '–'}</td>

@@ -8,8 +8,12 @@ export interface FilterColumn<R> {
   key: string
   label: string
   value: (row: R) => string
+  /** The values of a cell that holds several (the lines of an order), each its own choice in the menu. */
+  parts?: (row: R) => string[]
   sortBy?: (row: R) => string
 }
+
+const partsOf = <R,>(column: FilterColumn<R>, row: R) => column.parts?.(row) ?? [column.value(row)]
 
 const collator = new Intl.Collator('id', { numeric: true })
 
@@ -21,7 +25,12 @@ export function useColumnFilters<R>(all: R[], columns: FilterColumn<R>[]) {
   const byKey = new Map(columns.map((c) => [c.key, c]))
 
   const active = Object.entries(filters).filter(([, state]) => isActive(state))
-  const rows = all.filter((row) => active.every(([key, state]) => passes(byKey.get(key)?.value(row) ?? '', state)))
+  const rows = all.filter((row) =>
+    active.every(([key, state]) => {
+      const column = byKey.get(key)
+      return column ? passes(column.value(row), state, partsOf(column, row)) : passes('', state)
+    }),
+  )
   const sorter = sort ? byKey.get(sort.key) : undefined
   if (sort && sorter) {
     const by = sorter.sortBy ?? sorter.value
@@ -34,7 +43,7 @@ export function useColumnFilters<R>(all: R[], columns: FilterColumn<R>[]) {
     return (
       <ColumnFilter
         label={column.label}
-        options={[...new Set(all.map(column.value))].sort(collator.compare)}
+        options={[...new Set(all.flatMap((row) => partsOf(column, row)))].sort(collator.compare)}
         state={filters[key]}
         sort={sort?.key === key ? sort.dir : null}
         onApply={(state) => setFilters((now) => ({ ...now, [key]: state }))}

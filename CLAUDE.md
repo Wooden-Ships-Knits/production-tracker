@@ -131,7 +131,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   30 s, plus this computer's confirmed scans the server does not have yet (`outbox.recent`); a later
   scan of the same job is a new draft. Both lists show the newest scan first (`DraftList`) until a column is sorted, like every /st5 list (Daftar terima, Sudah disimpan hari ini). Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
-  list Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
+  list Sudah disimpan hari ini, on the /laporan list Produk di gudang, and on Per SO of Dashboard laporan,
+  where each line of an order is its own choice (`FilterColumn.parts`);
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO cannot be confirmed: the
   leader fills it in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`), where a SELESAI
   without a known start may get a Jam Mulai too (optional); they travel

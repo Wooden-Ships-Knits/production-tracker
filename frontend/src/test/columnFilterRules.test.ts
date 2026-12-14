@@ -27,6 +27,14 @@ describe('column filter rules', () => {
     expect(passes('SO-1', { values: null, condition: { op: 'not_empty', text: '' } })).toBe(true)
   })
 
+  it('keeps a cell with several values when one of them is ticked', () => {
+    const lines = ['IMA', 'RINCE', 'SRI']
+    const ticked = (values: string[]) => passes(lines.join(', '), { values, condition: null }, lines)
+    expect(ticked(['SRI'])).toBe(true)
+    expect(ticked(['PARWATI'])).toBe(false)
+    expect(passes(lines.join(', '), { values: null, condition: { op: 'contains', text: 'rince, sri' } }, lines)).toBe(true)
+  })
+
   it('needs both the values and the condition', () => {
     const state = { values: ['DEMO CREW', 'DEMO CARDI'], condition: { op: 'contains' as const, text: 'crew' } }
     expect(passes('DEMO CREW', state)).toBe(true)

@@ -7,11 +7,14 @@ import { panel, panelHeader, panelTitle } from '../../components/panel.ts'
  * `panelBody`. */
 export function Card({
   title,
+  note,
   aside,
   children,
   className = '',
 }: {
   title?: ReactNode
+  /** Small text right after the title (how many rows a filter leaves). */
+  note?: ReactNode
   aside?: ReactNode
   children: ReactNode
   className?: string
@@ -20,7 +23,10 @@ export function Card({
     <section className={`${panel} ${className}`}>
       {(title || aside) && (
         <header className={panelHeader}>
-          {title && <h2 className={panelTitle}>{title}</h2>}
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            {title && <h2 className={panelTitle}>{title}</h2>}
+            {note}
+          </div>
           {aside}
         </header>
       )}
