@@ -222,7 +222,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
-- **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec
+- **Laporan is one screen** (the user, 2026-12-14): `/laporan` (`pages/report/LaporanPage.tsx`) has grouped
+  tabs (`laporanTabs.ts`, `LaporanNav.tsx`): **Produksi** = Realtime and Analisis (the former Dashboard
+  laporan, `ProductionReportPage`, admin only) and **Gudang** = Ringkasan, Rekap bulanan, Log scan ST5, Sisa
+  shipment (the former Laporan gudang, `ReportPage`, admin and gudang). An admin opens on Realtime, the
+  warehouse on Ringkasan; `/dashboard-laporan` redirects there (`laporanLink`), `?view=output` still to
+  `/performa-worker`. Performa worker and Kapasitas line stay their own menu entries.
+- **Dashboard laporan** (Laporan › Produksi › Realtime, `app/production_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
   pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a

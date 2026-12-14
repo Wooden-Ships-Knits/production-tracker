@@ -10,13 +10,15 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
-- **Laporan gudang** `/laporan`: barang yang diterima ST5 dibanding kanban, per kanal SY dan
+- **Laporan** `/laporan`: satu layar dengan tab berkelompok. **Produksi** (admin): Realtime dan Analisis, lihat
+  di bawah. **Gudang** (admin dan gudang): barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
   Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
   bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
 - **Kapasitas line** `/kapasitas-line`: sheet Menu, per line per hari: manpower dan jam diketik di sel kuning
   seperti di Excel; actual dari ST5, capacity, variance, efisiensi dan debt dihitung.
-- **Dashboard laporan** `/dashboard-laporan`: target kanban vs produksi di line, realtime, per tipe produk
+- **Laporan › Produksi › Realtime** (dulu `/dashboard-laporan`, sekarang dialihkan ke `/laporan`): target
+  kanban vs produksi di line, realtime, per tipe produk
   (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
   (pcs belum sampai ST5, penerimaan ditahan, job macet, qty kanban beda dengan order). Filter line,
   season, ACCOUNT kanban. Data dari `/api/v1/report/production`. Tab **Analisis** (periode 7/14/30

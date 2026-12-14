@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type Report } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
@@ -20,14 +20,11 @@ import FilterSelect from '../../components/FilterSelect.tsx'
 import { useAuth } from '../../lib/auth.ts'
 import CapacityTab from './capacity/CapacityTab.tsx'
 import DayFilter from './DayFilter.tsx'
+import LaporanNav from './LaporanNav.tsx'
+import { GUDANG_TABS, isProduksiTab, type LaporanTab } from './laporanTabs.ts'
 
-/** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
-const TABS = [
-  { key: 'ringkasan', label: 'Ringkasan' },
-  { key: 'bulanan', label: 'Rekap bulanan' },
-  { key: 'log', label: 'Log scan ST5' },
-  { key: 'sisa', label: 'Sisa shipment' },
-] as const
+/** Gudang's tabs of /laporan (Laporan's Produksi tabs are ProductionReportPage, see LaporanPage). */
+const TABS = GUDANG_TABS
 // 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of /laporan.
 // 'kapasitas' is /kapasitas-line, also its own screen (the user, 2026-12-14).
 type Tab = (typeof TABS)[number]['key'] | 'workers' | 'kapasitas'
@@ -58,7 +55,11 @@ export default function ReportPage({ workers = false, capacity = false }: { work
       ? 'kapasitas'
       : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
   const own = workers || capacity
-  const screenTitle = workers ? 'Performa worker' : capacity ? 'Kapasitas line' : 'Laporan gudang'
+  const screenTitle = workers ? 'Performa worker' : capacity ? 'Kapasitas line' : 'Laporan'
+  const navigate = useNavigate()
+  // Within Gudang a tab keeps the period and line; Produksi is another page with its own filters.
+  const selectTab = (next: LaporanTab) =>
+    isProduksiTab(next) ? navigate(`/laporan?tab=${next}`) : set({ tab: next })
   const thisYear = Number(daysAgo(0).slice(0, 4))
   const year = Number(params.get('year')) || thisYear
   // `date`: the shipment date of Sisa shipment, the factory date of Kapasitas line.
@@ -173,23 +174,7 @@ export default function ReportPage({ workers = false, capacity = false }: { work
           <AppMenu />
           <h1 className="font-display text-h2">{screenTitle}</h1>
         </div>
-        <nav aria-label="Jenis laporan" className={own ? 'mt-4' : 'mt-4 flex gap-1 overflow-x-auto'}>
-          {!own && TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              aria-current={tab === t.key ? 'page' : undefined}
-              onClick={() => set({ tab: t.key === 'ringkasan' ? '' : t.key })}
-              className={`shrink-0 rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold whitespace-nowrap ${
-                tab === t.key
-                  ? 'border-blue bg-blue-soft text-blue'
-                  : 'border-transparent text-muted hover:bg-snow hover:text-ink'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        {own ? <div className="mt-4" /> : <LaporanNav current={tab as LaporanTab} onSelect={selectTab} />}
       </header>
 
       <main

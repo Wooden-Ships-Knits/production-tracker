@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -20,7 +20,8 @@ import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
-import { performaWorkerLink } from '../report/performaWorkerLink.ts'
+import LaporanNav from '../report/LaporanNav.tsx'
+import { isProduksiTab, type LaporanTab, type ProduksiTab } from '../report/laporanTabs.ts'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
@@ -130,18 +131,20 @@ function realtimeSheets(data: ProductionReport) {
   ]
 }
 
-/** Dashboard laporan, section 1: the kanban's target against the pieces at each step, per SO, and
- * the problems, live (spec 2026-12-10-production-report-design.md). */
-export default function ProductionReportPage() {
+/** Laporan › Produksi (it was the Dashboard laporan until the two reports became one screen, the user
+ * 2026-12-14): Realtime, the kanban's target against the pieces at each step, per SO, and the problems,
+ * live (spec 2026-12-10-production-report-design.md); and Analisis. */
+export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const productType = params.get('tipe') || 'SWEATER'
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
-  const VIEWS = { realtime: 'Laporan Realtime', analisis: 'Analisis' } as const
-  const asked = params.get('view')
-  const view: keyof typeof VIEWS = asked === 'analisis' ? asked : 'realtime'
+  const navigate = useNavigate()
+  // Realtime and Analisis keep the filters; a Gudang tab is the other page with its own.
+  const selectTab = (next: LaporanTab) =>
+    isProduksiTab(next) ? set({ tab: next }) : navigate(`/laporan?tab=${next}`)
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
@@ -188,9 +191,6 @@ export default function ProductionReportPage() {
     reconnect: scheduleLoad,
   })
 
-  // Output per line held only the worker report, which is Performa worker now (its own screen in the
-  // menu, the user, 2026-12-12): an old link opens it there with its period and line.
-  if (asked === 'output') return <Navigate to={performaWorkerLink(params)} replace />
   if (needKey) return <KeyPrompt title="Laporan" onKey={acceptKey} />
 
   const totals = data?.totals
@@ -217,21 +217,9 @@ export default function ProductionReportPage() {
             <UserChip />
           </div>
         </div>
-        <nav aria-label="Bagian dashboard" className="mt-4 -mb-5 flex gap-1">
-          {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-current={view === v ? 'page' : undefined}
-              onClick={() => set({ view: v === 'realtime' ? '' : v })}
-              className={`rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold ${
-                view === v ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
-              }`}
-            >
-              {VIEWS[v]}
-            </button>
-          ))}
-        </nav>
+        <div className="-mb-5">
+          <LaporanNav current={view} onSelect={selectTab} />
+        </div>
       </header>
 
       {view === 'analisis' ? (
