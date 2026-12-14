@@ -188,7 +188,8 @@ export default function KanbanTodayPage() {
             line={line || undefined}
             ownLine={leaderLine !== null}
             tick={tick}
-            open
+            full={user?.role === 'admin' || user?.role === 'warehouse'}
+            isAdmin={user?.role === 'admin'}
           />
         ) : (
           <section aria-labelledby="kanban-title" className={`${panel} flex min-h-80 flex-1 flex-col`}>

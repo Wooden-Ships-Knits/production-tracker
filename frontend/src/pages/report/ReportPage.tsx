@@ -16,10 +16,6 @@ import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
-import { useAuth } from '../../lib/auth.ts'
-import CapacityTab from './capacity/CapacityTab.tsx'
-import DayFilter from './DayFilter.tsx'
-import ExportButton from '../../components/ExportButton.tsx'
 import LaporanNav from './LaporanNav.tsx'
 import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
 import { pageX } from '../../components/page.ts'
@@ -27,8 +23,7 @@ import { pageX } from '../../components/page.ts'
 /** The tabs of Laporan gudang (/laporan-gudang; Laporan produksi is ProductionReportPage). */
 const TABS = GUDANG_TABS
 // 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of Laporan gudang.
-// 'kapasitas' is /kapasitas-line, also its own screen (the user, 2026-12-14).
-type Tab = (typeof TABS)[number]['key'] | 'workers' | 'kapasitas'
+type Tab = (typeof TABS)[number]['key'] | 'workers'
 
 const EMPTY = '(kosong)'
 
@@ -37,31 +32,23 @@ const longDate = (iso: string) =>
 
 /** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. With `workers`
  * it is /performa-worker: the same period and line filters over Performa worker alone. */
-export default function ReportPage({ workers = false, capacity = false }: { workers?: boolean; capacity?: boolean }) {
+export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
-  const { user } = useAuth()
-  // Kapasitas line is filled in by the warehouse account and admins (as the ST5 admin types the
-  // manpower into the Excel), on the Kanban page: they get the button there.
-  const canEditCapacity = user?.role === 'admin' || user?.role === 'warehouse'
 
   const to = params.get('to') ?? daysAgo(0)
   const from = params.get('from') ?? daysAgo(0)
   const channel = params.get('channel') ?? ''
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
-  const tab: Tab = workers
-    ? 'workers'
-    : capacity
-      ? 'kapasitas'
-      : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
-  const own = workers || capacity
-  const screenTitle = workers ? 'Performa worker' : capacity ? 'Laporan Line' : 'Laporan gudang'
+  const tab: Tab = workers ? 'workers' : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
+  const own = workers
+  const screenTitle = workers ? 'Performa worker' : 'Laporan gudang'
   // A tab keeps the period and line.
   const selectTab = (next: GudangTab) => set({ tab: next })
   const thisYear = Number(daysAgo(0).slice(0, 4))
   const year = Number(params.get('year')) || thisYear
-  // `date`: the shipment date of Sisa shipment, the factory date of Kapasitas line.
+  // `date`: the shipment date of Sisa shipment.
   const shipDate = params.get('date') || daysAgo(0)
   // Moves on every new scan, so the open tab reloads.
   const [tick, setTick] = useState(0)
@@ -134,6 +121,7 @@ export default function ReportPage({ workers = false, capacity = false }: { work
   // Output per line held only the worker report, which is Performa worker now (its own screen, the
   // user, 2026-12-12): an old link opens it there with its period and line.
   if (!own && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
+  // Kapasitas line is the Kanban page's tab (Laporan Line joined it, the user, 2026-12-14).
   if (!own && params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
   if (needKey) return <KeyPrompt title={screenTitle} onKey={acceptKey} />
 
@@ -162,7 +150,6 @@ export default function ReportPage({ workers = false, capacity = false }: { work
   // (Produk di gudang, Performa worker) takes the height left and scrolls inside (on a very short
   // window it keeps a minimum and the main area scrolls).
   const fit = tab === 'ringkasan' || tab === 'workers'
-  const pinned = tab !== 'kapasitas'
 
   return (
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
@@ -181,18 +168,17 @@ export default function ReportPage({ workers = false, capacity = false }: { work
       </header>
 
       <main
-        className={`min-w-0 ${capacity ? 'gap-[15px]' : 'gap-6'} py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
+        className={`min-w-0 gap-6 py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
             place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
             Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
-            scrolling by showed through. Kapasitas line's date scrolls away with the page (the user,
-            2026-12-14): its tables are long and are read after the day is chosen. */}
+            scrolling by showed through. */}
         <div
-          style={pinned ? { top: fit ? 0 : headerHeight + 12 } : undefined}
-          className={`${pinned ? 'sticky' : ''} z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
-            pinned && !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
+          style={{ top: fit ? 0 : headerHeight + 12 }}
+          className={`sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
+            !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
           }`}
           aria-label="Filter laporan"
         >
@@ -206,14 +192,6 @@ export default function ReportPage({ workers = false, capacity = false }: { work
                 return { value: y, label: y }
               })}
             />
-          )}
-          {tab === 'kapasitas' && <DayFilter day={shipDate} onChange={(day) => set({ date: day })} />}
-          {tab === 'kapasitas' && (
-            // The day's workbook as on the OutputFinal file (sheets Menu, Manpower and Data HR), also on the
-            // Kanban page beside Salin (the user, 2026-12-14).
-            <div className="ml-auto">
-              <ExportButton download={() => readApi.capacityExcel(shipDate, shipDate, apiKey)} />
-            </div>
           )}
           {tab === 'sisa' && (
             <label className="grid gap-1 text-body-sm font-semibold text-muted">
@@ -239,7 +217,7 @@ export default function ReportPage({ workers = false, capacity = false }: { work
               ]}
             />
           )}
-          {tab !== 'sisa' && tab !== 'kapasitas' && (
+          {tab !== 'sisa' && (
             <FilterSelect
               label="Line"
               value={line}
@@ -261,16 +239,6 @@ export default function ReportPage({ workers = false, capacity = false }: { work
         {tab === 'bulanan' && <OutputMonthlyTab year={year} {...periodProps} />}
         {tab === 'log' && <ReceiptLogTab {...periodProps} />}
         {tab === 'sisa' && <RemainingShipmentTab date={shipDate} apiKey={apiKey} tick={tick} onAuth={askForKey} />}
-        {tab === 'kapasitas' && (
-          <CapacityTab
-            date={shipDate}
-            apiKey={apiKey}
-            tick={tick}
-            onAuth={askForKey}
-            canEdit={canEditCapacity}
-            isAdmin={user?.role === 'admin'}
-          />
-        )}
 
         {tab === 'ringkasan' && problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">

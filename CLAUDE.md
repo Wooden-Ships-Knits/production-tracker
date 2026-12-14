@@ -212,20 +212,20 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
   `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
   line per day. Its input cells (yellow) are typed in on the Kanban page, in its tab Kapasitas line next to
-  Data Barang (`today/CapacityInput.tsx`, not a pop-up, no fold since it is a tab; day and line follow the page's filters; admin and gudang every
+  Data Barang (`today/CapacityInput.tsx`, a tab; day and line follow the page's filters; admin and gudang every
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
   2026-12-14). One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
   `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to
-  the next cell instead of down; every line together stays a table. The two screens do
-  not repeat each other (the user, 2026-12-14): the Kanban page has only the typed cells plus Total MP and
-  Kapasitas (`fillColumns`; a leader, who cannot open /kapasitas-line, also Actual and Variance), and
-  `/kapasitas-line` ("Laporan Line" in the sidebar's Laporan group and its title, the user, 2026-12-14) shows the day's
-  Actual / Kapasitas / Variance totals and the four extra-group tables (their MP tersedia and Jam kerja typed in
-  there too by admin and gudang, as on the Kanban page; the user, 2026-12-14), but not the sheet's per-line table
-  (removed there, the user, 2026-12-14; the day's Export Excel, `/report/capacity.xlsx` with sheets Menu,
-  Manpower and Data HR, is left of "Salin dari hari sebelumnya" in the Kanban page's container and, again since the user's
-  2026-12-14 ask, at the right of /kapasitas-line's date bar); Data HR and QC samples are typed in there, not on the Kanban page (the user, 2026-12-14) (`ReportPage capacity`, `/laporan?tab=kapasitas` redirects; admin and gudang; divisors per line
-  and the MINUTE PRODUCE import admin only), actuals from the same receipts, and the sheet's formulas
+  the next cell instead of down; every line together stays a table. Laporan Line (`/kapasitas-line`, its
+  own screen for a day) joined that tab (the user, 2026-12-14: "gabungin aja di kanban"; `/kapasitas-line?date=`
+  and `/laporan?tab=kapasitas` redirect to `/hari-ini?tab=kapasitas&day=`, `capacityLink`): for admin and gudang
+  the tab shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
+  `capacity/CapacityResult.tsx`) above the typed cells, and under them receipts of lines outside the list, Data
+  HR and QC samples (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import. The typed
+  table has only the typed cells plus Total MP and Kapasitas (`fillColumns`; a leader, who gets no totals, also
+  Actual and Variance); the sheet's per-line result table is not shown (the user, 2026-12-14). Export Excel
+  (`/report/capacity.xlsx`, sheets Menu, Manpower and Data HR) is left of "Salin dari hari sebelumnya". Actuals
+  come from the same receipts, and the sheet's formulas
   (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
   variance, typed over if needed). Rekap bulanan and /st5 (totals, capacity marks on its chart) read it too.
   Performa worker is its own screen, `/performa-worker` in the menu's

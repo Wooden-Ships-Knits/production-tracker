@@ -1,6 +1,6 @@
-// The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`): the sheet Menu of a
-// day and its four extra groups (on the Kanban page; read-only on /kapasitas-line), Data HR and QC
-// samples (on /kapasitas-line only).
+// The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all in the Kanban
+// page's tab Kapasitas line: the sheet Menu of a day and its four extra groups, Data HR and QC samples
+// (admin and gudang).
 import {
   capacityApi,
   type CapacityDay,
@@ -9,11 +9,9 @@ import {
   type CapacityInputKey,
   type CapacityRow,
 } from '../../../lib/api.ts'
-import { Link } from 'react-router-dom'
 import { num } from '../../../lib/format.ts'
 import { panelBody } from '../../../components/panel.ts'
 import { Card } from '../Card.tsx'
-import { capacityResultLink } from '../capacityLink.ts'
 import SheetGrid from './SheetGrid.tsx'
 import {
   CAPACITY_COLUMNS,
@@ -134,11 +132,6 @@ export function CapacitySheet({
             <span className="size-3 rounded-sm border border-line bg-subtle" aria-hidden="true" />
             Abu-abu: otomatis dari scan ST5 atau dihitung
           </span>
-          {edit && !ownLine && (
-            <Link to={capacityResultLink(data.date)} className="font-semibold text-blue hover:underline">
-              Lihat total actual dan variance di Laporan Line
-            </Link>
-          )}
         </p>
         <p>
           Kapasitas = pembulatan ke atas (total MP × jam × 60) / {oneDigit(data.lines[0]?.divisors.main ?? 212.5)} +
@@ -159,8 +152,7 @@ export function CapacitySheet({
 
 /** NOT FULL TIME, FINISHING, SPECIAL PROJECT and SAMPLE REP/DEV: four tables of their own, as in the
  * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's. MP tersedia and Jam kerja
- * are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their own) and on
- * /kapasitas-line by admin and gudang (each a card; the user, 2026-12-14). */
+ * are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their own). */
 export function ExtraTables({
   data,
   edit,
@@ -214,7 +206,7 @@ export function ExtraTables({
 /** Data HR and QC samples, side by side on a wide screen. */
 export function HrAndQc({ data, edit }: { data: CapacityDay; edit?: Saved }) {
   return (
-    <div className="grid gap-[15px] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div className="grid shrink-0 gap-[15px] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <Card title="Data HR">
         <SheetGrid<CapacityHrRow, CapacityHrKey>
           label="Data HR per line"

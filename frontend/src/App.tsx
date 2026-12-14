@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import ScanPage from './pages/scan/ScanPage.tsx'
 import DashboardPage from './pages/dashboard/DashboardPage.tsx'
 import AdminApp from './pages/admin/AdminApp.tsx'
@@ -10,12 +10,19 @@ import LoginPage from './pages/LoginPage.tsx'
 import RequireRole from './pages/shared/RequireRole.tsx'
 import AppShell from './pages/shared/AppShell.tsx'
 import { firstScreen, useAuth } from './lib/auth.ts'
+import { capacityLink } from './pages/report/capacityLink.ts'
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
 function FirstScreen() {
   const { user } = useAuth()
   if (!user) return null // RequireRole only renders this for a logged-in user
   return <Navigate to={firstScreen(user)} replace />
+}
+
+/** An old /kapasitas-line link: the Kanban page's tab Kapasitas line on the same day. */
+function CapacityRedirect() {
+  const [params] = useSearchParams()
+  return <Navigate to={capacityLink(params)} replace />
 }
 
 export default function App() {
@@ -91,14 +98,8 @@ export default function App() {
             </RequireRole>
           }
         />
-        <Route
-          path="/kapasitas-line"
-          element={
-            <RequireRole screen="/kapasitas-line">
-              <ReportPage capacity />
-            </RequireRole>
-          }
-        />
+        {/* Laporan Line joined the Kanban page's tab Kapasitas line (the user, 2026-12-14). */}
+        <Route path="/kapasitas-line" element={<CapacityRedirect />} />
         <Route
           path="/performa-worker"
           element={

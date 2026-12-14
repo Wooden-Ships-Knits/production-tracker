@@ -1,11 +1,7 @@
-/** /kapasitas-line on the day of an old `/laporan?tab=kapasitas` link (a tab until 2026-12-14). */
-export function capacityLink(params: URLSearchParams): string {
-  const day = params.get('date')
-  return day ? `/kapasitas-line?date=${day}` : '/kapasitas-line'
-}
+/** The Kanban page's tab Kapasitas line on a day (today without one): where Kapasitas line is typed in
+ * and, since the user joined Laporan Line into it (2026-12-14), read. */
+export const capacityInputLink = (day?: string | null) =>
+  day ? `/hari-ini?tab=kapasitas&day=${day}` : '/hari-ini?tab=kapasitas'
 
-/** The whole sheet of a day, the result of what is typed in on the Kanban page. */
-export const capacityResultLink = (day: string) => `/kapasitas-line?date=${day}`
-
-/** The Kanban page on that day, where Kapasitas line is typed in above the list; today without a day. */
-export const capacityInputLink = (day?: string) => (day ? `/hari-ini?day=${day}` : '/hari-ini')
+/** An old link, `/kapasitas-line?date=` or `/laporan?tab=kapasitas&date=`, on the same day. */
+export const capacityLink = (params: URLSearchParams): string => capacityInputLink(params.get('date'))

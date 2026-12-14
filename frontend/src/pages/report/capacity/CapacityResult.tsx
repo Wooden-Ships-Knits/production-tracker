@@ -1,14 +1,13 @@
-// /kapasitas-line, "Laporan Line": one factory date of the OutputFinal sheet Menu (spec
-// docs/superpowers/specs/2026-12-14-line-capacity-design.md): the day's Actual, Kapasitas and Variance
-// over every line, the four extra groups, Data HR, QC samples and, for admins, the
-// divisors per line and the MINUTE PRODUCE import. The sheet's own per-line table is not shown here
-// (the user, 2026-12-14). The sheet's yellow cells are typed in on the Kanban page
-// (pages/today/CapacityInput.tsx); Data HR, QC samples and the extra groups' MP and hours here too (the
-// user, 2026-12-14).
+// The result of the OutputFinal sheet Menu of one factory date (spec
+// docs/superpowers/specs/2026-12-14-line-capacity-design.md), under the typed cells in the Kanban page's
+// tab Kapasitas line, where Laporan Line joined them (the user, 2026-12-14: "gabungin aja di kanban"):
+// the day's Actual, Kapasitas and Variance, receipts of lines outside the list and, for admins, the
+// divisors per line and the MINUTE PRODUCE import.
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   capacityApi,
   readApi,
+  type CapacityDay,
   type CapacityLine,
   type CapacityLineDivisorKey,
   type MinutesAdminStatus,
@@ -19,9 +18,7 @@ import { panelBody } from '../../../components/panel.ts'
 import { Loading } from '../../../components/ui/loading.tsx'
 import { toast } from '../../../components/ui/toast-manager.ts'
 import SheetGrid from './SheetGrid.tsx'
-import { ExtraTables, HrAndQc } from './CapacitySheet.tsx'
-import { longDate, oneDigit as one, type SheetColumn } from './capacityColumns.ts'
-import { useCapacityDay } from './useCapacityDay.ts'
+import { longDate, ofLine, oneDigit as one, type SheetColumn } from './capacityColumns.ts'
 
 const lineName = (key: string) => (key === '(kosong)' ? 'Tanpa line' : key)
 const signed = (n: number) => `${n > 0 ? '+' : ''}${one(n)}`
@@ -47,129 +44,90 @@ const DIVISOR_COLUMNS: SheetColumn<DivisorRow, CapacityLineDivisorKey>[] = (
   note: (r: DivisorRow) => (r[field] === null ? 'bawaan' : null),
 }))
 
-export default function CapacityTab({
-  date,
-  apiKey,
-  tick,
-  onAuth,
-  canEdit,
-  isAdmin,
-}: {
-  date: string
-  apiKey?: string
-  tick: number
-  onAuth: () => void
-  /** Admin and the warehouse account: Data HR, QC samples and the extra groups' MP and hours are typed in
-   * here; the rest of the sheet on the Kanban page. */
-  canEdit: boolean
-  isAdmin: boolean
-}) {
-  const { data, loading, problem, load, saved } = useCapacityDay({ date, apiKey, tick, onAuth })
-
-
-  if (!data) {
-    return (
-      <section aria-label="Kapasitas line" className="grid gap-[15px]">
-        {problem ? (
-          <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-            {problem}
-          </p>
-        ) : (
-          <div className="rounded-xl border border-line bg-paper px-6 py-10 shadow-md">
-            <Loading text="Memuat kapasitas…" className="justify-center" />
-          </div>
-        )}
-      </section>
-    )
-  }
-
-  const total = data.total
-  const variance = total.variance
-  const unfilled = data.rows.filter((r) => !r.filled)
+/** Actual, Kapasitas and Variance of the day: every line, or the one line of the page's Line filter. */
+export function CapacityTotals({ data, line }: { data: CapacityDay; line?: string }) {
+  const rows = ofLine(data.rows, line)
+  const of = line === undefined ? data.total : (rows[0] ?? null)
+  if (!of) return null
+  const variance = of.variance
+  const unfilled = rows.filter((r) => !r.filled)
   return (
-    <section aria-label="Kapasitas line" className={`grid min-w-0 gap-[15px] transition-opacity ${loading ? 'opacity-80' : ''}`}>
-      {problem && (
-        <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
-          {problem}
-        </p>
-      )}
-      <div className="grid gap-[15px] sm:grid-cols-3">
-        <Kpi label="Actual" value={num(Math.round(total.actual))} unit="pcs" hint={longDate(data.date)} />
-        <Kpi
-          label="Kapasitas"
-          value={total.capacity === null ? '–' : one(total.capacity)}
-          unit={total.capacity === null ? undefined : 'pcs'}
-          hint={
-            unfilled.length
+    <div className="grid shrink-0 gap-[15px] sm:grid-cols-3">
+      <Kpi label="Actual" value={num(Math.round(of.actual))} unit="pcs" hint={longDate(data.date)} />
+      <Kpi
+        label="Kapasitas"
+        value={of.capacity === null ? '–' : one(of.capacity)}
+        unit={of.capacity === null ? undefined : 'pcs'}
+        hint={
+          unfilled.length
+            ? line === undefined
               ? `${unfilled.length} line belum diisi: ${unfilled.map((r) => r.line).join(', ')}`
-              : 'semua line sudah diisi'
-          }
-        />
-        <Kpi
-          label="Variance"
-          value={variance === null ? '–' : signed(variance)}
-          unit={variance === null ? undefined : 'pcs'}
-          tone={variance === null ? 'ink' : variance >= 0 ? 'kale' : 'sun'}
-          hint={variance === null ? 'belum ada kapasitas' : variance >= 0 ? 'di atas kapasitas' : 'di bawah kapasitas'}
-        />
-      </div>
-
-      {data.other_lines.length > 0 && (
-        <Card title="Diterima dari line di luar daftar">
-          <div className={`${panelBody} grid gap-2`}>
-            <p className="text-body-sm text-muted">
-              LINE di kanban yang bukan salah satu line di atas: tidak masuk total. Perbaiki LINE di kanban bila salah
-              tulis.
-            </p>
-            <ul className="flex flex-wrap gap-2">
-              {data.other_lines.map((o) => (
-                <li key={o.line} className="rounded-lg border border-line bg-snow px-3 py-1.5 font-semibold">
-                  {lineName(o.line)} <span className="font-normal text-muted tabular-nums">{num(o.total)} pcs</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Card>
-      )}
-
-      <ExtraTables data={data} edit={canEdit ? saved : undefined} />
-
-      <HrAndQc data={data} edit={canEdit ? saved : undefined} />
-
-      {isAdmin && (
-        <Card title="Pembagi per line">
-          <SheetGrid<DivisorRow, CapacityLineDivisorKey>
-            label="Pembagi kapasitas per line"
-            head="Line"
-            columns={DIVISOR_COLUMNS}
-            rows={data.lines}
-            rowKey={(r) => r.code}
-            rowHead={(r) => r.code}
-            canEdit
-            onSave={async (r, field, value) => {
-              await capacityApi.setLine(r.code, { [field]: value })
-              await saved(readApi.capacity(date, apiKey))
-            }}
-          />
-          <p className={`${panelBody} border-t border-line text-body-sm text-muted`}>
-            Menit satu pcs standar per kelompok (sheet Menu: 212,5; SAMPLE REP 230). Kosongkan sel untuk memakai
-            bawaan dari Pengaturan.
-          </p>
-        </Card>
-      )}
-
-      {isAdmin && <MinutesImport onImported={() => void load()} />}
-      <p className="text-body-sm text-muted">
-        Data per {new Date(data.as_of).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}.
-      </p>
-    </section>
+              : 'belum diisi'
+            : line === undefined
+              ? 'semua line sudah diisi'
+              : `line ${line}`
+        }
+      />
+      <Kpi
+        label="Variance"
+        value={variance === null ? '–' : signed(variance)}
+        unit={variance === null ? undefined : 'pcs'}
+        tone={variance === null ? 'ink' : variance >= 0 ? 'kale' : 'sun'}
+        hint={variance === null ? 'belum ada kapasitas' : variance >= 0 ? 'di atas kapasitas' : 'di bawah kapasitas'}
+      />
+    </div>
   )
 }
 
+/** Receipts of kanban LINE texts outside the sheet's list: not in any total. */
+export function OtherLines({ data }: { data: CapacityDay }) {
+  if (data.other_lines.length === 0) return null
+  return (
+    <Card title="Diterima dari line di luar daftar" className="shrink-0">
+      <div className={`${panelBody} grid gap-2`}>
+        <p className="text-body-sm text-muted">
+          LINE di kanban yang bukan salah satu line di atas: tidak masuk total. Perbaiki LINE di kanban bila salah tulis.
+        </p>
+        <ul className="flex flex-wrap gap-2">
+          {data.other_lines.map((o) => (
+            <li key={o.line} className="rounded-lg border border-line bg-snow px-3 py-1.5 font-semibold">
+              {lineName(o.line)} <span className="font-normal text-muted tabular-nums">{num(o.total)} pcs</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  )
+}
+
+/** Admin: the divisors per line (an empty cell uses the setting). */
+export function DivisorsCard({ data, saved }: { data: CapacityDay; saved: (request: Promise<CapacityDay>) => Promise<void> }) {
+  return (
+    <Card title="Pembagi per line" className="shrink-0">
+      <SheetGrid<DivisorRow, CapacityLineDivisorKey>
+        label="Pembagi kapasitas per line"
+        head="Line"
+        columns={DIVISOR_COLUMNS}
+        rows={data.lines}
+        rowKey={(r) => r.code}
+        rowHead={(r) => r.code}
+        canEdit
+        onSave={async (r, field, value) => {
+          await capacityApi.setLine(r.code, { [field]: value })
+          await saved(readApi.capacity(data.date))
+        }}
+      />
+      <p className={`${panelBody} border-t border-line text-body-sm text-muted`}>
+        Menit satu pcs standar per kelompok (sheet Menu: 212,5; SAMPLE REP 230). Kosongkan sel untuk memakai bawaan
+        dari Pengaturan.
+      </p>
+    </Card>
+  )
+}
 
 /** Admin: upload sheet MINUTE PRODUCE (the OutputFinal workbook itself is fine) and see how many
  * kanban jobs find their standard minutes, by product code or by style. */
-function MinutesImport({ onImported }: { onImported: () => void }) {
+export function MinutesImport({ onImported }: { onImported: () => void }) {
   const [status, setStatus] = useState<MinutesAdminStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -210,6 +168,7 @@ function MinutesImport({ onImported }: { onImported: () => void }) {
   return (
     <Card
       title="Menit standar (MINUTE PRODUCE)"
+      className="shrink-0"
       aside={
         <label className="inline-flex h-10 cursor-pointer items-center rounded-lg border border-blue bg-paper px-4 font-semibold text-blue shadow-sm hover:bg-blue-soft has-disabled:cursor-not-allowed has-disabled:opacity-50">
           {busy ? 'Mengimpor…' : 'Upload Excel'}

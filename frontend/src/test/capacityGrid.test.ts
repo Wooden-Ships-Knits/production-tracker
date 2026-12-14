@@ -133,7 +133,7 @@ describe('the Menu columns', () => {
     const keys = (own: boolean) => fillColumns(own).map((c) => c.key)
     expect(typed.every((k) => keys(false).includes(k))).toBe(true)
     expect(keys(false).filter((k) => !typed.includes(k))).toEqual(['total_mp', 'capacity'])
-    // a leader cannot open /kapasitas-line, so their own result stays
+    // a leader gets no totals above the sheet, so their own result stays
     expect(keys(true).filter((k) => !typed.includes(k))).toEqual(['total_mp', 'capacity', 'actual', 'variance'])
     expect(groupsOf(fillColumns(false)).map((g) => g.label)).not.toContain('Per MP')
   })
