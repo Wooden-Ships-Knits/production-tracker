@@ -5,8 +5,9 @@ import { SERIES } from './series.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 
 // The "ST 5" chart of the OutputFinal Excel (sheet Menu): output per line, here as grouped columns
-// per line, SY and WH0 side by side (always), plus Sample and Swatch when the data has any.
-// Capacity and variance are left out (no manpower).
+// per line, SY and WH0 side by side (always), plus Sample and Swatch when the data has any. With
+// `capacity` (Kapasitas line, from the manpower typed in) a dashed mark over each line's columns
+// shows its capacity for the day, labelled, so it never hangs on the dash alone.
 
 export type LineOutput = OutputCounts & { line: string }
 
@@ -55,6 +56,7 @@ export default function LineOutputChart({
   height: fixedHeight = 240,
   fill = false,
   loading = false,
+  capacity,
 }: {
   rows: LineOutput[]
   /** What the chart shows, for screen readers and the table view, e.g. "Output ST5 hari ini". */
@@ -64,6 +66,8 @@ export default function LineOutputChart({
   fill?: boolean
   /** The first data is still on its way: a loading ring instead of "Belum ada output". */
   loading?: boolean
+  /** Capacity of the day per line (Kapasitas line); a line without one gets no mark. */
+  capacity?: Record<string, number | null>
 }) {
   const [box, size] = useSize()
   const width = size.width
@@ -73,7 +77,16 @@ export default function LineOutputChart({
   const [active, setActive] = useState<number | null>(null)
   // SY and WH0 always stand side by side; Sample and Swatch join only when the data has them.
   const shownSeries = SERIES.filter((s) => s.key === 'sy' || s.key === 'wh0' || rows.some((r) => r[s.key] !== 0))
-  const peak = Math.max(0, ...rows.flatMap((r) => shownSeries.map((s) => drawn(r, s.key))))
+  const capOf = (line: string) => {
+    const value = capacity?.[line]
+    return value !== null && value !== undefined && value > 0 ? value : null
+  }
+  const hasCapacity = rows.some((r) => capOf(r.line) !== null)
+  const peak = Math.max(
+    0,
+    ...rows.flatMap((r) => shownSeries.map((s) => drawn(r, s.key))),
+    ...rows.map((r) => capOf(r.line) ?? 0),
+  )
   const step = niceStep(Math.max(peak, 4) / 4)
   const top = Math.max(step, Math.ceil(peak / step) * step)
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step)
@@ -101,6 +114,14 @@ export default function LineOutputChart({
           <span className="text-muted">Total</span>
           <span className="font-semibold tabular-nums">{num(sum('total'))} pcs</span>
         </li>
+        {hasCapacity && (
+          <li className="flex items-center gap-2">
+            <svg width="18" height="4" aria-hidden="true">
+              <line x1="0" x2="18" y1="2" y2="2" stroke="var(--color-ink)" strokeWidth="2" strokeDasharray="4 3" />
+            </svg>
+            <span className="text-muted">Kapasitas (dari manpower)</span>
+          </li>
+        )}
       </ul>
       <div ref={box} className={fill ? 'relative min-h-52 flex-1' : 'relative'} onPointerLeave={() => setActive(null)}>
         {loading && rows.length === 0 ? (
@@ -148,6 +169,27 @@ export default function LineOutputChart({
                         </g>
                       )
                     })}
+                    {capOf(row.line) !== null && (
+                      <g>
+                        <line
+                          x1={x0 - 4}
+                          x2={x0 + groupW + 4}
+                          y1={y(capOf(row.line)!)}
+                          y2={y(capOf(row.line)!)}
+                          stroke="var(--color-ink)"
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                        />
+                        <text
+                          x={x0 + groupW + 6}
+                          y={y(capOf(row.line)!) + 4}
+                          fontSize={11}
+                          fill="var(--color-muted)"
+                        >
+                          {`Kap ${num(Math.round(capOf(row.line)!))}`}
+                        </text>
+                      </g>
+                    )}
                     <text
                       x={LEFT + i * slot + slot / 2}
                       y={height - 24}
@@ -175,7 +217,9 @@ export default function LineOutputChart({
                       height={plotH}
                       fill="transparent"
                       tabIndex={0}
-                      aria-label={`${lineName(row.line)}: ${num(row.total)} pcs, ${SERIES.map((s) => `${s.label} ${num(row[s.key])}`).join(', ')}`}
+                      aria-label={`${lineName(row.line)}: ${num(row.total)} pcs, ${SERIES.map((s) => `${s.label} ${num(row[s.key])}`).join(', ')}${
+                        capOf(row.line) !== null ? `, kapasitas ${num(Math.round(capOf(row.line)!))}` : ''
+                      }`}
                       onPointerEnter={() => setActive(i)}
                       onFocus={() => setActive(i)}
                       onBlur={() => setActive(null)}
@@ -198,6 +242,9 @@ export default function LineOutputChart({
           >
             <p className="font-semibold">{lineName(shown.line)}</p>
             <p className="text-body-lg font-semibold tabular-nums">{num(shown.total)} pcs</p>
+            {capOf(shown.line) !== null && (
+              <p className="tabular-nums text-muted">Kapasitas {num(Math.round(capOf(shown.line)!))}</p>
+            )}
             {SERIES.map((s) => (
               <p key={s.key} className="flex items-center gap-2 tabular-nums">
                 <span className="size-2.5 rounded-sm" style={{ background: s.color }} aria-hidden="true" />
@@ -219,6 +266,7 @@ export default function LineOutputChart({
                 </th>
               ))}
               <th className="py-1 text-right font-semibold">Total</th>
+              {hasCapacity && <th className="py-1 text-right font-semibold">Kapasitas</th>}
             </tr>
           </thead>
           <tbody>
@@ -233,6 +281,11 @@ export default function LineOutputChart({
                   </td>
                 ))}
                 <td className="py-1 text-right font-semibold tabular-nums">{num(r.total)}</td>
+                {hasCapacity && (
+                  <td className="py-1 text-right tabular-nums">
+                    {capOf(r.line) === null ? '–' : num(Math.round(capOf(r.line)!))}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

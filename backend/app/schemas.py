@@ -950,6 +950,12 @@ class SettingsOut(BaseModel):
     debounce_seconds: int
     offline_after_seconds: int
     dashboard_season: str
+    # Kapasitas line: minutes of one standard piece (sheet Menu /212.5, SAMPLE REP/DEV /230) for
+    # the lines without their own divisor, and Qty as per MP = MP x hours x 60 / 212 x 0.9.
+    capacity_divisor: float
+    capacity_rep_divisor: float
+    capacity_qty_mp_divisor: float
+    capacity_qty_mp_factor: float
 
 
 class SettingsPatch(BaseModel):
@@ -957,6 +963,10 @@ class SettingsPatch(BaseModel):
     debounce_seconds: int | None = Field(default=None, ge=0, le=60)
     offline_after_seconds: int | None = Field(default=None, ge=30, le=3600)
     dashboard_season: str | None = Field(default=None, min_length=1, max_length=10)
+    capacity_divisor: float | None = Field(default=None, gt=0, le=10000)
+    capacity_rep_divisor: float | None = Field(default=None, gt=0, le=10000)
+    capacity_qty_mp_divisor: float | None = Field(default=None, gt=0, le=10000)
+    capacity_qty_mp_factor: float | None = Field(default=None, gt=0, le=10)
 
 
 class ProductImportReport(BaseModel):
@@ -987,6 +997,9 @@ class KanbanRowBase(BaseModel):
     upc: str | None
     sku: str | None
     note: str | None
+    cells: dict[str, str] | None = Field(
+        default=None, description="The row's cells as text by the sheet's title (Data Barang)"
+    )
 
 
 class KanbanPreviewRow(KanbanRowBase):
@@ -1443,6 +1456,9 @@ class KanbanJob(BaseModel):
     current: KanbanStep | None = Field(description="The furthest step with any piece, or null")
     received: int = Field(description="Pieces done at the route's last step (ST5)")
     state: Literal["not_started", "in_progress", "line_done", "received"]
+    sheet: dict[str, str | None] = Field(
+        description="The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang)"
+    )
 
 
 class KanbanTodayTotals(BaseModel):
@@ -1570,3 +1586,256 @@ class AnalysisWorkers(BaseModel):
     open_lots: list[AnalysisOpenLot]
     processes: list[AnalysisProcessRef]
     workers: list[AnalysisWorker]
+
+
+# ---- Kapasitas line (app/capacity_report.py, spec 2026-12-14-line-capacity-design.md) --------
+
+
+def _mp() -> Any:
+    return Field(default=None, ge=0, le=1000)
+
+
+def _hours() -> Any:
+    return Field(default=None, ge=0, le=24)
+
+
+def _pcs() -> Any:
+    return Field(default=None, ge=0, le=100000)
+
+
+class CapacityInputs(BaseModel):
+    """The cells typed in for a line on a day (the blue cells of sheet Menu); null = empty."""
+
+    service: float | None = None
+    mp_rajut: float | None = None
+    mp_linking: float | None = None
+    mp_finishing: float | None = None
+    mp_qc_leader: float | None = None
+    mp_absent: float | None = Field(
+        default=None, description="MP absence or work or Dev's project (helping elsewhere)"
+    )
+    hours: float | None = None
+    debt_override: float | None = Field(
+        default=None, description="A debt typed over the automatic one (null = automatic)"
+    )
+    output_sample_rep: float | None = None
+    nft_mp: float | None = None
+    nft_hours: float | None = None
+    fin_mp: float | None = None
+    fin_hours: float | None = None
+    sp_mp: float | None = None
+    sp_hours: float | None = None
+    rep_mp: float | None = None
+    rep_hours: float | None = None
+    qc_sample_dev: float | None = None
+
+
+class CapacityCellsIn(BaseModel):
+    """PUT /api/capacity/days/{date}/{line}: the cells to set (one or a whole row); a cell sent
+    as null is emptied, a cell not sent is kept."""
+
+    model_config = {"extra": "forbid"}
+
+    service: float | None = _pcs()
+    mp_rajut: float | None = _mp()
+    mp_linking: float | None = _mp()
+    mp_finishing: float | None = _mp()
+    mp_qc_leader: float | None = _mp()
+    mp_absent: float | None = _mp()
+    hours: float | None = _hours()
+    debt_override: float | None = Field(default=None, ge=-100000, le=100000)
+    output_sample_rep: float | None = _pcs()
+    nft_mp: float | None = _mp()
+    nft_hours: float | None = _hours()
+    fin_mp: float | None = _mp()
+    fin_hours: float | None = _hours()
+    sp_mp: float | None = _mp()
+    sp_hours: float | None = _hours()
+    rep_mp: float | None = _mp()
+    rep_hours: float | None = _hours()
+    qc_sample_dev: float | None = _pcs()
+
+
+class CapacityHrIn(BaseModel):
+    """PUT /api/capacity/hr/{line}: Data HR cells of a line (null empties one)."""
+
+    model_config = {"extra": "forbid"}
+
+    rajut: float | None = _mp()
+    linking: float | None = _mp()
+    finishing: float | None = _mp()
+    qc_leader: float | None = _mp()
+    total: float | None = _mp()
+    mechanic: float | None = _mp()
+
+
+class CapacityLineIn(BaseModel):
+    """PATCH /api/capacity/lines/{line} (admin): short code and divisors; null = the setting."""
+
+    model_config = {"extra": "forbid"}
+
+    short_code: str | None = Field(default=None, max_length=10)
+    divisor: float | None = Field(default=None, gt=0, le=10000)
+    nft_divisor: float | None = Field(default=None, gt=0, le=10000)
+    fin_divisor: float | None = Field(default=None, gt=0, le=10000)
+    sp_divisor: float | None = Field(default=None, gt=0, le=10000)
+    rep_divisor: float | None = Field(default=None, gt=0, le=10000)
+    rep_factor: float | None = Field(default=None, gt=0, le=10)
+
+
+class CapacityDivisors(BaseModel):
+    """The divisors a line's row is computed with (its own, else the settings)."""
+
+    main: float
+    not_full_time: float
+    finishing: float
+    special_project: float
+    sample_rep: float
+    sample_rep_factor: float
+    qty_mp: float
+    qty_mp_factor: float
+
+
+class CapacityLine(BaseModel):
+    code: str = Field(description="The kanban LINE text (VERA, IMA, ...)")
+    short_code: str | None = Field(description="SV, SI, SP, ... (the sheet's legend)")
+    sort_order: int
+    divisor: float | None
+    nft_divisor: float | None
+    fin_divisor: float | None
+    sp_divisor: float | None
+    rep_divisor: float | None
+    rep_factor: float | None
+    divisors: CapacityDivisors
+
+
+class CapacityComputed(BaseModel):
+    """The automatic and computed columns of sheet Menu (pieces, minutes, capacity)."""
+
+    sy: int
+    wh0: int
+    sample: int
+    swatch: int
+    total_minutes: float = Field(description="Received pcs x standard minutes (MINUTE PRODUCE)")
+    no_minutes_qty: int = Field(description="Received pcs whose product has no standard minutes")
+    total_mp: float = Field(description="RAJUT + LINKING + FINSHING + QC+LEADER")
+    avail_minutes: float | None
+    efficiency: float | None = Field(description="TOTAL MINUTES / AVAIL MINUTE (a fraction)")
+    nft_capacity: float
+    fin_capacity: float
+    sp_capacity: float
+    rep_capacity: float
+    base_capacity: float | None = Field(description="Capacity before the debt")
+    debt: float
+    capacity: float | None = Field(description="null: belum diisi (no manpower and hours)")
+    actual: float
+    percentage: float | None = Field(description="ACTUAL / CAPACITY (a fraction)")
+    variance: float | None
+    variance_base: float | None = Field(description="ACTUAL - capacity before the debt")
+    total_mp_all: float = Field(description="Total MP with the extra groups")
+    qty_as_per_mp: float | None
+
+
+class CapacityRow(CapacityComputed):
+    line: str
+    short_code: str | None
+    filled: bool = Field(description="Some group has manpower and hours")
+    inputs: CapacityInputs
+    debt_source: Literal["auto", "manual"] | None = Field(
+        description="auto: the variance of debt_from; manual: typed; null: no earlier report"
+    )
+    debt_from: dt.date | None
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class CapacityTotal(CapacityComputed):
+    inputs: CapacityInputs
+    unfilled: int = Field(description="Lines without manpower and hours")
+
+
+class CapacityHrRow(BaseModel):
+    line: str
+    rajut: float | None
+    linking: float | None
+    finishing: float | None
+    qc_leader: float | None
+    total: float | None
+    mechanic: float | None
+    variance: float | None = Field(description="MP entered that day - HR total")
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class MinutesStatus(BaseModel):
+    rows: int
+    imported_at: datetime | None
+    imported_by: str | None
+
+
+class CapacityDay(BaseModel):
+    as_of: datetime
+    date: dt.date
+    lines: list[CapacityLine]
+    rows: list[CapacityRow]
+    total: CapacityTotal
+    hr: list[CapacityHrRow]
+    other_lines: list[OutputLineRow] = Field(
+        description="Receipts of kanban lines outside the sheet's list (not in the total)"
+    )
+    minutes: MinutesStatus
+
+
+class CapacityCopy(BaseModel):
+    line: str
+    from_: dt.date = Field(alias="from")
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+class CapacityCopied(BaseModel):
+    copied: list[CapacityCopy]
+    day: CapacityDay
+
+
+class CapacityMonthCells(BaseModel):
+    days: int = Field(description="Days the line was filled in")
+    actual: float = Field(description="Pieces received in the month (every day)")
+    actual_filled: float = Field(description="Pieces received on the days filled in")
+    capacity: float | None = Field(description="Capacity of the days filled in, without debt")
+    variance: float | None = Field(description="actual_filled - capacity")
+
+
+class CapacityMonthRow(CapacityMonthCells):
+    month: str
+    line: str
+
+
+class CapacityMonthTotal(CapacityMonthCells):
+    month: str
+
+
+class CapacityMonthly(BaseModel):
+    as_of: datetime
+    year: int
+    rows: list[CapacityMonthRow]
+    by_month: list[CapacityMonthTotal]
+    total: CapacityMonthCells
+
+
+class MinutesMatch(BaseModel):
+    total: int
+    by_code: int
+    by_style: int
+    none: int
+
+
+class MinutesImportReport(BaseModel):
+    rows: int
+    with_code: int = Field(description="Rows with a product code (novi cc)")
+    process_columns: list[str]
+    products: MinutesMatch
+
+
+class MinutesAdminStatus(MinutesStatus):
+    products: MinutesMatch

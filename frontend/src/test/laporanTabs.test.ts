@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { laporanLink, laporanRedirect, produksiTab } from '../pages/report/laporanTabs.ts'
+
+// Laporan produksi and Laporan gudang are two menu entries (the user, 2026-12-14).
+describe('the Laporan produksi tabs', () => {
+  it('open Realtime unless the link asks for Analisis', () => {
+    expect(produksiTab('analisis')).toBe('analisis')
+    expect(produksiTab(null)).toBe('realtime')
+    expect(produksiTab('ringkasan')).toBe('realtime')
+  })
+})
+
+describe('old /laporan links (one screen with both groups until 2026-12-14)', () => {
+  const go = (query: string, admin = true) => laporanRedirect(new URLSearchParams(query), admin)
+
+  it('send a Produksi tab to Laporan produksi with its filters', () => {
+    expect(go('tab=analisis&line=PARWATI')).toBe('/laporan-produksi?tab=analisis&line=PARWATI')
+  })
+
+  it('send a Gudang tab to Laporan gudang with its filters', () => {
+    expect(go('tab=sisa&date=2026-12-20')).toBe('/laporan-gudang?tab=sisa&date=2026-12-20')
+  })
+
+  it('open what each role opened first without a tab', () => {
+    expect(go('')).toBe('/laporan-produksi')
+    expect(go('', false)).toBe('/laporan-gudang')
+  })
+
+  it('still send Kapasitas line and Output per line to their own screens', () => {
+    expect(go('tab=kapasitas&date=2026-12-14')).toBe('/hari-ini?tab=kapasitas&day=2026-12-14')
+    expect(go('tab=output&line=PARWATI')).toBe('/performa-worker?line=PARWATI')
+  })
+})
+
+describe('old Dashboard laporan links', () => {
+  it('open Realtime with their filters', () => {
+    expect(laporanLink(new URLSearchParams('tipe=SWATCH&line=PARWATI'))).toBe(
+      '/laporan-produksi?tab=realtime&tipe=SWATCH&line=PARWATI',
+    )
+  })
+
+  it('open Analisis', () => {
+    expect(laporanLink(new URLSearchParams('view=analisis'))).toBe('/laporan-produksi?tab=analisis')
+  })
+
+  it('send Output per line to Performa worker, as before', () => {
+    expect(laporanLink(new URLSearchParams('view=output&line=PARWATI'))).toBe('/performa-worker?line=PARWATI')
+  })
+})

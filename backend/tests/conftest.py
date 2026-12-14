@@ -39,6 +39,9 @@ from tests.factories import (  # noqa: E402
 # comes from migration 0002 and is reset instead of truncated.
 TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "change_events",
+    "line_capacity_days",
+    "line_hr_manpower",
+    "standard_minutes",
     "users",
     "st5_transfers",
     "scan_corrections",

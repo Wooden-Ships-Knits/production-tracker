@@ -108,6 +108,7 @@ def _preview_rows(
                 "upc": item["upc"],
                 "sku": item["sku"],
                 "note": item["note"],
+                "cells": item["kanban_cells"],
                 "exists": False,
             }
         )
@@ -221,6 +222,7 @@ def import_rows(session: Session, rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "target_date": r["target_date"],
                 "note": _text(r["note"]),
                 "family": family,
+                "kanban_cells": r.get("cells"),
                 "unreadable": 0,
             }
         )

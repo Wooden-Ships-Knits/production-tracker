@@ -15,8 +15,75 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.clock import now_utc
+from app.importer import _header, _split_family, kanban_day
 from app.routing import load_route
 from app.summary import _cum_cte
+
+# Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
+# columns in its order and with its titles (TT is hidden there), nothing added.
+SHEET_COLUMNS = (
+    "SKU", "SO", "UPC BARCODE", "GENERATE CODE", "ACCOUNT", "#", "SO (5 digits)", "Product Family",
+    "Product Code", "Product: Product Name", "COLOR", "SIZE", "Qty", "STOCK?", "LINE", "HARI",
+    "KANBAN", "DELIVER", "Status", "DATE", "CHECK", "SETOR", "CC",
+)  # fmt: skip
+_DAYS = ("SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU", "MINGGU")
+_BULAN = ("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _as_written(raw: str | None, day: date | None, written: str | None) -> str | None:
+    """A day cell as the kanban wrote it, while it still reads as the day kept (an edit in the
+    Upload Kanban pop-up wins); else the day in the sheet's style."""
+    if day is None:
+        return None
+    if raw and kanban_day(raw, day) == day:
+        return raw
+    return written
+
+
+def _sheet_row(job: Any) -> dict[str, str | None]:
+    """The job's row of the sheet: the cells as imported (`products.kanban_cells`), where a column
+    the system keeps shows what it keeps, so an edit made since is shown, not the old cell."""
+    raw: dict[str, str] = job.kanban_cells or {}
+    so5 = raw.get("SO (5 DIGITS)")
+    family = raw.get("PRODUCT FAMILY")
+    if _split_family(family) != (job.season, job.collection):
+        family = " - ".join(x for x in (job.season, job.collection) if x) or None
+    line = raw.get("LINE")
+    if (line or "").strip().upper() != (job.kanban_line or ""):
+        line = job.kanban_line or job.line
+    target, kanban = job.target_date, job.kanban_date
+    kept = {
+        "SKU": job.sku or raw.get("SKU") or raw.get("LINE ITEM SKU"),
+        "UPC BARCODE": job.upc,
+        "GENERATE CODE": job.barcode,
+        "ACCOUNT": job.account,
+        "SO (5 DIGITS)": so5 if job.so_number == (so5 or raw.get("SO")) else job.so_number,
+        "PRODUCT FAMILY": family,
+        "PRODUCT CODE": job.product_code,
+        "PRODUCT: PRODUCT NAME": job.style,
+        "COLOR": job.color,
+        "SIZE": job.size,
+        "QTY": str(job.qty),
+        "STOCK?": job.note,
+        "LINE": line,
+        "HARI": _as_written(
+            raw.get("HARI"),
+            target,
+            f"{_DAYS[target.weekday()]}, {target.day} {_BULAN[target.month - 1]} {target.year}",
+        ),
+        "KANBAN": _as_written(
+            raw.get("KANBAN"),
+            kanban,
+            kanban and f"{kanban.day}-{_MONTHS[kanban.month - 1]}",
+        ),
+    }
+    return {
+        title: kept[name] if name in kept else raw.get(name)
+        for title in SHEET_COLUMNS
+        if (name := _header(title))
+    }
+
 
 # The state of one job, in the order a line works through it.
 NOT_STARTED, IN_PROGRESS, AT_SEND, RECEIVED = "not_started", "in_progress", "line_done", "received"
@@ -43,7 +110,8 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
         text(
             "SELECT p.barcode, p.product_type, p.so_number, p.sku, p.style, p.color, p.size,"
             " p.account, coalesce(l.code, p.kanban_line) AS line, p.qty, p.kanban_date,"
-            " p.target_date"
+            " p.target_date, p.upc, p.product_code, p.season, p.collection, p.note,"
+            " p.kanban_line, p.kanban_cells"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
             " WHERE p.target_date IS NOT NULL AND p.target_date <= :day"
             + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
@@ -101,6 +169,7 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
                 "current": current,
                 "received": received,
                 "state": state,
+                "sheet": _sheet_row(job),
             }
         )
 

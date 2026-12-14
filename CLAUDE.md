@@ -2,7 +2,7 @@
 
 Phase-1 prototype that replaces the line's Excel scan macro: kiosk scan stations, a realtime andon
 dashboard, admin pages, and a read API (`/api/v1`) other internal dashboards pull the rep-sample
-summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
+summary from, plus reports (`/laporan-produksi`, `/laporan-gudang`). Read `README.md` to run it,
 `docs/superpowers/specs/2026-12-07-production-tracker-design.md` for the base rules and
 `docs/superpowers/specs/2026-12-07-flow-v2-design.md` for the v2 flow (qty per process, process
 cards, leader confirmation, overnight pause), which overrides the base spec where they differ, and
@@ -131,7 +131,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   30 s, plus this computer's confirmed scans the server does not have yet (`outbox.recent`); a later
   scan of the same job is a new draft. Both lists show the newest scan first (`DraftList`) until a column is sorted, like every /st5 list (Daftar terima, Sudah disimpan hari ini). Each column has a sheet-style filter menu (sort A→Z / Z→A, filter by condition and by
   values; `ColumnFilter.tsx` via `useColumnFilters`, rules in `columnFilterRules.ts`; the same on the /st5
-  list Sudah disimpan hari ini, and on the /laporan list Produk di gudang;
+  list Sudah disimpan hari ini, on the /laporan list Produk di gudang, and on Per SO of Dashboard laporan,
+  where each line of an order is its own choice (`FilterColumn.parts`);
   it gives no focus back, so the next scan is read); Konfirmasi still covers every draft. A draft without an SO cannot be confirmed: the
   leader fills it in first (`CompleteSheet.tsx`, rule `missing` in `draftText.ts`), where a SELESAI
   without a known start may get a Jam Mulai too (optional); they travel
@@ -189,6 +190,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
+  The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=kapasitas`): **Data Barang**,
+  this list (it was titled "Target hari ini"), opened by default, and **Kapasitas line** for whoever may fill
+  it; the day and line filters serve both. Data Barang is the kanban's DATABARANG sheet as it is (the user,
+  2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
+  line per job, nothing added (no progress or status columns; the API still returns them). The import keeps
+  every cell of the kanban row as text by its title (`products.kanban_cells`, migration `0025`,
+  `importer.kanban_cells`; a date as `1-Oct`; Upload Kanban carries them through the pop-up as `cells`), and
+  `kanban_today._sheet_row` shows them, except that a column the system keeps (SKU, UPC, SO (5 digits),
+  family, product code, name, color, size, qty, STOCK?, LINE, HARI, KANBAN) shows what it keeps when that
+  differs (an edit since; HARI / KANBAN as written while they still read as the kept day).
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
@@ -198,7 +209,26 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `/laporan?tab=output` and `/dashboard-laporan?view=output` open `/performa-worker`) are in
   `app/output_report.py`: ST5 receipts by the job's kanban line, split
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
-  manpower, capacity or minutes. Performa worker is its own screen, `/performa-worker` in the menu's
+  manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
+  `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
+  line per day. Its input cells (yellow) are typed in on the Kanban page, in its tab Kapasitas line next to
+  Data Barang (`today/CapacityInput.tsx`, a tab; day and line follow the page's filters; admin and gudang every
+  line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
+  2026-12-14). One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
+  `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to
+  the next cell instead of down; every line together stays a table. Laporan Line (`/kapasitas-line`, its
+  own screen for a day) joined that tab (the user, 2026-12-14: "gabungin aja di kanban"; `/kapasitas-line?date=`
+  and `/laporan?tab=kapasitas` redirect to `/hari-ini?tab=kapasitas&day=`, `capacityLink`): for admin and gudang
+  the tab shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
+  `capacity/CapacityResult.tsx`) above the typed cells, and under them receipts of lines outside the list, Data
+  HR and QC samples (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import. The typed
+  table has only the typed cells plus Total MP and Kapasitas (`fillColumns`; a leader, who gets no totals, also
+  Actual and Variance); the sheet's per-line result table is not shown (the user, 2026-12-14). Export Excel
+  (`/report/capacity.xlsx`, sheets Menu, Manpower and Data HR) is left of "Salin dari hari sebelumnya". Actuals
+  come from the same receipts, and the sheet's formulas
+  (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
+  variance, typed over if needed). Rekap bulanan and /st5 (totals, capacity marks on its chart) read it too.
+  Performa worker is its own screen, `/performa-worker` in the menu's
   Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
   gudang like /laporan), built on `app/worker_report.py`
   (`/api/v1/report/workers`): pieces from each worker's MULAI/SELESAI at the line they scanned at, one
@@ -215,7 +245,25 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
-- **Dashboard laporan** (`/dashboard-laporan`, `app/production_report.py`, spec
+- **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
+  grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
+  Realtime and Analisis (the former Dashboard laporan), `/laporan-gudang` (`ReportPage`, admin and gudang) has
+  Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`LaporanNav.tsx`,
+  `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
+  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to the Kanban tab Kapasitas line,
+  `output` to Performa worker, the
+  rest to Laporan gudang), `/dashboard-laporan` to Laporan produksi (`laporanLink`, `?view=output` still to
+  `/performa-worker`). Performa worker stays its own sidebar entry; Kapasitas line is a tab of Kanban.
+- **Sidebar** (the user, 2026-12-14, like the wholesale dashboard; it was a drawer behind a menu button):
+  `pages/shared/AppShell.tsx` wraps every route in `App.tsx`; a logged-in user gets a sticky sidebar with the
+  screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
+  Pengaturan while one is open, and who is logged in at the bottom; clicking the name opens a menu with Keluar
+  (Base UI Menu in a portal, `finalFocus` only after a keyboard close; the user, 2026-12-14; no user chip in page headers).
+  It is a 68px icon rail below `lg`, and when folded (kept on the device, `sidebar.ts` `SIDEBAR_KEY`); folding
+  animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); while it is
+  a rail `AdminApp` shows the admin pages as a row of links. A click blurs the link or button, so a scanner's
+  Enter on /scan or /st5 never presses it. Nobody logged in (login, a TV with a read key): no sidebar.
+- **Dashboard laporan** (Laporan › Produksi › Realtime, `app/production_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
   pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
@@ -272,11 +320,13 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Ed
   account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
   everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
-  /st5, /hp, /dashboard, /laporan and only ST5 stations (`default_action = SELESAI`), and
+  /st5, /hp, /dashboard, /laporan-gudang and only ST5 stations (`default_action = SELESAI`), and
   edits receipts. Stations go through `check_station_access` (choices, claim, remote-scan, receipt
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
   `frontend/src/lib/auth.ts` (`SCREENS`); a TV with a read key may show /dashboard without login.
+  Dashboard line (/dashboard) is not in the sidebar (the user, 2026-12-14; `GROUPS` in `AppShell.tsx`): its
+  address still opens it.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,
@@ -332,7 +382,9 @@ Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page ti
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
-Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.
+Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`. Every page part (title, tabs, filters, cards) starts on one left edge,
+`components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
+20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
 shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
 after 8 s.

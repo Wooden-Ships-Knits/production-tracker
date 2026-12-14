@@ -81,6 +81,28 @@ def cell_str(value: Any) -> str | None:
     return text_value or None
 
 
+# Months as Excel shows a d-mmm date in English ('1-Oct'), whatever the server's locale.
+_EXCEL_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def sheet_text(value: Any) -> str | None:
+    """A cell as the kanban sheet shows it: a date as d-mmm ('1-Oct', the format of KANBAN and
+    DELIVER), anything else like `cell_str`."""
+    if isinstance(value, datetime | date):
+        return f"{value.day}-{_EXCEL_MONTHS[value.month - 1]}"
+    return cell_str(value)
+
+
+def kanban_cells(row: dict[str, Any]) -> dict[str, str] | None:
+    """The cells of a kanban row as text, by the sheet's (normalized) title, blanks left out."""
+    cells = {
+        name: text_value
+        for name, value in row.items()
+        if name and (text_value := sheet_text(value))
+    }
+    return cells or None
+
+
 def _qty(value: Any) -> int:
     try:
         qty = int(float(str(value)))
@@ -243,6 +265,7 @@ def _product_from_databarang(row: dict[str, Any]) -> dict[str, Any]:
         **_kanban_days(fields["kanban_date"], fields["target_date"]),
         "note": cell_str(fields["note"]),
         "family": cell_str(fields["family"]),
+        "kanban_cells": kanban_cells(row),
     }
 
 
@@ -274,6 +297,7 @@ def _product_from_template(row: dict[str, Any]) -> dict[str, Any]:
         **_kanban_days(fields["kanban_date"], fields["target_date"]),
         "note": cell_str(fields["note"]),
         "family": season,
+        "kanban_cells": None,
     }
 
 
@@ -340,8 +364,10 @@ def _upsert_products(
                         "note",
                     )
                 },
-                # A file without reps (DATABARANG) keeps the reps mapped earlier.
+                # A file without reps (DATABARANG) keeps the reps mapped earlier, and one that is
+                # not a kanban sheet (the CSV template) the kanban's cells.
                 "rep_name": text("coalesce(excluded.rep_name, products.rep_name)"),
+                "kanban_cells": text("coalesce(excluded.kanban_cells, products.kanban_cells)"),
                 "updated_at": now_utc(),
             },
         )

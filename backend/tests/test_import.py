@@ -152,6 +152,24 @@ def test_import_databarang_and_employe(admin: TestClient) -> None:
     assert (swatch.account, swatch.channel) == ("SAMPLE WH0", "Wholesale")
     assert swatch.kanban_date == date(2026, 10, 1)
     assert swatch.note == "ASAP"
+    # Every cell of the row as the sheet shows it, by its title (Data Barang shows them).
+    assert swatch.kanban_cells == {
+        "SKU": "SWATCH59Y2JW117-BLACK/PURE SNOW/HALF MOON",
+        "SO": "74099",
+        "UPC BARCODE": "8108791500762",
+        "GENERATE CODE": "7627409969",
+        "ACCOUNT": "SAMPLE WH0",
+        "#": "1",
+        "SO (5 DIGITS)": "SO-261119-0074099",
+        "PRODUCT FAMILY": "F27 - LUXE",
+        "PRODUCT CODE": "SWATCH59Y2JW117",
+        "PRODUCT: PRODUCT NAME": "AMELIA ROLLNECK CARDI CHUNKY",
+        "COLOR": "BLACK/PURE SNOW/HALF MOON",
+        "QTY": "1",
+        "STOCK?": "ASAP",
+        "LINE": "PARWATI",
+        "KANBAN": "1-Oct",
+    }
     assert product("27690741634").channel == "SY"
     sweater = product("100874124183")
     assert (sweater.product_type, sweater.qty, sweater.size) == ("SWEATER", 2, "S/M")
@@ -202,6 +220,11 @@ def test_reimport_updates_and_keeps_rep(admin: TestClient) -> None:
     assert again["products"]["inserted"] == 0
     assert again["products"]["updated"] == 4
     assert product("7627409969").rep_name == "AVIVA LANDIN"
+    csv_text = (
+        "barcode,product_type,so_number,qty,line\n7627409969,SWATCH,SO-261119-0074099,1,PARWATI\n"
+    )
+    upload(admin, "/api/admin/import/products", "products.csv", csv_text.encode())
+    assert product("7627409969").kanban_cells["SO"] == "74099"  # kept
 
 
 def test_csv_template(admin: TestClient) -> None:
@@ -215,6 +238,7 @@ def test_csv_template(admin: TestClient) -> None:
     assert report["products"]["inserted"] == 2
     first = product("219151-EXC3")
     assert (first.qty, first.rep_name, first.line_code) == (3, "KITTY TALLY", "PARWATI")
+    assert first.kanban_cells is None  # not a kanban sheet
     assert product("2000000099").size is None
     assert [c["keys"] for c in changes()] == [{"what": "products"}]
 

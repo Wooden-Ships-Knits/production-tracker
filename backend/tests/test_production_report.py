@@ -116,15 +116,27 @@ def test_per_so_one_row_per_order(client: TestClient, line: None) -> None:
 
 
 def test_per_so_jobs_of_one_order_add_up(client: TestClient, line: None) -> None:
-    # A job planned for a line without stations here keeps the kanban's LINE text.
+    make_product(
+        "PR-C0002", qty=2, so_number=SO_B, style="CHLOE CREW", size="M/L", account="WH0",
+    )  # fmt: skip
+    c = report(client)["sos"][0]
+    assert (c["size"], c["jobs"], c["target"]) == ("M/L", 2, 10)
+    assert (c["lines"], c["accounts"]) == (["PARWATI"], ["SY", "WH0"])
+
+
+def test_per_so_one_row_per_line(client: TestClient, line: None) -> None:
+    """An order split over lines is a row per line (the user, 2026-12-14); a job planned for a
+    line without stations here keeps the kanban's LINE text."""
     make_product(
         "PR-C0002", qty=2, so_number=SO_B, style="CHLOE CREW", size="M/L", account="WH0",
         line=None, kanban_line="IMA",
     )  # fmt: skip
-    c = report(client)["sos"][0]
-    assert (c["size"], c["jobs"], c["target"]) == ("M/L", 2, 10)
-    assert (c["lines"], c["accounts"]) == (["IMA", "PARWATI"], ["SY", "WH0"])
-    assert c["line_moves"] == []  # nobody scanned it yet
+    rows = [s for s in report(client)["sos"] if s["size"] == "M/L"]
+    assert [(r["lines"], r["jobs"], r["target"], r["accounts"]) for r in rows] == [
+        (["IMA"], 1, 2, ["WH0"]),
+        (["PARWATI"], 1, 8, ["SY"]),
+    ]
+    assert rows[0]["line_moves"] == []  # nobody scanned it yet
 
 
 def test_per_so_line_moved(client: TestClient) -> None:

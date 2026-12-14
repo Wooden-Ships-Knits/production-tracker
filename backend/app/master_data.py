@@ -151,7 +151,30 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "debounce_seconds": 5,
     "offline_after_seconds": 120,
     "dashboard_season": "F27",
+    # Kapasitas line (migration 0024): minutes of one standard piece (sheet Menu CAPACITY /212.5,
+    # SAMPLE REP/DEV /230) and "Qty as per MP" = MP x hours x 60 / 212 x 0.9. A line may have its
+    # own divisors (capacity_lines).
+    "capacity_divisor": 212.5,
+    "capacity_rep_divisor": 230,
+    "capacity_qty_mp_divisor": 212,
+    "capacity_qty_mp_factor": 0.9,
 }
+
+# The lines of the Kapasitas line sheet (migration 0024 inserts its own copy): code, short code,
+# sort order, divisor, NOT FULL TIME, FINISHING, SPECIAL PROJECT, SAMPLE REP divisor, SAMPLE REP
+# factor (None = the setting / 1).
+_Div = float | None
+CAPACITY_LINES: list[tuple[str, str | None, int, _Div, _Div, _Div, _Div, _Div, _Div]] = [
+    ("VERA", "SV", 1, None, None, None, None, None, None),
+    ("IMA", "SI", 2, None, None, None, None, None, None),
+    ("PARWATI", "SP", 3, None, None, None, None, None, None),
+    ("RINCE", "SR1", 4, None, None, None, None, None, None),
+    ("RUPI", "SR2", 5, None, None, None, None, None, None),
+    ("SELMA", "SS1", 6, 190, 180, 180, 180, None, None),
+    ("SRI", "SS2", 7, 190, 180, 180, 180, None, None),
+    ("ASTIN", "SA", 8, 190, 180, 180, 180, None, None),
+    ("DEV", None, 9, None, 212, 212, None, None, 0.8),
+]
 
 
 def _insert_routes(conn: Connection) -> None:
@@ -298,3 +321,24 @@ def reset_master_data(conn: Connection) -> None:
     insert_master_data(conn)
     insert_cards_and_defaults(conn)
     insert_typed_cards(conn)
+    _reset_capacity_lines(conn)
+
+
+def _reset_capacity_lines(conn: Connection) -> None:
+    """The Kapasitas line lines as seeded (their days and Data HR are truncated before)."""
+    conn.execute(sa.text("DELETE FROM capacity_lines"))
+    for code, short, order, *divisors in CAPACITY_LINES:
+        conn.execute(
+            sa.text(
+                "INSERT INTO capacity_lines (code, short_code, sort_order, divisor, nft_divisor,"
+                " fin_divisor, sp_divisor, rep_divisor, rep_factor)"
+                " VALUES (:c, :s, :o, :d, :n, :f, :p, :r, :x)"
+            ),
+            dict(
+                zip(
+                    ("c", "s", "o", "d", "n", "f", "p", "r", "x"),
+                    (code, short, order, *divisors),
+                    strict=True,
+                )
+            ),
+        )

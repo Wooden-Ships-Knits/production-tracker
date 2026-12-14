@@ -1,0 +1,415 @@
+"""Kapasitas line (spec 2026-12-14-line-capacity-design.md): the day's sheet Menu from the typed
+cells and the ST5 receipts, debt, Salin dari hari sebelumnya, Data HR, MINUTE PRODUCE import,
+Excel export, Rekap bulanan, and who may write what."""
+
+from io import BytesIO
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import Workbook, load_workbook
+
+from tests.factories import (
+    CSRF,
+    USER_PASSWORD,
+    changes,
+    login,
+    make_operator,
+    make_product,
+    make_user,
+    pair_all,
+    reader,
+    scan,
+    t,
+)
+
+DAY_A, DAY_B = "2026-12-07", "2026-12-08"  # t(0) is 09:00 WITA on DAY_A
+VERA_CELLS = {"mp_rajut": 10, "mp_linking": 2, "mp_finishing": 1, "mp_qc_leader": 1, "hours": 7}
+VERA_CAPACITY = 5880 / 212.5  # ROUNDUP(14 x 7 x 60) / 212.5
+
+
+def minutes_file(rows: list[tuple[str | None, str, float | None, float]]) -> bytes:
+    """A MINUTE PRODUCE sheet as the workbook has it: titles, a numbering row, then
+    (novi cc, DESCRIPTION, Knitting Minute, Grand Total Minute process) in A, B, C and U."""
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "MINUTE PRODUCE"
+    sheet.append(
+        [
+            "novi cc",
+            "DESCRIPTION",
+            "Knitting Minute",
+            "LINK Minute",
+            *[None] * 16,
+            "Grand Total Minute process",
+        ]
+    )
+    sheet.append(list(range(1, 22)))
+    for code, description, knit, total in rows:
+        sheet.append([code, description, knit, None, *[None] * 16, total])
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def upload_minutes(client: TestClient, content: bytes) -> Any:
+    return client.post(
+        "/api/admin/import/standard-minutes",
+        files={"file": ("output.xlsm", content, "application/vnd.ms-excel")},
+        headers=CSRF,
+    )
+
+
+@pytest.fixture
+def gudang(client: TestClient) -> TestClient:
+    """The client logged in as the warehouse account (Gudang ST5), who fills the sheet in."""
+    make_user("gudang", "warehouse", line_code=None)
+    return login(client, "gudang", USER_PASSWORD)
+
+
+def put_cells(client: TestClient, day: str, line: str, **cells: Any) -> Any:
+    res = client.put(f"/api/capacity/days/{day}/{line}", json=cells, headers=CSRF)
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def sheet(client: TestClient, day: str) -> dict[str, Any]:
+    res = client.get("/api/v1/report/capacity", params={"date": day}, headers=reader())
+    assert res.status_code == 200, res.text
+    body: dict[str, Any] = res.json()
+    return body
+
+
+def row(body: dict[str, Any], line: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(r for r in body["rows"] if r["line"] == line)
+    return found
+
+
+@pytest.fixture
+def received(client: TestClient) -> None:
+    """ST5 receipts of DAY_A: VERA, IMA (lines without stations here, kanban LINE only), PARWATI
+    (a line here) and "PARWATI - SRI" (a kanban variant outside the sheet's list)."""
+    make_operator("1001", "Operator Satu")
+    vera: dict[str, Any] = {"line": None, "kanban_line": "VERA"}
+    make_product("500000001", qty=3, channel="SY", product_code="K1", **vera)
+    make_product(
+        "500000002", qty=2, channel="Wholesale", product_code="KX", style="ZEBRA CREW", **vera
+    )
+    make_product("500000003", qty=1, channel="KITTY", product_code="KY", style="LAIN", **vera)
+    make_product("500000004", "SWATCH", qty=1, channel="SY", style="SWATCH LAIN", **vera)
+    make_product("500000005", qty=4, channel="Wholesale", line=None, kanban_line="IMA")
+    make_product("500000006", qty=2, channel="SY")  # PARWATI, a line with stations here
+    make_product("500000007", qty=5, channel="SY", line=None, kanban_line="PARWATI - SRI")
+    gudang_st5 = pair_all()["ST5"]
+    for barcode, qty in (
+        ("500000001", 3),
+        ("500000002", 2),
+        ("500000003", 1),
+        ("500000004", 1),
+        ("500000005", 4),
+        ("500000006", 2),
+        ("500000007", 5),
+    ):
+        scan(client, gudang_st5, barcode, "SELESAI", qty=qty, at=t(0))
+
+
+def test_day_sheet_from_cells_and_receipts(gudang: TestClient, received: None) -> None:
+    login(gudang)  # the admin imports MINUTE PRODUCE
+    res = upload_minutes(
+        gudang,
+        minutes_file(
+            [
+                ("K1", "MERRY CREW CHUNKY", 60, 150),
+                (None, "ZEBRA CREW", None, 120),
+                (None, "MERRY CREW CHUNKY", None, 999),  # K1 matches by code first
+                (None, "ZEBRA CREW", None, 77),  # the first row of a style wins (VLOOKUP)
+            ]
+        ),
+    )
+    assert res.status_code == 200, res.text
+    login(gudang, "gudang", USER_PASSWORD)
+    put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)
+
+    body = sheet(gudang, DAY_A)
+    assert body["date"] == DAY_A
+    assert [r["line"] for r in body["rows"]] == [
+        "VERA",
+        "IMA",
+        "PARWATI",
+        "RINCE",
+        "RUPI",
+        "SELMA",
+        "SRI",
+        "ASTIN",
+        "DEV",
+    ]
+    vera = row(body, "VERA")
+    assert (vera["sy"], vera["wh0"], vera["sample"], vera["swatch"]) == (3, 2, 1, 1)
+    assert vera["total_minutes"] == 3 * 150 + 2 * 120
+    assert vera["no_minutes_qty"] == 2  # KY (no code, no style) and the swatch
+    assert vera["inputs"]["service"] == 2 and vera["inputs"]["hours"] == 7
+    assert vera["total_mp"] == 14 and vera["filled"] is True
+    assert vera["capacity"] == pytest.approx(VERA_CAPACITY)
+    assert vera["actual"] == 2 + 3 + 2 + 1 + 1
+    assert vera["variance"] == pytest.approx(9 - VERA_CAPACITY)
+    assert vera["efficiency"] == pytest.approx(690 / 5880)
+    assert vera["updated_by"] == "gudang" and vera["debt_source"] is None
+
+    ima = row(body, "IMA")  # pieces, but nobody typed its manpower: "belum diisi"
+    assert (ima["wh0"], ima["actual"], ima["filled"], ima["capacity"]) == (4, 4, False, None)
+    assert row(body, "PARWATI")["sy"] == 2
+    assert body["other_lines"] == [
+        {"line": "PARWATI - SRI", "sy": 5, "wh0": 0, "sample": 0, "swatch": 0, "total": 5}
+    ]
+    total = body["total"]
+    assert total["actual"] == 9 + 4 + 2  # the lines of the sheet only
+    assert total["capacity"] == pytest.approx(VERA_CAPACITY)
+    assert total["unfilled"] == 8
+    assert [line["short_code"] for line in body["lines"]][:3] == ["SV", "SI", "SP"]
+    selma = next(line for line in body["lines"] if line["code"] == "SELMA")
+    assert selma["divisors"]["main"] == 190 and selma["divisors"]["not_full_time"] == 180
+    assert body["minutes"]["rows"] == 4
+
+
+def test_debt_is_the_previous_report_variance(gudang: TestClient, received: None) -> None:
+    put_cells(gudang, "2026-10-20", "VERA", **VERA_CELLS)  # too long ago to carry a debt
+    assert row(sheet(gudang, DAY_A), "VERA")["debt_source"] is None
+    put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)
+    put_cells(gudang, DAY_B, "VERA", **VERA_CELLS)
+
+    shortfall = 9 - VERA_CAPACITY  # DAY_A: 9 pieces against 27.7
+    vera = row(sheet(gudang, DAY_B), "VERA")
+    assert (vera["debt_source"], vera["debt_from"]) == ("auto", DAY_A)
+    assert vera["debt"] == pytest.approx(shortfall)
+    assert vera["capacity"] == pytest.approx(VERA_CAPACITY - shortfall)
+    assert vera["actual"] == 0
+
+    put_cells(gudang, DAY_B, "VERA", debt_override=5)
+    vera = row(sheet(gudang, DAY_B), "VERA")
+    assert (vera["debt_source"], vera["debt"]) == ("manual", 5)
+    assert vera["capacity"] == pytest.approx(VERA_CAPACITY - 5)
+    put_cells(gudang, DAY_B, "VERA", debt_override=None)
+    assert row(sheet(gudang, DAY_B), "VERA")["debt_source"] == "auto"
+
+
+def test_who_may_fill_the_sheet_in(client: TestClient) -> None:
+    url = f"/api/capacity/days/{DAY_A}/VERA"
+    assert client.put(url, json={"hours": 7}, headers=CSRF).status_code == 401
+    assert client.put(url, json={"hours": 7}, headers=reader()).status_code == 401  # API key
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    assert client.put(url, json={"hours": 7}).status_code == 403  # no X-Requested-With
+    assert client.put(url, json={"hours": 7}, headers=CSRF).status_code == 200
+    login(client)
+    assert client.put(url, json={"hours": 8}, headers=CSRF).status_code == 200
+    # Reading needs a login or an API key, like every /api/v1 report.
+    client.post("/api/auth/logout", headers=CSRF)
+    assert client.get("/api/v1/report/capacity", params={"date": DAY_A}).status_code == 401
+
+
+def test_a_leader_fills_in_only_their_own_line(client: TestClient) -> None:
+    """The user, 2026-12-14: line leaders fill the sheet in too, each their own line."""
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    for line in ("PARWATI", "VERA"):
+        put_cells(client, DAY_A, line, **VERA_CELLS)
+    make_user("leader")  # PARWATI
+    login(client, "leader", USER_PASSWORD)
+    day = f"/api/capacity/days/{DAY_B}"
+    other = client.put(f"{day}/VERA", json={"hours": 7}, headers=CSRF)
+    assert (other.status_code, other.json()["error"]["code"]) == (403, "other_line")
+    # Salin dari hari sebelumnya leaves the other lines alone.
+    copied = client.post(f"{day}/copy-previous", headers=CSRF)
+    assert copied.status_code == 200, copied.text
+    assert copied.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
+    assert row(copied.json()["day"], "VERA")["inputs"]["mp_rajut"] is None
+    assert row(put_cells(client, DAY_B, "parwati", hours=6), "PARWATI")["inputs"]["hours"] == 6
+    # Data HR stays with the warehouse account and the admin, the divisors with the admin.
+    res = client.put(
+        "/api/capacity/hr/PARWATI", params={"date": DAY_B}, json={"total": 9}, headers=CSRF
+    )
+    assert res.status_code == 403
+    res = client.patch("/api/capacity/lines/PARWATI", json={"divisor": 200}, headers=CSRF)
+    assert res.status_code == 403
+
+
+def test_cells_are_checked(gudang: TestClient) -> None:
+    url = f"/api/capacity/days/{DAY_A}"
+    assert gudang.put(f"{url}/VERA", json={"jam": 7}, headers=CSRF).status_code == 422
+    assert gudang.put(f"{url}/VERA", json={"mp_rajut": -1}, headers=CSRF).status_code == 422
+    assert gudang.put(f"{url}/VERA", json={"hours": 25}, headers=CSRF).status_code == 422
+    assert gudang.put(f"{url}/VERA", json={}, headers=CSRF).status_code == 422
+    res = gudang.put(f"{url}/SAROFA", json={"hours": 7}, headers=CSRF)
+    assert (res.status_code, res.json()["error"]["code"]) == (404, "unknown_line")
+    # A debt typed over the automatic one may be negative (a shortfall).
+    assert gudang.put(f"{url}/vera", json={"debt_override": -3.5}, headers=CSRF).status_code == 200
+
+
+def test_every_write_records_a_change(gudang: TestClient) -> None:
+    put_cells(gudang, DAY_A, "VERA", hours=7, mp_rajut=3)
+    assert changes("master")[-1]["keys"] == {
+        "what": "capacity_day",
+        "date": DAY_A,
+        "line": "VERA",
+        "fields": ["mp_rajut", "hours"],
+    }
+    res = gudang.put(
+        "/api/capacity/hr/VERA", params={"date": DAY_A}, json={"total": 26}, headers=CSRF
+    )
+    assert res.status_code == 200, res.text
+    assert changes("master")[-1]["keys"] == {
+        "what": "capacity_hr",
+        "line": "VERA",
+        "fields": ["total"],
+    }
+    res = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
+    assert res.status_code == 200, res.text
+    assert changes("master")[-1]["keys"]["what"] == "capacity_day"
+    login(gudang)
+    res = gudang.patch("/api/capacity/lines/SELMA", json={"divisor": 200}, headers=CSRF)
+    assert res.status_code == 200, res.text
+    assert changes("master")[-1]["keys"] == {
+        "what": "capacity_line",
+        "line": "SELMA",
+        "fields": ["divisor"],
+    }
+    upload_minutes(gudang, minutes_file([("K1", "MERRY CREW CHUNKY", 60, 150)]))
+    assert changes("import")[-1]["keys"] == {"what": "standard_minutes", "rows": 1}
+
+
+def test_copy_from_the_previous_day(gudang: TestClient) -> None:
+    put_cells(
+        gudang,
+        DAY_A,
+        "VERA",
+        service=2,
+        nft_mp=1,
+        nft_hours=5,
+        debt_override=1,
+        qc_sample_dev=4,
+        **VERA_CELLS,
+    )
+    put_cells(gudang, DAY_B, "IMA", hours=8)  # already typed today: kept as it is
+    res = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
+    assert res.status_code == 200, res.text
+    assert res.json()["copied"] == [{"line": "VERA", "from": DAY_A}]
+    body = res.json()["day"]
+    vera = row(body, "VERA")["inputs"]
+    assert {k: vera[k] for k in (*VERA_CELLS, "nft_mp", "nft_hours")} == {
+        **VERA_CELLS,
+        "nft_mp": 1,
+        "nft_hours": 5,
+    }
+    # The day's own numbers are not copied.
+    assert (vera["service"], vera["debt_override"], vera["qc_sample_dev"]) == (None, None, None)
+    assert (
+        row(body, "IMA")["inputs"]["hours"] == 8 and row(body, "IMA")["inputs"]["mp_rajut"] is None
+    )
+    again = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
+    assert again.json()["copied"] == []
+
+
+def test_data_hr_and_its_variance(gudang: TestClient) -> None:
+    put_cells(gudang, DAY_A, "VERA", mp_absent=2, rep_mp=2, rep_hours=7, **VERA_CELLS)
+    res = gudang.put(
+        "/api/capacity/hr/VERA",
+        params={"date": DAY_A},
+        json={
+            "rajut": 12,
+            "linking": 3,
+            "finishing": 2,
+            "qc_leader": 1,
+            "total": 17,
+            "mechanic": 1,
+        },
+        headers=CSRF,
+    )
+    assert res.status_code == 200, res.text
+    hr = next(h for h in res.json()["hr"] if h["line"] == "VERA")
+    assert (hr["total"], hr["mechanic"], hr["updated_by"]) == (17, 1, "gudang")
+    assert hr["variance"] == (14 + 2 + 2) - 17  # every MP entered that day minus HR total
+    assert next(h for h in res.json()["hr"] if h["line"] == "IMA")["variance"] is None
+    bad = gudang.put(
+        "/api/capacity/hr/VERA", params={"date": DAY_A}, json={"total": -1}, headers=CSRF
+    )
+    assert bad.status_code == 422
+
+
+def test_minutes_import(client: TestClient) -> None:
+    make_product("500000001", product_code="K1", style="MERRY CREW CHUNKY")
+    make_product("500000002", product_code="KX", style="ZEBRA CREW")
+    make_product("500000003", product_code="KY", style="LAIN")
+    content = minutes_file(
+        [("k1 ", "Merry  crew chunky", 60, 150), (None, "zebra crew", None, 120)]
+    )
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    assert upload_minutes(client, content).status_code == 403  # admin only
+    login(client)
+    res = upload_minutes(client, content)
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "rows": 2,
+        "with_code": 1,
+        "process_columns": ["Knitting Minute", "Link Minute"],
+        "products": {"total": 3, "by_code": 1, "by_style": 1, "none": 1},
+    }
+    status = client.get("/api/admin/import/standard-minutes").json()
+    assert (status["rows"], status["imported_by"]) == (2, "admin")
+    assert status["products"] == {"total": 3, "by_code": 1, "by_style": 1, "none": 1}
+    # A new file replaces the old one.
+    res = upload_minutes(client, minutes_file([(None, "LAIN", None, 90)]))
+    assert res.json()["products"] == {"total": 3, "by_code": 0, "by_style": 1, "none": 2}
+    bad = upload_minutes(client, b"not an excel file")
+    assert (bad.status_code, bad.json()["error"]["code"]) == (422, "bad_file")
+
+
+def test_line_divisors(gudang: TestClient) -> None:
+    put_cells(gudang, DAY_A, "SELMA", mp_rajut=19, hours=10)  # 11400 minutes
+    assert row(sheet(gudang, DAY_A), "SELMA")["capacity"] == pytest.approx(11400 / 190)
+    assert (
+        gudang.patch("/api/capacity/lines/SELMA", json={"divisor": 200}, headers=CSRF).status_code
+        == 403
+    )  # admin only
+    login(gudang)
+    res = gudang.patch("/api/capacity/lines/SELMA", json={"divisor": None}, headers=CSRF)
+    assert res.status_code == 200, res.text
+    assert res.json()["divisors"]["main"] == 212.5  # back to the setting
+    assert row(sheet(gudang, DAY_A), "SELMA")["capacity"] == pytest.approx(11400 / 212.5)
+    bad = gudang.patch("/api/capacity/lines/SELMA", json={"divisor": 0}, headers=CSRF)
+    assert bad.status_code == 422
+
+
+def test_excel_export(gudang: TestClient, received: None) -> None:
+    put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)
+    res = gudang.get("/api/v1/report/capacity.xlsx", params={"from": DAY_A, "to": DAY_A})
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert f"kapasitas-line-{DAY_A}.xlsx" in res.headers["content-disposition"]
+    book = load_workbook(BytesIO(res.content))
+    assert book.sheetnames == ["Menu", "Manpower", "Data HR"]
+    menu = book["Menu"]
+    values = [[c.value for c in r] for r in menu.iter_rows()]
+    vera = next(r for r in values if r[0] == "VERA")
+    header = next(r for r in values if r[0] == "LINE")
+    assert vera[header.index("ACTUAL OUTPUT")] == 9
+    assert vera[header.index("CAPACITY")] == pytest.approx(VERA_CAPACITY)
+    manpower = [[c.value for c in r] for r in book["Manpower"].iter_rows()]
+    assert manpower[0][:3] == ["TANGGAL", "LINE", "SERVICE"]
+    assert {r[1] for r in manpower[1:]} == {"VERA", "IMA", "PARWATI"}  # a row typed or received
+    period = gudang.get("/api/v1/report/capacity.xlsx", params={"from": DAY_A, "to": DAY_B})
+    assert load_workbook(BytesIO(period.content)).sheetnames == ["Manpower"]
+
+
+def test_monthly(gudang: TestClient, received: None) -> None:
+    put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)
+    res = gudang.get("/api/v1/report/capacity/monthly", params={"year": 2026})
+    assert res.status_code == 200, res.text
+    rows = {r["line"]: r for r in res.json()["rows"] if r["month"] == "2026-12"}
+    assert rows["VERA"]["days"] == 1
+    assert rows["VERA"]["actual"] == 9
+    assert rows["VERA"]["capacity"] == pytest.approx(VERA_CAPACITY)
+    assert rows["VERA"]["variance"] == pytest.approx(9 - VERA_CAPACITY)
+    assert (rows["IMA"]["actual"], rows["IMA"]["capacity"]) == (4, None)
+    assert "PARWATI - SRI" not in rows

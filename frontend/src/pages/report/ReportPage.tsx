@@ -4,7 +4,6 @@ import { ApiError, readApi, type Report } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
-import AppMenu from '../shared/AppMenu.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import ProductTable from './ProductTable.tsx'
 import SeasonFilter from './SeasonFilter.tsx'
@@ -13,18 +12,17 @@ import { panel } from '../../components/panel.ts'
 import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab, WorkerPerformanceTab } from './OutputTabs.tsx'
 import PeriodFilter, { daysAgo } from './PeriodFilter.tsx'
 import { performaWorkerLink } from './performaWorkerLink.ts'
+import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import LaporanNav from './LaporanNav.tsx'
+import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
+import { pageX } from '../../components/page.ts'
 
-/** Tabs of /laporan: the warehouse summary, then the OutputFinal Excel reports. */
-const TABS = [
-  { key: 'ringkasan', label: 'Ringkasan' },
-  { key: 'bulanan', label: 'Rekap bulanan' },
-  { key: 'log', label: 'Log scan ST5' },
-  { key: 'sisa', label: 'Sisa shipment' },
-] as const
-// 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of /laporan.
+/** The tabs of Laporan gudang (/laporan-gudang; Laporan produksi is ProductionReportPage). */
+const TABS = GUDANG_TABS
+// 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of Laporan gudang.
 type Tab = (typeof TABS)[number]['key'] | 'workers'
 
 const EMPTY = '(kosong)'
@@ -37,14 +35,20 @@ const longDate = (iso: string) =>
 export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
+
   const to = params.get('to') ?? daysAgo(0)
   const from = params.get('from') ?? daysAgo(0)
   const channel = params.get('channel') ?? ''
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const tab: Tab = workers ? 'workers' : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
+  const own = workers
+  const screenTitle = workers ? 'Performa worker' : 'Laporan gudang'
+  // A tab keeps the period and line.
+  const selectTab = (next: GudangTab) => set({ tab: next })
   const thisYear = Number(daysAgo(0).slice(0, 4))
   const year = Number(params.get('year')) || thisYear
+  // `date`: the shipment date of Sisa shipment.
   const shipDate = params.get('date') || daysAgo(0)
   // Moves on every new scan, so the open tab reloads.
   const [tick, setTick] = useState(0)
@@ -116,8 +120,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
 
   // Output per line held only the worker report, which is Performa worker now (its own screen, the
   // user, 2026-12-12): an old link opens it there with its period and line.
-  if (!workers && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
-  if (needKey) return <KeyPrompt title={workers ? 'Performa worker' : 'Laporan gudang'} onKey={acceptKey} />
+  if (!own && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
+  // Kapasitas line is the Kanban page's tab (Laporan Line joined it, the user, 2026-12-14).
+  if (!own && params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
+  if (needKey) return <KeyPrompt title={screenTitle} onKey={acceptKey} />
 
   const addLines = (seen: string[]) =>
     setLines((current) => {
@@ -149,41 +155,31 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10"
+        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-5 text-ink shadow-sm ${pageX}`}
       >
-        <div className="flex items-center gap-4">
-          <AppMenu />
-          <h1 className="font-display text-h2">{workers ? 'Performa worker' : 'Laporan gudang'}</h1>
+        <div className="flex min-h-12 items-center gap-4">
+          <h1 className="font-display text-h2">{screenTitle}</h1>
         </div>
-        <nav aria-label="Jenis laporan" className={workers ? 'mt-4' : 'mt-4 flex gap-1 overflow-x-auto'}>
-          {!workers && TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              aria-current={tab === t.key ? 'page' : undefined}
-              onClick={() => set({ tab: t.key === 'ringkasan' ? '' : t.key })}
-              className={`shrink-0 rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold whitespace-nowrap ${
-                tab === t.key
-                  ? 'border-blue bg-blue-soft text-blue'
-                  : 'border-transparent text-muted hover:bg-snow hover:text-ink'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        {own ? (
+          <div className="mt-4" />
+        ) : (
+          <LaporanNav label="Laporan gudang" tabs={GUDANG_TABS} current={tab as GudangTab} onSelect={selectTab} />
+        )}
       </header>
 
       <main
-        className={`min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'}`}
+        className={`min-w-0 gap-6 py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
             place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
-            Penerimaan ST5). */}
+            Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
+            scrolling by showed through. */}
         <div
           style={{ top: fit ? 0 : headerHeight + 12 }}
-          className="sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur"
+          className={`sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
+            !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
+          }`}
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (

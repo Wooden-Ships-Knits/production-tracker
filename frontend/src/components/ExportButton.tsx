@@ -2,16 +2,18 @@ import { useState } from 'react'
 import { downloadExcel, type ExcelSheet } from '../lib/excel.ts'
 import { toast } from './ui/toast-manager.ts'
 
-/** "Export Excel" beside a table, the one look of every Excel button (blue outline, as on Laporan gudang):
- * the sheets are made when pressed (and may be fetched first, e.g. every page of a list shown page by page). */
+/** Where the file comes from: sheets made here when pressed (and may be fetched first, e.g. every page
+ * of a list shown page by page), or a workbook the server builds (`download`). */
+type Source =
+  | { fileName: string; sheets: () => ExcelSheet[] | Promise<ExcelSheet[]>; download?: never }
+  | { download: () => Promise<void>; fileName?: never; sheets?: never }
+
+/** "Export Excel" beside a table, the one look of every Excel button (blue outline, as on Laporan gudang). */
 export default function ExportButton({
-  fileName,
-  sheets,
   disabled = false,
   label = 'Export Excel',
-}: {
-  fileName: string
-  sheets: () => ExcelSheet[] | Promise<ExcelSheet[]>
+  ...source
+}: Source & {
   disabled?: boolean
   label?: string
 }) {
@@ -20,7 +22,8 @@ export default function ExportButton({
   async function run() {
     setBusy(true)
     try {
-      await downloadExcel(fileName, await sheets())
+      if (source.download) await source.download()
+      else await downloadExcel(source.fileName, await source.sheets())
     } catch (e) {
       toast.add({
         title: 'File Excel gagal dibuat',

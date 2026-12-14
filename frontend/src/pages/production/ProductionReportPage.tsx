@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -11,8 +11,6 @@ import {
 } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet, type ExcelStyle } from '../../lib/excel.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import AppMenu from '../shared/AppMenu.tsx'
-import UserChip from '../shared/UserChip.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
@@ -20,7 +18,11 @@ import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
-import { performaWorkerLink } from '../report/performaWorkerLink.ts'
+import LaporanNav from '../report/LaporanNav.tsx'
+import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
+import { FilterSummary } from '../scan/ColumnFilter.tsx'
+import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { pageX } from '../../components/page.ts'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
@@ -47,6 +49,20 @@ const shownLines = (so: ProductionSo) => [
   ),
 ]
 
+const orDash = (values: string[]) => (values.length ? values : ['–'])
+
+/** The columns of Per SO with the sheet-style filter menu of Daftar Produksi. An order's jobs can be
+ * at several lines: each line is its own choice, and the row shows when one of them is ticked. */
+const COLUMNS: FilterColumn<ProductionSo>[] = [
+  { key: 'so', label: 'SO', value: (so) => so.so_number },
+  { key: 'style', label: 'Style', value: (so) => so.style || '–' },
+  { key: 'color', label: 'Warna', value: (so) => so.color || '–' },
+  { key: 'size', label: 'Ukuran', value: (so) => so.size || '–' },
+  { key: 'line', label: 'Line', value: (so) => orDash(shownLines(so)).join(', '), parts: (so) => orDash(shownLines(so)) },
+  { key: 'account', label: 'Account', value: (so) => orDash(so.accounts).join(', '), parts: (so) => orDash(so.accounts) },
+]
+const NO_SOS: ProductionSo[] = []
+
 /** A filter's values with "Semua" (no filter) first. */
 const withAll = (values: string[] | undefined) => [
   { value: '', label: 'Semua' },
@@ -54,8 +70,9 @@ const withAll = (values: string[] | undefined) => [
 ]
 
 /** The Realtime view as one workbook, for the filters on screen: the headline figures, the steps,
- * the SOs, the problems. */
-function realtimeSheets(data: ProductionReport) {
+ * the SOs, the problems. `sos` are the Per SO rows on screen, after the column filters; the other
+ * sheets follow the filters above the cards only, like the cards. */
+function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
   const t = data.totals
   const figures: [string, number | null][] = [
     ['Target kanban', t.target],
@@ -111,7 +128,7 @@ function realtimeSheets(data: ProductionReport) {
         })),
         { header: '%', value: (so) => so.pct, kind: 'number' },
       ],
-      data.sos,
+      sos,
     ),
     sheet<ProductionProblem>(
       'Masalah',
@@ -130,23 +147,24 @@ function realtimeSheets(data: ProductionReport) {
   ]
 }
 
-/** Dashboard laporan, section 1: the kanban's target against the pieces at each step, per SO, and
- * the problems, live (spec 2026-12-10-production-report-design.md). */
-export default function ProductionReportPage() {
+/** Laporan produksi (/laporan-produksi, its own menu entry since the user's 2026-12-14 ask; it was the
+ * Dashboard laporan, then a group of one Laporan screen): Realtime, the kanban's target against the pieces at each step, per SO, and the problems,
+ * live (spec 2026-12-10-production-report-design.md); and Analisis. */
+export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const productType = params.get('tipe') || 'SWEATER'
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
-  const VIEWS = { realtime: 'Laporan Realtime', analisis: 'Analisis' } as const
-  const asked = params.get('view')
-  const view: keyof typeof VIEWS = asked === 'analisis' ? asked : 'realtime'
+  // Realtime and Analisis keep the filters.
+  const selectTab = (next: ProduksiTab) => set({ tab: next })
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { rows, title, filtered, sorted, clear } = useColumnFilters(data?.sos ?? NO_SOS, COLUMNS)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -188,9 +206,6 @@ export default function ProductionReportPage() {
     reconnect: scheduleLoad,
   })
 
-  // Output per line held only the worker report, which is Performa worker now (its own screen in the
-  // menu, the user, 2026-12-12): an old link opens it there with its period and line.
-  if (asked === 'output') return <Navigate to={performaWorkerLink(params)} replace />
   if (needKey) return <KeyPrompt title="Laporan" onKey={acceptKey} />
 
   const totals = data?.totals
@@ -202,44 +217,30 @@ export default function ProductionReportPage() {
     // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
     // window it keeps a minimum height and the page scrolls instead.
     <div className={view !== 'analisis' ? 'flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
-      <header className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 py-5 shadow-sm sm:px-6 lg:px-10">
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <AppMenu />
-            <h1 className="font-display text-h2">Laporan</h1>
+          <div className="flex min-h-12 items-center gap-4">
+            <h1 className="font-display text-h2">Laporan produksi</h1>
           </div>
-          {/* Live, then who is logged in with Keluar, like the Produksi header. */}
+          {/* Live; who is logged in is at the bottom of the sidebar. */}
           <div className="flex shrink-0 items-center gap-6">
             <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
               <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
               {stream === 'live' ? 'Live' : 'Menyambung…'}
             </p>
-            <UserChip />
           </div>
         </div>
-        <nav aria-label="Bagian dashboard" className="mt-4 -mb-5 flex gap-1">
-          {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-current={view === v ? 'page' : undefined}
-              onClick={() => set({ view: v === 'realtime' ? '' : v })}
-              className={`rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold ${
-                view === v ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
-              }`}
-            >
-              {VIEWS[v]}
-            </button>
-          ))}
-        </nav>
+        <div className="-mb-5">
+          <LaporanNav label="Laporan produksi" tabs={PRODUKSI_TABS} current={view} onSelect={selectTab} />
+        </div>
       </header>
 
       {view === 'analisis' ? (
-        <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
+        <main className={`grid min-w-0 gap-6 py-6 ${pageX}`}>
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] py-6 ${pageX}`}>
         {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {/* One type at a time (no "Semua"): each has its own route. */}
@@ -286,6 +287,9 @@ export default function ProductionReportPage() {
           <Card
             className="flex min-h-80 flex-1 flex-col"
             title="Per SO"
+            note={
+              <FilterSummary shown={rows.length} total={data.sos.length} unit="baris" filtered={filtered} sorted={sorted} onClear={clear} />
+            }
             aside={
               <ExportButton
                 fileName={excelFileName(
@@ -299,7 +303,7 @@ export default function ProductionReportPage() {
                   ],
                   factoryToday(),
                 )}
-                sheets={() => (data ? realtimeSheets(data) : [])}
+                sheets={() => (data ? realtimeSheets(data, rows) : [])}
                 disabled={!data}
               />
             }
@@ -309,14 +313,14 @@ export default function ProductionReportPage() {
             ) : (
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-body-sm">
-                  <thead className={`sticky top-0 ${panelThead}`}>
+                  <thead className={`sticky top-0 z-10 ${panelThead}`}>
                     <tr className="text-left text-muted">
-                      <th className={`${cellX} py-2 font-semibold`}>SO</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Style</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Warna</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Ukuran</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Line</th>
-                      <th className={`${cellX} py-2 font-semibold`}>Account</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('so', 'SO')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('style', 'Style')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('color', 'Warna')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('size', 'Ukuran')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('line', 'Line')}</th>
+                      <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('account', 'Account')}</th>
                       <th className={`${cellX} py-2 text-right font-semibold`}>Target</th>
                       {stages.map((s) => (
                         <th key={s.process_code} className={`${cellX} py-2 text-right font-semibold whitespace-nowrap`}>
@@ -327,7 +331,14 @@ export default function ProductionReportPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.sos.map((so) => (
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={COLUMNS.length + stages.length + 2} className={`${cellX} py-4 text-body text-muted`}>
+                          Tidak ada baris yang cocok dengan filter.
+                        </td>
+                      </tr>
+                    )}
+                    {rows.map((so) => (
                       <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
                         <td className={`border-b border-line ${cellX} py-2 font-semibold whitespace-nowrap`}>{so.so_number}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.style || '–'}</td>

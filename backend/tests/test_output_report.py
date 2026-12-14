@@ -100,3 +100,22 @@ def test_receipt_log_and_pivot(client: TestClient, received: Stations) -> None:
 def test_bad_period_is_refused(client: TestClient) -> None:
     res = client.get("/api/v1/report/output", params={"from": DAY2, "to": DAY1}, headers=reader())
     assert res.status_code == 422
+
+
+def test_a_line_without_stations_keeps_its_kanban_line(client: TestClient) -> None:
+    """IMA has no stations here (no lines row): its jobs count under the kanban's LINE text, like
+    column LINE in the Excel, not under "(kosong)"; a job with no line at all stays "(kosong)"."""
+    make_operator("1001", "Operator Satu")
+    make_product("300000011", qty=2, channel="SY", line=None, kanban_line="IMA")
+    make_product("300000012", qty=1, channel="SY", line=None, kanban_line="PARWATI - SRI")
+    make_product("300000013", qty=1, channel="SY", line=None)
+    gudang = pair_all()["ST5"]
+    for barcode, qty in (("300000011", 2), ("300000012", 1), ("300000013", 1)):
+        scan(client, gudang, barcode, "SELESAI", qty=qty, at=t(0))
+    body = get(client, "", **{"from": DAY1, "to": DAY1})
+    assert {r["line"]: r["total"] for r in body["by_line"]} == {
+        "(kosong)": 1,
+        "IMA": 2,
+        "PARWATI - SRI": 1,
+    }
+    assert get(client, "", **{"from": DAY1, "to": DAY1, "line": "IMA"})["total"]["total"] == 2

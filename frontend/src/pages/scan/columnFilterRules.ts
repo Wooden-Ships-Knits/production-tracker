@@ -50,10 +50,12 @@ function meets(value: string, { op, text }: Condition): boolean {
   }
 }
 
-/** Whether a cell passes the column's filter. */
-export function passes(value: string, state: ColumnFilterState | undefined): boolean {
+/** Whether a cell passes the column's filter. `parts` are the values of a cell that holds several
+ * ("IMA, RINCE, SRI"): one ticked is enough; a condition tests the whole text. */
+export function passes(value: string, state: ColumnFilterState | undefined, parts: string[] = [value]): boolean {
   if (!state) return true
-  if (state.values && !state.values.includes(value)) return false
+  const { values } = state
+  if (values && !parts.some((part) => values.includes(part))) return false
   return state.condition ? meets(value, state.condition) : true
 }
 

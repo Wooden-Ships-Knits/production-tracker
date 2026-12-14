@@ -10,9 +10,10 @@ export const SCREENS = [
   { to: '/hari-ini', label: 'Kanban', note: 'Yang harus selesai hari ini per line', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV', roles: ['admin', 'leader', 'warehouse'] },
-  { to: '/laporan', label: 'Laporan gudang', note: 'Diterima ST5 per kanal, line, hari', roles: ['admin', 'warehouse'] },
+  // Two menu entries since the user's 2026-12-14 ask (one /laporan with grouped tabs before).
+  { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO dan analisis', roles: ['admin'] },
+  { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },
   { to: '/performa-worker', label: 'Performa worker', note: 'Waktu kerja dan proses tiap worker', roles: ['admin', 'warehouse'] },
-  { to: '/dashboard-laporan', label: 'Laporan', note: 'Target kanban vs WIP per SO, realtime', roles: ['admin'] },
   { to: '/admin', label: 'Pengaturan', note: 'Alur proses, pengguna, produk, pengaturan', roles: ['admin'] },
 ] as const satisfies readonly { to: string; label: string; note: string; roles: readonly UserRole[] }[]
 
@@ -42,10 +43,13 @@ export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'L
 
 /** "Parwati · Leader line Parwati" / "Admin · Admin". */
 export function whoText(user: AuthUser): string {
-  if (user.role === 'leader' && user.line) {
-    return `${user.name} · Leader ${user.line.name.replace(/^line\s+/i, 'line ')}`
-  }
-  return `${user.name} · ${ROLE_LABEL[user.role]}`
+  return `${user.name} · ${roleText(user)}`
+}
+
+/** "Leader line Parwati" / "Admin" / "Gudang ST5": the account's role, under its name in the sidebar menu. */
+export function roleText(user: AuthUser): string {
+  if (user.role === 'leader' && user.line) return `Leader ${user.line.name.replace(/^line\s+/i, 'line ')}`
+  return ROLE_LABEL[user.role]
 }
 
 export interface Auth {

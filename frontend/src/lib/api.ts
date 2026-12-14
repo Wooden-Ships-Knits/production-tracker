@@ -811,6 +811,204 @@ export interface OutputCounts {
   total: number
 }
 
+// ---- Kapasitas line (GET /api/v1/report/capacity, app/capacity_report.py; spec
+// docs/superpowers/specs/2026-12-14-line-capacity-design.md) ------------------------------------
+
+/** The cells typed in for a line on a day (the blue cells of sheet Menu), in the sheet's order. */
+export const CAPACITY_INPUT_KEYS = [
+  'service',
+  'mp_rajut',
+  'mp_linking',
+  'mp_finishing',
+  'mp_qc_leader',
+  'mp_absent',
+  'hours',
+  'debt_override',
+  'output_sample_rep',
+  'nft_mp',
+  'nft_hours',
+  'fin_mp',
+  'fin_hours',
+  'sp_mp',
+  'sp_hours',
+  'rep_mp',
+  'rep_hours',
+  'qc_sample_dev',
+] as const
+export type CapacityInputKey = (typeof CAPACITY_INPUT_KEYS)[number]
+export type CapacityInputs = Record<CapacityInputKey, number | null>
+
+export const CAPACITY_HR_KEYS = ['rajut', 'linking', 'finishing', 'qc_leader', 'total', 'mechanic'] as const
+export type CapacityHrKey = (typeof CAPACITY_HR_KEYS)[number]
+
+export const CAPACITY_LINE_DIVISOR_KEYS = [
+  'divisor',
+  'nft_divisor',
+  'fin_divisor',
+  'sp_divisor',
+  'rep_divisor',
+  'rep_factor',
+] as const
+export type CapacityLineDivisorKey = (typeof CAPACITY_LINE_DIVISOR_KEYS)[number]
+
+/** The divisors a line's row is computed with: its own, else the settings. */
+export interface CapacityDivisors {
+  main: number
+  not_full_time: number
+  finishing: number
+  special_project: number
+  sample_rep: number
+  sample_rep_factor: number
+  qty_mp: number
+  qty_mp_factor: number
+}
+
+export type CapacityLine = {
+  /** The kanban LINE text (VERA, IMA, ...). */
+  code: string
+  /** SV, SI, SP, ... (the sheet's legend); null for DEV. */
+  short_code: string | null
+  sort_order: number
+  divisors: CapacityDivisors
+} & Record<CapacityLineDivisorKey, number | null>
+
+/** The automatic and computed columns of sheet Menu. Fractions for percentage and efficiency. */
+export interface CapacityComputed {
+  sy: number
+  wh0: number
+  sample: number
+  swatch: number
+  /** Received pcs x standard minutes (MINUTE PRODUCE). */
+  total_minutes: number
+  /** Received pcs whose product has no standard minutes. */
+  no_minutes_qty: number
+  total_mp: number
+  avail_minutes: number | null
+  efficiency: number | null
+  nft_capacity: number
+  fin_capacity: number
+  sp_capacity: number
+  rep_capacity: number
+  base_capacity: number | null
+  debt: number
+  /** null: belum diisi (no group with manpower and hours). */
+  capacity: number | null
+  actual: number
+  percentage: number | null
+  variance: number | null
+  variance_base: number | null
+  total_mp_all: number
+  qty_as_per_mp: number | null
+}
+
+export interface CapacityRow extends CapacityComputed {
+  line: string
+  short_code: string | null
+  filled: boolean
+  inputs: CapacityInputs
+  /** auto: the variance of debt_from without its own debt; manual: typed; null: no earlier report. */
+  debt_source: 'auto' | 'manual' | null
+  debt_from: string | null
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export interface CapacityTotal extends CapacityComputed {
+  inputs: CapacityInputs
+  /** Lines without manpower and hours. */
+  unfilled: number
+}
+
+export type CapacityHrRow = {
+  line: string
+  /** MP entered that day minus the HR total. */
+  variance: number | null
+  updated_at: string | null
+  updated_by: string | null
+} & Record<CapacityHrKey, number | null>
+
+export interface MinutesStatus {
+  rows: number
+  imported_at: string | null
+  imported_by: string | null
+}
+
+export interface CapacityDay {
+  as_of: string
+  date: string
+  lines: CapacityLine[]
+  rows: CapacityRow[]
+  total: CapacityTotal
+  hr: CapacityHrRow[]
+  /** Receipts of kanban lines outside the sheet's list (not in the total). */
+  other_lines: (OutputCounts & { line: string })[]
+  minutes: MinutesStatus
+}
+
+export interface CapacityCopied {
+  copied: { line: string; from: string }[]
+  day: CapacityDay
+}
+
+export interface CapacityMonthCells {
+  /** Days the line was filled in. */
+  days: number
+  /** Pieces received in the month (every day). */
+  actual: number
+  /** Pieces received on the days filled in. */
+  actual_filled: number
+  /** Capacity of the days filled in, without debt. */
+  capacity: number | null
+  /** actual_filled - capacity. */
+  variance: number | null
+}
+
+export interface CapacityMonthly {
+  as_of: string
+  year: number
+  rows: (CapacityMonthCells & { month: string; line: string })[]
+  by_month: (CapacityMonthCells & { month: string })[]
+  total: CapacityMonthCells
+}
+
+export interface MinutesMatch {
+  total: number
+  by_code: number
+  by_style: number
+  none: number
+}
+
+export interface MinutesImportReport {
+  rows: number
+  with_code: number
+  process_columns: string[]
+  products: MinutesMatch
+}
+
+export interface MinutesAdminStatus extends MinutesStatus {
+  products: MinutesMatch
+}
+
+export const capacityApi = {
+  /** One cell or a whole row of a line on a day (null empties a cell); the day worked out again. */
+  setCells: (day: string, line: string, cells: Partial<CapacityInputs>) =>
+    request<CapacityDay>(`/api/capacity/days/${day}/${encodeURIComponent(line)}`, { method: 'PUT', body: cells }),
+  /** Salin dari hari sebelumnya: each line's manpower and hours of its last day, where none is typed yet. */
+  copyPrevious: (day: string) =>
+    request<CapacityCopied>(`/api/capacity/days/${day}/copy-previous`, { method: 'POST' }),
+  setHr: (line: string, day: string, cells: Partial<Record<CapacityHrKey, number | null>>) =>
+    request<CapacityDay>(`/api/capacity/hr/${encodeURIComponent(line)}${query({ date: day })}`, {
+      method: 'PUT',
+      body: cells,
+    }),
+  /** Admin: a line's divisors (null = the setting). */
+  setLine: (line: string, body: Partial<Record<CapacityLineDivisorKey, number | null>>) =>
+    request<CapacityLine>(`/api/capacity/lines/${encodeURIComponent(line)}`, { method: 'PATCH', body }),
+  /** Admin: sheet MINUTE PRODUCE of the OutputFinal workbook. */
+  importMinutes: (file: File) => upload<MinutesImportReport>('/api/admin/import/standard-minutes', file),
+  minutesStatus: () => request<MinutesAdminStatus>('/api/admin/import/standard-minutes'),
+}
+
 /** One worker at one process and card part in a period, like the line's Excel pivot (mirrors
  * WorkerOutputRow in app/schemas.py). */
 export interface WorkerOutputRow {
@@ -1127,6 +1325,14 @@ export const readApi = {
     ),
   outputMonthly: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<OutputMonthly>(`/api/v1/report/output/monthly${query(params)}`, { apiKey }),
+  /** Kapasitas line (sheet Menu) of one factory date. */
+  capacity: (day: string, apiKey?: string) =>
+    request<CapacityDay>(`/api/v1/report/capacity${query({ date: day })}`, { apiKey }),
+  capacityMonthly: (year: number, apiKey?: string) =>
+    request<CapacityMonthly>(`/api/v1/report/capacity/monthly${query({ year })}`, { apiKey }),
+  /** One day: sheets Menu, Manpower, Data HR; a period: the daily rows of sheet Manpower. */
+  capacityExcel: (from: string, to: string, apiKey?: string) =>
+    download(`/api/v1/report/capacity.xlsx${query({ from, to })}`, 'kapasitas-line.xlsx', { apiKey }),
   outputLog: (params: Record<string, string | null>, apiKey?: string) =>
     request<ReceiptLog>(`/api/v1/report/output/log${query(params)}`, { apiKey }),
   shipment: (date: string | null, apiKey?: string) =>
@@ -1164,6 +1370,8 @@ export interface KanbanJob {
   current: { process_code: string; label: string; done: number } | null
   received: number
   state: KanbanState
+  /** The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang). */
+  sheet: Record<string, string | null>
 }
 
 export interface KanbanToday {
@@ -1312,6 +1520,13 @@ export interface Settings {
   debounce_seconds: number
   offline_after_seconds: number
   dashboard_season: string
+  /** Kapasitas line: minutes of one standard piece (sheet Menu CAPACITY /212.5). */
+  capacity_divisor: number
+  /** Kapasitas line, SAMPLE REP/DEV (/230). */
+  capacity_rep_divisor: number
+  /** Qty as per MP = MP x hours x 60 / this x the factor (212 and 0.9 in the sheet). */
+  capacity_qty_mp_divisor: number
+  capacity_qty_mp_factor: number
 }
 
 export interface ProductImportReport {
@@ -1348,6 +1563,8 @@ export interface KanbanRowBase {
   upc: string | null
   sku: string | null
   note: string | null
+  /** The row's cells as text by the sheet's title (Data Barang). */
+  cells?: Record<string, string> | null
 }
 
 export interface KanbanPreviewRow extends KanbanRowBase {

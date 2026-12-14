@@ -1,5 +1,4 @@
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
-import { useAuth, whoText } from '../../lib/auth.ts'
 import ApiKeysPage from './ApiKeysPage.tsx'
 import CardCatalogPage from './CardCatalogPage.tsx'
 import CardsPage from './CardsPage.tsx'
@@ -10,64 +9,40 @@ import RoutesPage from './RoutesPage.tsx'
 import SettingsPage from './SettingsPage.tsx'
 import ShipmentAdminPage from './ShipmentAdminPage.tsx'
 import StylePartsPage from './StylePartsPage.tsx'
-import AppMenu from '../shared/AppMenu.tsx'
+import { useSidebar } from '../shared/sidebar.ts'
+import { ADMIN_NAV } from './adminNav.ts'
 import UsersPage from './UsersPage.tsx'
+import { pageX } from '../../components/page.ts'
 
-// Absolute paths: inside a splat route (/admin/*) relative links resolve against the full URL.
-const NAV = [
-  { to: 'alur', label: 'Alur proses' },
-  { to: 'kartu-proses', label: 'Kartu proses' },
-  { to: 'produk', label: 'Produk dan import' },
-  { to: 'operator', label: 'Operator' },
-  { to: 'pengguna', label: 'Pengguna dan login' },
-  { to: 'rencana', label: 'Target' },
-  { to: 'shipment', label: 'Shipment' },
-  { to: 'api-key', label: 'API key' },
-  { to: 'pengaturan', label: 'Pengaturan' },
-  { to: 'bagian-style', label: 'Bagian per style' },
-  { to: 'kartu', label: 'Semua kartu' },
-]
-
-/** Admin screens; App's RequireRole lets only admins in (the API refuses everyone else too). */
+/** Admin screens; App's RequireRole lets only admins in (the API refuses everyone else too). The pages are
+ * listed under Pengaturan in the sidebar (AppShell, the user, 2026-12-14); while the sidebar is an icon
+ * rail (folded, or below lg) they are a row of links above the page instead. */
 export default function AdminApp() {
-  const { user, logout } = useAuth()
+  const { collapsed } = useSidebar()
 
   return (
-    <div className="flex min-h-full flex-col md:flex-row">
-      <nav className="flex shrink-0 flex-col gap-1 border-b border-line bg-paper px-4 py-6 text-ink md:sticky md:top-0 md:h-dvh md:w-60 md:overflow-y-auto md:border-r md:border-b-0 print:hidden" aria-label="Menu admin">
-        <div className="mb-4 flex items-center gap-3 px-1">
-          <AppMenu />
-          <p className="font-display text-h3">Production Tracker</p>
-        </div>
-        {NAV.map((item) => (
+    <div className="flex min-h-full flex-col">
+      <nav
+        aria-label="Halaman pengaturan"
+        className={`flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-paper py-3 print:hidden ${pageX} ${
+          collapsed ? '' : 'lg:hidden'
+        }`}
+      >
+        {ADMIN_NAV.map((item) => (
           <NavLink
             key={item.to}
-            to={`/admin/${item.to}`}
+            to={item.to}
             className={({ isActive }) =>
-              `rounded-lg px-3 py-2 font-medium ${isActive ? 'bg-blue-soft font-semibold text-blue' : 'text-ink hover:bg-snow'}`
+              `shrink-0 rounded-lg px-3 py-2 text-body font-medium whitespace-nowrap ${
+                isActive ? 'bg-blue-soft font-semibold text-blue' : 'text-ink hover:bg-snow'
+              }`
             }
           >
             {item.label}
           </NavLink>
         ))}
-        <div className="mt-auto flex flex-col gap-1 pt-6 text-body-sm">
-          <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/dashboard">
-            Buka dashboard line
-          </a>
-          <a className="rounded-lg px-3 py-2 text-muted hover:bg-snow hover:text-ink" href="/laporan">
-            Buka laporan gudang
-          </a>
-          {user && <p className="px-3 pt-2 text-muted">{whoText(user)}</p>}
-          <button
-            type="button"
-            className="rounded-lg px-3 py-2 text-left text-muted hover:bg-snow hover:text-ink"
-            onClick={() => void logout()}
-          >
-            Keluar
-          </button>
-        </div>
       </nav>
-      <main className="min-w-0 flex-1 px-6 py-8 lg:px-10">
+      <main className={`min-w-0 flex-1 pt-5 pb-8 ${pageX}`}>
         <Routes>
           <Route index element={<Navigate to="/admin/alur" replace />} />
           <Route path="alur" element={<RoutesPage />} />

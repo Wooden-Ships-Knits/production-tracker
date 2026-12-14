@@ -96,6 +96,8 @@ class Product(Base):
     image_url: Mapped[str | None] = mapped_column(Text)
     # The kanban's LINE text, also for a line without stations here (migration 0014).
     kanban_line: Mapped[str | None] = mapped_column(Text)
+    # The kanban row's cells as text by the sheet's title (migration 0025): Data Barang shows them.
+    kanban_cells: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     # SO + style + color + size (migration 0005, make_order_key): the order this job belongs to.
     order_key: Mapped[str | None] = mapped_column(
         Text, Computed("make_order_key(so_number, style, color, size)")

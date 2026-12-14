@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import JsBarcode from 'jsbarcode'
+import { pageBleed, pageX, titleRow } from '../../components/page.ts'
 
 export function PageHeader({ title, intro }: { title: string; intro?: ReactNode }) {
   return (
@@ -8,8 +9,10 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
           content passes under it); the intro scrolls away with the page. Neither is printed (the
           card pages print only the cards). Keep PageHeader a direct child of the page: a sticky
           element only stays pinned inside its own parent. */}
-      <header className="sticky top-0 z-20 -mx-6 -mt-8 border-b border-line bg-snow px-6 pt-8 pb-3 lg:-mx-10 lg:px-10 print:hidden">
-        <h1 className="font-display text-h2">{title}</h1>
+      <header className={`sticky top-0 z-20 -mt-5 border-b border-line bg-snow pt-5 pb-3 print:hidden ${pageBleed} ${pageX}`}>
+        <div className={titleRow}>
+          <h1 className="font-display text-h2">{title}</h1>
+        </div>
       </header>
       <div className="mb-6 print:hidden">{intro && <p className="mt-3 max-w-3xl text-body text-muted">{intro}</p>}</div>
     </>

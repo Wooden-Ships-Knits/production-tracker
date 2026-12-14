@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, type AuthUser } from '../lib/api.ts'
 import { canOpen, firstScreen, SCREENS, useAuth } from '../lib/auth.ts'
@@ -15,6 +16,26 @@ function landing(user: AuthUser, next: string | null): string {
   return firstScreen(user)
 }
 
+/** An eye, crossed out while the password can be read (lucide eye / eye-off, ISC). */
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <path d="m3 3 18 18" />}
+    </svg>
+  )
+}
+
 export default function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
@@ -22,6 +43,8 @@ export default function LoginPage() {
   const next = params.get('next')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [shown, setShown] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -31,6 +54,8 @@ export default function LoginPage() {
     event.preventDefault()
     if (busy) return
     setBusy(true)
+    // Hidden again on sending: not left readable on a shared computer, and browsers offer to save it.
+    setShown(false)
     setError(null)
     try {
       const me = await login(username.trim().toLowerCase(), password)
@@ -41,6 +66,16 @@ export default function LoginPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  /** Shows or hides the password with the cursor left where it was: Chrome puts it at the start in the
+   * first layout after the field's type changes, so that layout is forced before it is set back. */
+  const toggleShown = () => {
+    const el = field.current!
+    const { selectionStart, selectionEnd } = el
+    flushSync(() => setShown((v) => !v))
+    el.getBoundingClientRect()
+    el.setSelectionRange(selectionStart, selectionEnd)
   }
 
   return (
@@ -74,15 +109,33 @@ export default function LoginPage() {
         <label className="mt-4 block text-body font-semibold" htmlFor="password">
           Password
         </label>
-        <input
-          id="password"
-          type="password"
-          className={`${input} mt-1`}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          required
-        />
+        <div className="relative mt-1">
+          <input
+            ref={field}
+            id="password"
+            type={shown ? 'text' : 'password'}
+            // ms-reveal: Edge's own eye, which would stand next to ours.
+            className={`${input} pr-11 [&::-ms-reveal]:hidden`}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+          <button
+            type="button"
+            aria-label={shown ? 'Sembunyikan password' : 'Tampilkan password'}
+            title={shown ? 'Sembunyikan password' : 'Tampilkan password'}
+            aria-controls="password"
+            // The cursor stays in the field, so typing goes on.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggleShown}
+            className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-lg text-muted hover:text-ink"
+          >
+            <EyeIcon off={shown} />
+          </button>
+        </div>
 
         {error && (
           <p role="alert" className="mt-3 text-body font-semibold text-red">

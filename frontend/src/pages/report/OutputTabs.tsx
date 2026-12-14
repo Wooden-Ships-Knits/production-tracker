@@ -7,6 +7,7 @@ import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
   readApi,
+  type CapacityMonthly,
   type OutputCounts,
   type OutputMonthly,
   type ReceiptLog,
@@ -432,7 +433,123 @@ export function OutputMonthlyTab({
           </div>
         )}
       </State>
+      <CapacityMonthlyCard year={year} line={line} apiKey={apiKey} tick={tick} onAuth={onAuth} />
     </section>
+  )
+}
+
+const decimal = (n: number | null) => (n === null ? '–' : n.toLocaleString('id-ID', { maximumFractionDigits: 1 }))
+
+type CapacityMonthRow = CapacityMonthly['rows'][number]
+
+function capacitySheets(data: CapacityMonthly): ExcelSheet[] {
+  return [
+    sheet<CapacityMonthRow>(
+      `Kapasitas ${data.year}`,
+      [
+        { header: 'Bulan', value: (r) => monthName(r.month) },
+        { header: 'Line', value: (r) => r.line },
+        { header: 'Hari diisi', value: (r) => r.days, kind: 'number' },
+        { header: 'Actual', value: (r) => r.actual, kind: 'number' },
+        { header: 'Actual hari diisi', value: (r) => r.actual_filled, kind: 'number' },
+        { header: 'Kapasitas', value: (r) => r.capacity, kind: 'number' },
+        { header: 'Variance', value: (r) => r.variance, kind: 'number' },
+      ],
+      [...data.rows, ...data.by_month.map((m) => ({ ...m, line: 'Total' }))].sort((a, b) =>
+        a.month === b.month ? Number(a.line === 'Total') - Number(b.line === 'Total') : a.month.localeCompare(b.month),
+      ),
+    ),
+  ]
+}
+
+/** Kapasitas line per month (sheet Monhtly): pieces received, the capacity of the days a line was
+ * filled in (without debt: the debt only moves a shortfall to the next day) and the variance over
+ * those days. */
+function CapacityMonthlyCard({
+  year,
+  line,
+  apiKey,
+  tick,
+  onAuth,
+}: {
+  year: number
+  line: string
+  apiKey?: string
+  tick: number
+  onAuth: () => void
+}) {
+  const { data, loading, problem } = useReport<CapacityMonthly>(
+    () => readApi.capacityMonthly(year, apiKey),
+    `${year}|${apiKey ?? ''}`,
+    tick,
+    onAuth,
+  )
+  const rows = (data?.rows ?? []).filter((r) => !line || r.line === line)
+  return (
+    <State
+      loading={loading}
+      problem={problem}
+      empty={!data || rows.length === 0}
+      emptyText="Belum ada kapasitas line tahun ini (isi manpower di halaman Kanban)."
+    >
+      {data && (
+        <Card
+          title={`Kapasitas line ${data.year}`}
+          aside={<ExportButton fileName={reportFile(['Kapasitas line', String(data.year)])} sheets={() => capacitySheets(data)} />}
+        >
+          <Table label="Kapasitas per line per bulan">
+            <thead className={panelThead}>
+              <tr>
+                <th className={th}>Bulan</th>
+                <th className={th}>Line</th>
+                <th className={thNum}>Hari diisi</th>
+                <th className={thNum}>Actual</th>
+                <th className={thNum}>Kapasitas</th>
+                <th className={thNum}>Variance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.by_month.map((m) => {
+                const inMonth = rows.filter((r) => r.month === m.month)
+                if (!inMonth.length) return null
+                return (
+                  <Fragment key={m.month}>
+                    {inMonth.map((r, i) => (
+                      <tr key={r.line} className="border-t border-line">
+                        <td className={`${td} whitespace-nowrap text-muted`}>{i === 0 ? monthName(m.month) : ''}</td>
+                        <td className={`${td} font-semibold`}>{r.line}</td>
+                        <td className={tdNum}>{num(r.days)}</td>
+                        <td className={tdNum}>{decimal(r.actual)}</td>
+                        <td className={tdNum}>{r.days ? decimal(r.capacity) : <span className="text-muted">belum diisi</span>}</td>
+                        <td className={`${tdNum} font-semibold`}>
+                          {r.variance === null ? '–' : `${r.variance > 0 ? '+' : ''}${decimal(r.variance)}`}
+                        </td>
+                      </tr>
+                    ))}
+                    {!line && (
+                      <tr className="border-t border-line bg-snow font-semibold">
+                        <td className={td} />
+                        <td className={td}>Total {monthName(m.month)}</td>
+                        <td className={tdNum}>{num(m.days)}</td>
+                        <td className={tdNum}>{decimal(m.actual)}</td>
+                        <td className={tdNum}>{decimal(m.capacity)}</td>
+                        <td className={tdNum}>
+                          {m.variance === null ? '–' : `${m.variance > 0 ? '+' : ''}${decimal(m.variance)}`}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </Table>
+          <p className={`${panelBody} border-t border-line text-body-sm text-muted`}>
+            Actual = pcs diterima ST5 sebulan menurut LINE di kanban. Kapasitas = jumlah kapasitas hari yang diisi,
+            tanpa debt. Variance = pcs hari yang diisi dikurangi kapasitas itu.
+          </p>
+        </Card>
+      )}
+    </State>
   )
 }
 
