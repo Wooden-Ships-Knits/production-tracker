@@ -297,7 +297,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
   processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`; the STAMP /
-ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Editing
+ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); the other lines (VERA, IMA,
+  RINCE, RUPI, SELMA, SRI, ASTIN, DEV, the Kapasitas line codes) with PARWATI's line stations by `0026`
+  (`OTHER_LINES`, `insert_other_lines`, which also links jobs whose kanban LINE is that code; the user,
+  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; the one ST5
+  receives every line. A kiosk on a new device as admin joins the first station by line code (ASTIN). Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with
   `reset_master_data`. Stations have no admin page and no active flag (migration `0017`, which also

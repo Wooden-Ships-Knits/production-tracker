@@ -3,7 +3,8 @@ from decimal import Decimal
 import sqlalchemy as sa
 
 from app.db import get_engine
-from app.master_data import PROCESS_CARDS, normalize_card
+from app.master_data import PROCESS_CARDS, insert_other_lines, normalize_card
+from tests.factories import make_product
 
 
 def _route(product_type: str) -> list[tuple[str, str, bool]]:
@@ -66,6 +67,36 @@ def test_pilot_line_has_eight_stations() -> None:
         ("PARWATI", "QC FINAL", "QC_FINAL", None),
         ("PARWATI", "ST5", "ST5", "SELESAI"),
     ]
+
+
+def test_other_lines_get_the_line_stations() -> None:
+    """Migration 0026 (the user, 2026-12-14): the other lines with PARWATI's line stations, no ST5
+    of their own; jobs imported for them before are linked; running it again changes nothing."""
+    make_product("7100000001", line=None, kanban_line="VERA")
+    make_product("7100000002", line=None, kanban_line="RUPIASIH")  # not a line code: stays text
+    with get_engine().begin() as conn:
+        insert_other_lines(conn)
+        insert_other_lines(conn)
+        stations = conn.execute(
+            sa.text(
+                "SELECT l.code, array_agg(s.name ORDER BY s.id) AS names FROM stations s"
+                " JOIN lines l ON l.id = s.line_id GROUP BY l.code"
+            )
+        ).all()
+        linked = {
+            r.barcode: r.code
+            for r in conn.execute(
+                sa.text(
+                    "SELECT p.barcode, l.code FROM products p LEFT JOIN lines l ON l.id = p.line_id"
+                )
+            )
+        }
+    by_line = {r.code: r.names for r in stations}
+    others = {"VERA", "IMA", "RINCE", "RUPI", "SELMA", "SRI", "ASTIN", "DEV"}
+    assert set(by_line) == {"PARWATI"} | others
+    line_stations = ["RAJUT", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL"]
+    assert all(by_line[code] == line_stations for code in others)
+    assert linked == {"7100000001": "VERA", "7100000002": None}
 
 
 def test_process_cards_cover_the_excel_station_names() -> None:

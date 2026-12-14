@@ -70,6 +70,29 @@ STATIONS: list[tuple[str, str, str]] = [
     ("PARWATI", "ST5", "ST5"),
 ]
 
+# The factory's other lines (the user, 2026-12-14: backfill every line from its Excel log),
+# inserted by migration 0026 and not by 0002, so the tests keep line PARWATI alone
+# (reset_master_data removes them). Codes are the Kapasitas line ones; each gets PARWATI's line
+# stations, and the one ST5 (gudang) station receives every line.
+OTHER_LINES: list[tuple[str, str]] = [
+    ("VERA", "Line Vera"),
+    ("IMA", "Line Ima"),
+    ("RINCE", "Line Rince"),
+    ("RUPI", "Line Rupi"),
+    ("SELMA", "Line Selma"),
+    ("SRI", "Line Sri"),
+    ("ASTIN", "Line Astin"),
+    ("DEV", "Line Dev"),
+]
+OTHER_LINE_STATIONS: list[tuple[str, str]] = [
+    ("RAJUT", "KNIT"),
+    ("LINKING", "LINKING"),
+    ("FINISHING", "FIN"),
+    ("EMBRO", "EMBRO"),
+    ("QC", "QC"),
+    ("QC FINAL", "QC_FINAL"),
+]
+
 # Stations with a fixed purpose: scans there need no MULAI/SELESAI or process card.
 STATION_DEFAULT_ACTIONS: dict[str, str] = {"ST5": "SELESAI"}  # gudang receives finished goods
 
@@ -264,6 +287,30 @@ def insert_master_data(conn: Connection) -> None:
             {"l": line_code, "n": name, "p": process_code},
         )
     _upsert_settings(conn)
+
+
+def insert_other_lines(conn: Connection) -> None:
+    """OTHER_LINES with their stations (migration 0026), and the jobs of those lines linked to them
+    (an import before kept only the kanban's LINE text)."""
+    for code, name in OTHER_LINES:
+        conn.execute(
+            sa.text("INSERT INTO lines (code, name) VALUES (:c, :n) ON CONFLICT DO NOTHING"),
+            {"c": code, "n": name},
+        )
+        for station, process_code in OTHER_LINE_STATIONS:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO stations (line_id, process_code, name)"
+                    " SELECT id, :p, :n FROM lines WHERE code = :l ON CONFLICT DO NOTHING"
+                ),
+                {"l": code, "n": station, "p": process_code},
+            )
+    conn.execute(
+        sa.text(
+            "UPDATE products p SET line_id = l.id FROM lines l"
+            " WHERE p.line_id IS NULL AND upper(trim(p.kanban_line)) = l.code"
+        )
+    )
 
 
 def insert_cards_and_defaults(conn: Connection) -> None:
