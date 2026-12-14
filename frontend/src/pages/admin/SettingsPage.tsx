@@ -5,12 +5,34 @@ import { btn, input } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 
+// Kapasitas line's divisors, typed the Indonesian way ("212,5"); kept as text while typing.
+const DIVISORS = [
+  ['capacity_divisor', 'Menit per pcs standar', 'CAPACITY line, not full time, finishing, special project (sheet: 212,5).'],
+  ['capacity_rep_divisor', 'Menit per pcs sample rep/dev', 'CAPACITY SAMPLE REP/DEV (sheet: 230).'],
+  ['capacity_qty_mp_divisor', 'Pembagi Qty as per MP', 'MP × jam × 60 ÷ angka ini (sheet: 212).'],
+  ['capacity_qty_mp_factor', 'Faktor Qty as per MP', 'Dikali angka ini (sheet: 0,9).'],
+] as const
+type DivisorKey = (typeof DIVISORS)[number][0]
+const asText = (n: number) => String(n).replace('.', ',')
+const asNumber = (text: string) => Number(text.trim().replace(',', '.'))
+
 function SettingsForm({ initial }: { initial: Settings }) {
   const [values, setValues] = useState(initial)
+  const [divisors, setDivisors] = useState<Record<DivisorKey, string>>(
+    () => Object.fromEntries(DIVISORS.map(([key]) => [key, asText(initial[key])])) as Record<DivisorKey, string>,
+  )
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const save = async () => {
+    const parsed = Object.fromEntries(DIVISORS.map(([key]) => [key, asNumber(divisors[key])])) as Record<DivisorKey, number>
+    const bad = DIVISORS.find(([key]) => !(parsed[key] > 0))
+    if (bad) {
+      setMessage({ tone: 'error', text: `${bad[1]} harus angka lebih dari 0` })
+      return
+    }
     try {
-      setValues(await adminApi.saveSettings(values))
+      const saved = await adminApi.saveSettings({ ...values, ...parsed })
+      setValues(saved)
+      setDivisors(Object.fromEntries(DIVISORS.map(([key]) => [key, asText(saved[key])])) as Record<DivisorKey, string>)
       setMessage({ tone: 'ok', text: 'Pengaturan tersimpan' })
     } catch (e) {
       setMessage({ tone: 'error', text: errorText(e) })
@@ -67,6 +89,24 @@ function SettingsForm({ initial }: { initial: Settings }) {
           />
         </Field>
       </div>
+      <fieldset>
+        <legend className="font-display text-h3">Kapasitas line</legend>
+        <p className="mt-1 text-muted">
+          Angka di rumus sheet Menu (Laporan gudang › Kapasitas line). Sebuah line bisa punya angkanya sendiri di tab itu.
+        </p>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          {DIVISORS.map(([key, label, hint]) => (
+            <Field key={key} label={label} hint={hint}>
+              <input
+                className={input}
+                inputMode="decimal"
+                value={divisors[key]}
+                onChange={(e) => setDivisors({ ...divisors, [key]: e.target.value.replace(/[^\d.,]/g, '') })}
+              />
+            </Field>
+          ))}
+        </div>
+      </fieldset>
       <div>
         <button type="button" className={btn.primary} onClick={() => void save()}>
           Simpan pengaturan

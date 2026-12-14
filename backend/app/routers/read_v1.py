@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app import changes
+from app import capacity_report, changes
 from app.analysis_report import (
     MAX_DAYS,
     filter_choices,
@@ -23,13 +23,16 @@ from app.kanban_today import kanban_today
 from app.models import Line
 from app.output_report import output_by_day, output_by_month, receipt_log
 from app.production_report import production_report
-from app.report_export import products_xlsx, worker_log_xlsx, workers_xlsx
+from app.report_export import capacity_xlsx, products_xlsx, worker_log_xlsx, workers_xlsx
 from app.schemas import (
     AnalysisOptions,
     AnalysisOutput,
     AnalysisProcesses,
     AnalysisProducts,
     AnalysisWorkers,
+    CapacityDay,
+    CapacityLine,
+    CapacityMonthly,
     ChangeList,
     CollectionSummary,
     DailySummary,
@@ -461,6 +464,51 @@ def _xlsx(content: bytes, stem: str, from_date: date, to_date: date) -> Response
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'},
     )
+
+
+@router.get("/report/capacity", response_model=CapacityDay)
+def capacity(
+    day: date | None = Query(default=None, alias="date"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Kapasitas line (OutputFinal sheet Menu) of one factory date, today by default: per line
+    the typed cells, the ST5 receipts by kanban line (net of corrections), TOTAL MINUTES, capacity,
+    debt (the previous report's variance, or typed) and variance; Data HR; the receipts of kanban
+    lines outside the sheet's list."""
+    return capacity_report.capacity_day(session, day or today_local())
+
+
+@router.get("/report/capacity/lines", response_model=list[CapacityLine])
+def capacity_lines(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    """The lines of Kapasitas line, their short codes (SV = VERA ...) and divisors."""
+    return [capacity_report.line_out(line) for line in capacity_report.capacity_lines(session)]
+
+
+@router.get("/report/capacity/monthly", response_model=CapacityMonthly)
+def capacity_monthly(
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Rekap bulanan of Kapasitas line: per month and line the pieces received, the capacity of
+    the days filled in (without debt) and the variance over those days."""
+    return capacity_report.capacity_monthly(session, year or today_local().year, today_local())
+
+
+@router.get("/report/capacity.xlsx", response_class=Response)
+def capacity_excel(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> Response:
+    """Kapasitas line as Excel: one day (from = to, today by default) gives sheets Menu,
+    Manpower and Data HR; a period the daily rows of sheet Manpower."""
+    to_date = to or from_ or today_local()
+    from_date = from_ or to_date
+    if from_date > to_date or (to_date - from_date).days > 366:
+        raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
+    rows = capacity_report.capacity_period(session, from_date, to_date)
+    day = capacity_report.capacity_day(session, from_date) if from_date == to_date else None
+    return _xlsx(capacity_xlsx(day, rows), "kapasitas-line", from_date, to_date)
 
 
 @router.get("/report/output/monthly", response_model=OutputMonthly)

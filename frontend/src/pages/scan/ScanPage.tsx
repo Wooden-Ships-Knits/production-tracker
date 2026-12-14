@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ApiError,
   readApi,
   stationApi,
   type Action,
+  type CapacityDay,
   type CardOut,
   type FlagDecision,
   type FlagOut,
@@ -363,6 +365,8 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
+  // /st5: today's Kapasitas line (manpower typed in on /laporan): totals and a mark per line.
+  const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
   // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
   // list (outbox) and what comes from the server (receipts, output chart).
   const [outboxLoaded, setOutboxLoaded] = useState(false)
@@ -491,16 +495,18 @@ function Kiosk({
   async function loadFlags() {
     try {
       const day = localDay()
-      const [held, today, output, sent, line] = await Promise.all([
+      const [held, today, output, sent, line, capacity] = await Promise.all([
         stationApi.flags(token),
         receiving ? stationApi.receipts(token) : Promise.resolve(null),
         receiving ? readApi.outputDaily({ from: day, to: day }).catch(() => null) : Promise.resolve(null),
         receiving ? Promise.resolve(null) : stationApi.transfers(token).catch(() => null),
         receiving ? Promise.resolve(null) : stationApi.lineScans(token).catch(() => null),
+        receiving ? readApi.capacity(day).catch(() => null) : Promise.resolve(null),
       ])
       setFlags(held)
       if (today) setReceipts(today)
       if (output) setTodayOutput(output.by_line)
+      if (capacity) setTodayCapacity(capacity)
       if (sent) setSentToSt5(mergeTransfers(new Map(), sent))
       if (line) setLineScans(line.map(lineScanItem))
     } catch (e) {
@@ -535,6 +541,8 @@ function Kiosk({
     change: (change) => {
       // transfer: the line sent goods (Kirim ke ST5) on another computer, so Daftar Produksi shows it.
       if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
+      // Manpower typed in on /laporan Kapasitas line moves the capacity marks of the chart.
+      if (receiving && change.type === 'master' && String(change.keys.what ?? '').startsWith('capacity')) scheduleFlags()
     },
     reconnect: () => void loadFlags(),
   })
@@ -1428,6 +1436,17 @@ function Kiosk({
     return () => clearTimeout(soon)
   }, [unknownKey])
 
+  // /st5: a line with a capacity but nothing received yet still gets its place (and mark) on the chart.
+  const capacityByLine = todayCapacity
+    ? Object.fromEntries(todayCapacity.rows.map((r) => [r.line, r.capacity]))
+    : undefined
+  const chartRows: LineOutput[] = [
+    ...todayOutput,
+    ...(todayCapacity?.rows ?? [])
+      .filter((r) => (r.capacity ?? 0) > 0 && !todayOutput.some((o) => o.line === r.line))
+      .map((r) => ({ line: r.line, sy: 0, wh0: 0, sample: 0, swatch: 0, total: 0 })),
+  ]
+
   // /st5: today's output chart, next to the Produk box and as tall as it (stacked on narrow screens).
   const outputAside = receiving ? (
     <section
@@ -1446,8 +1465,15 @@ function Kiosk({
           {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
         </p>
       </header>
-      <div className={`${panelBody} flex min-h-0 flex-1 flex-col`}>
-        <LineOutputChart rows={todayOutput} label="Output ST5 hari ini per line" fill loading={!serverLoaded} />
+      <div className={`${panelBody} flex min-h-0 flex-1 flex-col gap-3`}>
+        <CapacityStrip day={todayCapacity} />
+        <LineOutputChart
+          rows={chartRows}
+          label="Output ST5 hari ini per line"
+          fill
+          loading={!serverLoaded}
+          capacity={capacityByLine}
+        />
       </div>
     </section>
   ) : null
@@ -1712,6 +1738,44 @@ function Kiosk({
           }}
         />
       )}
+    </div>
+  )
+}
+
+
+const oneDecimal = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+
+/** /st5: today's Actual / Kapasitas / Variance of Kapasitas line, and the way to fill it in. */
+function CapacityStrip({ day }: { day: CapacityDay | null }) {
+  if (!day) return null
+  const { actual, capacity, variance } = day.total
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-line bg-snow px-3 py-2 text-body">
+      <span>
+        <span className="text-muted">Actual</span>{' '}
+        <span className="font-semibold tabular-nums">{oneDecimal(actual)}</span>
+      </span>
+      <span>
+        <span className="text-muted">Kapasitas</span>{' '}
+        <span className="font-semibold tabular-nums">{capacity === null ? '–' : oneDecimal(capacity)}</span>
+      </span>
+      <span>
+        <span className="text-muted">Variance</span>{' '}
+        {variance === null ? (
+          <span className="font-semibold">–</span>
+        ) : (
+          <span className={`font-semibold tabular-nums ${variance >= 0 ? 'text-kale-ink' : 'text-sun-ink'}`}>
+            {variance > 0 ? '+' : ''}
+            {oneDecimal(variance)} {variance >= 0 ? '(di atas)' : '(kurang)'}
+          </span>
+        )}
+      </span>
+      {day.total.unfilled > 0 && (
+        <span className="text-body-sm text-sun-ink">{day.total.unfilled} line belum diisi</span>
+      )}
+      <Link to="/laporan?tab=kapasitas" className="ml-auto font-semibold text-blue hover:underline">
+        Isi manpower
+      </Link>
     </div>
   )
 }

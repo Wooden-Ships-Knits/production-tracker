@@ -113,6 +113,14 @@ def admin_required(user: SessionUser = Depends(current_user)) -> SessionUser:
     return user
 
 
+def capacity_editor(user: SessionUser = Depends(current_user)) -> SessionUser:
+    """Kapasitas line: the warehouse account and admins fill the sheet in (as in the Excel, the ST5
+    admin types the manpower); a line leader only reads it."""
+    if user.role not in ("admin", "warehouse"):
+        raise ApiError(403, "forbidden", "Hanya admin dan akun gudang yang boleh mengisi kapasitas")
+    return user
+
+
 def check_line_access(user: SessionUser, line_id: int) -> None:
     """A line leader works only with the stations of their own line; admins with every line.
     A warehouse account has no line, so it never passes (Daftar Produksi, Kirim ke ST5)."""
