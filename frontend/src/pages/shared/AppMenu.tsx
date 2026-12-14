@@ -6,7 +6,7 @@ import { initials, screensFor, useAuth } from '../../lib/auth.ts'
  * nothing of is left out. */
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
   { key: 'main', paths: ['/scan', '/st5', '/hari-ini', '/hp'] },
-  { key: 'reports', title: 'Laporan', paths: ['/dashboard', '/dashboard-laporan', '/laporan', '/performa-worker', '/kapasitas-line'] },
+  { key: 'reports', title: 'Laporan', paths: ['/dashboard', '/laporan', '/performa-worker', '/kapasitas-line'] },
   { key: 'manage', title: 'Kelola', paths: ['/admin'] },
 ]
 
@@ -21,8 +21,7 @@ const ICONS: Record<string, ReactNode> = {
   '/hari-ini': <path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4" />,
   '/hp': <path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />,
   '/dashboard': <path d="M3 5h18v11H3zM8 20h8M12 16v4M7 12l3-3 3 2 4-4" />,
-  '/laporan': <path d="M7 3h7l5 5v13H7zM14 3v5h5M10 17v-3M13 17v-5M16 17v-2" />,
-  '/dashboard-laporan': <path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3M8 8h.01" />,
+  '/laporan': <path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3M8 8h.01" />,
   // A person and a clock: who worked, and how long.
   // A gauge: how much of its capacity a line used.
   '/kapasitas-line': <path d="M3 18a9 9 0 1 1 18 0M12 18l4-6M7 18h.01M17 18h.01M12 9v.01" />,

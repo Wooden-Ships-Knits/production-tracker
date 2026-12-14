@@ -55,6 +55,13 @@ describe('who opens which screen', () => {
     expect(canOpen(user('leader'), '/kapasitas-line')).toBe(false)
   })
 
+  it('Laporan is one menu entry for admin and gudang, no Dashboard laporan (the user, 2026-12-14)', () => {
+    expect(canOpen(user('admin'), '/laporan')).toBe(true)
+    expect(canOpen(user('warehouse'), '/laporan')).toBe(true)
+    expect(screensFor(user('admin')).some((s) => (s.to as string) === '/dashboard-laporan')).toBe(false)
+    expect(screensFor(user('admin')).find((s) => s.to === '/laporan')?.label).toBe('Laporan')
+  })
+
   it('an admin opens everything', () => {
     expect(canOpen(user('admin'), '/st5')).toBe(true)
     expect(canOpen(user('admin'), '/admin')).toBe(true)
