@@ -13,7 +13,6 @@ data/local/
 # Contoh data lokal (kanban, transaksi) dari line
 sample_*.csv
 
-# reports-vm: pg_dump files (docker-compose.prod.yml, deploy/update.sh) and the deploy's state and log
+# reports-vm: pg_dump files (docker-compose.prod.yml, deploy/update.sh) and the deploy's state
 backups/
 .deploy/
-deploy.log
