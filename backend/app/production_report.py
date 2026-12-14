@@ -203,14 +203,22 @@ def _per_so(
     problems: list[dict[str, Any]],
     worked_lines: dict[str, set[str]],
 ) -> list[dict[str, Any]]:
-    """One row per order of an SO (style + color + size, as an order of the shipment plan), so
-    the products of one SO are not merged into one row. Rows of one SO stay together: the SO with
-    the most pieces still to arrive first, then its orders by style, color and size."""
-    by_order: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    order_of: dict[str, tuple[str, str, str, str]] = {}
+    """One row per order of an SO (style + color + size, as an order of the shipment plan) and
+    planned line, so the products of one SO are not merged into one row and an order split over
+    lines (IMA, RINCE, SRI) is a row per line (the user, 2026-12-14). Rows of one SO stay
+    together: the SO with the most pieces still to arrive first, then its orders by style, color,
+    size and line."""
+    by_order: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+    order_of: dict[str, tuple[str, str, str, str, str]] = {}
     for barcode, at in per_job.items():
         job = jobs[barcode]
-        key = (job.so_number or EMPTY_GROUP, job.style or "", job.color or "", job.size or "")
+        key = (
+            job.so_number or EMPTY_GROUP,
+            job.style or "",
+            job.color or "",
+            job.size or "",
+            job.line or "",
+        )
         order_of[barcode] = key
         row = by_order.setdefault(
             key,
