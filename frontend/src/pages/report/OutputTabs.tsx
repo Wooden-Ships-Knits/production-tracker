@@ -490,7 +490,7 @@ function CapacityMonthlyCard({
       loading={loading}
       problem={problem}
       empty={!data || rows.length === 0}
-      emptyText="Belum ada kapasitas line tahun ini (isi manpower di menu Kapasitas line)."
+      emptyText="Belum ada kapasitas line tahun ini (isi manpower di halaman Kanban)."
     >
       {data && (
         <Card

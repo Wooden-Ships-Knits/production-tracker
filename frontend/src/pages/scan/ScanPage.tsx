@@ -63,6 +63,7 @@ import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
+import { capacityInputLink } from '../report/capacityLink.ts'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import { leftToSend, lineScanItem, mergeTransfers, missing, processName, sendable, workTimes } from './draftText.ts'
@@ -1773,7 +1774,7 @@ function CapacityStrip({ day }: { day: CapacityDay | null }) {
       {day.total.unfilled > 0 && (
         <span className="text-body-sm text-sun-ink">{day.total.unfilled} line belum diisi</span>
       )}
-      <Link to="/kapasitas-line" className="ml-auto font-semibold text-blue hover:underline">
+      <Link to={capacityInputLink()} className="ml-auto font-semibold text-blue hover:underline">
         Isi manpower
       </Link>
     </div>

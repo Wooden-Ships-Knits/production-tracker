@@ -197,9 +197,6 @@ def test_who_may_fill_the_sheet_in(client: TestClient) -> None:
     url = f"/api/capacity/days/{DAY_A}/VERA"
     assert client.put(url, json={"hours": 7}, headers=CSRF).status_code == 401
     assert client.put(url, json={"hours": 7}, headers=reader()).status_code == 401  # API key
-    make_user("leader")
-    login(client, "leader", USER_PASSWORD)
-    assert client.put(url, json={"hours": 7}, headers=CSRF).status_code == 403
     make_user("gudang", "warehouse", line_code=None)
     login(client, "gudang", USER_PASSWORD)
     assert client.put(url, json={"hours": 7}).status_code == 403  # no X-Requested-With
@@ -209,6 +206,32 @@ def test_who_may_fill_the_sheet_in(client: TestClient) -> None:
     # Reading needs a login or an API key, like every /api/v1 report.
     client.post("/api/auth/logout", headers=CSRF)
     assert client.get("/api/v1/report/capacity", params={"date": DAY_A}).status_code == 401
+
+
+def test_a_leader_fills_in_only_their_own_line(client: TestClient) -> None:
+    """The user, 2026-12-14: line leaders fill the sheet in too, each their own line."""
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    for line in ("PARWATI", "VERA"):
+        put_cells(client, DAY_A, line, **VERA_CELLS)
+    make_user("leader")  # PARWATI
+    login(client, "leader", USER_PASSWORD)
+    day = f"/api/capacity/days/{DAY_B}"
+    other = client.put(f"{day}/VERA", json={"hours": 7}, headers=CSRF)
+    assert (other.status_code, other.json()["error"]["code"]) == (403, "other_line")
+    # Salin dari hari sebelumnya leaves the other lines alone.
+    copied = client.post(f"{day}/copy-previous", headers=CSRF)
+    assert copied.status_code == 200, copied.text
+    assert copied.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
+    assert row(copied.json()["day"], "VERA")["inputs"]["mp_rajut"] is None
+    assert row(put_cells(client, DAY_B, "parwati", hours=6), "PARWATI")["inputs"]["hours"] == 6
+    # Data HR stays with the warehouse account and the admin, the divisors with the admin.
+    res = client.put(
+        "/api/capacity/hr/PARWATI", params={"date": DAY_B}, json={"total": 9}, headers=CSRF
+    )
+    assert res.status_code == 403
+    res = client.patch("/api/capacity/lines/PARWATI", json={"divisor": 200}, headers=CSRF)
+    assert res.status_code == 403
 
 
 def test_cells_are_checked(gudang: TestClient) -> None:

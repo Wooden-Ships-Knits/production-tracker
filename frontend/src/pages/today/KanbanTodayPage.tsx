@@ -13,6 +13,7 @@ import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { daysAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
+import CapacityInput from './CapacityInput.tsx'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
@@ -67,6 +68,11 @@ export default function KanbanTodayPage() {
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Upload Kanban (admin): a file or pasted cells, checked in a pop-up before they are imported.
   const [uploading, setUploading] = useState(false)
+  // Kapasitas line above the list (admin and the warehouse account every line, a leader their own, as the
+  // server allows), open until it is hidden.
+  const canFillCapacity = user != null && (user.role !== 'leader' || leaderLine !== null)
+  const [capacityOpen, setCapacityOpen] = useState(true)
+  const [tick, setTick] = useState(0)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -96,7 +102,10 @@ export default function KanbanTodayPage() {
   // A confirmed scan, a receipt or an import: load again a second later.
   function scheduleLoad() {
     if (reload.current) clearTimeout(reload.current)
-    reload.current = setTimeout(() => void load(), 1000)
+    reload.current = setTimeout(() => {
+      void load()
+      setTick((n) => n + 1)
+    }, 1000)
   }
   useEventStream(readApi.streamUrl(line || null), {
     scan: scheduleLoad,
@@ -126,7 +135,8 @@ export default function KanbanTodayPage() {
         </div>
       </header>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">
+      {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] sm:px-6 lg:px-10">
         <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           <label className="grid gap-1 text-body-sm font-semibold text-muted">
             Hari (target selesai)
@@ -169,7 +179,23 @@ export default function KanbanTodayPage() {
           </p>
         )}
 
-        <section aria-labelledby="kanban-title" className={`${panel} flex min-h-80 flex-1 flex-col`}>
+        {canFillCapacity && (
+          <CapacityInput
+            dayText={isToday ? 'hari ini' : dayName(day)}
+            day={day}
+            line={line || undefined}
+            ownLine={leaderLine !== null}
+            tick={tick}
+            open={capacityOpen}
+            onToggle={() => setCapacityOpen((v) => !v)}
+          />
+        )}
+
+        {/* Under an open Kapasitas line the list keeps room for a good number of rows and the page scrolls. */}
+        <section
+          aria-labelledby="kanban-title"
+          className={`${panel} flex ${canFillCapacity && capacityOpen ? 'min-h-128' : 'min-h-80'} flex-1 flex-col transition-[min-height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]`}
+        >
           <header className={panelHeader}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 id="kanban-title" className={panelTitle}>

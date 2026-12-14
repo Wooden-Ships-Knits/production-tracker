@@ -49,25 +49,38 @@ disembunyikan.
 
 ## Tampilan
 
-- **Kapasitas line** (`/kapasitas-line`, layar sendiri di menu kelompok Laporan sejak user 2026-12-14; link lama
-  `/laporan?tab=kapasitas` diarahkan ke sini), satu tanggal: tabel seperti sheet Menu. Sel input **kuning** (user,
-  2026-12-14) bisa diedit di
-  tempat (klik atau Enter, Enter / Tab / panah pindah, simpan saat keluar sel, status simpan / gagal per sel);
-  kolom otomatis dan rumus abu-abu, hanya baca. NOT FULL TIME, FINISHING, SPECIAL PROJECT dan SAMPLE REP/DEV
-  adalah empat tabel sendiri di bawahnya (Line, MP tersedia, Jam kerja, Kapasitas), seperti di sheet (user,
-  2026-12-14); kapasitasnya ditambahkan ke kapasitas line. Baris TOTAL, angka Actual / Capacity / Variance di atas,
-  "Salin dari hari sebelumnya", Export Excel, tabel Data HR, QC samples, kode line, pembagi per line dan
-  import MINUTE PRODUCE (admin). Debt menyebut asalnya ("dari variance …") atau "diubah manual".
+- **Laporan Line** (`/kapasitas-line`, dulu bernama Kapasitas line; layar sendiri di menu kelompok Laporan sejak user
+  2026-12-14; link lama `/laporan?tab=kapasitas` diarahkan ke sini), satu tanggal: angka Actual / Kapasitas / Variance
+  semua line di atas. Tabel sheet Menu per line (dengan "Isi di Kanban", Export Excel dan Export bulan ini) tidak lagi
+  tampil di layar ini (user 2026-12-14). Data HR dan QC samples diketik di sini (user 2026-12-14).
+  NOT FULL TIME, FINISHING, SPECIAL PROJECT dan SAMPLE REP/DEV adalah empat tabel sendiri di bawahnya (Line, MP
+  tersedia, Jam kerja, Kapasitas), seperti di sheet (user, 2026-12-14); kapasitasnya ditambahkan ke kapasitas line.
+  MP dan jamnya diketik di halaman Kanban, di bawah tabel utama.
+- **Mengisi** (user 2026-12-14; sempat berupa pop-up): container "Kapasitas line" di halaman Kanban, di atas
+  "Target hari ini", bisa disembunyikan (melipat dan membuka dengan animasi 0,3 detik, user 2026-12-14). Tanggal dan line mengikuti filter halaman (`/hari-ini?day=<tanggal>`).
+  Admin dan gudang semua line, leader hanya baris line-nya sendiri tanpa TOTAL. Supaya tidak dobel dengan `/kapasitas-line`
+  (user 2026-12-14), isinya hanya yang diketik ditambah Total MP dan Kapasitas sebagai pengecek (`fillColumns`), dan link ke
+  hasil lengkapnya; leader tidak bisa membuka `/kapasitas-line`, jadi Actual dan Variance tetap ada untuk mereka. Tanpa Data HR
+  dan QC samples. Kolomnya menyempit sampai muat di layar laptop (1366 px) tanpa scroll ke samping. Sel input **kuning** (user, 2026-12-14) bisa diedit di tempat (klik atau Enter, Enter / Tab / panah pindah, simpan saat keluar sel, status simpan / gagal per sel);
+  kolom otomatis dan rumus abu-abu, hanya baca; "Salin dari hari sebelumnya" dan di kirinya Export Excel
+  (file hari itu dari server: sheet Menu, Manpower dan Data HR, semua line; user 2026-12-14).
+  Untuk satu line (leader, atau filter Line dipilih) tidak ada scroll ke samping (user 2026-12-14): grup kolom
+  jadi blok yang lanjut ke baris berikutnya kalau layar tidak cukup, dan Enter pindah ke sel berikutnya. Leader tidak melihat nama line, kode dan "Belum diisi" di atas blok
+  (user 2026-12-14). Semua
+  line sekaligus tetap tabel seperti sheet, Enter turun ke line berikutnya. Di `/kapasitas-line`: angka
+  Actual / Capacity / Variance di atas, empat tabel kelompok tambahan, tabel Data HR, QC samples,
+  pembagi per line dan import MINUTE PRODUCE (admin). Debt menyebut asalnya ("dari variance …") atau "diubah manual".
 - **Rekap bulanan**: kapasitas, actual dan variance per line per bulan (sheet Monhtly).
 - **/st5**: Actual / Capacity / Variance hari ini, tanda kapasitas per line di grafik "Output ST5 hari ini",
-  dan link "Isi manpower" ke layar itu.
-- Yang boleh mengedit: admin dan akun gudang (seperti workbook ST5 sekarang). Pembagi per line dan import menit:
+  dan link "Isi manpower" ke halaman Kanban.
+- Yang boleh mengedit: admin dan akun gudang semua line, leader line hanya line-nya sendiri (user 2026-12-14),
+  termasuk "Salin dari hari sebelumnya"; dijaga di server. Data HR: admin dan gudang. Pembagi per line dan import menit:
   admin. Melihat: yang membuka /laporan.
 
 ## API
 
 - Baca: `GET /api/v1/report/capacity?date=`, `/report/capacity/monthly?year=`, `/report/capacity.xlsx?from=&to=`.
-- Tulis (session, admin + gudang; CSRF): `PUT /api/capacity/days/{day}/{line}`, `POST
+- Tulis (session, admin + gudang, leader untuk line-nya; CSRF): `PUT /api/capacity/days/{day}/{line}`, `POST
   /api/capacity/days/{day}/copy-previous`, `PUT /api/capacity/hr/{line}`; admin: `PATCH
   /api/capacity/lines/{line}`, `POST/GET /api/admin/import/standard-minutes`.
 

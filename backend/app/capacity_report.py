@@ -622,14 +622,18 @@ def set_cells(
     changes.record(session, "master", what="capacity_day", date=day, line=code, fields=fields)
 
 
-def copy_previous(session: Session, day: date, actor: str) -> list[dict[str, Any]]:
+def copy_previous(
+    session: Session, day: date, actor: str, only: str | None = None
+) -> list[dict[str, Any]]:
     """Salin dari hari sebelumnya: for every line with nothing of COPIED_FIELDS typed on `day`,
-    the manpower and hours of its last day before it (within DEBT_LOOKBACK_DAYS). The caller
-    commits. Returns [{line, from}] of the lines copied."""
+    the manpower and hours of its last day before it (within DEBT_LOOKBACK_DAYS); `only` =
+    just that line. The caller commits. Returns [{line, from}] of the lines copied."""
     inputs = _day_inputs(session, day - timedelta(days=DEBT_LOOKBACK_DAYS), day)
     copied = []
     for line in capacity_lines(session):
         code = line["code"]
+        if only is not None and code != only:
+            continue
         today = _values(inputs.get((day, code)))
         if any(today.get(f) is not None for f in COPIED_FIELDS):
             continue

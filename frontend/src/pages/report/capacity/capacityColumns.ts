@@ -63,13 +63,34 @@ const shown = (
   ...more,
 })
 
-const longDay = (iso: string) =>
+const sameText = (code: string) => code.trim().replace(/\s+/g, ' ').toUpperCase()
+
+/** The rows of one line (a line leader's own, named as the server matches it), or all of them. */
+export const ofLine = <R extends { line: string }>(rows: R[], line: string | undefined): R[] =>
+  line === undefined ? rows : rows.filter((r) => sameText(r.line) === sameText(line))
+
+/** "14 Des". */
+export const shortDay = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
 
-/** Where a line's debt comes from: the previous report's variance, or typed over it. */
+/** "Senin, 14 Desember 2026". */
+export const longDate = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+
+/** A number with at most one decimal, "–" without one. */
+export const oneDigit = (n: number | null) =>
+  n === null ? '–' : n.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+
+/** Where a line's debt comes from: the previous report's variance, or typed over it. In a narrow column
+ * it breaks once, before the day (no-break spaces). */
 export function debtNote(row: MenuRow): string | null {
   if (row.debt_source === 'manual') return 'diubah manual'
-  if (row.debt_source === 'auto' && row.debt_from) return `dari variance ${longDay(row.debt_from)}`
+  if (row.debt_source === 'auto' && row.debt_from) return `dari\u00a0variance ${shortDay(row.debt_from).replace(' ', '\u00a0')}`
   return null
 }
 
@@ -145,3 +166,14 @@ export function groupsOf<R>(columns: SheetColumn<R>[]): ColumnGroup[] {
 }
 
 export const MENU_GROUPS = groupsOf(CAPACITY_COLUMNS)
+
+/** What is filled in on the Kanban page (the user, 2026-12-14): the typed cells, with Total MP and the
+ * capacity they make as a check on what is typed. The whole sheet is on /kapasitas-line, which a line
+ * leader cannot open, so on their own line (`own`) Actual and Variance stay too. */
+export function fillColumns(own: boolean): SheetColumn<MenuRow, CapacityInputKey>[] {
+  const checks = own ? ['total_mp', 'capacity', 'actual', 'variance'] : ['total_mp', 'capacity']
+  return CAPACITY_COLUMNS.filter((c) => c.input !== undefined || checks.includes(c.key)).map((c) =>
+    // With every line in the table "Belum diisi" already stands under the line's name.
+    !own && c.key === 'capacity' ? { ...c, note: undefined } : c,
+  )
+}

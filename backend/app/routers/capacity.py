@@ -1,6 +1,7 @@
 """Kapasitas line writes (spec 2026-12-14-line-capacity-design.md): the cells of a line's row on a
-day, Salin dari hari sebelumnya, Data HR (admin and the warehouse account), and a line's short
-code and divisors (admin). Reading is GET /api/v1/report/capacity."""
+day and Salin dari hari sebelumnya (admin and the warehouse account every line, a line leader only
+their own), Data HR (admin and the warehouse account), and a line's short code and divisors (admin).
+Reading is GET /api/v1/report/capacity."""
 
 from datetime import date
 from typing import Any
@@ -10,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app import capacity_report
 from app.db import get_session
-from app.deps import SessionUser, admin_required, capacity_editor
+from app.deps import SessionUser, admin_required, current_user
 from app.errors import ApiError
+from app.models import Line
 from app.schemas import (
     CapacityCellsIn,
     CapacityCopied,
@@ -20,8 +22,26 @@ from app.schemas import (
     CapacityLine,
     CapacityLineIn,
 )
+from app.shipment import norm_text
 
 router = APIRouter(prefix="/api/capacity", tags=["capacity"])
+
+
+def _own_line(session: Session, user: SessionUser) -> str | None:
+    """The only line a line leader fills in, their own (the user, 2026-12-14); None for an admin and
+    the warehouse account, who fill in every line."""
+    if user.role != "leader":
+        return None
+    line = session.get(Line, user.line_id) if user.line_id is not None else None
+    if line is None:
+        raise ApiError(403, "forbidden", "Akun leader ini belum punya line")
+    return norm_text(line.code)
+
+
+def _check_line(session: Session, user: SessionUser, line: str) -> None:
+    own = _own_line(session, user)
+    if own is not None and norm_text(line) != own:
+        raise ApiError(403, "other_line", "Leader hanya boleh mengisi kapasitas line-nya sendiri")
 
 
 @router.put("/days/{day}/{line}", response_model=CapacityDay)
@@ -29,11 +49,12 @@ def set_cells(
     day: date,
     line: str,
     body: CapacityCellsIn,
-    user: SessionUser = Depends(capacity_editor),
+    user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Type one cell or a whole row of a line on a day; returns the day's sheet worked out
     again. A cell sent as null is emptied (debt_override null = the automatic debt)."""
+    _check_line(session, user, line)
     capacity_report.set_cells(
         session, day, line, body.model_dump(exclude_unset=True), user.username
     )
@@ -44,12 +65,12 @@ def set_cells(
 @router.post("/days/{day}/copy-previous", response_model=CapacityCopied)
 def copy_previous(
     day: date,
-    user: SessionUser = Depends(capacity_editor),
+    user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Salin dari hari sebelumnya: the manpower and hours of each line's last day before `day`,
-    for the lines with none typed on `day` yet."""
-    copied = capacity_report.copy_previous(session, day, user.username)
+    for the lines with none typed on `day` yet (a leader: only their own line)."""
+    copied = capacity_report.copy_previous(session, day, user.username, _own_line(session, user))
     session.commit()
     return {"copied": copied, "day": capacity_report.capacity_day(session, day)}
 
@@ -59,11 +80,13 @@ def set_hr(
     line: str,
     body: CapacityHrIn,
     day: date = Query(alias="date"),
-    user: SessionUser = Depends(capacity_editor),
+    user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Data HR of a line (the HR manpower per process, total, mechanic); returns the sheet of
     `date`, whose Data HR variance compares that day's entries with it."""
+    if user.role == "leader":
+        raise ApiError(403, "forbidden", "Hanya admin dan akun gudang yang boleh mengisi Data HR")
     capacity_report.set_hr(session, line, body.model_dump(exclude_unset=True), user.username)
     session.commit()
     return capacity_report.capacity_day(session, day)

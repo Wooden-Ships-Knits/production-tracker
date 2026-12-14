@@ -41,7 +41,7 @@ export default function ReportPage({ workers = false, capacity = false }: { work
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const { user } = useAuth()
   // Kapasitas line is filled in by the warehouse account and admins (as the ST5 admin types the
-  // manpower into the Excel); a reader with only an API key sees it.
+  // manpower into the Excel), on the Kanban page: they get the button there.
   const canEditCapacity = user?.role === 'admin' || user?.role === 'warehouse'
 
   const to = params.get('to') ?? daysAgo(0)
@@ -55,7 +55,7 @@ export default function ReportPage({ workers = false, capacity = false }: { work
       ? 'kapasitas'
       : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
   const own = workers || capacity
-  const screenTitle = workers ? 'Performa worker' : capacity ? 'Kapasitas line' : 'Laporan'
+  const screenTitle = workers ? 'Performa worker' : capacity ? 'Laporan Line' : 'Laporan'
   const navigate = useNavigate()
   // Within Gudang a tab keeps the period and line; Produksi is another page with its own filters.
   const selectTab = (next: LaporanTab) =>
@@ -163,6 +163,7 @@ export default function ReportPage({ workers = false, capacity = false }: { work
   // (Produk di gudang, Performa worker) takes the height left and scrolls inside (on a very short
   // window it keeps a minimum and the main area scrolls).
   const fit = tab === 'ringkasan' || tab === 'workers'
+  const pinned = tab !== 'kapasitas'
 
   return (
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
@@ -178,17 +179,19 @@ export default function ReportPage({ workers = false, capacity = false }: { work
       </header>
 
       <main
-        className={`min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'}`}
+        className={`min-w-0 ${capacity ? 'gap-[15px]' : 'gap-6'} px-4 py-6 sm:px-6 lg:px-10 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
             place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
-            Penerimaan ST5). */}
-        {/* Kapasitas line's date scrolls away with the page (the user, 2026-12-14): its tables are long
-            and are read after the day is chosen. */}
+            Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
+            scrolling by showed through. Kapasitas line's date scrolls away with the page (the user,
+            2026-12-14): its tables are long and are read after the day is chosen. */}
         <div
-          style={tab === 'kapasitas' ? undefined : { top: fit ? 0 : headerHeight + 12 }}
-          className={`${tab === 'kapasitas' ? '' : 'sticky'} z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur`}
+          style={pinned ? { top: fit ? 0 : headerHeight + 12 } : undefined}
+          className={`${pinned ? 'sticky' : ''} z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
+            pinned && !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
+          }`}
           aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (

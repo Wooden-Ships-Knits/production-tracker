@@ -30,6 +30,8 @@ export default function SheetGrid<R, F extends string>({
   canEdit,
   onSave,
   minWidth = '4.75rem',
+  wrap = false,
+  fit = false,
 }: {
   /** What the table is, for screen readers ("Kapasitas line 14 Des"). */
   label: string
@@ -40,12 +42,18 @@ export default function SheetGrid<R, F extends string>({
   groups?: ColumnGroup[]
   rows: R[]
   rowKey: (row: R) => string
-  rowHead: (row: R) => ReactNode
+  /** What names the row; may be left out with `wrap`, when the page already says whose row it is. */
+  rowHead?: (row: R) => ReactNode
   /** The TOTAL row under the lines (read-only). */
   total?: { head: ReactNode; row: R }
   canEdit: boolean
   onSave: (row: R, field: F, value: number | null) => Promise<void>
   minWidth?: string
+  /** Column groups as blocks that go on to the next line instead of a wide table, so nothing scrolls
+   * sideways (the user, 2026-12-14: one line's row, as a line leader fills it in). */
+  wrap?: boolean
+  /** The table narrows to the screen (labels wrap, down to `minWidth`) before it scrolls sideways. */
+  fit?: boolean
 }) {
   const [active, setActive] = useState<Cell | null>(null)
   // `replace`: opened by typing a number, which replaces the cell; else its text is selected.
@@ -54,6 +62,13 @@ export default function SheetGrid<R, F extends string>({
   const editingRef = useRef<Cell | null>(null)
   const cells = useRef(new Map<string, HTMLElement>())
   const focusNext = useRef<Cell | null>(null)
+
+  /** Where a key goes; in blocks there is no row under a cell, so Enter goes on to the next one. */
+  const moveOf = (key: string, shift: boolean): Move | null => {
+    const move = keyMove(key, shift)
+    if (!wrap || key !== 'Enter') return move
+    return shift ? 'prev' : 'next'
+  }
 
   const editable = (row: number, col: number) => canEdit && row < rows.length && columns[col]?.input !== undefined
   const shape = { rows: rows.length, cols: columns.length, editable }
@@ -117,7 +132,7 @@ export default function SheetGrid<R, F extends string>({
     void save(cell, text)
     const next = move ? moveCell(cell, move, shape) : cell
     // Tab on the last typed cell leaves the grid as usual.
-    if (move && (move === 'next' || move === 'prev') && sameCell(next, cell)) {
+    if (event?.key === 'Tab' && sameCell(next, cell)) {
       setActive(cell)
       return
     }
@@ -141,7 +156,7 @@ export default function SheetGrid<R, F extends string>({
       begin(cell, e.key)
       return
     }
-    const move = keyMove(e.key, e.shiftKey)
+    const move = moveOf(e.key, e.shiftKey)
     if (!move) return
     const next = moveCell(cell, move, shape)
     if (sameCell(next, cell)) return // an edge: Tab leaves the grid, arrows stay
@@ -158,7 +173,7 @@ export default function SheetGrid<R, F extends string>({
       if (cell) go(cell)
       return
     }
-    const move = keyMove(e.key, e.shiftKey)
+    const move = moveOf(e.key, e.shiftKey)
     // Left and right move the caret inside the editor; the rest closes it and moves on.
     if (!move || move === 'left' || move === 'right') return
     commit(move, e)
@@ -171,10 +186,150 @@ export default function SheetGrid<R, F extends string>({
     return text || column.blank?.(row) || ''
   }
 
+  /** What is in a cell and its colour: the editor, a button that opens it, or a read-only number. */
+  function cellParts(row: R, r: number, c: number): { fill: string; body: ReactNode } {
+    const column = columns[c]!
+    const cell = { row: r, col: c }
+    const note = column.note?.(row)
+    const content = (
+      <>
+        <span className="block tabular-nums">{display(column, row, cell)}</span>
+        {note && <span className="block text-caption leading-4 font-medium text-muted">{note}</span>}
+      </>
+    )
+    const id = cellId(cell)
+    const st = status[id]
+    if (!editable(r, c)) {
+      return {
+        // Yellow only where it can be typed in here (the user, 2026-12-14).
+        fill: column.input ? 'bg-paper' : 'bg-subtle text-ink',
+        body: <div className="flex h-full flex-col justify-center px-2 py-1.5 text-right">{content}</div>,
+      }
+    }
+    if (editing && sameCell(editing.cell, cell)) {
+      return {
+        fill: 'bg-paper',
+        body: (
+          <input
+            // The editor opens where the cell was and takes the keys: opened with Enter or a click its
+            // text is selected (typing replaces it), else the caret is after the number typed.
+            ref={(el) => {
+              if (!el || el === document.activeElement) return
+              el.focus()
+              if (editing.replace) el.setSelectionRange(el.value.length, el.value.length)
+              else el.select()
+            }}
+            aria-label={`${column.label}, ${rowKey(row)}`}
+            inputMode="decimal"
+            autoComplete="off"
+            value={editing.text}
+            onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+            onKeyDown={onEditorKey}
+            onBlur={() => commit(null)}
+            className={`h-full w-full rounded-none border-2 border-blue bg-paper px-2 py-1.5 text-right text-body tabular-nums outline-none ${
+              wrap ? 'min-h-11 min-w-0' : fit ? 'min-w-0' : 'min-w-[4.75rem]'
+            }`}
+          />
+        ),
+      }
+    }
+    return {
+      fill: 'bg-yellow-soft',
+      body: (
+        <button
+          type="button"
+          ref={(el) => {
+            if (el) cells.current.set(id, el)
+            else cells.current.delete(id)
+          }}
+          tabIndex={entry && sameCell(entry, cell) ? 0 : -1}
+          aria-label={`${rowKey(row)}, ${column.label}: ${display(column, row, cell) || 'kosong'}${
+            st?.state === 'error' ? `, tidak disimpan: ${st.message}` : ''
+          }`}
+          title={st?.state === 'error' ? st.message : undefined}
+          onFocus={() => setActive(cell)}
+          onClick={() => begin(cell)}
+          onKeyDown={(e) => onCellKey(cell, e)}
+          className={`relative flex h-full w-full items-center justify-end px-2 py-1.5 text-right outline-none hover:bg-yellow-ink/10 focus-visible:ring-2 focus-visible:ring-blue focus-visible:ring-inset ${
+            wrap ? 'min-h-11' : 'min-h-9'
+          } ${st?.state === 'error' ? 'ring-2 ring-red ring-inset' : ''} ${
+            sameCell(active, cell) ? 'ring-2 ring-blue ring-inset' : ''
+          }`}
+        >
+          <span>{content}</span>
+          {st && (
+            <span
+              aria-hidden="true"
+              className={`absolute top-0.5 left-1 text-caption font-bold ${
+                st.state === 'error' ? 'text-red' : 'text-muted'
+              }`}
+            >
+              {st.state === 'error' ? '!' : '…'}
+            </span>
+          )}
+        </button>
+      ),
+    }
+  }
+
+  if (wrap) {
+    // Where each group's columns start.
+    const blocks = (groups ?? [{ label: '', span: columns.length }]).reduce<(ColumnGroup & { from: number })[]>(
+      (all, g) => [...all, { ...g, from: all.reduce((n, b) => n + b.span, 0) }],
+      [],
+    )
+    return (
+      <div role="group" aria-label={label} className="grid gap-4 px-5 py-4 text-body leading-5">
+        {rows.map((row, r) => (
+          <div key={rowKey(row)} className="grid gap-3">
+            {rowHead && <div className="font-semibold">{rowHead(row)}</div>}
+            <div className="flex flex-wrap gap-3">
+              {blocks.map((b) => (
+                <div
+                  key={b.from}
+                  role="group"
+                  aria-label={b.label || 'Hasil'}
+                  // As wide as its columns need, growing to fill the row; never wider than the screen.
+                  style={{ flex: `${b.span} 1 ${b.span * 5.75}rem` }}
+                  className="flex max-w-full min-w-0 flex-col overflow-hidden rounded-lg border border-line"
+                >
+                  <p className="border-b border-line bg-snow px-2 py-1.5 text-center text-caption font-semibold tracking-wide text-muted uppercase">
+                    {b.label || 'Hasil'}
+                  </p>
+                  {/* -mr / -mb: the outer lines of the cells fall under the block's own border. */}
+                  <div className="-mr-px -mb-px grid flex-1 grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))]">
+                    {columns.slice(b.from, b.from + b.span).map((column, i) => {
+                      const { fill, body } = cellParts(row, r, b.from + i)
+                      return (
+                        <div key={column.key} className="flex min-w-0 flex-col border-r border-b border-line">
+                          <p className="flex flex-1 items-end justify-end border-b border-line bg-snow px-2 py-1.5 text-right text-caption leading-4 font-semibold text-muted">
+                            {column.label}
+                          </p>
+                          <div className={`grid h-14 shrink-0 ${fill}`}>{body}</div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
   const thBase = 'border-b border-r border-line px-2 py-1.5 text-caption font-semibold text-muted'
   return (
-    <div className="overflow-auto">
-      <table aria-label={label} className="w-max min-w-full border-separate border-spacing-0 text-body">
+    // isolate: the pinned header and first column are layered among themselves only, so they stay under
+    // the page's own sticky bars (title, filters).
+    <div className="isolate overflow-auto">
+      {/* Whole-pixel line heights (leading-5 / leading-4): with fractional rows the pinned first column
+          lost some of its row lines on a normal (1x) screen. */}
+      <table
+        aria-label={label}
+        className={`${fit ? 'w-full' : 'w-max min-w-full'} border-separate border-spacing-0 text-body leading-5`}
+      >
         <thead className="sticky top-0 z-20 bg-snow">
           {groups && (
             <tr>
@@ -209,91 +364,15 @@ export default function SheetGrid<R, F extends string>({
                 scope="row"
                 className="sticky left-0 z-10 border-b border-r border-line bg-paper px-3 py-1.5 text-left font-semibold whitespace-nowrap"
               >
-                {rowHead(row)}
+                {rowHead?.(row)}
               </th>
               {columns.map((column, c) => {
-                const cell = { row: r, col: c }
-                const note = column.note?.(row)
-                const content = (
-                  <>
-                    <span className="block tabular-nums">{display(column, row, cell)}</span>
-                    {note && <span className="block text-caption font-medium text-muted">{note}</span>}
-                  </>
-                )
-                const id = cellId(cell)
-                const st = status[id]
-                if (!editable(r, c)) {
-                  return (
-                    <td
-                      key={column.key}
-                      className={`border-b border-r border-line px-2 py-1.5 text-right ${
-                        column.input ? 'bg-yellow-soft' : 'bg-subtle text-ink'
-                      }`}
-                    >
-                      {content}
-                    </td>
-                  )
-                }
-                if (editing && sameCell(editing.cell, cell)) {
-                  return (
-                    // h-px: a cell's height as a floor, so the editor (h-full) fills the whole row height.
-                    <td key={column.key} className="h-px border-b border-r border-line bg-paper p-0">
-                      <input
-                        // The editor opens where the cell was and takes the keys: opened with Enter
-                        // or a click its text is selected (typing replaces it), else the caret is
-                        // after the number typed.
-                        ref={(el) => {
-                          if (!el || el === document.activeElement) return
-                          el.focus()
-                          if (editing.replace) el.setSelectionRange(el.value.length, el.value.length)
-                          else el.select()
-                        }}
-                        aria-label={`${column.label}, ${rowKey(row)}`}
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={editing.text}
-                        onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                        onKeyDown={onEditorKey}
-                        onBlur={() => commit(null)}
-                        className="h-full w-full min-w-[4.75rem] rounded-none border-2 border-blue bg-paper px-2 py-1.5 text-right text-body tabular-nums outline-none"
-                      />
-                    </td>
-                  )
-                }
+                const { fill, body } = cellParts(row, r, c)
                 return (
-                  // The whole cell is the button (the user, 2026-12-14: an empty cell only took clicks in
-                  // its middle): h-px gives the cell a height its h-full child can fill.
-                  <td key={column.key} className="h-px border-b border-r border-line bg-yellow-soft p-0">
-                    <button
-                      type="button"
-                      ref={(el) => {
-                        if (el) cells.current.set(id, el)
-                        else cells.current.delete(id)
-                      }}
-                      tabIndex={entry && sameCell(entry, cell) ? 0 : -1}
-                      aria-label={`${rowKey(row)}, ${column.label}: ${display(column, row, cell) || 'kosong'}${
-                        st?.state === 'error' ? `, tidak disimpan: ${st.message}` : ''
-                      }`}
-                      title={st?.state === 'error' ? st.message : undefined}
-                      onFocus={() => setActive(cell)}
-                      onClick={() => begin(cell)}
-                      onKeyDown={(e) => onCellKey(cell, e)}
-                      className={`relative flex h-full min-h-9 w-full items-center justify-end px-2 py-1.5 text-right outline-none hover:bg-yellow-ink/10 focus-visible:ring-2 focus-visible:ring-blue focus-visible:ring-inset ${
-                        st?.state === 'error' ? 'ring-2 ring-red ring-inset' : ''
-                      } ${sameCell(active, cell) ? 'ring-2 ring-blue ring-inset' : ''}`}
-                    >
-                      {content}
-                      {st && (
-                        <span
-                          aria-hidden="true"
-                          className={`absolute top-0.5 left-1 text-caption font-bold ${
-                            st.state === 'error' ? 'text-red' : 'text-muted'
-                          }`}
-                        >
-                          {st.state === 'error' ? '!' : '…'}
-                        </span>
-                      )}
-                    </button>
+                  // h-px: a cell's height as a floor, so the button or editor (h-full) fills the whole row
+                  // height (the user, 2026-12-14: an empty cell only took clicks in its middle).
+                  <td key={column.key} className={`h-px border-b border-r border-line p-0 ${fill}`}>
+                    {body}
                   </td>
                 )
               })}

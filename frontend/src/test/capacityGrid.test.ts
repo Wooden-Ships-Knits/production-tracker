@@ -6,7 +6,15 @@ import {
   parseCell,
   startsEdit,
 } from '../pages/report/capacity/sheetGrid.ts'
-import { CAPACITY_COLUMNS, debtNote, EXTRA_TABLES, MENU_GROUPS } from '../pages/report/capacity/capacityColumns.ts'
+import {
+  CAPACITY_COLUMNS,
+  debtNote,
+  EXTRA_TABLES,
+  fillColumns,
+  groupsOf,
+  MENU_GROUPS,
+  ofLine,
+} from '../pages/report/capacity/capacityColumns.ts'
 import type { CapacityRow } from '../lib/api.ts'
 
 describe('parseCell', () => {
@@ -120,9 +128,32 @@ describe('the Menu columns', () => {
     expect(CAPACITY_COLUMNS.some((c) => /^(nft|fin|sp|rep)_/.test(c.key))).toBe(false)
   })
 
+  it('are on the Kanban page only what is typed in and the check on it', () => {
+    const typed = CAPACITY_COLUMNS.filter((c) => c.input).map((c) => c.key)
+    const keys = (own: boolean) => fillColumns(own).map((c) => c.key)
+    expect(typed.every((k) => keys(false).includes(k))).toBe(true)
+    expect(keys(false).filter((k) => !typed.includes(k))).toEqual(['total_mp', 'capacity'])
+    // a leader cannot open /kapasitas-line, so their own result stays
+    expect(keys(true).filter((k) => !typed.includes(k))).toEqual(['total_mp', 'capacity', 'actual', 'variance'])
+    expect(groupsOf(fillColumns(false)).map((g) => g.label)).not.toContain('Per MP')
+  })
+
   it('says where a debt comes from', () => {
-    expect(debtNote(row({ debt_source: 'auto', debt_from: '2026-12-11' }))).toBe('dari variance 11 Des')
+    expect(debtNote(row({ debt_source: 'auto', debt_from: '2026-12-11' }))).toBe('dari\u00a0variance 11\u00a0Des')
     expect(debtNote(row({ debt_source: 'manual', debt: 3 }))).toBe('diubah manual')
     expect(debtNote(row({}))).toBeNull()
+  })
+})
+
+describe('the rows a line leader fills in', () => {
+  const rows = [{ line: 'PARWATI' }, { line: 'PARWATI B' }, { line: 'VERA' }]
+
+  it('are only their own line, matched as the server does', () => {
+    expect(ofLine(rows, 'Parwati ')).toEqual([{ line: 'PARWATI' }])
+    expect(ofLine(rows, 'SAROFA')).toEqual([])
+  })
+
+  it('are all of them for an admin and the warehouse account', () => {
+    expect(ofLine(rows, undefined)).toEqual(rows)
   })
 })
