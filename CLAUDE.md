@@ -2,7 +2,7 @@
 
 Phase-1 prototype that replaces the line's Excel scan macro: kiosk scan stations, a realtime andon
 dashboard, admin pages, and a read API (`/api/v1`) other internal dashboards pull the rep-sample
-summary from, plus a warehouse report (`/laporan`). Read `README.md` to run it,
+summary from, plus reports (`/laporan-produksi`, `/laporan-gudang`). Read `README.md` to run it,
 `docs/superpowers/specs/2026-12-07-production-tracker-design.md` for the base rules and
 `docs/superpowers/specs/2026-12-07-flow-v2-design.md` for the v2 flow (qty per process, process
 cards, leader confirmation, overnight pause), which overrides the base spec where they differ, and
@@ -209,11 +209,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the next cell instead of down; every line together stays a table. The two screens do
   not repeat each other (the user, 2026-12-14): the Kanban page has only the typed cells plus Total MP and
   Kapasitas (`fillColumns`; a leader, who cannot open /kapasitas-line, also Actual and Variance), and
-  `/kapasitas-line` ("Laporan Line" in the menu's Laporan group and its title, the user, 2026-12-14) shows the day's
+  `/kapasitas-line` ("Laporan Line" in the sidebar's Laporan group and its title, the user, 2026-12-14) shows the day's
   Actual / Kapasitas / Variance totals and the four extra-group tables (their MP tersedia and Jam kerja typed in
   there too by admin and gudang, as on the Kanban page; the user, 2026-12-14), but not the sheet's per-line table
   (removed there, the user, 2026-12-14; the day's Export Excel, `/report/capacity.xlsx` with sheets Menu,
-  Manpower and Data HR, is now left of "Salin dari hari sebelumnya" in the Kanban page's container); Data HR and QC samples are typed in there, not on the Kanban page (the user, 2026-12-14) (`ReportPage capacity`, `/laporan?tab=kapasitas` redirects; admin and gudang; divisors per line
+  Manpower and Data HR, is left of "Salin dari hari sebelumnya" in the Kanban page's container and, again since the user's
+  2026-12-14 ask, at the right of /kapasitas-line's date bar); Data HR and QC samples are typed in there, not on the Kanban page (the user, 2026-12-14) (`ReportPage capacity`, `/laporan?tab=kapasitas` redirects; admin and gudang; divisors per line
   and the MINUTE PRODUCE import admin only), actuals from the same receipts, and the sheet's formulas
   (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
   variance, typed over if needed). Rekap bulanan and /st5 (totals, capacity marks on its chart) read it too.
@@ -234,12 +235,22 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
-- **Laporan is one screen** (the user, 2026-12-14): `/laporan` (`pages/report/LaporanPage.tsx`) has grouped
-  tabs (`laporanTabs.ts`, `LaporanNav.tsx`): **Produksi** = Realtime and Analisis (the former Dashboard
-  laporan, `ProductionReportPage`, admin only) and **Gudang** = Ringkasan, Rekap bulanan, Log scan ST5, Sisa
-  shipment (the former Laporan gudang, `ReportPage`, admin and gudang). An admin opens on Realtime, the
-  warehouse on Ringkasan; `/dashboard-laporan` redirects there (`laporanLink`), `?view=output` still to
-  `/performa-worker`. Performa worker and Kapasitas line stay their own menu entries.
+- **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
+  grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
+  Realtime and Analisis (the former Dashboard laporan), `/laporan-gudang` (`ReportPage`, admin and gudang) has
+  Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`LaporanNav.tsx`,
+  `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
+  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` / `output` to their screens, the
+  rest to Laporan gudang), `/dashboard-laporan` to Laporan produksi (`laporanLink`, `?view=output` still to
+  `/performa-worker`). Performa worker and Kapasitas line stay their own menu entries.
+- **Sidebar** (the user, 2026-12-14, like the wholesale dashboard; it was a drawer behind a menu button):
+  `pages/shared/AppShell.tsx` wraps every route in `App.tsx`; a logged-in user gets a sticky sidebar with the
+  screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
+  Pengaturan while one is open, and who is logged in with Keluar at the bottom (no user chip in page headers).
+  It is a 68px icon rail below `lg`, and when folded (kept on the device, `sidebar.ts` `SIDEBAR_KEY`); folding
+  animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); while it is
+  a rail `AdminApp` shows the admin pages as a row of links. A click blurs the link or button, so a scanner's
+  Enter on /scan or /st5 never presses it. Nobody logged in (login, a TV with a read key): no sidebar.
 - **Dashboard laporan** (Laporan › Produksi › Realtime, `app/production_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
   pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
@@ -297,7 +308,7 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`). Ed
   account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
   everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
-  /st5, /hp, /dashboard, /laporan and only ST5 stations (`default_action = SELESAI`), and
+  /st5, /hp, /dashboard, /laporan-gudang and only ST5 stations (`default_action = SELESAI`), and
   edits receipts. Stations go through `check_station_access` (choices, claim, remote-scan, receipt
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
@@ -352,7 +363,9 @@ Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page ti
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
-Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`.
+Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`. Every page part (title, tabs, filters, cards) starts on one left edge,
+`components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
+20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
 shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
 after 8 s.

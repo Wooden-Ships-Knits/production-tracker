@@ -7,13 +7,12 @@ import { useEventStream } from '../../lib/useEventStream.ts'
 import { cellX, panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
-import AppMenu from '../shared/AppMenu.tsx'
-import UserChip from '../shared/UserChip.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { daysAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import CapacityInput from './CapacityInput.tsx'
+import { pageX } from '../../components/page.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
@@ -121,22 +120,16 @@ export default function KanbanTodayPage() {
   return (
     // Fills the browser's height like Laporan: the list takes what is left and scrolls inside.
     <div className="flex h-dvh flex-col overflow-y-auto bg-snow text-ink">
-      <header className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 py-5 shadow-sm sm:px-6 lg:px-10">
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <AppMenu />
+          <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Kanban</h1>
-          </div>
-          {/* Who is logged in, with Keluar, like the Produksi header (no Live badge; the list still
-              updates by itself). */}
-          <div className="flex shrink-0 items-center gap-6">
-            <UserChip />
           </div>
         </div>
       </header>
 
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] sm:px-6 lg:px-10">
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
         <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           <label className="grid gap-1 text-body-sm font-semibold text-muted">
             Hari (target selesai)

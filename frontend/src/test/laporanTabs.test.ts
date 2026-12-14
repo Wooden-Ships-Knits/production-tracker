@@ -1,32 +1,46 @@
 import { describe, expect, it } from 'vitest'
-import { defaultLaporanTab, laporanGroups, laporanLink } from '../pages/report/laporanTabs.ts'
+import { laporanLink, laporanRedirect, produksiTab } from '../pages/report/laporanTabs.ts'
 
-// Laporan and Laporan gudang are one menu entry with grouped tabs (the user, 2026-12-14).
-describe('the Laporan tabs', () => {
-  it('give an admin Produksi and Gudang', () => {
-    expect(laporanGroups('admin').map((g) => [g.title, g.tabs.map((t) => t.key)])).toEqual([
-      ['Produksi', ['realtime', 'analisis']],
-      ['Gudang', ['ringkasan', 'bulanan', 'log', 'sisa']],
-    ])
+// Laporan produksi and Laporan gudang are two menu entries (the user, 2026-12-14).
+describe('the Laporan produksi tabs', () => {
+  it('open Realtime unless the link asks for Analisis', () => {
+    expect(produksiTab('analisis')).toBe('analisis')
+    expect(produksiTab(null)).toBe('realtime')
+    expect(produksiTab('ringkasan')).toBe('realtime')
+  })
+})
+
+describe('old /laporan links (one screen with both groups until 2026-12-14)', () => {
+  const go = (query: string, admin = true) => laporanRedirect(new URLSearchParams(query), admin)
+
+  it('send a Produksi tab to Laporan produksi with its filters', () => {
+    expect(go('tab=analisis&line=PARWATI')).toBe('/laporan-produksi?tab=analisis&line=PARWATI')
   })
 
-  it('give the warehouse only Gudang, as before', () => {
-    expect(laporanGroups('warehouse').map((g) => g.title)).toEqual(['Gudang'])
+  it('send a Gudang tab to Laporan gudang with its filters', () => {
+    expect(go('tab=sisa&date=2026-12-20')).toBe('/laporan-gudang?tab=sisa&date=2026-12-20')
   })
 
-  it('open on the first tab the user may see', () => {
-    expect(defaultLaporanTab('admin')).toBe('realtime')
-    expect(defaultLaporanTab('warehouse')).toBe('ringkasan')
+  it('open what each role opened first without a tab', () => {
+    expect(go('')).toBe('/laporan-produksi')
+    expect(go('', false)).toBe('/laporan-gudang')
+  })
+
+  it('still send Kapasitas line and Output per line to their own screens', () => {
+    expect(go('tab=kapasitas&date=2026-12-14')).toBe('/kapasitas-line?date=2026-12-14')
+    expect(go('tab=output&line=PARWATI')).toBe('/performa-worker?line=PARWATI')
   })
 })
 
 describe('old Dashboard laporan links', () => {
   it('open Realtime with their filters', () => {
-    expect(laporanLink(new URLSearchParams('tipe=SWATCH&line=PARWATI'))).toBe('/laporan?tab=realtime&tipe=SWATCH&line=PARWATI')
+    expect(laporanLink(new URLSearchParams('tipe=SWATCH&line=PARWATI'))).toBe(
+      '/laporan-produksi?tab=realtime&tipe=SWATCH&line=PARWATI',
+    )
   })
 
   it('open Analisis', () => {
-    expect(laporanLink(new URLSearchParams('view=analisis'))).toBe('/laporan?tab=analisis')
+    expect(laporanLink(new URLSearchParams('view=analisis'))).toBe('/laporan-produksi?tab=analisis')
   })
 
   it('send Output per line to Performa worker, as before', () => {

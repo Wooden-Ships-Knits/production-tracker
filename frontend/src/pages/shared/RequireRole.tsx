@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import type { UserRole } from '../../lib/api.ts'
 import { canOpen, firstScreen, SCREENS, screensFor, useAuth, whoText, type ScreenPath } from '../../lib/auth.ts'
-import AppMenu from './AppMenu.tsx'
 import { hasReadKey } from './useReadKey.ts'
 
 /** Opens `children` only for a user allowed on `screen` (any logged-in user when it is omitted).
@@ -46,7 +45,6 @@ const ROLE_WORD: Record<UserRole, string> = { admin: 'admin', leader: 'leader li
 function NoAccess({ who, allowed, to, label }: { who: string; allowed: string; to: string; label: string }) {
   return (
     <main className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-4 px-6 py-12">
-      <AppMenu floating />
       <h1 className="font-display text-h2">Tidak ada akses</h1>
       <p className="text-body-lg text-muted">
         Anda masuk sebagai {who}. Layar ini hanya untuk {allowed}. Pilih layar lain dari menu, atau masuk dengan

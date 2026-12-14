@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type Report } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
-import AppMenu from '../shared/AppMenu.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import ProductTable from './ProductTable.tsx'
 import SeasonFilter from './SeasonFilter.tsx'
@@ -20,12 +19,14 @@ import FilterSelect from '../../components/FilterSelect.tsx'
 import { useAuth } from '../../lib/auth.ts'
 import CapacityTab from './capacity/CapacityTab.tsx'
 import DayFilter from './DayFilter.tsx'
+import ExportButton from '../../components/ExportButton.tsx'
 import LaporanNav from './LaporanNav.tsx'
-import { GUDANG_TABS, isProduksiTab, type LaporanTab } from './laporanTabs.ts'
+import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
+import { pageX } from '../../components/page.ts'
 
-/** Gudang's tabs of /laporan (Laporan's Produksi tabs are ProductionReportPage, see LaporanPage). */
+/** The tabs of Laporan gudang (/laporan-gudang; Laporan produksi is ProductionReportPage). */
 const TABS = GUDANG_TABS
-// 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of /laporan.
+// 'workers' is /performa-worker, its own screen in the menu (the user, 2026-12-12), not a tab of Laporan gudang.
 // 'kapasitas' is /kapasitas-line, also its own screen (the user, 2026-12-14).
 type Tab = (typeof TABS)[number]['key'] | 'workers' | 'kapasitas'
 
@@ -55,11 +56,9 @@ export default function ReportPage({ workers = false, capacity = false }: { work
       ? 'kapasitas'
       : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
   const own = workers || capacity
-  const screenTitle = workers ? 'Performa worker' : capacity ? 'Laporan Line' : 'Laporan'
-  const navigate = useNavigate()
-  // Within Gudang a tab keeps the period and line; Produksi is another page with its own filters.
-  const selectTab = (next: LaporanTab) =>
-    isProduksiTab(next) ? navigate(`/laporan?tab=${next}`) : set({ tab: next })
+  const screenTitle = workers ? 'Performa worker' : capacity ? 'Laporan Line' : 'Laporan gudang'
+  // A tab keeps the period and line.
+  const selectTab = (next: GudangTab) => set({ tab: next })
   const thisYear = Number(daysAgo(0).slice(0, 4))
   const year = Number(params.get('year')) || thisYear
   // `date`: the shipment date of Sisa shipment, the factory date of Kapasitas line.
@@ -169,17 +168,20 @@ export default function ReportPage({ workers = false, capacity = false }: { work
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 pt-5 text-ink shadow-sm sm:px-6 lg:px-10"
+        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-5 text-ink shadow-sm ${pageX}`}
       >
-        <div className="flex items-center gap-4">
-          <AppMenu />
+        <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{screenTitle}</h1>
         </div>
-        {own ? <div className="mt-4" /> : <LaporanNav current={tab as LaporanTab} onSelect={selectTab} />}
+        {own ? (
+          <div className="mt-4" />
+        ) : (
+          <LaporanNav label="Laporan gudang" tabs={GUDANG_TABS} current={tab as GudangTab} onSelect={selectTab} />
+        )}
       </header>
 
       <main
-        className={`min-w-0 ${capacity ? 'gap-[15px]' : 'gap-6'} px-4 py-6 sm:px-6 lg:px-10 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'}`}
+        className={`min-w-0 ${capacity ? 'gap-[15px]' : 'gap-6'} py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
@@ -206,6 +208,13 @@ export default function ReportPage({ workers = false, capacity = false }: { work
             />
           )}
           {tab === 'kapasitas' && <DayFilter day={shipDate} onChange={(day) => set({ date: day })} />}
+          {tab === 'kapasitas' && (
+            // The day's workbook as on the OutputFinal file (sheets Menu, Manpower and Data HR), also on the
+            // Kanban page beside Salin (the user, 2026-12-14).
+            <div className="ml-auto">
+              <ExportButton download={() => readApi.capacityExcel(shipDate, shipDate, apiKey)} />
+            </div>
+          )}
           {tab === 'sisa' && (
             <label className="grid gap-1 text-body-sm font-semibold text-muted">
               Tanggal shipment

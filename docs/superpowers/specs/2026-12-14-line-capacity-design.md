@@ -52,7 +52,8 @@ disembunyikan.
 - **Laporan Line** (`/kapasitas-line`, dulu bernama Kapasitas line; layar sendiri di menu kelompok Laporan sejak user
   2026-12-14; link lama `/laporan?tab=kapasitas` diarahkan ke sini), satu tanggal: angka Actual / Kapasitas / Variance
   semua line di atas. Tabel sheet Menu per line (dengan "Isi di Kanban", Export Excel dan Export bulan ini) tidak lagi
-  tampil di layar ini (user 2026-12-14). Data HR dan QC samples diketik di sini (user 2026-12-14).
+  tampil di layar ini (user 2026-12-14). Export Excel hari itu (sheet Menu, Manpower dan Data HR) ada lagi di kanan
+  baris tanggal (user 2026-12-14), sama dengan tombol di halaman Kanban. Data HR dan QC samples diketik di sini (user 2026-12-14).
   NOT FULL TIME, FINISHING, SPECIAL PROJECT dan SAMPLE REP/DEV adalah empat tabel sendiri di bawahnya (Line, MP
   tersedia, Jam kerja, Kapasitas), seperti di sheet (user, 2026-12-14); kapasitasnya ditambahkan ke kapasitas line.
   MP dan jamnya diketik di halaman Kanban, di bawah tabel utama, dan juga di tabel-tabel ini di `/kapasitas-line`

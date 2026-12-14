@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -11,8 +11,6 @@ import {
 } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet, type ExcelStyle } from '../../lib/excel.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import AppMenu from '../shared/AppMenu.tsx'
-import UserChip from '../shared/UserChip.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
@@ -21,9 +19,10 @@ import AnalysisView from './AnalysisView.tsx'
 import { PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
-import { isProduksiTab, type LaporanTab, type ProduksiTab } from '../report/laporanTabs.ts'
+import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { pageX } from '../../components/page.ts'
 
 const pcs = (n: number) => n.toLocaleString('id-ID')
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
@@ -148,8 +147,8 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
   ]
 }
 
-/** Laporan › Produksi (it was the Dashboard laporan until the two reports became one screen, the user
- * 2026-12-14): Realtime, the kanban's target against the pieces at each step, per SO, and the problems,
+/** Laporan produksi (/laporan-produksi, its own menu entry since the user's 2026-12-14 ask; it was the
+ * Dashboard laporan, then a group of one Laporan screen): Realtime, the kanban's target against the pieces at each step, per SO, and the problems,
  * live (spec 2026-12-10-production-report-design.md); and Analisis. */
 export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const [params, setParams] = useSearchParams()
@@ -158,10 +157,8 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
-  const navigate = useNavigate()
-  // Realtime and Analisis keep the filters; a Gudang tab is the other page with its own.
-  const selectTab = (next: LaporanTab) =>
-    isProduksiTab(next) ? set({ tab: next }) : navigate(`/laporan?tab=${next}`)
+  // Realtime and Analisis keep the filters.
+  const selectTab = (next: ProduksiTab) => set({ tab: next })
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
@@ -220,32 +217,30 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
     // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
     // window it keeps a minimum height and the page scrolls instead.
     <div className={view !== 'analisis' ? 'flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
-      <header className="sticky top-0 z-30 shrink-0 border-b border-line bg-paper px-4 py-5 shadow-sm sm:px-6 lg:px-10">
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <AppMenu />
-            <h1 className="font-display text-h2">Laporan</h1>
+          <div className="flex min-h-12 items-center gap-4">
+            <h1 className="font-display text-h2">Laporan produksi</h1>
           </div>
-          {/* Live, then who is logged in with Keluar, like the Produksi header. */}
+          {/* Live; who is logged in is at the bottom of the sidebar. */}
           <div className="flex shrink-0 items-center gap-6">
             <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
               <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
               {stream === 'live' ? 'Live' : 'Menyambung…'}
             </p>
-            <UserChip />
           </div>
         </div>
         <div className="-mb-5">
-          <LaporanNav current={view} onSelect={selectTab} />
+          <LaporanNav label="Laporan produksi" tabs={PRODUKSI_TABS} current={view} onSelect={selectTab} />
         </div>
       </header>
 
       {view === 'analisis' ? (
-        <main className="grid min-w-0 gap-6 px-4 py-6 sm:px-6 lg:px-10">
+        <main className={`grid min-w-0 gap-6 py-6 ${pageX}`}>
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] px-4 py-6 sm:px-6 lg:px-10">
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] py-6 ${pageX}`}>
         {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {/* One type at a time (no "Semua"): each has its own route. */}

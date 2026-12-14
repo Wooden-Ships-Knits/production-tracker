@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, stationApi, type RemoteListener, type StationChoice } from '../../lib/api.ts'
 import CameraScanner from '../scan/CameraScanner.tsx'
-import AppMenu from '../shared/AppMenu.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { pageBleed, pageX, titleRow } from '../../components/page.ts'
 
 // /hp: the phone is only the scanner of a station. What its camera reads goes to the computer
 // that has the same station open on /scan; operator, qty and the leader's confirmation all happen
@@ -132,12 +132,13 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
 
   const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
   return (
-    <main className="flex min-h-full flex-col gap-6 bg-snow px-5 py-6 text-ink">
-      <header className="sticky top-0 z-30 -mx-5 -mt-6 flex items-start gap-3 border-b border-line bg-snow px-5 pt-6 pb-3">
-        <AppMenu />
+    <main className={`flex min-h-full flex-col gap-6 bg-snow py-6 text-ink ${pageX}`}>
+      <header className={`sticky top-0 z-30 -mt-6 flex items-start gap-3 border-b border-line bg-snow pt-5 pb-3 ${pageBleed} ${pageX}`}>
         <div>
-          <h1 className="font-display text-h2">Scanner HP</h1>
-          <p className="mt-1 text-body text-muted">
+          <div className={titleRow}>
+            <h1 className="font-display text-h2">Scanner HP</h1>
+          </div>
+          <p className="text-body text-muted">
             Pilih stasiun. Kamera HP ini menjadi scanner stasiun itu; operator, qty dan konfirmasi dilakukan di
             komputer stasiun.
           </p>
@@ -247,10 +248,11 @@ function Scanner({
 
   return (
     <div className="flex min-h-full flex-col bg-snow text-ink">
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-snow px-4 py-3">
-        <AppMenu />
+      <header className={`sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-snow pt-5 pb-3 ${pageX}`}>
         <div className="min-w-0">
-          <h1 className="font-display text-h2">Scanner HP</h1>
+          <div className={titleRow}>
+            <h1 className="font-display text-h2">Scanner HP</h1>
+          </div>
           <p className="truncate text-body-sm font-semibold">
             Line {target.line.code} · Stasiun {target.name}
             {target.device_id ? ` · Komputer ${target.device_id}` : ''}
@@ -258,7 +260,7 @@ function Scanner({
         </div>
       </header>
       <CameraScanner onScan={(code) => void send(code)} onClose={onChangeStation} paused={false} closeLabel="Ganti stasiun" tall holdToScan />
-      <main className="flex flex-col gap-3 px-4 py-4">
+      <main className={`flex flex-col gap-3 py-4 ${pageX}`}>
         {listeners && (
           <DeviceChooser
             station={target.name}

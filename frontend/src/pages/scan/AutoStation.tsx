@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { stationApi, type StationChoice, type StationClaim } from '../../lib/api.ts'
-import AppMenu from '../shared/AppMenu.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { pageX, titleRow } from '../../components/page.ts'
 
 /** /scan and /st5 without a station picker: the device joins a station by itself and goes straight
  * to the scan screen: its previous station when that still exists, otherwise the first one this
@@ -52,9 +52,8 @@ export default function AutoStation({
   }, [attempt])
 
   return (
-    <main className="flex min-h-full flex-col gap-8 bg-snow px-6 py-10 text-ink sm:px-10">
-      <header className="flex items-center gap-4">
-        <AppMenu />
+    <main className={`flex min-h-full flex-col gap-8 bg-snow pt-5 pb-10 text-ink ${pageX}`}>
+      <header className={titleRow}>
         <h1 className="font-display text-h2">{title}</h1>
       </header>
       {problem ? (

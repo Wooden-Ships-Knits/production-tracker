@@ -70,11 +70,10 @@ import { leftToSend, lineScanItem, mergeTransfers, missing, processName, sendabl
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
-import AppMenu from '../shared/AppMenu.tsx'
-import UserChip from '../shared/UserChip.tsx'
 import AutoStation from './AutoStation.tsx'
 import { useScanner } from './useScanner.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
+import { pageX } from '../../components/page.ts'
 
 const APP_VERSION = '0.2.0'
 const WAIT_FOR_ANSWER_MS = 4000
@@ -1484,18 +1483,14 @@ function Kiosk({
     <div className="flex min-h-full flex-col bg-snow pb-20 text-ink">
       {/* Pinned to the top of the window: the menu, the screen name and the user stay in view while
           the page scrolls down to Daftar Produksi. Above the page (z-30), under pop-ups and toasts. */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper px-[22px] py-[12px] shadow-sm sm:px-[38px]">
-        <div className="flex items-center gap-4">
-          <AppMenu />
+      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+        <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
-        </div>
-        <div className="flex shrink-0 items-center gap-6">
-          <UserChip />
         </div>
       </header>
 
       {authProblem && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-4 border-b border-sun bg-sun-soft px-6 py-4 text-ink sm:px-10">
+        <div role="alert" className={`flex flex-wrap items-center justify-between gap-4 border-b border-sun bg-sun-soft py-4 text-ink ${pageX}`}>
           <p className="text-body-lg font-semibold">
             Perangkat ini tidak lagi tersambung ke {station.name}. Scan tetap tersimpan di perangkat ini; sambungkan lagi untuk
             mengirimnya.
@@ -1506,7 +1501,7 @@ function Kiosk({
         </div>
       )}
 
-      <main className="flex flex-1 flex-col gap-8 px-6 py-6 sm:px-10">
+      <main className={`flex flex-1 flex-col gap-8 py-6 ${pageX}`}>
         <section className="flex w-full min-w-0 flex-1 flex-col gap-5" aria-label="Scan">
           <SlotPanel
             operator={

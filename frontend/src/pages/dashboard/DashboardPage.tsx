@@ -10,7 +10,6 @@ import {
   type StageSummary,
 } from '../../lib/api.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import AppMenu from '../shared/AppMenu.tsx'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import HourlyBoard from './HourlyBoard.tsx'
@@ -20,6 +19,7 @@ import RepSummary from './RepSummary.tsx'
 import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { pageBleed, pageX, titleRow } from '../../components/page.ts'
 
 const FEED_SIZE = 5
 
@@ -123,16 +123,15 @@ export default function DashboardPage() {
   const lineName = data?.stations.find((s) => s.line_code === line)?.line_code ?? line
 
   return (
-    <div className="min-h-full bg-snow px-6 py-5 text-ink lg:px-10">
+    <div className={`min-h-full bg-snow py-5 text-ink ${pageX}`}>
       {/* Pinned while the page scrolls: the line, Live and the clock stay in view. */}
-      <header className="sticky top-0 z-30 -mx-6 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow px-6 pt-5 pb-4 lg:-mx-10 lg:px-10">
+      <header className={`sticky top-0 z-30 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow pt-5 pb-4 ${pageBleed} ${pageX}`}>
         <div className="flex items-start gap-4">
-          <AppMenu />
           <div>
-            <h1 className="font-display text-h2">
-              {lineName ? `Line ${lineName}` : 'Semua line'}
-            </h1>
-            <p className="mt-2 flex items-center gap-2 text-lg">
+            <div className={titleRow}>
+              <h1 className="font-display text-h2">{lineName ? `Line ${lineName}` : 'Semua line'}</h1>
+            </div>
+            <p className="flex items-center gap-2 text-lg">
               <span
                 className={`size-3 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`}
                 aria-hidden="true"

@@ -15,7 +15,8 @@ describe('who opens which screen', () => {
     const leader = user('leader')
     expect(canOpen(leader, '/scan')).toBe(true)
     expect(canOpen(leader, '/st5')).toBe(false)
-    expect(canOpen(leader, '/laporan')).toBe(false)
+    expect(canOpen(leader, '/laporan-produksi')).toBe(false)
+    expect(canOpen(leader, '/laporan-gudang')).toBe(false)
     expect(firstScreen(leader)).toBe('/scan')
   })
 
@@ -26,7 +27,7 @@ describe('who opens which screen', () => {
       '/hari-ini',
       '/hp',
       '/dashboard',
-      '/laporan',
+      '/laporan-gudang',
       '/performa-worker',
       '/kapasitas-line',
     ])
@@ -43,7 +44,7 @@ describe('who opens which screen', () => {
     }
   })
 
-  it('Performa worker is its own screen in the menu, for whoever opens /laporan (the user, 2026-12-12)', () => {
+  it('Performa worker is its own screen in the menu, for whoever opens Laporan gudang (the user, 2026-12-12)', () => {
     expect(canOpen(user('admin'), '/performa-worker')).toBe(true)
     expect(canOpen(user('warehouse'), '/performa-worker')).toBe(true)
     expect(canOpen(user('leader'), '/performa-worker')).toBe(false)
@@ -55,11 +56,15 @@ describe('who opens which screen', () => {
     expect(canOpen(user('leader'), '/kapasitas-line')).toBe(false)
   })
 
-  it('Laporan is one menu entry for admin and gudang, no Dashboard laporan (the user, 2026-12-14)', () => {
-    expect(canOpen(user('admin'), '/laporan')).toBe(true)
-    expect(canOpen(user('warehouse'), '/laporan')).toBe(true)
+  it('Laporan produksi and Laporan gudang are two menu entries, no Dashboard laporan (the user, 2026-12-14)', () => {
+    expect(canOpen(user('admin'), '/laporan-produksi')).toBe(true)
+    expect(canOpen(user('admin'), '/laporan-gudang')).toBe(true)
+    expect(canOpen(user('warehouse'), '/laporan-produksi')).toBe(false)
+    expect(canOpen(user('warehouse'), '/laporan-gudang')).toBe(true)
+    const labels = screensFor(user('admin')).map((s) => s.label)
+    expect(labels).toContain('Laporan produksi')
+    expect(labels).toContain('Laporan gudang')
     expect(screensFor(user('admin')).some((s) => (s.to as string) === '/dashboard-laporan')).toBe(false)
-    expect(screensFor(user('admin')).find((s) => s.to === '/laporan')?.label).toBe('Laporan')
   })
 
   it('an admin opens everything', () => {

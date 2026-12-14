@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import AppMenu from './AppMenu.tsx'
 
 /** Asks once for the read-API key (TV dashboard, report); it is then kept on the device. */
 export default function KeyPrompt({ title, onKey }: { title: string; onKey: (key: string) => void }) {
@@ -10,7 +9,6 @@ export default function KeyPrompt({ title, onKey }: { title: string; onKey: (key
   }
   return (
     <main className="flex min-h-full items-center justify-center bg-snow px-6 text-ink">
-      <AppMenu floating />
       <form onSubmit={submit} className="w-full max-w-lg rounded-xl border border-line bg-paper p-8 shadow-md">
         <h1 className="font-display text-h2">{title}</h1>
         <p className="mt-3 text-body-lg text-muted">
