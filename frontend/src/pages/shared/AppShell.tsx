@@ -1,7 +1,8 @@
+import { Menu } from '@base-ui/react/menu'
 import { Fragment, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import logo from '../../assets/pt-in-fashion-logo.png'
-import { initials, screensFor, useAuth } from '../../lib/auth.ts'
+import { initials, roleText, screensFor, useAuth } from '../../lib/auth.ts'
 import { ADMIN_NAV } from '../admin/adminNav.ts'
 import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
 
@@ -210,32 +211,49 @@ export default function AppShell({ children }: { children: ReactNode }) {
             ))}
           </nav>
 
-          {/* Who is logged in and Keluar, as two rows like the menu items, so the rail keeps both in place. */}
-          <footer className="flex flex-col gap-1 border-t border-line px-3 py-3">
-            <div className="flex h-10 items-center gap-3 px-2" title={user.name}>
-              <span
-                aria-hidden="true"
-                className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-soft text-caption font-bold text-blue"
+          {/* Who is logged in; Keluar opens from it (the user, 2026-12-14). One row like the menu items, so the
+              rail keeps it in place. The menu is drawn outside the sidebar (a portal): the sidebar clips what
+              sticks out. A click leaves no focus behind (finalFocus), for a scanner's Enter on /scan. */}
+          <footer className="border-t border-line px-3 py-3">
+            <Menu.Root>
+              <Menu.Trigger
+                title={collapsed ? user.name : undefined}
+                aria-label={`${user.name}, menu akun`}
+                className={`${itemBase} w-full px-2 font-semibold text-ink hover:bg-snow data-[popup-open]:bg-subtle`}
               >
-                {initials(user.name)}
-              </span>
-              <span className={`text-body-sm font-semibold ${label}`}>{user.username}</span>
-            </div>
-            <button
-              type="button"
-              title={collapsed ? 'Keluar' : undefined}
-              aria-label={`Keluar (${user.username})`}
-              onClick={(e) => {
-                dropFocus(e)
-                void logout()
-              }}
-              className={`${itemBase} w-full font-medium text-ink/80 hover:bg-snow hover:text-ink`}
-            >
-              <span className="text-muted group-hover:text-ink">
-                {icon('M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 17l5-5-5-5M21 12H9')}
-              </span>
-              <span className={label}>Keluar</span>
-            </button>
+                <span
+                  aria-hidden="true"
+                  className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-soft text-caption font-bold text-blue"
+                >
+                  {initials(user.name)}
+                </span>
+                <span className={`flex-1 text-left text-body-sm ${label}`}>{user.username}</span>
+                <span className={`text-muted transition-opacity ${MOTION} ${wide}`}>
+                  {icon('M8 9l4-4 4 4M8 15l4 4 4-4')}
+                </span>
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner side="top" align="start" sideOffset={8} className="z-50">
+                  <Menu.Popup
+                    finalFocus={(closeType) => closeType === 'keyboard'}
+                    className="w-56 origin-[var(--transform-origin)] rounded-xl border border-line bg-paper p-1.5 text-ink shadow-lg outline-none transition-[opacity,scale] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
+                  >
+                    <div className="px-3 pt-2 pb-2.5">
+                      <p className="truncate text-body font-semibold">{user.name}</p>
+                      <p className="truncate text-body-sm text-muted">{roleText(user)}</p>
+                    </div>
+                    <div role="separator" className="-mx-1.5 my-1 border-t border-line" />
+                    <Menu.Item
+                      onClick={() => void logout()}
+                      className="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-body font-medium text-ink outline-none data-[highlighted]:bg-subtle"
+                    >
+                      <span className="text-muted">{icon('M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 17l5-5-5-5M21 12H9')}</span>
+                      Keluar
+                    </Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
           </footer>
         </aside>
         <div className="min-w-0 flex-1">{children}</div>

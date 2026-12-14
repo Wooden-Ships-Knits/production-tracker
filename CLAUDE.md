@@ -257,7 +257,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Sidebar** (the user, 2026-12-14, like the wholesale dashboard; it was a drawer behind a menu button):
   `pages/shared/AppShell.tsx` wraps every route in `App.tsx`; a logged-in user gets a sticky sidebar with the
   screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
-  Pengaturan while one is open, and who is logged in with Keluar at the bottom (no user chip in page headers).
+  Pengaturan while one is open, and who is logged in at the bottom; clicking the name opens a menu with Keluar
+  (Base UI Menu in a portal, `finalFocus` only after a keyboard close; the user, 2026-12-14; no user chip in page headers).
   It is a 68px icon rail below `lg`, and when folded (kept on the device, `sidebar.ts` `SIDEBAR_KEY`); folding
   animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); while it is
   a rail `AdminApp` shows the admin pages as a row of links. A click blurs the link or button, so a scanner's

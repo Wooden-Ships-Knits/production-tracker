@@ -43,10 +43,13 @@ export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'L
 
 /** "Parwati · Leader line Parwati" / "Admin · Admin". */
 export function whoText(user: AuthUser): string {
-  if (user.role === 'leader' && user.line) {
-    return `${user.name} · Leader ${user.line.name.replace(/^line\s+/i, 'line ')}`
-  }
-  return `${user.name} · ${ROLE_LABEL[user.role]}`
+  return `${user.name} · ${roleText(user)}`
+}
+
+/** "Leader line Parwati" / "Admin" / "Gudang ST5": the account's role, under its name in the sidebar menu. */
+export function roleText(user: AuthUser): string {
+  if (user.role === 'leader' && user.line) return `Leader ${user.line.name.replace(/^line\s+/i, 'line ')}`
+  return ROLE_LABEL[user.role]
 }
 
 export interface Auth {
