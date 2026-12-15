@@ -59,6 +59,7 @@ def test_target_against_the_pieces_at_each_step(client: TestClient, line: None) 
         "target": 38,
         "not_started": 8,
         "in_line": 15,
+        "sent": 0,  # nothing went through Kirim ke ST5
         "received": 15,
         "problems": 0,  # 5 pcs on the way and a job quiet for 5 days are not problems
     }
@@ -261,6 +262,7 @@ def test_received_unlike_sent_is_a_problem(client: TestClient) -> None:
         "PR-X0002": (2, "Dikirim 5, diterima 3: 2 pcs kurang"),
     }
     assert body["totals"]["problems"] == 2
+    assert body["totals"]["sent"] == 3 + 5 + 5 + 4  # every Kirim ke ST5, received or on its way
     x2 = next(p for p in body["problems"] if p["barcode"] == "PR-X0002")
     assert (x2["line"], x2["so_number"]) == ("PARWATI", SO_A)
     assert x2["since"] is not None  # its last receipt

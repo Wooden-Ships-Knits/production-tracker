@@ -82,6 +82,7 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
     ['Target kanban', t.target],
     ['Belum mulai', t.not_started],
     ['Di line (WIP)', t.in_line],
+    ['Kirim ke ST5', t.sent],
     [`Diterima ${data.stages.at(-1)?.label ?? 'ST5'}`, t.received],
     ['% diterima dari target', pct(t.received, t.target)],
     ['Masalah', t.problems],
@@ -333,10 +334,12 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
         {totals && (
-          <section aria-label="Angka utama" className="grid gap-[15px] sm:grid-cols-2 xl:grid-cols-5">
+          <section aria-label="Angka utama" className="grid gap-[15px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
             <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
             <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target`} />
+            {/* Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not. */}
+            <Kpi label="Kirim ke ST5" value={pcs(totals.sent)} unit="pcs" hint={`${pct(totals.sent, totals.target)}% dari target`} />
             <Kpi
               label={`Diterima ${stages.at(-1)?.label ?? 'ST5'}`}
               value={pcs(totals.received)}

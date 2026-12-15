@@ -288,7 +288,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `2026-12-15-production-report-hari-filter-design.md`): `target_from` / `target_to` (link `hari_dari` /
   `hari_sampai`, not Analisis' `dari` / `sampai`), read by `summary._where`, keeps only the jobs due in the
   range (none without HARI) for the cards, Per SO and the problems; empty = every job in the API, but the
-  page opens on today (the user, 2026-12-15; `hariRange` in `production/format.ts`, `hari=semua` = every job). Problems are only a mismatch after a scan, never
+  page opens on today (the user, 2026-12-15; `hariRange` in `production/format.ts`, `hari=semua` = every job).
+  The card Kirim ke ST5 (between Di line and Diterima; the user, 2026-12-15) is `totals.sent`, every piece of
+  `st5_transfers` of the jobs shown, received or still on its way. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
