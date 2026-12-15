@@ -1,0 +1,7 @@
+# `make dev-prod` only: the hot-reload stack (:5190) on the PRODUCTION database, after
+# docker-compose.prod-db.yml (the tunnel and DATABASE_URL). Keeps the dev backend's --reload but never
+# runs `alembic upgrade head`: production migrates only through a deploy.
+# Every write on :5190 is then a real write in production.
+services:
+  backend:
+    command: ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 2"]

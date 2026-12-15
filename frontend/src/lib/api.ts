@@ -1199,7 +1199,8 @@ export interface ProductionReport {
   accounts: string[]
   lines: string[]
   seasons: string[]
-  totals: { target: number; not_started: number; in_line: number; received: number; problems: number }
+  /** sent: pieces of Kirim ke ST5, received or still on their way. */
+  totals: { target: number; not_started: number; in_line: number; sent: number; received: number; problems: number }
   stages: ProductionStage[]
   sos: ProductionSo[]
   problems: ProductionProblem[]

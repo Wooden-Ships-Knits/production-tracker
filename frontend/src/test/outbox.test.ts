@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { openDB } from 'idb'
 import { describe, expect, it } from 'vitest'
 import type { ScanResponse } from '../lib/api.ts'
-import { createOutbox, operatorItem, scanItem, type NewItem, type OutboxItem, type SendResult } from '../lib/outbox.ts'
+import { createOutbox, movedDraft, operatorItem, scanItem, type NewItem, type OutboxItem, type ScanItem, type SendResult } from '../lib/outbox.ts'
 
 let dbCount = 0
 const dbName = () => `outbox-test-${++dbCount}`
@@ -302,5 +302,62 @@ describe('upgrade from the v1 outbox', () => {
       operator_badge: '1001',
     })
     box.close()
+  })
+
+  it('moves drafts of another station to this one, not the confirmed scans', async () => {
+    const sentFrom: number[] = []
+    const box = await createOutbox({
+      dbName: dbName(),
+      send: async (item) => {
+        if (item.kind === 'scan') sentFrom.push(item.body.station_id)
+        return ok(item)
+      },
+    })
+    await box.add(scan(1), { draft: true })
+    await box.add(scan(2), { draft: true })
+    await box.add(scan(3))
+    expect(await box.moveDrafts({ id: 9, line: 'PARWATI' })).toBe(2)
+    expect((await box.drafts()).map((d) => d.body.station_id)).toEqual([9, 9])
+    expect(await box.moveDrafts({ id: 9, line: 'PARWATI' })).toBe(0)
+    await box.flush({ force: true })
+    expect(sentFrom).toEqual([1])
+    box.close()
+  })
+})
+
+describe('movedDraft', () => {
+  const draft = (other: boolean): ScanItem => ({
+    kind: 'scan',
+    id: 'id-1',
+    state: 'draft',
+    attempts: 0,
+    created_at: 0,
+    body: { scan_id: 'id-1', barcode: '247630234419', station_id: 45, action: 'SELESAI', scanned_at: '', operator_badge: '2528', ...(other ? { other_line_ok: true } : {}) },
+    info: {
+      operator_name: 'Derice', style: null, color: null, size: null, product_qty: 1, process_label: 'KNIT', part: null,
+      line_code: 'PARWATI', ...(other ? { planned_line: 'PARWATI', worked_line: 'ASTIN' } : {}),
+    },
+  })
+
+  it('drops the other-line answer when the job is this line\'s own', () => {
+    const moved = movedDraft(draft(true), { id: 1, line: 'PARWATI' })
+    expect(moved.body.station_id).toBe(1)
+    expect(moved.body.other_line_ok).toBeUndefined()
+    expect(moved.info?.planned_line).toBeUndefined()
+    expect(moved.info?.worked_line).toBeUndefined()
+  })
+
+  it('keeps it, worked at the new line, for a job of yet another line', () => {
+    const moved = movedDraft(draft(true), { id: 2, line: 'VERA' })
+    expect(moved.body.other_line_ok).toBe(true)
+    expect(moved.info?.planned_line).toBe('PARWATI')
+    expect(moved.info?.worked_line).toBe('VERA')
+  })
+
+  it('only changes the station of a plain draft', () => {
+    const before = draft(false)
+    const moved = movedDraft(before, { id: 1, line: 'PARWATI' })
+    expect(moved).toEqual({ ...before, body: { ...before.body, station_id: 1 } })
+    expect(before.body.station_id).toBe(45)
   })
 })

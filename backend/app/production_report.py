@@ -109,6 +109,15 @@ def production_report(
                 waiting[s.process_code] += max(0, available - r.reached)
                 available = r.done
 
+    # Kirim ke ST5: every piece the lines sent of these jobs, received or still on its way.
+    totals["sent"] = int(
+        session.scalar(
+            text("SELECT coalesce(sum(qty), 0) FROM st5_transfers WHERE barcode = ANY(:b)"),
+            {"b": list(per_job)},
+        )
+        or 0
+    )
+
     received_at_final = {barcode: int(at[final.process_code].fi) for barcode, at in per_job.items()}
     problems = (
         _held(session, scope, jobs)
