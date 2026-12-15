@@ -13,6 +13,16 @@ export function daysAgo(n: number): string {
   return isoDay(d)
 }
 
+/** The same day `n` months before today, as YYYY-MM-DD (the month's last day when it is shorter:
+ * 31 Des → 31 Okt, 30 Apr → 28/29 Feb). */
+export function monthsAgo(n: number, today: Date = new Date()): string {
+  const day = today.getDate()
+  const d = new Date(today.getFullYear(), today.getMonth() - n, 1)
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  d.setDate(Math.min(day, last))
+  return isoDay(d)
+}
+
 /** "Periode" of the report filter bars (Laporan gudang, Performa worker): Hari ini / 7 /
  * 14 / 30 hari, or two dates. `onChange` gets the link parameters to set ('' removes one). */
 export default function PeriodFilter({

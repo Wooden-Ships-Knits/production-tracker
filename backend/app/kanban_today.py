@@ -1,12 +1,14 @@
-"""Kanban hari ini: the jobs a line must finish on a day, from the kanban (the user, 2026-12-11).
+"""Kanban hari ini: the jobs a line must finish, from the kanban (the user, 2026-12-11).
 
 A job is due on its HARI (`products.target_date`, the same day every daily target uses). The list
-also keeps a job due earlier that is not fully received at the route's last step yet ("terlambat"),
-so nothing a line still owes drops off. Progress comes from the confirmed scans only (the server
-never sees a draft), with the cumulative definitions of every summary (summary._cum_cte): after the
-leader confirms, the list moves on the line's `scan` events.
+is the jobs due in the range asked (Data Barang opens on the last 2 months up to today; the user,
+2026-12-15) and no other: a job due earlier and not received yet no longer stays on as "terlambat"
+(the user, 2026-12-15: Hari filters those days). Progress comes from the
+confirmed scans only (the server never sees a draft), with the cumulative definitions of every
+summary (summary._cum_cte): after the leader confirms, the list moves on the line's `scan` events.
 """
 
+import re
 from collections import defaultdict
 from datetime import date
 from typing import Any
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.clock import now_utc
 from app.importer import _header, _split_family, kanban_day
 from app.routing import load_route
-from app.summary import _cum_cte
+from app.summary import HAS_PROGRESS, _cum_cte, no_progress
 
 # Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 # columns in its order and with its titles (TT is hidden there), nothing added.
@@ -26,18 +28,24 @@ SHEET_COLUMNS = (
     "Product Code", "Product: Product Name", "COLOR", "SIZE", "Qty", "STOCK?", "LINE", "HARI",
     "KANBAN", "DELIVER", "Status", "DATE", "CHECK", "SETOR", "CC",
 )  # fmt: skip
+# Each column's title as the import keys it (importer._header), worked out once, not per job.
+_SHEET_NAMES = tuple((title, name) for title in SHEET_COLUMNS if (name := _header(title)))
 _DAYS = ("SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU", "MINGGU")
 _BULAN = ("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")
+# The kanban's count next to the day name ("SENIN (5), 14 DES") means nothing (importer.kanban_day);
+# Data Barang leaves it out (the user, 2026-12-15).
+_DAY_COUNT = re.compile(r"\s*\(\d+\)")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def _as_written(raw: str | None, day: date | None, written: str | None) -> str | None:
-    """A day cell as the kanban wrote it, while it still reads as the day kept (an edit in the
-    Upload Kanban pop-up wins); else the day in the sheet's style."""
+    """A day cell as the kanban wrote it, without the count next to the day name, while it still
+    reads as the day kept (an edit in the Upload Kanban pop-up wins); else the day in the sheet's
+    style."""
     if day is None:
         return None
     if raw and kanban_day(raw, day) == day:
-        return raw
+        return _DAY_COUNT.sub("", raw)
     return written
 
 
@@ -78,26 +86,30 @@ def _sheet_row(job: Any) -> dict[str, str | None]:
             kanban and f"{kanban.day}-{_MONTHS[kanban.month - 1]}",
         ),
     }
-    return {
-        title: kept[name] if name in kept else raw.get(name)
-        for title in SHEET_COLUMNS
-        if (name := _header(title))
-    }
+    return {title: kept[name] if name in kept else raw.get(name) for title, name in _SHEET_NAMES}
 
 
 # The state of one job, in the order a line works through it.
 NOT_STARTED, IN_PROGRESS, AT_SEND, RECEIVED = "not_started", "in_progress", "line_done", "received"
 
 
-def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any]:
-    """Jobs due on `day` (HARI), plus earlier ones not fully received yet, of one planned line
-    (the kanban's line: a line known here, else its LINE text) or of every line."""
+def kanban_today(
+    session: Session, day_from: date, day_to: date, line: str | None
+) -> dict[str, Any]:
+    """Jobs due from `day_from` to `day_to` (HARI, both included) of one planned line (the kanban's
+    line: a line known here, else its LINE text) or of every line, the latest HARI first."""
     filters: dict[str, str | None] = {}
-    extra = "p.target_date IS NOT NULL AND p.target_date <= :day" + (
+    extra = "p.target_date BETWEEN :day_from AND :day_to" + (
         " AND coalesce(l.code, p.kanban_line) = :planned" if line else ""
     )
-    cte, params = _cum_cte(filters, "so", extra)
-    params = {**params, "day": day, **({"planned": line} if line else {})}
+    # `cum` for the jobs with progress only; every other job is all zeros (HAS_PROGRESS).
+    cte, params = _cum_cte(filters, "so", f"{extra} AND {HAS_PROGRESS}")
+    params = {
+        **params,
+        "day_from": day_from,
+        "day_to": day_to,
+        **({"planned": line} if line else {}),
+    }
     progress = session.execute(
         text(cte + " SELECT barcode, process_code, seq, st, fi, reached, done FROM cum"),
         params,
@@ -113,28 +125,31 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
             " p.target_date, p.upc, p.product_code, p.season, p.collection, p.note,"
             " p.kanban_line, p.kanban_cells"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
-            " WHERE p.target_date IS NOT NULL AND p.target_date <= :day"
+            " WHERE p.target_date BETWEEN :day_from AND :day_to"
             + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
-            + " ORDER BY p.target_date, p.so_number NULLS LAST, p.style, p.color, p.size, p.barcode"
+            + " ORDER BY p.target_date DESC, p.so_number NULLS LAST, p.style, p.color, p.size,"
+            " p.barcode"
         ),
         params,
     ).all()
 
     routes: dict[str, Any] = {}
+    nothing: dict[str, Any] = {}  # per product type: a job with no progress
     rows: list[dict[str, Any]] = []
     for job in jobs:
         if job.product_type not in routes:
             routes[job.product_type] = load_route(session, job.product_type)
+            found = routes[job.product_type]
+            nothing[job.product_type] = (
+                no_progress(s.process_code for s in found.steps) if found else {}
+            )
         route = routes[job.product_type]
-        at = {r.process_code: r for r in per_job.get(job.barcode, [])}
-        if route is None or not at:
+        if route is None:
             continue
         steps = route.steps
+        at = {r.process_code: r for r in per_job.get(job.barcode, [])} or nothing[job.product_type]
         final = steps[-1]
         received = int(at[final.process_code].done)
-        overdue = job.target_date < day
-        if overdue and received >= job.qty:
-            continue  # an earlier day's job that is already done is not owed any more
         # The furthest step with any piece, and how many pieces are done there.
         current = None
         for s in reversed(steps):
@@ -165,7 +180,6 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
                 "qty": job.qty,
                 "kanban_date": job.kanban_date,
                 "target_date": job.target_date,
-                "overdue": overdue,
                 "current": current,
                 "received": received,
                 "state": state,
@@ -185,16 +199,30 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
             if r
         }
     )
+    # The months with a job due (HARI) of the line shown, latest first: the page's Bulan filter.
+    months = list(
+        session.scalars(
+            text(
+                "SELECT DISTINCT to_char(p.target_date, 'YYYY-MM') AS m FROM products p"
+                " LEFT JOIN lines l ON l.id = p.line_id WHERE p.target_date IS NOT NULL"
+                + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
+                + " ORDER BY m DESC"
+            ),
+            {"planned": line} if line else {},
+        )
+    )
     return {
         "as_of": now_utc(),
-        "day": day,
+        "day": day_to,
+        "day_from": day_from,
+        "day_to": day_to,
         "line": line,
         "lines": lines,
+        "months": months,
         "rows": rows,
         "totals": {
             "jobs": len(rows),
             "qty": sum(r["qty"] for r in rows),
             "received": sum(r["received"] for r in rows),
-            "overdue": sum(1 for r in rows if r["overdue"]),
         },
     }

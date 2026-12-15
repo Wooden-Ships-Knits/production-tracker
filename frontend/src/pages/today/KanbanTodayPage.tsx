@@ -10,18 +10,26 @@ import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
-import { daysAgo } from '../report/PeriodFilter.tsx'
+import { daysAgo, monthsAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
 import { dateFormat } from '../../lib/intl.ts'
+import { monthOf, monthRange } from './kanbanMonths.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
 // One line per job, like the sheet; the list scrolls sideways.
 const td = `${cellX} py-2.5 align-top whitespace-nowrap`
 const tdNum = `${td} text-right tabular-nums`
+const dateInput = 'h-10 rounded-lg border border-line bg-paper px-3 text-body font-normal text-ink hover:border-blue'
+
+/** "Desember 2026". */
+const monthName = (month: string) =>
+  dateFormat({ month: 'long', year: 'numeric' }).format(new Date(`${month}-01T00:00:00`))
+/** The Bulan choice of a range typed by hand. */
+const OWN_RANGE = 'rentang'
 
 /** "Sen, 7 Des". */
 const dayName = (iso: string) =>
@@ -48,14 +56,24 @@ const COLUMNS: FilterColumn<KanbanJob>[] = SHEET.map((title, i) => ({
   ...(title === 'KANBAN' && { sortBy: (r: KanbanJob) => r.kanban_date ?? '' }),
 }))
 
-/** Kanban hari ini: what each line must finish today (the kanban's HARI) and how far it is, for every
- * role; a line leader sees only their own line. Progress comes from confirmed scans, so a job moves as
+/** Data Barang opens on the jobs due in the last 2 months up to today (the user, 2026-12-15). */
+const RANGE_MONTHS = 2
+
+/** Kanban: what each line must finish (the kanban's HARI) and how far it is, for every role; a line
+ * leader sees only their own line. Progress comes from confirmed scans, so a job moves as
  * soon as the leader confirms (the line's scan events reload the list). */
 export default function KanbanTodayPage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const leaderLine = user?.role === 'leader' ? (user.line?.code ?? null) : null
+  // Kapasitas line is one day (`day`); Data Barang a HARI range (`dari` / `sampai`).
   const day = params.get('day') || daysAgo(0)
+  const defaultFrom = monthsAgo(RANGE_MONTHS)
+  const dayTo = params.get('sampai') || daysAgo(0)
+  const dayFrom = params.get('dari') || (defaultFrom <= dayTo ? defaultFrom : dayTo)
+  const isDefaultRange = !params.get('dari') && !params.get('sampai')
+  // Bulan (the user, 2026-12-15): '' the default range, a month, or a range typed by hand.
+  const month = isDefaultRange ? '' : (monthOf(dayFrom, dayTo) ?? OWN_RANGE)
   const line = leaderLine ?? (params.get('line') || '')
   const [data, setData] = useState<KanbanToday | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -80,7 +98,7 @@ export default function KanbanTodayPage() {
 
   async function load() {
     try {
-      setData(await readApi.kanbanToday({ day, line: line || null }))
+      setData(await readApi.kanbanToday({ day_from: dayFrom, day_to: dayTo, line: line || null }))
       setProblem(null)
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi. Daftar di layar adalah data terakhir.')
@@ -92,7 +110,7 @@ export default function KanbanTodayPage() {
   useEffect(() => {
     const first = setTimeout(() => loadNow(), 0)
     return () => clearTimeout(first)
-  }, [day, line])
+  }, [dayFrom, dayTo, line])
 
   // A confirmed scan, a receipt or an import: load again a second later.
   function scheduleLoad() {
@@ -110,10 +128,22 @@ export default function KanbanTodayPage() {
 
   const jobs = data?.rows ?? []
   const { rows, title, filtered, sorted, clear, key } = useColumnFilters(jobs, COLUMNS)
-  // Every job of the day is loaded; the list draws a page (a new day or line starts at page 1).
-  const paged = usePagination(rows, `${key}|${day}|${line}`, 'job')
+  // Every job of the range is loaded; the list draws a page (a new range or line starts at page 1).
+  const paged = usePagination(rows, `${key}|${dayFrom}|${dayTo}|${line}`, 'job')
   const shownQty = rows.reduce((sum, r) => sum + r.qty, 0)
   const isToday = day === daysAgo(0)
+  // The months with a job due, plus the one chosen while the list loads; a hand-typed range shows as such.
+  const months = new Set(data?.months ?? [])
+  if (month && month !== OWN_RANGE) months.add(month)
+  const monthOptions = [
+    { value: '', label: '2 bulan terakhir' },
+    ...(month === OWN_RANGE ? [{ value: OWN_RANGE, label: 'Rentang tanggal' }] : []),
+    ...[...months].sort().reverse().map((m) => ({ value: m, label: monthName(m) })),
+  ]
+  const pickMonth = (v: string) => {
+    if (v === OWN_RANGE) return
+    set(v ? { dari: monthRange(v).from, sampai: monthRange(v).to } : { dari: '', sampai: '' })
+  }
 
   return (
     // Fills the browser's height like Laporan: the list takes what is left and scrolls inside. relative:
@@ -148,26 +178,61 @@ export default function KanbanTodayPage() {
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
         <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
-          <label className="grid gap-1 text-body-sm font-semibold text-muted">
-            Hari (target selesai)
-            <span className="flex items-center gap-2">
-              <input
-                type="date"
-                className="h-10 rounded-lg border border-line bg-paper px-3 text-body font-normal text-ink hover:border-blue"
-                value={day}
-                onChange={(e) => e.target.value && set({ day: e.target.value === daysAgo(0) ? '' : e.target.value })}
-              />
-              {!isToday && (
-                <button
-                  type="button"
-                  onClick={() => set({ day: '' })}
-                  className="h-10 rounded-lg border border-line bg-paper px-3 text-body font-semibold text-ink hover:border-blue"
-                >
-                  Hari ini
-                </button>
-              )}
-            </span>
-          </label>
+          {tab === 'kapasitas' ? (
+            <label className="grid gap-1 text-body-sm font-semibold text-muted">
+              Hari
+              <span className="flex items-center gap-2">
+                <input
+                  type="date"
+                  className={dateInput}
+                  value={day}
+                  onChange={(e) => e.target.value && set({ day: e.target.value === daysAgo(0) ? '' : e.target.value })}
+                />
+                {!isToday && (
+                  <button
+                    type="button"
+                    onClick={() => set({ day: '' })}
+                    className="h-10 rounded-lg border border-line bg-paper px-3 text-body font-semibold text-ink hover:border-blue"
+                  >
+                    Hari ini
+                  </button>
+                )}
+              </span>
+            </label>
+          ) : (
+            <FilterSelect
+              label="Bulan"
+              value={month}
+              onChange={pickMonth}
+              options={monthOptions}
+            />
+          )}
+          {tab !== 'kapasitas' && (
+            <div role="group" aria-labelledby="kanban-hari" className="grid gap-1">
+              <span id="kanban-hari" className="text-body-sm font-semibold text-muted">
+                Hari
+              </span>
+              <span className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  aria-label="Hari dari"
+                  className={dateInput}
+                  value={dayFrom}
+                  max={dayTo}
+                  onChange={(e) => e.target.value && set({ dari: e.target.value, ...(e.target.value > dayTo && { sampai: e.target.value }) })}
+                />
+                <span className="text-body text-muted">sampai</span>
+                <input
+                  type="date"
+                  aria-label="Hari sampai"
+                  className={dateInput}
+                  value={dayTo}
+                  min={dayFrom}
+                  onChange={(e) => e.target.value && set({ sampai: e.target.value, dari: dayFrom })}
+                />
+              </span>
+            </div>
+          )}
           {leaderLine ? (
             <p className="grid gap-1 text-body-sm font-semibold text-muted">
               Line
@@ -240,7 +305,7 @@ export default function KanbanTodayPage() {
                       <tr>
                         <td colSpan={COLUMNS.length} className={`${cellX} py-6 text-center text-muted`}>
                           {jobs.length === 0
-                            ? 'Tidak ada job yang harus selesai di hari ini.'
+                            ? 'Tidak ada job dengan HARI di rentang ini.'
                             : 'Tidak ada job yang cocok dengan filter.'}
                         </td>
                       </tr>

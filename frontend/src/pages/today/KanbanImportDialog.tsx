@@ -72,7 +72,7 @@ interface Props {
 
 /** Upload Kanban, the confirmation pop-up (the user, 2026-12-12): every row of the sheet with the
  * Kanban page's columns, so nothing is imported unseen. The admin chooses the rows by HARI (a whole
- * MASTER DATA of past days would all show as Terlambat), unticks what stays out, and corrects what
+ * MASTER DATA holds every past day), unticks what stays out, and corrects what
  * Excel was read wrong (a HARI that is not a date, a missing qty; a barcode the kiosk cannot scan, or twice, is named and the row unticked). Import sends the
  * chosen rows as shown; it waits until no chosen row has a problem left. */
 export default function KanbanImportDialog({ preview, closing, onClose, onBack, onDone }: Props) {
@@ -345,7 +345,7 @@ export default function KanbanImportDialog({ preview, closing, onClose, onBack, 
           )}
           {late > 0 && (
             <span className="block text-body-sm text-sun-ink">
-              {num(late)} job HARI-nya sudah lewat: tampil Terlambat di Kanban selama belum diterima ST5.
+              {num(late)} job HARI-nya sudah lewat.
             </span>
           )}
         </div>

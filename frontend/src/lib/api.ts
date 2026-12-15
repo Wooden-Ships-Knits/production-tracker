@@ -1364,8 +1364,6 @@ export interface KanbanJob {
   qty: number
   kanban_date: string | null
   target_date: string
-  /** Due before the day asked and not fully received yet. */
-  overdue: boolean
   /** The furthest step with any piece, or null. */
   current: { process_code: string; label: string; done: number } | null
   received: number
@@ -1376,12 +1374,18 @@ export interface KanbanJob {
 
 export interface KanbanToday {
   as_of: string
+  /** The last HARI shown (= day_to). */
   day: string
+  /** The HARI range shown, both ends included. */
+  day_from: string
+  day_to: string
   /** The line shown; a leader always gets their own. */
   line: string | null
   lines: string[]
+  /** YYYY-MM with a job due (HARI) of the line shown, latest first (the Bulan filter). */
+  months: string[]
   rows: KanbanJob[]
-  totals: { jobs: number; qty: number; received: number; overdue: number }
+  totals: { jobs: number; qty: number; received: number }
 }
 
 export interface AuthUser {

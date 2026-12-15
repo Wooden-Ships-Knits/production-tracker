@@ -209,11 +209,17 @@ def groups(
     of the style there are. Optionally one style at one process."""
     rows = session.execute(
         text(
-            "SELECT s.product_type, s.style, s.process_code, pr.name AS process_name, s.part,"
-            " s.source, s.removed, s.updated_at, s.updated_by,"
-            " (SELECT count(*) FROM products p WHERE p.product_type = s.product_type"
-            "  AND norm_text(p.style) = s.style) AS jobs"
+            # Jobs per style counted once: a count per list row normalised every product's style
+            # again (18 s on production's 21k products and 600 rows).
+            "WITH jobs AS (SELECT product_type, norm_text(style) AS style, count(*) AS n"
+            " FROM products"
+            " WHERE (CAST(:t AS text) IS NULL OR product_type = :t)"
+            " AND (CAST(:s AS text) IS NULL OR norm_text(style) = :s)"
+            " GROUP BY 1, 2)"
+            " SELECT s.product_type, s.style, s.process_code, pr.name AS process_name, s.part,"
+            " s.source, s.removed, s.updated_at, s.updated_by, coalesce(j.n, 0) AS jobs"
             " FROM style_parts s JOIN processes pr ON pr.code = s.process_code"
+            " LEFT JOIN jobs j ON j.product_type = s.product_type AND j.style = s.style"
             " LEFT JOIN route_steps r"
             "  ON r.product_type = s.product_type AND r.process_code = s.process_code"
             " WHERE (CAST(:t AS text) IS NULL OR s.product_type = :t)"
