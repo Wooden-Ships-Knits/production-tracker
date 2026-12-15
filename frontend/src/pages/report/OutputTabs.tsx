@@ -2,7 +2,18 @@
 // (sheet Monhtly), the receipt log with its pivot (sheet Report Output), and what each shipment
 // date still needs (SOP "Monitoring Ship per day"), and Performa worker of a line (work time, process,
 // pieces and Riwayat kerja from the line's own scans, WorkerOutput.tsx).
-import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
 import {
   ApiError,
@@ -26,6 +37,8 @@ import WorkerOutputSection from './WorkerOutput.tsx'
 import { SERIES_COLOR } from './series.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
+import SearchInput from '../../components/SearchInput.tsx'
+import { searchRows, searchWords } from '../../lib/search.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import { dateFormat, numberFormat } from '../../lib/intl.ts'
 
@@ -571,12 +584,8 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
     onAuth,
     (d) => onLines(d.rows.map((r) => r.line)),
   )
-  const words = search.trim().toUpperCase().split(/\s+/).filter(Boolean)
-  const rows = (data?.rows ?? []).filter((r) => {
-    if (!words.length) return true
-    const text = [r.barcode, r.so_number, r.style, r.color, r.size, r.account, r.line].join(' ').toUpperCase()
-    return words.every((w) => text.includes(w))
-  })
+  const words = searchWords(search)
+  const rows = searchRows(data?.rows ?? [], search, (r) => [r.barcode, r.so_number, r.style, r.color, r.size, r.account, r.line])
   // The server sends every row of the period; the tables draw a page (Export takes them all).
   const logPage = usePagination(rows, `${from}|${to}|${line}|${search}`)
   const pivotPage = usePagination(data?.pivot ?? [], `${from}|${to}|${line}`)
@@ -593,14 +602,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
               }
               aside={
                 <div className="flex w-full max-w-lg items-center justify-end gap-2">
-                  <input
-                    type="search"
-                    aria-label="Cari di log"
-                    placeholder="Cari barcode, SO, style…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="h-10 w-full max-w-xs min-w-0 rounded-lg border border-line bg-paper px-3 text-body"
-                  />
+                  <SearchInput label="Cari di log" placeholder="Cari barcode, SO, style…" value={search} onChange={setSearch} />
                   <ExportButton
                     fileName={reportFile([
                       'Log scan ST5',
@@ -797,8 +799,15 @@ export function RemainingShipmentTab({
     tick,
     onAuth,
   )
-  const open = (data?.orders ?? []).filter((o) => o.wip > 0)
-  const openPage = usePagination(open, date, 'item')
+  const open = useMemo(() => (data?.orders ?? []).filter((o) => o.wip > 0), [data])
+  // Cari in Per item: SO, style, color, size, line or account (deferred: quick typing).
+  const [search, setSearch] = useState('')
+  const query = useDeferredValue(search)
+  const shown = useMemo(
+    () => searchRows(open, query, (o) => [o.so_number, o.style, o.color, o.size, o.line_name, o.channel]),
+    [open, query],
+  )
+  const openPage = usePagination(shown, `${date}|${query}`, 'item')
   return (
     <section aria-label="Sisa shipment" className="grid gap-[15px]">
       <State
@@ -827,18 +836,28 @@ export function RemainingShipmentTab({
             <Card
               title={
                 <>
-                  Per item yang belum lengkap <span className="text-muted tabular-nums">({num(open.length)})</span>
+                  Per item yang belum lengkap{' '}
+                  <span className="text-muted tabular-nums">
+                    ({shown === open ? num(open.length) : `${num(shown.length)} dari ${num(open.length)}`})
+                  </span>
                 </>
               }
               aside={
-                <ExportButton
-                  fileName={reportFile(['Sisa shipment', `tanggal ${data.date}`])}
-                  sheets={() => [
-                    remainingGroupSheet('Per account', 'Account', data.by_channel, accountName),
-                    remainingGroupSheet('Per line', 'Line', data.by_line, lineName),
-                    sheet('Per item belum lengkap', REMAINING_ITEM_COLUMNS, open),
-                  ]}
-                />
+                <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
+                  <SearchInput label="Cari di sisa per item" value={search} onChange={setSearch} />
+                  <ExportButton
+                    fileName={reportFile([
+                      'Sisa shipment',
+                      `tanggal ${data.date}`,
+                      searchWords(query).length ? `cari ${searchWords(query).join(' ')}` : null,
+                    ])}
+                    sheets={() => [
+                      remainingGroupSheet('Per account', 'Account', data.by_channel, accountName),
+                      remainingGroupSheet('Per line', 'Line', data.by_line, lineName),
+                      sheet('Per item belum lengkap', REMAINING_ITEM_COLUMNS, shown),
+                    ]}
+                  />
+                </div>
               }
             >
               {open.length === 0 ? (
@@ -860,6 +879,13 @@ export function RemainingShipmentTab({
                     </tr>
                   </thead>
                   <tbody>
+                    {shown.length === 0 && (
+                      <tr className="border-t border-line">
+                        <td colSpan={9} className={`${td} text-muted`}>
+                          Tidak ada item yang cocok dengan “{query.trim()}”.
+                        </td>
+                      </tr>
+                    )}
                     {openPage.rows.map((o) => (
                       <tr key={o.order_key} className="border-t border-line">
                         <td className={`${td} whitespace-nowrap`}>{o.so_number}</td>

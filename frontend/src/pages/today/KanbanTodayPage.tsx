@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type KanbanJob, type KanbanToday } from '../../lib/api.ts'
 import { useAuth } from '../../lib/auth.ts'
@@ -17,6 +17,8 @@ import { pageX } from '../../components/page.ts'
 import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
+import { searchJobs } from './kanbanSearch.ts'
+import SearchInput from '../../components/SearchInput.tsx'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
@@ -55,6 +57,8 @@ const COLUMNS: FilterColumn<KanbanJob>[] = SHEET.map((title, i) => ({
   ...(title === 'HARI' && { sortBy: (r: KanbanJob) => r.target_date }),
   ...(title === 'KANBAN' && { sortBy: (r: KanbanJob) => r.kanban_date ?? '' }),
 }))
+
+const EMPTY_JOBS: KanbanJob[] = []
 
 /** Data Barang opens on the jobs due in the last 2 months up to today (the user, 2026-12-15). */
 const RANGE_MONTHS = 2
@@ -126,10 +130,16 @@ export default function KanbanTodayPage() {
     reconnect: scheduleLoad,
   })
 
-  const jobs = data?.rows ?? []
-  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(jobs, COLUMNS)
-  // Every job of the range is loaded; the list draws a page (a new range or line starts at page 1).
-  const paged = usePagination(rows, `${key}|${dayFrom}|${dayTo}|${line}`, 'job')
+  const jobs = data?.rows ?? EMPTY_JOBS
+  // Cari: every word somewhere in the job's row, over the jobs of the range (kept in the link as `cari`).
+  // Deferred and memoised, so typing stays quick on a low-spec PC and the column filters run only when
+  // the found jobs change.
+  const search = params.get('cari') ?? ''
+  const query = useDeferredValue(search)
+  const found = useMemo(() => searchJobs(jobs, query), [jobs, query])
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, COLUMNS)
+  // Every job of the range is loaded; the list draws a page (a new range, line or search starts at page 1).
+  const paged = usePagination(rows, `${key}|${dayFrom}|${dayTo}|${line}|${query}`, 'job')
   const shownQty = rows.reduce((sum, r) => sum + r.qty, 0)
   const isToday = day === daysAgo(0)
   // The months with a job due, plus the one chosen while the list loads; a hand-typed range shows as such.
@@ -271,20 +281,38 @@ export default function KanbanTodayPage() {
                 <h2 id="kanban-title" className={panelTitle}>
                   Data Barang
                 </h2>
-                <FilterSummary shown={rows.length} total={jobs.length} unit="job" filtered={filtered} sorted={sorted} onClear={clear} />
+                <FilterSummary
+                  shown={rows.length}
+                  total={jobs.length}
+                  unit="job"
+                  filtered={filtered || found !== jobs}
+                  sorted={sorted}
+                  onClear={() => {
+                    clear()
+                    set({ cari: '' })
+                  }}
+                />
               </div>
-              {user?.role === 'admin' && (
-                <button
-                  type="button"
-                  onClick={() => setUploading(true)}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
-                >
-                  <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
-                  </svg>
-                  Upload Kanban
-                </button>
-              )}
+              <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
+                <SearchInput
+                  label="Cari di Data Barang"
+                  placeholder="Cari SO, barcode, style, warna…"
+                  value={search}
+                  onChange={(v) => set({ cari: v })}
+                />
+                {user?.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => setUploading(true)}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+                  >
+                    <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+                    </svg>
+                    Upload Kanban
+                  </button>
+                )}
+              </div>
             </header>
             {loading && !data ? (
               <Loading text="Memuat kanban…" className="px-5 py-4" />
@@ -306,7 +334,9 @@ export default function KanbanTodayPage() {
                         <td colSpan={COLUMNS.length} className={`${cellX} py-6 text-center text-muted`}>
                           {jobs.length === 0
                             ? 'Tidak ada job dengan HARI di rentang ini.'
-                            : 'Tidak ada job yang cocok dengan filter.'}
+                            : found.length === 0
+                              ? `Tidak ada job yang cocok dengan “${query.trim()}” di rentang HARI ini.`
+                              : 'Tidak ada job yang cocok dengan filter.'}
                         </td>
                       </tr>
                     )}
