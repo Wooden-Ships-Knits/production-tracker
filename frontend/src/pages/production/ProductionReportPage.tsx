@@ -18,7 +18,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
-import { hariChange, hariRange, hariText, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
+import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
@@ -28,8 +28,9 @@ import { usePagination } from '../../components/usePagination.tsx'
 import { pageX } from '../../components/page.ts'
 import { idNumber } from '../../lib/intl.ts'
 
-const pcs = (n: number) => idNumber(n)
-const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0)
+// NaN never reaches the screen or the Excel file: a missing number shows as 0.
+const pcs = (n: number | null | undefined) => idNumber(orZero(n))
+const pct = percent
 
 /** Target to ST5 of a row: yellow while any piece is not received at the last step yet, light gray
  * once all are (the % column says it in words: 100%). */
@@ -79,13 +80,13 @@ const withAll = (values: string[] | undefined) => [
 function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
   const t = data.totals
   const figures: [string, number | null][] = [
-    ['Target kanban', t.target],
-    ['Belum mulai', t.not_started],
-    ['Di line (WIP)', t.in_line],
-    ['Kirim ke ST5', t.sent],
-    [`Diterima ${data.stages.at(-1)?.label ?? 'ST5'}`, t.received],
+    ['Target kanban', orZero(t.target)],
+    ['Belum mulai', orZero(t.not_started)],
+    ['Di line (WIP)', orZero(t.in_line)],
+    ['Kirim ke ST5', orZero(t.sent)],
+    [`Diterima ${data.stages.at(-1)?.label ?? 'ST5'}`, orZero(t.received)],
     ['% diterima dari target', pct(t.received, t.target)],
-    ['Masalah', t.problems],
+    ['Masalah', orZero(t.problems)],
   ]
   return [
     sheet<[string, number | null]>(
@@ -101,11 +102,11 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
       [
         { header: 'Tahap', value: (s) => s.label },
         { header: 'Opsional', value: (s) => (s.is_optional ? 'Ya' : 'Tidak') },
-        { header: 'Target', value: (s) => s.target, kind: 'number' },
-        { header: 'Aktual', value: (s) => s.done, kind: 'number' },
+        { header: 'Target', value: (s) => orZero(s.target), kind: 'number' },
+        { header: 'Aktual', value: (s) => orZero(s.done), kind: 'number' },
         { header: '% target', value: (s) => pct(s.done, s.target), kind: 'number' },
-        { header: 'Dikerjakan', value: (s) => s.in_progress, kind: 'number' },
-        { header: 'Menunggu', value: (s) => s.waiting, kind: 'number' },
+        { header: 'Dikerjakan', value: (s) => orZero(s.in_progress), kind: 'number' },
+        { header: 'Menunggu', value: (s) => orZero(s.waiting), kind: 'number' },
       ],
       data.stages,
     ),
@@ -124,14 +125,14 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
           style: (so) => (so.line_moves.length ? { wrap: true, alignVertical: 'top' } : undefined),
         },
         { header: 'Account', value: (so) => so.accounts.join(', ') },
-        { header: 'Target', value: (so) => so.target, kind: 'number', style: rangeExcel },
+        { header: 'Target', value: (so) => orZero(so.target), kind: 'number', style: rangeExcel },
         ...data.stages.map((s) => ({
           header: s.label,
-          value: (so: ProductionSo) => so.stages[s.process_code] ?? 0,
+          value: (so: ProductionSo) => orZero(so.stages[s.process_code]),
           kind: 'number' as const,
           style: rangeExcel,
         })),
-        { header: '%', value: (so) => so.pct, kind: 'number' },
+        { header: '%', value: (so) => orZero(so.pct), kind: 'number' },
       ],
       sos,
     ),
@@ -451,7 +452,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                             </td>
                           )
                         })}
-                        <td className={`border-b border-line ${cellX} py-2 text-right font-semibold tabular-nums`}>{so.pct}%</td>
+                        <td className={`border-b border-line ${cellX} py-2 text-right font-semibold tabular-nums`}>{orZero(so.pct)}%</td>
                       </tr>
                     ))}
                   </tbody>

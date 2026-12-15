@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, hariChange, hariRange, hariText, period, share, signed, soRowKey, typeName } from '../pages/production/format.ts'
+import { agoText, hariChange, hariRange, hariText, orZero, percent, period, share, signed, soRowKey, typeName } from '../pages/production/format.ts'
 
 const NOW = Date.parse('2026-12-10T08:00:00Z')
 
@@ -67,5 +67,22 @@ describe('Per SO row key', () => {
     const order = { so_number: 'SO-260514-0073029', style: 'BELIEVE CROPPED CREW CHUNKY', color: 'ARCTIC PINK', size: 'S/M' }
     expect(soRowKey({ ...order, lines: ['PARWATI'] })).not.toBe(soRowKey({ ...order, lines: ['IMA'] }))
     expect(soRowKey({ ...order, lines: [] })).not.toBe(soRowKey({ ...order, lines: ['IMA'] }))
+  })
+})
+
+describe('orZero / percent', () => {
+  it('shows 0 instead of NaN for a number that is missing or not a number', () => {
+    expect(orZero(12)).toBe(12)
+    expect(orZero(Number.NaN)).toBe(0)
+    expect(orZero(undefined)).toBe(0)
+    expect(orZero(null)).toBe(0)
+    expect(orZero(Infinity)).toBe(0)
+  })
+  it('a whole percent, 0 when either side is missing or there is no whole', () => {
+    expect(percent(1, 3)).toBe(33)
+    expect(percent(5, 0)).toBe(0)
+    expect(percent(undefined, 10)).toBe(0)
+    expect(percent(Number.NaN, 10)).toBe(0)
+    expect(percent(4, undefined)).toBe(0)
   })
 })
