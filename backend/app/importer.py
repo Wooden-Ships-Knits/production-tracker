@@ -217,12 +217,20 @@ def _kanban_days(kanban: Any, target: Any) -> dict[str, Any]:
     return {"kanban_date": production, "target_date": finish, "unreadable": unreadable}
 
 
+# A season is a code: a letter or two and the year (F26, S27). LUXE is a collection, not a season
+# (the user, 2026-12-15): 'LUXE - CHRISTMAS' was read as season LUXE.
+SEASON_CODE = re.compile(r"[A-Z]{1,2}\d{2}")
+
+
 def _split_family(family: str | None) -> tuple[str | None, str | None]:
-    """'F27 - LUXE' -> ('F27', 'LUXE'); anything else is the collection itself."""
+    """'F27 - LUXE' -> ('F27', 'LUXE'); 'S27' -> ('S27', None); anything else, 'LUXE - CHRISTMAS'
+    too, is the collection itself."""
     if not family:
         return None, None
-    season, sep, collection = family.partition(" - ")
-    return (season.strip(), collection.strip()) if sep else (None, family)
+    first, sep, rest = family.partition(" - ")
+    if SEASON_CODE.fullmatch(first.strip().upper()):
+        return first.strip(), (rest.strip() or None) if sep else None
+    return None, family
 
 
 def _rows_from_sheet(sheet: Any) -> list[dict[str, Any]]:

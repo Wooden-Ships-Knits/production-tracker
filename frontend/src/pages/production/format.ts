@@ -35,6 +35,28 @@ export const signed = (n: number) => (n > 0 ? `+${idNumber(n)}` : idNumber(n))
 /** `part` as a whole percent of `whole`; "–" when there is no whole. */
 export const share = (part: number, whole: number) => (whole ? `${Math.round((part * 100) / whole)}%` : '–')
 
+/** The HARI range of Realtime (the user, 2026-12-15: today by default). `hari=semua` is every job; a
+ * typed day (hari_dari / hari_sampai) leaves the other end open when it is not given. */
+export function hariRange(params: URLSearchParams, today: string): { from: string; to: string; all: boolean } {
+  if (params.get('hari') === 'semua') return { from: '', to: '', all: true }
+  const from = params.get('hari_dari')
+  const to = params.get('hari_sampai')
+  if (from === null && to === null) return { from: today, to: today, all: false }
+  return { from: from ?? '', to: to ?? '', all: false }
+}
+
+/** Link changes for a typed HARI end: the other end stays as shown; both empty is every job. */
+export function hariChange(
+  end: 'from' | 'to',
+  value: string,
+  shown: { from: string; to: string },
+): Record<string, string> {
+  const from = end === 'from' ? value : shown.from
+  const to = end === 'to' ? value : shown.to
+  if (!from && !to) return { hari: 'semua', hari_dari: '', hari_sampai: '' }
+  return { hari: '', hari_dari: from, hari_sampai: to }
+}
+
 /** Realtime's HARI filter as words for a file name: "HARI 2026-12-01 sd 2026-12-07", one side open
  * ("HARI dari …", "HARI sd …"), one day, or '' when no date is set. */
 export function hariText(from: string, to: string): string {

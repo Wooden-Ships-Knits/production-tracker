@@ -158,6 +158,8 @@ def test_several_seasons_and_the_season_list(client: TestClient, received: None)
     make_product("200000201", qty=4, season="S27")
     make_product("200000202", qty=5, season="F26")
     make_product("200000203", qty=6, season="S26")
+    # Read before migration 0027 ('LUXE - CHRISTMAS'): a collection, never a season choice.
+    make_product("200000204", qty=1, season="LUXE", collection="CHRISTMAS")
     body = client.get(f"/api/v1/report/st5?{DAY}", headers=reader()).json()
     # Newest first, fall after spring in a year; the list ignores the season filter.
     assert body["seasons"] == ["F27", "S27", "F26", "S26"]
@@ -168,7 +170,7 @@ def test_several_seasons_and_the_season_list(client: TestClient, received: None)
     assert several["total"]["kanban_qty"] == 9
     assert several["received_in_period"] == 0
     f27 = client.get(f"/api/v1/report/st5?{DAY}&season=F27,", headers=reader()).json()
-    assert f27["total"]["kanban_qty"] == 16
+    assert f27["total"]["kanban_qty"] == 16  # LUXE is no season: not in F27 either
     assert f27["received_in_period"] == 9
 
 

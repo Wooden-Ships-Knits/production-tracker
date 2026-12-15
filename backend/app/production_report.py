@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.clock import now_utc
 from app.errors import ApiError
 from app.routing import Step, load_route
-from app.summary import EMPTY_GROUP, HAS_PROGRESS, _cum_cte, _where, no_progress
+from app.summary import EMPTY_GROUP, HAS_PROGRESS, _cum_cte, _where, is_season, no_progress
 
 
 def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
@@ -166,7 +166,7 @@ def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
     return {
         "accounts": distinct("p.account"),
         "lines": distinct("l.code"),
-        "seasons": distinct("p.season"),
+        "seasons": [s for s in distinct("p.season") if is_season(s)],
     }
 
 

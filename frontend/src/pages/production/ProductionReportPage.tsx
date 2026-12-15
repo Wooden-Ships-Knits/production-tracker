@@ -16,7 +16,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
-import { hariText, PROBLEM_LABEL, typeName } from './format.ts'
+import { hariChange, hariRange, hariText, PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
@@ -160,9 +160,10 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
   // HARI range (spec 2026-12-15-production-report-hari-filter-design.md): not Analisis' dari / sampai,
-  // which are scan days; empty = every job.
-  const hariFrom = params.get('hari_dari') ?? ''
-  const hariTo = params.get('hari_sampai') ?? ''
+  // which are scan days. Today by default (the user, 2026-12-15); `hari=semua` = every job.
+  const today = factoryToday()
+  const { from: hariFrom, to: hariTo, all: allDays } = hariRange(params, today)
+  const hariToday = !allDays && hariFrom === today && hariTo === today
   // Realtime and Analisis keep the filters.
   const selectTab = (next: ProduksiTab) => set({ tab: next })
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
@@ -280,7 +281,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                 aria-label="HARI dari tanggal"
                 value={hariFrom}
                 max={hariTo || undefined}
-                onChange={(e) => set({ hari_dari: e.target.value })}
+                onChange={(e) => set(hariChange('from', e.target.value, { from: hariFrom, to: hariTo }))}
                 className="rounded-lg border border-line bg-paper px-3 py-2 text-body hover:border-blue"
               />
               <span className="text-muted">–</span>
@@ -289,13 +290,22 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                 aria-label="HARI sampai tanggal"
                 value={hariTo}
                 min={hariFrom || undefined}
-                onChange={(e) => set({ hari_sampai: e.target.value })}
+                onChange={(e) => set(hariChange('to', e.target.value, { from: hariFrom, to: hariTo }))}
                 className="rounded-lg border border-line bg-paper px-3 py-2 text-body hover:border-blue"
               />
-              {(hariFrom || hariTo) && (
+              {!hariToday && (
                 <button
                   type="button"
-                  onClick={() => set({ hari_dari: '', hari_sampai: '' })}
+                  onClick={() => set({ hari: '', hari_dari: '', hari_sampai: '' })}
+                  className="rounded-lg px-2 py-2 text-body-sm font-semibold text-blue hover:underline"
+                >
+                  Hari ini
+                </button>
+              )}
+              {!allDays && (
+                <button
+                  type="button"
+                  onClick={() => set({ hari: 'semua', hari_dari: '', hari_sampai: '' })}
                   className="rounded-lg px-2 py-2 text-body-sm font-semibold text-blue hover:underline"
                 >
                   Semua tanggal

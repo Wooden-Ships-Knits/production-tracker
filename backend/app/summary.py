@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
+from app.importer import SEASON_CODE
 from app.progress import load_progress, step_values
 from app.routing import load_route
 
@@ -1036,12 +1037,19 @@ def _season_order(code: str) -> tuple[int, int, int, str]:
     return (0, -int(m[2]), {"F": 0, "S": 1}.get(m[1], 2), code)
 
 
+def is_season(value: str | None) -> bool:
+    """A season is a code such as F27 or S27. Rows imported before migration 0027 may still hold a
+    collection there ('LUXE' from 'LUXE - CHRISTMAS'): no season filter offers it (the user,
+    2026-12-15)."""
+    return bool(value) and SEASON_CODE.fullmatch(str(value).strip().upper()) is not None
+
+
 def seasons(session: Session) -> list[str]:
     """Every season that has a kanban, newest first (the report's season choices)."""
     found = session.execute(
         text("SELECT DISTINCT season FROM products WHERE season IS NOT NULL AND season <> ''")
     ).scalars()
-    return sorted(found, key=_season_order)
+    return sorted((s for s in found if is_season(s)), key=_season_order)
 
 
 def report_st5(

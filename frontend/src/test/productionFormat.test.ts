@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, hariText, period, share, signed, typeName } from '../pages/production/format.ts'
+import { agoText, hariChange, hariRange, hariText, period, share, signed, typeName } from '../pages/production/format.ts'
 
 const NOW = Date.parse('2026-12-10T08:00:00Z')
 
@@ -41,5 +41,23 @@ describe('hariText', () => {
     expect(hariText('2026-12-01', '')).toBe('HARI dari 2026-12-01')
     expect(hariText('', '2026-12-07')).toBe('HARI sd 2026-12-07')
     expect(hariText('', '')).toBe('')
+  })
+})
+
+describe('HARI range of Realtime', () => {
+  const p = (q: string) => new URLSearchParams(q)
+  it('is today by default', () => {
+    expect(hariRange(p(''), '2026-12-15')).toEqual({ from: '2026-12-15', to: '2026-12-15', all: false })
+  })
+  it('is every job with hari=semua', () => {
+    expect(hariRange(p('hari=semua'), '2026-12-15')).toEqual({ from: '', to: '', all: true })
+  })
+  it('leaves an end open when only the other is typed', () => {
+    expect(hariRange(p('hari_dari=2026-12-01'), '2026-12-15')).toEqual({ from: '2026-12-01', to: '', all: false })
+  })
+  it('keeps the other end as shown, and both empty is every job', () => {
+    const shown = { from: '2026-12-15', to: '2026-12-15' }
+    expect(hariChange('from', '2026-12-01', shown)).toEqual({ hari: '', hari_dari: '2026-12-01', hari_sampai: '2026-12-15' })
+    expect(hariChange('to', '', { from: '', to: '2026-12-15' })).toEqual({ hari: 'semua', hari_dari: '', hari_sampai: '' })
   })
 })
