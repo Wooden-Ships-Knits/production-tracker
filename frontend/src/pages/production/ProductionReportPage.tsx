@@ -16,7 +16,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
-import { hariChange, hariRange, hariText, PROBLEM_LABEL, typeName } from './format.ts'
+import { hariChange, hariRange, hariText, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
@@ -401,7 +401,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                       </tr>
                     )}
                     {paged.rows.map((so) => (
-                      <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
+                      <tr key={soRowKey(so)} className="align-top">
                         <td className={`border-b border-line ${cellX} py-2 font-semibold whitespace-nowrap`}>{so.so_number}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.style || '–'}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.color || '–'}</td>

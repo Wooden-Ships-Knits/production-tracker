@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, hariChange, hariRange, hariText, period, share, signed, typeName } from '../pages/production/format.ts'
+import { agoText, hariChange, hariRange, hariText, period, share, signed, soRowKey, typeName } from '../pages/production/format.ts'
 
 const NOW = Date.parse('2026-12-10T08:00:00Z')
 
@@ -59,5 +59,13 @@ describe('HARI range of Realtime', () => {
     const shown = { from: '2026-12-15', to: '2026-12-15' }
     expect(hariChange('from', '2026-12-01', shown)).toEqual({ hari: '', hari_dari: '2026-12-01', hari_sampai: '2026-12-15' })
     expect(hariChange('to', '', { from: '', to: '2026-12-15' })).toEqual({ hari: 'semua', hari_dari: '', hari_sampai: '' })
+  })
+})
+
+describe('Per SO row key', () => {
+  it('differs for one order split over two lines', () => {
+    const order = { so_number: 'SO-260514-0073029', style: 'BELIEVE CROPPED CREW CHUNKY', color: 'ARCTIC PINK', size: 'S/M' }
+    expect(soRowKey({ ...order, lines: ['PARWATI'] })).not.toBe(soRowKey({ ...order, lines: ['IMA'] }))
+    expect(soRowKey({ ...order, lines: [] })).not.toBe(soRowKey({ ...order, lines: ['IMA'] }))
   })
 })
