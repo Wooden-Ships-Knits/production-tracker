@@ -204,6 +204,52 @@ def test_items_by_kanban_day(client: TestClient) -> None:
     assert bad.status_code == 422
 
 
+def test_summaries_by_kanban_day(client: TestClient, st: Stations) -> None:
+    # Factory Live's Target vs actual by month and day: the jobs that went to the line then.
+    make_product("9100000001", "SWATCH", collection="LUXE", qty=4)
+    make_product("9100000002", "SWATCH", collection="LUXE", qty=3)
+    make_product("9100000003", "SWATCH", collection="GAME DAY", qty=5)
+    with get_engine().begin() as conn:
+        for code, day in (
+            ("9100000001", date(2026, 11, 20)),
+            ("9100000002", date(2026, 12, 2)),
+            ("9100000003", date(2026, 12, 3)),
+        ):
+            conn.execute(
+                sa.text("UPDATE products SET kanban_date = :d WHERE barcode = :c"),
+                {"d": day, "c": code},
+            )
+    due(date(2026, 12, 10), "9100000001", "9100000002", "9100000003")
+    received(client, st, "9100000002", datetime(2026, 12, 10, 2, 0, tzinfo=UTC), qty=3)
+    dec = "kanban_from=2026-12-01&kanban_to=2026-12-31"
+
+    def get(path: str) -> dict[str, Any]:
+        res = client.get(path, headers=reader())
+        assert res.status_code == 200, res.text
+        body: dict[str, Any] = res.json()
+        return body
+
+    every = get("/api/v1/summary/collections?product_type=SWATCH")
+    assert every["total"]["total_qty"] >= 12  # with the fixtures' own jobs
+    month = get(f"/api/v1/summary/collections?product_type=SWATCH&{dec}")
+    assert (month["total"]["total_qty"], month["total"]["done_qty"]) == (8, 3)
+    assert month["filters"]["kanban_from"] == "2026-12-01"
+    one_day = get(
+        "/api/v1/summary/collections?product_type=SWATCH"
+        "&kanban_from=2026-12-03&kanban_to=2026-12-03"
+    )
+    assert [r["key"] for r in one_day["rows"]] == ["GAME DAY"]
+    stages = get(f"/api/v1/summary/stages?product_type=SWATCH&{dec}")
+    assert stages["total"]["total_qty"] == 8
+    days = get(f"/api/v1/summary/daily?product_type=SWATCH&from=2026-12-10&to=2026-12-10&{dec}")
+    assert (days["rows"][0]["plan_qty"], days["rows"][0]["actual_qty"]) == (8, 3)
+    bad = client.get(
+        "/api/v1/summary/stages?product_type=SWATCH&kanban_from=2026-12-02&kanban_to=2026-12-01",
+        headers=reader(),
+    )
+    assert bad.status_code == 422
+
+
 def test_item_detail_has_steps_lots_and_timeline(client: TestClient, st: Stations) -> None:
     scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
     scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(30))
