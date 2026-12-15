@@ -65,3 +65,10 @@ export function hariText(from: string, to: string): string {
   if (to) return `HARI sd ${to}`
   return ''
 }
+
+/** The React key of a Per SO row. The server sends one row per order (SO + style + color + size) and
+ * planned line (app/production_report.py `_per_so`), so an order split over lines is several rows:
+ * without the line two rows shared a key, and a filter left stale rows on screen (5 rows drawn for
+ * "1 dari 18.120 baris"). */
+export const soRowKey = (so: { so_number: string; style: string | null; color: string | null; size: string | null; lines: string[] }) =>
+  [so.so_number, so.style ?? '', so.color ?? '', so.size ?? '', so.lines.join(',')].join('|')

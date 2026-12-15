@@ -1,6 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ExportButton from '../../components/ExportButton.tsx'
+import SearchInput from '../../components/SearchInput.tsx'
+import { searchRows, searchWords } from '../../lib/search.ts'
 import {
   ApiError,
   readApi,
@@ -16,7 +18,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
-import { hariChange, hariRange, hariText, PROBLEM_LABEL, typeName } from './format.ts'
+import { hariChange, hariRange, hariText, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
@@ -171,9 +173,17 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const [data, setData] = useState<ProductionReport | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(data?.sos ?? NO_SOS, COLUMNS)
+  // Cari in Per SO: SO, style, warna, ukuran, line or account (deferred: quick typing on a low-spec PC).
+  const [search, setSearch] = useState('')
+  const query = useDeferredValue(search)
+  const sos = data?.sos ?? NO_SOS
+  const found = useMemo(
+    () => searchRows(sos, query, (so) => [so.so_number, so.style, so.color, so.size, ...shownLines(so), ...so.accounts]),
+    [sos, query],
+  )
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, COLUMNS)
   // Every row of the filters is loaded (Export takes them all); the table draws a page.
-  const paged = usePagination(rows, `${key}|${productType}|${line}|${season}|${account}`)
+  const paged = usePagination(rows, `${key}|${productType}|${line}|${season}|${account}|${query}`)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -348,25 +358,39 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
             className="flex min-h-80 flex-1 flex-col"
             title="Per SO"
             note={
-              <FilterSummary shown={rows.length} total={data.sos.length} unit="baris" filtered={filtered} sorted={sorted} onClear={clear} />
+              <FilterSummary
+                shown={rows.length}
+                total={data.sos.length}
+                unit="baris"
+                filtered={filtered || found !== sos}
+                sorted={sorted}
+                onClear={() => {
+                  clear()
+                  setSearch('')
+                }}
+              />
             }
             aside={
-              <ExportButton
-                fileName={excelFileName(
-                  [
-                    'Laporan',
-                    'Realtime',
-                    typeName(productType),
-                    line && `Line ${line}`,
-                    season && `Season ${season}`,
-                    account && `Account ${account}`,
-                    hariText(hariFrom, hariTo),
-                  ],
-                  factoryToday(),
-                )}
-                sheets={() => (data ? realtimeSheets(data, rows) : [])}
-                disabled={!data}
-              />
+              <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
+                <SearchInput label="Cari di Per SO" value={search} onChange={setSearch} />
+                <ExportButton
+                  fileName={excelFileName(
+                    [
+                      'Laporan',
+                      'Realtime',
+                      typeName(productType),
+                      line && `Line ${line}`,
+                      season && `Season ${season}`,
+                      account && `Account ${account}`,
+                      hariText(hariFrom, hariTo),
+                      searchWords(query).length ? `cari ${searchWords(query).join(' ')}` : null,
+                    ],
+                    factoryToday(),
+                  )}
+                  sheets={() => (data ? realtimeSheets(data, rows) : [])}
+                  disabled={!data}
+                />
+              </div>
             }
           >
             {data.sos.length === 0 ? (
@@ -396,12 +420,12 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                     {rows.length === 0 && (
                       <tr>
                         <td colSpan={COLUMNS.length + stages.length + 2} className={`${cellX} py-4 text-body text-muted`}>
-                          Tidak ada baris yang cocok dengan filter.
+                          {found.length === 0 ? `Tidak ada SO yang cocok dengan “${query.trim()}”.` : 'Tidak ada baris yang cocok dengan filter.'}
                         </td>
                       </tr>
                     )}
                     {paged.rows.map((so) => (
-                      <tr key={`${so.so_number}|${so.style}|${so.color}|${so.size}`} className="align-top">
+                      <tr key={soRowKey(so)} className="align-top">
                         <td className={`border-b border-line ${cellX} py-2 font-semibold whitespace-nowrap`}>{so.so_number}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.style || '–'}</td>
                         <td className={`border-b border-line ${cellX} py-2`}>{so.color || '–'}</td>

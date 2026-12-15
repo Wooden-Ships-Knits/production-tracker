@@ -1519,14 +1519,21 @@ function Kiosk({
             status={status}
             station={station}
             banner={
-              edit ? (
-                <EditBanner
-                  item={edit.original}
-                  ready={status.ready && slot.lookup?.state !== 'loading'}
-                  onDone={() => void endEdit(true)}
-                  onCancel={() => void endEdit(false)}
-                />
-              ) : null
+              <>
+                {/* Work left open on an earlier day, after the ID card: a notice above the boxes (no
+                    pop-up, the user, 2026-12-15); the next scan clears it. */}
+                {overnight && (
+                  <OvernightPanel lots={overnight.lots} resumedAt={overnight.at} onDismiss={() => setOvernight(null)} />
+                )}
+                {edit && (
+                  <EditBanner
+                    item={edit.original}
+                    ready={status.ready && slot.lookup?.state !== 'loading'}
+                    onDone={() => void endEdit(true)}
+                    onCancel={() => void endEdit(false)}
+                  />
+                )}
+              </>
             }
             onRescan={rescan}
             receiving={receiving}
@@ -1636,10 +1643,6 @@ function Kiosk({
       </main>
 
       {overlay && <ResultOverlay content={overlay} onClose={() => setOverlay(null)} />}
-      {/* Work left open on an earlier day, after the ID card: a pop-up; the next scan closes it. */}
-      {overnight && (
-        <OvernightPanel lots={overnight.lots} resumedAt={overnight.at} onDismiss={() => setOvernight(null)} />
-      )}
       {completing && (
         <CompleteSheet
           gaps={completing}
