@@ -46,17 +46,21 @@ def rows_of(res_json: dict) -> dict[str, dict]:  # type: ignore[type-arg]
     return {r["barcode"]: r for r in res_json["rows"]}
 
 
-def test_due_today_and_still_owed_from_before(client: TestClient, st: Stations) -> None:
+def test_only_the_jobs_due_that_day(client: TestClient, st: Stations) -> None:
+    """Hari filters that day only (the user, 2026-12-15): a job due earlier and not received yet
+    no longer stays on the list as late."""
     make_product("7000000004", qty=4, style="CREW")
     make_product("7000000005", qty=2, style="CARDI")
     make_product("7000000000", qty=2)
     make_product("7000000001", qty=3)
     make_product("7000000002", qty=5)
+    make_product("7000000003", qty=1)
     due("7000000004", DAY)
+    due("7000000003", DAY)
     due("7000000005", "2026-12-05")
     due("7000000000", "2026-12-05")
     due("7000000001", "2026-12-08")
-    received_at_st5("7000000000", 2)
+    received_at_st5("7000000003", 1)
     # The leader's confirmed scan of the worker: 4 pcs started at KNIT.
     scan(client, st["RAJUT"], "7000000004", "MULAI", at=t(0), qty=4)
 
@@ -64,15 +68,17 @@ def test_due_today_and_still_owed_from_before(client: TestClient, st: Stations) 
     assert res.status_code == 200, res.text
     body = res.json()
     rows = rows_of(body)
-    # Due today and still owed from before; not tomorrow, not a job without HARI, not done ones.
-    assert set(rows) == {"7000000004", "7000000005"}
-    assert [r["barcode"] for r in body["rows"]] == ["7000000005", "7000000004"]  # oldest HARI first
-    today, late = rows["7000000004"], rows["7000000005"]  # today, late
-    assert (today["overdue"], today["state"], today["received"]) == (False, "in_progress", 0)
+    # Due that day, received or not; not an earlier day's, not tomorrow's, not a job without HARI.
+    assert set(rows) == {"7000000004", "7000000003"}
+    today, done = rows["7000000004"], rows["7000000003"]
+    assert (today["state"], today["received"]) == ("in_progress", 0)
     assert today["current"] == {"process_code": "KNIT", "label": "KNIT", "done": 0}
-    assert (late["overdue"], late["state"], late["current"]) == (True, "not_started", None)
+    assert (done["state"], done["received"]) == ("received", 1)
     assert (today["line"], today["kanban_date"], today["target_date"]) == ("PARWATI", DAY, DAY)
-    assert body["totals"] == {"jobs": 2, "qty": 6, "received": 0, "overdue": 1}
+    assert "overdue" not in today
+    assert body["totals"] == {"jobs": 2, "qty": 5, "received": 1}
+    earlier = client.get("/api/v1/report/kanban-today?day=2026-12-05", headers=reader()).json()
+    assert set(rows_of(earlier)) == {"7000000005", "7000000000"}
 
 
 def test_states_follow_the_scans(client: TestClient, st: Stations) -> None:
@@ -137,8 +143,11 @@ def test_data_barang_is_the_databarang_row(client: TestClient, st: Stations) -> 
             {"c": json.dumps(cells)},
         )
 
-    rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
-    sheet = rows["7000000030"]["sheet"]
+    def rows_on(day: str) -> dict:  # type: ignore[type-arg]
+        res = client.get(f"/api/v1/report/kanban-today?day={day}", headers=reader())
+        return rows_of(res.json())
+
+    sheet = rows_on("2026-12-04")["7000000030"]["sheet"]
     assert list(sheet) == [
         "SKU", "SO", "UPC BARCODE", "GENERATE CODE", "ACCOUNT", "#", "SO (5 digits)",
         "Product Family", "Product Code", "Product: Product Name", "COLOR", "SIZE", "Qty", "STOCK?",
@@ -171,7 +180,7 @@ def test_data_barang_is_the_databarang_row(client: TestClient, st: Stations) -> 
     }
     # A job imported before the cells were kept: what the system has, HARI and KANBAN in the
     # sheet's style.
-    other = rows["7000000031"]["sheet"]
+    other = rows_on(DAY)["7000000031"]["sheet"]
     assert (other["SO"], other["SO (5 digits)"], other["Product Family"]) == (
         None,
         "SO-261119-0074124",

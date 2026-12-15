@@ -180,13 +180,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   it MASTER DATA's order `MASTER_DATA_COLUMNS`; KANBAN pasted as `8-Dec` takes the year of its HARI,
   `importer._kanban_days`). Neither writes anything. Step 2 (Kembali goes back to an empty paste box) shows
   the Kanban page's columns (no barcode; cards below xl, full screen on a phone), editable, chosen by
-  HARI (a file: a week back by default, a whole MASTER DATA of past days would all be Terlambat; pasted cells: every date), and blocks
+  HARI (a file: a week back by default, a whole MASTER DATA holds every past day; pasted cells: every date), and blocks
   Import while a chosen row has a problem (barcode the kiosk cannot scan or twice, no qty, HARI
   written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
   through `importer._upsert_products`, change `import` (`what=kanban`).
 - **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
   user, 2026-12-11): every role opens it. The jobs due on a day (HARI, `products.target_date`, today
-  by default) plus earlier ones not fully received at the route's last step yet ("Terlambat"), per
+  by default) and no other: the filter is titled "Hari" and an earlier day's job not received yet no
+  longer stays on as "Terlambat" (the user, 2026-12-15), per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
@@ -266,7 +267,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Enter on /scan or /st5 never presses it. Nobody logged in (login, a TV with a read key): no sidebar.
 - **Dashboard laporan** (Laporan › Produksi › Realtime, `app/production_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
-  pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
+  pieces from `summary._cum_cte` like every summary. A HARI filter (the user, 2026-12-15; spec
+  `2026-12-15-production-report-hari-filter-design.md`): `target_from` / `target_to` (link `hari_dari` /
+  `hari_sampai`, not Analisis' `dari` / `sampai`), read by `summary._where`, keeps only the jobs due in the
+  range (none without HARI) for the cards, Per SO and the problems; empty = every job. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more

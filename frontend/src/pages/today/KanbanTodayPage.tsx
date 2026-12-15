@@ -149,7 +149,7 @@ export default function KanbanTodayPage() {
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
         <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           <label className="grid gap-1 text-body-sm font-semibold text-muted">
-            Hari (target selesai)
+            Hari
             <span className="flex items-center gap-2">
               <input
                 type="date"

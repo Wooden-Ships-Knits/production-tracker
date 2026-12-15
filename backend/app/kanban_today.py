@@ -1,10 +1,10 @@
 """Kanban hari ini: the jobs a line must finish on a day, from the kanban (the user, 2026-12-11).
 
 A job is due on its HARI (`products.target_date`, the same day every daily target uses). The list
-also keeps a job due earlier that is not fully received at the route's last step yet ("terlambat"),
-so nothing a line still owes drops off. Progress comes from the confirmed scans only (the server
-never sees a draft), with the cumulative definitions of every summary (summary._cum_cte): after the
-leader confirms, the list moves on the line's `scan` events.
+is the jobs due on the day asked and no other: a job due earlier and not received yet no longer
+stays on as "terlambat" (the user, 2026-12-15: Hari filters that day). Progress comes from the
+confirmed scans only (the server never sees a draft), with the cumulative definitions of every
+summary (summary._cum_cte): after the leader confirms, the list moves on the line's `scan` events.
 """
 
 from collections import defaultdict
@@ -90,10 +90,10 @@ NOT_STARTED, IN_PROGRESS, AT_SEND, RECEIVED = "not_started", "in_progress", "lin
 
 
 def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any]:
-    """Jobs due on `day` (HARI), plus earlier ones not fully received yet, of one planned line
-    (the kanban's line: a line known here, else its LINE text) or of every line."""
+    """Jobs due on `day` (HARI) of one planned line (the kanban's line: a line known here, else
+    its LINE text) or of every line."""
     filters: dict[str, str | None] = {}
-    extra = "p.target_date IS NOT NULL AND p.target_date <= :day" + (
+    extra = "p.target_date = :day" + (
         " AND coalesce(l.code, p.kanban_line) = :planned" if line else ""
     )
     cte, params = _cum_cte(filters, "so", extra)
@@ -113,7 +113,7 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
             " p.target_date, p.upc, p.product_code, p.season, p.collection, p.note,"
             " p.kanban_line, p.kanban_cells"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
-            " WHERE p.target_date IS NOT NULL AND p.target_date <= :day"
+            " WHERE p.target_date = :day"
             + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
             + " ORDER BY p.target_date, p.so_number NULLS LAST, p.style, p.color, p.size, p.barcode"
         ),
@@ -132,9 +132,6 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
         steps = route.steps
         final = steps[-1]
         received = int(at[final.process_code].done)
-        overdue = job.target_date < day
-        if overdue and received >= job.qty:
-            continue  # an earlier day's job that is already done is not owed any more
         # The furthest step with any piece, and how many pieces are done there.
         current = None
         for s in reversed(steps):
@@ -165,7 +162,6 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
                 "qty": job.qty,
                 "kanban_date": job.kanban_date,
                 "target_date": job.target_date,
-                "overdue": overdue,
                 "current": current,
                 "received": received,
                 "state": state,
@@ -195,6 +191,5 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
             "jobs": len(rows),
             "qty": sum(r["qty"] for r in rows),
             "received": sum(r["received"] for r in rows),
-            "overdue": sum(1 for r in rows if r["overdue"]),
         },
     }

@@ -344,6 +344,12 @@ def _where(filters: Filters, extra: str = "") -> tuple[str, dict[str, Any]]:
         elif value is not None:
             clauses.append(f"{column} = :{name}")
             params[name] = value
+    # HARI range (Laporan produksi Realtime; spec 2026-12-15-production-report-hari-filter-design):
+    # a job without HARI is outside every range.
+    for name, op in (("target_from", ">="), ("target_to", "<=")):
+        if filters.get(name):
+            clauses.append(f"p.target_date {op} CAST(:{name} AS date)")
+            params[name] = filters[name]
     if extra:
         clauses.append(extra)
     return " AND ".join(clauses) or "TRUE", params
