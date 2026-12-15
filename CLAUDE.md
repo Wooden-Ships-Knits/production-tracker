@@ -192,7 +192,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   filter is titled "Hari" and an earlier day's job not received yet no longer stays on as "Terlambat"
   (the user, 2026-12-15). A job due more than 5 months ago is deleted once nothing was ever done with it
   (no scan, progress, lot, Kirim ke ST5 or warehouse event; `app/kanban_prune.py`, hourly from the broker
-  like the change feed, change `import` `what=kanban_prune`; the user, 2026-12-15); a job with history or
+  like the change feed, change `import` `what=kanban_prune`; off with `ENABLE_KANBAN_PRUNE=false`, as on a laptop on the production database; the user, 2026-12-15); a job with history or
   without HARI stays, per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
@@ -220,7 +220,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
   (`importer.channel_of`). Season is only a code like F26 / S27 (`importer.SEASON_CODE`): Product Family
   'F27 - LUXE' is season F27 + collection LUXE, 'LUXE - CHRISTMAS' is a collection (the user, 2026-12-15;
-  migration `0027` read old rows again). Laporan gudang's cards are Produk lengkap and Produk belum lengkap
+  migration `0027` read old rows again; until it runs, the season choices keep only codes, `summary.is_season`). Laporan gudang's cards are Produk lengkap and Produk belum lengkap
   (to date); no Sudah diterima card, those two already split it (the user, 2026-12-15). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
   output per line per day, `/api/v1/report/output`, now feeds only the /st5 chart: the Output per line
   tab, moved to Laporan on 2026-12-11 with no number cards, held only the worker report, so

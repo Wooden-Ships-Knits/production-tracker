@@ -39,6 +39,8 @@ services:
 
   backend:
     environment:
+      # No deleting of old kanban jobs from a laptop either (app/kanban_prune.py): a deploy does it.
+      ENABLE_KANBAN_PRUNE: "false"
       DATABASE_URL: postgresql+psycopg://${PROD_POSTGRES_USER:-tracker}:${PROD_POSTGRES_PASSWORD:?set PROD_POSTGRES_PASSWORD in .env}@db-tunnel:5432/${PROD_POSTGRES_DB:-tracker}
     # No migrations against production from a laptop.
     command: ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]

@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # The LISTEN/NOTIFY task behind /api/v1/stream and the hourly prune of change_events; tests
     # start them explicitly.
     enable_broker: bool = True
+    # The hourly delete of old untouched kanban jobs (app/kanban_prune.py). Off on a laptop that
+    # uses the production database (docker-compose.prod-db.yml): only a deploy prunes production.
+    enable_kanban_prune: bool = True
 
     @property
     def cors_origin_list(self) -> list[str]:

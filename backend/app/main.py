@@ -56,7 +56,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if settings.enable_broker:
         tasks.append(asyncio.create_task(broker.run(conninfo_from_url(settings.database_url))))
         tasks.append(asyncio.create_task(changes.prune_forever()))
-        tasks.append(asyncio.create_task(kanban_prune.prune_forever()))
+        if settings.enable_kanban_prune:
+            tasks.append(asyncio.create_task(kanban_prune.prune_forever()))
     yield
     for task in tasks:
         task.cancel()

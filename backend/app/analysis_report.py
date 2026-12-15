@@ -32,6 +32,7 @@ from app.summary import (
     _cum_cte,
     _production_processes,
     _where,
+    is_season,
     kanban_plan,
     local_day_bounds,
     open_lots_view,
@@ -519,6 +520,8 @@ def filter_choices(session: Session) -> dict[str, list[str]]:
         "lines": distinct(
             "SELECT DISTINCT l.code FROM products p JOIN lines l ON l.id = p.line_id ORDER BY 1"
         ),
-        "seasons": distinct("SELECT DISTINCT season FROM products ORDER BY 1"),
+        "seasons": [
+            s for s in distinct("SELECT DISTINCT season FROM products ORDER BY 1") if is_season(s)
+        ],
         "accounts": distinct("SELECT DISTINCT account FROM products ORDER BY 1"),
     }
