@@ -1,5 +1,5 @@
-"""Kanban hari ini (app/kanban_today.py): the jobs due on a day (HARI) plus earlier ones still
-owed, with their progress from confirmed scans, for every role; a leader sees only their line."""
+"""Kanban hari ini (app/kanban_today.py): the jobs due on a day or in a range of days (HARI), with
+their progress from confirmed scans, for every role; a leader sees only their line."""
 
 import json
 
@@ -79,6 +79,20 @@ def test_only_the_jobs_due_that_day(client: TestClient, st: Stations) -> None:
     assert body["totals"] == {"jobs": 2, "qty": 5, "received": 1}
     earlier = client.get("/api/v1/report/kanban-today?day=2026-12-05", headers=reader()).json()
     assert set(rows_of(earlier)) == {"7000000005", "7000000000"}
+    # A range (Data Barang opens on the last 2 months; the user, 2026-12-15): every job due in it,
+    # both ends included, the latest HARI first.
+    span = client.get(
+        "/api/v1/report/kanban-today?day_from=2026-12-05&day_to=2026-12-07", headers=reader()
+    ).json()
+    assert (span["day_from"], span["day_to"], span["day"]) == ("2026-12-05", DAY, DAY)
+    assert [r["target_date"] for r in span["rows"]] == [DAY, DAY, "2026-12-05", "2026-12-05"]
+    assert span["totals"]["jobs"] == 4
+    # The Bulan filter's choices: the months with a job due, latest first.
+    assert span["months"] == ["2026-12"]
+    bad = client.get(
+        "/api/v1/report/kanban-today?day_from=2026-12-08&day_to=2026-12-07", headers=reader()
+    )
+    assert bad.status_code == 422
 
 
 def test_states_follow_the_scans(client: TestClient, st: Stations) -> None:
@@ -169,7 +183,7 @@ def test_data_barang_is_the_databarang_row(client: TestClient, st: Stations) -> 
         "Qty": "3",
         "STOCK?": "ASAP",
         "LINE": "PARWATI",
-        "HARI": "JUMAT (2), 4 DES",
+        "HARI": "JUMAT, 4 DES",  # the kanban wrote "JUMAT (2), 4 DES"
         "KANBAN": "4-Dec",
         "DELIVER": "FAH",
         "Status": "- C - (FRONT&BACK)",

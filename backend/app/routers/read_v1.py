@@ -374,17 +374,25 @@ def production(
 def kanban_today_list(
     request: Request,
     day: date | None = None,
+    day_from: date | None = None,
+    day_to: date | None = None,
     line: str | None = None,
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Kanban hari ini: the jobs due on `day` (HARI, default today) plus earlier ones not fully
-    received yet, with their progress from confirmed scans. A line leader always gets their own
-    line; admin, the warehouse account and API keys choose (none = every line)."""
+    """Kanban: the jobs due from `day_from` to `day_to` (HARI; `day` = that one day, nothing =
+    today), with their progress from confirmed scans. A line leader always gets their own line;
+    admin, the warehouse account and API keys choose (none = every line)."""
     user = session_user(session, request)
     if user is not None and user.role == "leader":
         own = session.get(Line, user.line_id) if user.line_id is not None else None
         line = own.code if own is not None else "-"
-    return kanban_today(session, day or today_local(), line or None)
+    end = day_to or day or today_local()
+    start = day_from or day or end
+    if start > end or (end - start).days > 366:
+        raise ApiError(
+            422, "bad_range", "day_from must not be after day_to, at most one year apart"
+        )
+    return kanban_today(session, start, end, line or None)
 
 
 @router.get("/shipment", response_model=ShipmentBoard)

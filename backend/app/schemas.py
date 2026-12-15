@@ -1469,9 +1469,12 @@ class KanbanTodayTotals(BaseModel):
 
 class KanbanToday(BaseModel):
     as_of: datetime
-    day: dt.date
+    day: dt.date = Field(description="The last HARI shown (day_to), kept for older readers")
+    day_from: dt.date
+    day_to: dt.date
     line: str | None = Field(description="The line shown; a leader always gets their own")
     lines: list[str]
+    months: list[str] = Field(description="YYYY-MM with a job due (HARI) of the line, newest first")
     rows: list[KanbanJob]
     totals: KanbanTodayTotals
 

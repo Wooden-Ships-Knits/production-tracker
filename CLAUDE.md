@@ -185,20 +185,24 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
   through `importer._upsert_products`, change `import` (`what=kanban`).
 - **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
-  user, 2026-12-11): every role opens it. The jobs due on a day (HARI, `products.target_date`, today
-  by default) and no other: the filter is titled "Hari" and an earlier day's job not received yet no
-  longer stays on as "Terlambat" (the user, 2026-12-15), per
+  user, 2026-12-11): every role opens it. Data Barang lists the jobs due in a HARI range
+  (`products.target_date`; `?dari=&sampai=`, API `day_from` / `day_to`, `day` = one day) and no other,
+  by default the last 2 months up to today, latest HARI first (the user, 2026-12-15; `monthsAgo`), or a
+  month of the Bulan filter (the months with a job due, response `months`; `today/kanbanMonths.ts`); the
+  filter is titled "Hari" and an earlier day's job not received yet no longer stays on as "Terlambat"
+  (the user, 2026-12-15), per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
   The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=kapasitas`): **Data Barang**,
   this list (it was titled "Target hari ini"), opened by default, and **Kapasitas line** for whoever may fill
-  it; the day and line filters serve both. Data Barang is the kanban's DATABARANG sheet as it is (the user,
+  it; the line filter serves both, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
   2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
   line per job, nothing added (no progress or status columns; the API still returns them). The import keeps
   every cell of the kanban row as text by its title (`products.kanban_cells`, migration `0025`,
   `importer.kanban_cells`; a date as `1-Oct`; Upload Kanban carries them through the pop-up as `cells`), and
-  `kanban_today._sheet_row` shows them, except that a column the system keeps (SKU, UPC, SO (5 digits),
+  `kanban_today._sheet_row` shows them (HARI without the count next to the day name, "SENIN (5)"; the
+  user, 2026-12-15), except that a column the system keeps (SKU, UPC, SO (5 digits),
   family, product code, name, color, size, qty, STOCK?, LINE, HARI, KANBAN) shows what it keeps when that
   differs (an edit since; HARI / KANBAN as written while they still read as the kept day).
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse

@@ -1,12 +1,14 @@
-"""Kanban hari ini: the jobs a line must finish on a day, from the kanban (the user, 2026-12-11).
+"""Kanban hari ini: the jobs a line must finish, from the kanban (the user, 2026-12-11).
 
 A job is due on its HARI (`products.target_date`, the same day every daily target uses). The list
-is the jobs due on the day asked and no other: a job due earlier and not received yet no longer
-stays on as "terlambat" (the user, 2026-12-15: Hari filters that day). Progress comes from the
+is the jobs due in the range asked (Data Barang opens on the last 2 months up to today; the user,
+2026-12-15) and no other: a job due earlier and not received yet no longer stays on as "terlambat"
+(the user, 2026-12-15: Hari filters those days). Progress comes from the
 confirmed scans only (the server never sees a draft), with the cumulative definitions of every
 summary (summary._cum_cte): after the leader confirms, the list moves on the line's `scan` events.
 """
 
+import re
 from collections import defaultdict
 from datetime import date
 from typing import Any
@@ -28,16 +30,20 @@ SHEET_COLUMNS = (
 )  # fmt: skip
 _DAYS = ("SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU", "MINGGU")
 _BULAN = ("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")
+# The kanban's count next to the day name ("SENIN (5), 14 DES") means nothing (importer.kanban_day);
+# Data Barang leaves it out (the user, 2026-12-15).
+_DAY_COUNT = re.compile(r"\s*\(\d+\)")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def _as_written(raw: str | None, day: date | None, written: str | None) -> str | None:
-    """A day cell as the kanban wrote it, while it still reads as the day kept (an edit in the
-    Upload Kanban pop-up wins); else the day in the sheet's style."""
+    """A day cell as the kanban wrote it, without the count next to the day name, while it still
+    reads as the day kept (an edit in the Upload Kanban pop-up wins); else the day in the sheet's
+    style."""
     if day is None:
         return None
     if raw and kanban_day(raw, day) == day:
-        return raw
+        return _DAY_COUNT.sub("", raw)
     return written
 
 
@@ -89,15 +95,22 @@ def _sheet_row(job: Any) -> dict[str, str | None]:
 NOT_STARTED, IN_PROGRESS, AT_SEND, RECEIVED = "not_started", "in_progress", "line_done", "received"
 
 
-def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any]:
-    """Jobs due on `day` (HARI) of one planned line (the kanban's line: a line known here, else
-    its LINE text) or of every line."""
+def kanban_today(
+    session: Session, day_from: date, day_to: date, line: str | None
+) -> dict[str, Any]:
+    """Jobs due from `day_from` to `day_to` (HARI, both included) of one planned line (the kanban's
+    line: a line known here, else its LINE text) or of every line, the latest HARI first."""
     filters: dict[str, str | None] = {}
-    extra = "p.target_date = :day" + (
+    extra = "p.target_date BETWEEN :day_from AND :day_to" + (
         " AND coalesce(l.code, p.kanban_line) = :planned" if line else ""
     )
     cte, params = _cum_cte(filters, "so", extra)
-    params = {**params, "day": day, **({"planned": line} if line else {})}
+    params = {
+        **params,
+        "day_from": day_from,
+        "day_to": day_to,
+        **({"planned": line} if line else {}),
+    }
     progress = session.execute(
         text(cte + " SELECT barcode, process_code, seq, st, fi, reached, done FROM cum"),
         params,
@@ -113,9 +126,10 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
             " p.target_date, p.upc, p.product_code, p.season, p.collection, p.note,"
             " p.kanban_line, p.kanban_cells"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
-            " WHERE p.target_date = :day"
+            " WHERE p.target_date BETWEEN :day_from AND :day_to"
             + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
-            + " ORDER BY p.target_date, p.so_number NULLS LAST, p.style, p.color, p.size, p.barcode"
+            + " ORDER BY p.target_date DESC, p.so_number NULLS LAST, p.style, p.color, p.size,"
+            " p.barcode"
         ),
         params,
     ).all()
@@ -181,11 +195,26 @@ def kanban_today(session: Session, day: date, line: str | None) -> dict[str, Any
             if r
         }
     )
+    # The months with a job due (HARI) of the line shown, latest first: the page's Bulan filter.
+    months = list(
+        session.scalars(
+            text(
+                "SELECT DISTINCT to_char(p.target_date, 'YYYY-MM') AS m FROM products p"
+                " LEFT JOIN lines l ON l.id = p.line_id WHERE p.target_date IS NOT NULL"
+                + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
+                + " ORDER BY m DESC"
+            ),
+            {"planned": line} if line else {},
+        )
+    )
     return {
         "as_of": now_utc(),
-        "day": day,
+        "day": day_to,
+        "day_from": day_from,
+        "day_to": day_to,
         "line": line,
         "lines": lines,
+        "months": months,
         "rows": rows,
         "totals": {
             "jobs": len(rows),
