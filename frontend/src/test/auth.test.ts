@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AuthUser } from '../lib/api.ts'
-import { canOpen, firstScreen, screensFor } from '../lib/auth.ts'
+import { canOpen, firstScreen, mayUseStation, screensFor } from '../lib/auth.ts'
 
 const user = (role: AuthUser['role']): AuthUser => ({
   id: 1,
@@ -69,5 +69,22 @@ describe('who opens which screen', () => {
   it('an admin opens everything', () => {
     expect(canOpen(user('admin'), '/st5')).toBe(true)
     expect(canOpen(user('admin'), '/admin')).toBe(true)
+  })
+})
+
+describe('a kiosk station kept on the device', () => {
+  const at = (lineId: number, defaultAction: 'SELESAI' | null = null) => ({
+    line: { id: lineId, code: lineId === 1 ? 'PARWATI' : 'ASTIN', name: '' },
+    default_action: defaultAction,
+  })
+  it('a leader keeps only a station of their own line: the admin\'s ASTIN station is let go', () => {
+    expect(mayUseStation(user('leader'), at(1))).toBe(true)
+    expect(mayUseStation(user('leader'), at(8))).toBe(false)
+    expect(mayUseStation(user('leader'), at(1, 'SELESAI'))).toBe(false) // never ST5
+  })
+  it('the warehouse keeps only a warehouse station; an admin keeps any', () => {
+    expect(mayUseStation(user('warehouse'), at(1, 'SELESAI'))).toBe(true)
+    expect(mayUseStation(user('warehouse'), at(1))).toBe(false)
+    expect(mayUseStation(user('admin'), at(8))).toBe(true)
   })
 })

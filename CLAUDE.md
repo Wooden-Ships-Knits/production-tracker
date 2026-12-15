@@ -366,7 +366,9 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 - **Several devices per station** (migration `0007`, `station_devices`): /scan and /st5 have no station
   picker (`AutoStation.tsx` joins this device's previous station, else the first one the user may
   open: a line station on /scan, a warehouse one on /st5) and add a device with its own token, heartbeat and number (`device_id`, "Komputer N" on `/hp`; the kiosk header no longer shows it);
-  nothing takes a station over. Device auth is `current_device` / `current_station`
+  nothing takes a station over. A remembered station the logged-in account may not use is let go and the
+  device joins its own (`mayUseStation` in `lib/auth.ts`; the user, 2026-12-15: a leader after the admin stayed on
+  ASTIN). Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
@@ -383,6 +385,7 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 ```bash
 make up / make dev          # stack on :8098 / hot reload (Vite :5190, API :8040; + https :8443 for
                             # phones and other computers when make certs was run; make dev-bg = detached)
+make dev-prod               # make dev-bg on the PRODUCTION database (tunnel, no migrations): every write is real
 make test                   # pytest in the backend image (no local Python 3.12) + vitest
 make test-backend ARGS="tests/test_scan_rules.py -x"
 make lint                   # ruff + ruff format --check + mypy strict; oxlint + tsc build

@@ -52,6 +52,21 @@ export function roleText(user: AuthUser): string {
   return ROLE_LABEL[user.role]
 }
 
+/** Whether the station a kiosk remembers may stay for this account (as the server's
+ * check_station_access): a leader only a line station of their own line, the warehouse only a
+ * warehouse station (default_action SELESAI), an admin any. The station and its device token are kept
+ * on the computer across logins, so without this a leader who logs in after the admin went on at
+ * the admin's station (the first line, ASTIN) and every own-line job asked "job line lain". */
+export function mayUseStation(
+  user: AuthUser,
+  station: { line: { id: number }; default_action: string | null },
+): boolean {
+  const warehouse = station.default_action === 'SELESAI'
+  if (user.role === 'leader') return !warehouse && station.line.id === user.line?.id
+  if (user.role === 'warehouse') return warehouse
+  return true
+}
+
 export interface Auth {
   /** undefined while the session is checked, null when nobody is logged in. */
   user: AuthUser | null | undefined

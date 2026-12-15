@@ -50,6 +50,7 @@ import {
   type StoredOperator,
   type StoredStation,
 } from '../../lib/stationStore.ts'
+import { mayUseStation, useAuth } from '../../lib/auth.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
@@ -173,9 +174,19 @@ function EditBanner({
 }
 
 export default function ScanPage({ kind = 'line' }: { kind?: KioskKind }) {
+  const { user } = useAuth()
   const [stored, setStored] = useState<StoredStation | null>(() => stationStore.station(kind))
   const [previousId, setPreviousId] = useState<number | null>(null)
-  if (!stored) {
+  // The station this computer remembers is kept across logins: one the account may not use (the
+  // admin's first line, ASTIN, when a leader logs in) is let go, and the device joins its own.
+  const foreign = Boolean(stored && user && !mayUseStation(user, stored.station))
+  useEffect(() => {
+    if (!foreign || !stored) return
+    void stationApi.release(stored.token).catch(() => undefined)
+    stationStore.saveStation(null, kind)
+    setStored(null)
+  }, [foreign, stored, kind])
+  if (!stored || foreign) {
     const onChosen = ({ device_token, station }: StationClaim) => {
       const value = { token: device_token, station }
       stationStore.saveStation(value, kind)
