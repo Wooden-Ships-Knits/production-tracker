@@ -111,16 +111,25 @@ def _filters(**values: str | None) -> dict[str, str | None]:
     return values
 
 
-def _kanban(kanban_from: date | None, kanban_to: date | None) -> dict[str, str | None]:
-    """The KANBAN range filter (the day a job went to the line; either side open, a job without
-    KANBAN is in no range): Factory Live's Progress by barcode and its Target vs actual by month and
-    day (the user, 2026-12-15)."""
-    if kanban_from and kanban_to and kanban_from > kanban_to:
-        raise ApiError(422, "bad_range", "kanban_from must not be after kanban_to")
-    return {
-        "kanban_from": kanban_from.isoformat() if kanban_from else None,
-        "kanban_to": kanban_to.isoformat() if kanban_to else None,
-    }
+def _job_days(
+    kanban_from: date | None,
+    kanban_to: date | None,
+    target_from: date | None = None,
+    target_to: date | None = None,
+) -> dict[str, str | None]:
+    """The jobs' day filters, either side open, a job without that day in no range: KANBAN (the day
+    a job went to the line) and HARI (the day it must be finished). Factory Live's Progress by
+    barcode and Target vs actual (the user, 2026-12-15)."""
+    days: dict[str, str | None] = {}
+    for name, low, high in (
+        ("kanban", kanban_from, kanban_to),
+        ("target", target_from, target_to),
+    ):
+        if low and high and low > high:
+            raise ApiError(422, "bad_range", f"{name}_from must not be after {name}_to")
+        days[f"{name}_from"] = low.isoformat() if low else None
+        days[f"{name}_to"] = high.isoformat() if high else None
+    return days
 
 
 def _echo(filters: dict[str, str | None], group_by: str) -> dict[str, str]:
@@ -141,6 +150,8 @@ def summary_collections(
     group_by: GroupBy = "collection",
     kanban_from: date | None = None,
     kanban_to: date | None = None,
+    target_from: date | None = None,
+    target_to: date | None = None,
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """TOTAL / QUEUE / WIP / QC FINAL / DONE (ST5) / NOT DONE per group, in pcs.
@@ -149,7 +160,7 @@ def summary_collections(
     `?product_type=SWEATER&season=F27`.
     """
     filters = _filters(
-        **_kanban(kanban_from, kanban_to),
+        **_job_days(kanban_from, kanban_to, target_from, target_to),
         product_type=product_type,
         season=season,
         collection=collection,
@@ -175,6 +186,8 @@ def summary_stages(
     group_by: GroupBy = "collection",
     kanban_from: date | None = None,
     kanban_to: date | None = None,
+    target_from: date | None = None,
+    target_to: date | None = None,
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Done / not yet per stage of one product type's route (cumulative funnel).
@@ -182,7 +195,7 @@ def summary_stages(
     Same table as the "Grid to PB" hanging-swatch status, e.g. `?product_type=SWATCH&season=F27`.
     """
     filters = _filters(
-        **_kanban(kanban_from, kanban_to),
+        **_job_days(kanban_from, kanban_to, target_from, target_to),
         product_type=product_type,
         season=season,
         collection=collection,
@@ -209,6 +222,8 @@ def summary_daily(
     to: date | None = None,
     kanban_from: date | None = None,
     kanban_to: date | None = None,
+    target_from: date | None = None,
+    target_to: date | None = None,
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Plan vs actual per factory date (default: the last 14 days). Actual = last step finished."""
@@ -217,7 +232,7 @@ def summary_daily(
     if from_date > to_date or (to_date - from_date).days > 366:
         raise ApiError(422, "bad_range", "from must be before to, at most one year apart")
     filters = _filters(
-        **_kanban(kanban_from, kanban_to),
+        **_job_days(kanban_from, kanban_to, target_from, target_to),
         product_type=product_type,
         season=season,
         collection=collection,
@@ -247,15 +262,17 @@ def list_items(
     search: str | None = Query(default=None, description="barcode, style, color, SO, code"),
     kanban_from: date | None = None,
     kanban_to: date | None = None,
+    target_from: date | None = None,
+    target_to: date | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Products with their current STATUS Persection (replaces the sheet's status column).
-    `kanban_from` / `kanban_to`: only the jobs whose KANBAN (the day they went to the line) falls in
-    that range (either side open; none without KANBAN)."""
+    `kanban_from` / `kanban_to`, `target_from` / `target_to`: only the jobs whose KANBAN (the day
+    they went to the line) or HARI (due) falls in that range (either side open; none without it)."""
     filters = _filters(
-        **_kanban(kanban_from, kanban_to),
+        **_job_days(kanban_from, kanban_to, target_from, target_to),
         product_type=product_type,
         season=season,
         collection=collection,

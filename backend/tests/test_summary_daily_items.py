@@ -202,6 +202,11 @@ def test_items_by_kanban_day(client: TestClient) -> None:
     assert (row["kanban_date"], row["target_date"]) == ("2026-11-02", "2026-12-20")
     bad = client.get("/api/v1/items?kanban_from=2026-12-02&kanban_to=2026-12-01", headers=reader())
     assert bad.status_code == 422
+    # or by HARI, the day they're due (Factory Live's "Due" date)
+    assert codes("target_from=2026-12-20&target_to=2026-12-20") == {"K-OCT", "K-NOV", "K-DEC"}
+    assert codes("target_to=2026-12-19") == set()
+    bad = client.get("/api/v1/items?target_from=2026-12-02&target_to=2026-12-01", headers=reader())
+    assert bad.status_code == 422
 
 
 def test_summaries_by_kanban_day(client: TestClient, st: Stations) -> None:
@@ -241,6 +246,11 @@ def test_summaries_by_kanban_day(client: TestClient, st: Stations) -> None:
     assert [r["key"] for r in one_day["rows"]] == ["GAME DAY"]
     stages = get(f"/api/v1/summary/stages?product_type=SWATCH&{dec}")
     assert stages["total"]["total_qty"] == 8
+    due_dec = get(
+        "/api/v1/summary/collections?product_type=SWATCH"
+        "&target_from=2026-12-10&target_to=2026-12-10"
+    )
+    assert due_dec["total"]["total_qty"] == 12
     days = get(f"/api/v1/summary/daily?product_type=SWATCH&from=2026-12-10&to=2026-12-10&{dec}")
     assert (days["rows"][0]["plan_qty"], days["rows"][0]["actual_qty"]) == (8, 3)
     bad = client.get(
