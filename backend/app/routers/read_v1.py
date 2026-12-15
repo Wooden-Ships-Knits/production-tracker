@@ -224,12 +224,20 @@ def list_items(
         description="queue | wip | done | partial (received, not all) | a process code",
     ),
     search: str | None = Query(default=None, description="barcode, style, color, SO, code"),
+    kanban_from: date | None = None,
+    kanban_to: date | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Products with their current STATUS Persection (replaces the sheet's status column)."""
+    """Products with their current STATUS Persection (replaces the sheet's status column).
+    `kanban_from` / `kanban_to`: only the jobs whose KANBAN (the day they went to the line) falls in
+    that range (either side open; none without KANBAN)."""
+    if kanban_from and kanban_to and kanban_from > kanban_to:
+        raise ApiError(422, "bad_range", "kanban_from must not be after kanban_to")
     filters = _filters(
+        kanban_from=kanban_from.isoformat() if kanban_from else None,
+        kanban_to=kanban_to.isoformat() if kanban_to else None,
         product_type=product_type,
         season=season,
         collection=collection,

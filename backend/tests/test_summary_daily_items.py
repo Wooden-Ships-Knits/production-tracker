@@ -171,6 +171,39 @@ def test_item_filters(client: TestClient) -> None:
     }
 
 
+def test_items_by_kanban_day(client: TestClient) -> None:
+    # Factory Live's Progress by barcode shows this month and the last, by the day the job went
+    # to the line (KANBAN); a job without KANBAN is in no range.
+    for code, day in (
+        ("K-OCT", date(2026, 10, 30)),
+        ("K-NOV", date(2026, 11, 2)),
+        ("K-DEC", date(2026, 12, 15)),
+        ("K-NONE", None),
+    ):
+        make_product(code)
+        with get_engine().begin() as conn:
+            conn.execute(
+                sa.text(
+                    "UPDATE products SET kanban_date = :d, target_date = :t WHERE barcode = :c"
+                ),
+                {"d": day, "t": date(2026, 12, 20) if day else None, "c": code},
+            )
+
+    def codes(query: str) -> set[str]:
+        return {r["barcode"] for r in items(client, query)["rows"]}
+
+    assert codes("") == {"K-OCT", "K-NOV", "K-DEC", "K-NONE"}
+    assert codes("kanban_from=2026-11-01&kanban_to=2026-12-31") == {"K-NOV", "K-DEC"}
+    assert codes("kanban_from=2026-11-01") == {"K-NOV", "K-DEC"}
+    assert codes("kanban_to=2026-10-31") == {"K-OCT"}
+    page = items(client, "kanban_from=2026-11-01&kanban_to=2026-12-31")
+    assert page["total"] == 2
+    row = {r["barcode"]: r for r in page["rows"]}["K-NOV"]
+    assert (row["kanban_date"], row["target_date"]) == ("2026-11-02", "2026-12-20")
+    bad = client.get("/api/v1/items?kanban_from=2026-12-02&kanban_to=2026-12-01", headers=reader())
+    assert bad.status_code == 422
+
+
 def test_item_detail_has_steps_lots_and_timeline(client: TestClient, st: Stations) -> None:
     scan(client, st["RAJUT"], SWEATER, "MULAI", at=t(0))
     scan(client, st["RAJUT"], SWEATER, "SELESAI", at=t(30))
