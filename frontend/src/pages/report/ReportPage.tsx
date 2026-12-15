@@ -28,9 +28,6 @@ type Tab = (typeof TABS)[number]['key'] | 'workers'
 
 const EMPTY = '(kosong)'
 
-const longDate = (iso: string) =>
-  dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${iso}T00:00:00`))
-
 /** Warehouse report: what reached ST5 against the kanban, per channel, line, collection, day. With `workers`
  * it is /performa-worker: the same period and line filters over Performa worker alone. */
 export default function ReportPage({ workers = false }: { workers?: boolean }) {
@@ -257,15 +254,9 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
           <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] transition-opacity ${loading ? 'opacity-60' : ''}`}>
-            <section aria-label="Ringkasan" className="grid shrink-0 gap-[15px] sm:grid-cols-3">
-              <Kpi
-                label="Sudah diterima"
-                value={num(report.received_in_period)}
-                unit="pcs"
-                hint={`${num(report.received_products)} produk · ${
-                  report.from === report.to ? longDate(report.from) : `${longDate(report.from)} sampai ${longDate(report.to)}`
-                }`}
-              />
+            {/* No Sudah diterima card: Produk lengkap and belum lengkap already split what was received
+                (the user, 2026-12-15). */}
+            <section aria-label="Ringkasan" className="grid shrink-0 gap-[15px] sm:grid-cols-2">
               <Kpi label="Produk lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
               <Kpi
                 label="Produk belum lengkap"
@@ -281,8 +272,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             </section>
 
             <p className="shrink-0 text-body-sm text-muted">
-              Produk lengkap dan belum lengkap dihitung sampai saat ini; periode hanya mengatur sudah diterima.
-              Data per{' '}
+              Produk lengkap dan belum lengkap dihitung sampai saat ini. Data per{' '}
               {dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.as_of))}.
             </p>
           </div>

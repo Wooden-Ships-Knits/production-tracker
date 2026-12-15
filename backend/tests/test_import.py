@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.db import get_engine
+from app.importer import _split_family
 from tests.factories import CSRF, changes, login, make_product, set_progress
 
 DATABARANG_HEADERS = [
@@ -304,3 +305,12 @@ def test_initial_status(admin: TestClient) -> None:
     assert tuple(event) == ("import", None, "ACCEPTED", 5)
     # One change for the whole file, not one per row.
     assert changes() == [{"type": "import", "line_code": None, "keys": {"what": "initial_status"}}]
+
+
+def test_a_season_is_a_code_luxe_is_a_collection() -> None:
+    """Product Family (the user, 2026-12-15): only a code such as F27 or S27 is a season."""
+    assert _split_family("F27 - LUXE") == ("F27", "LUXE")
+    assert _split_family("S27") == ("S27", None)
+    assert _split_family("LUXE - CHRISTMAS") == (None, "LUXE - CHRISTMAS")
+    assert _split_family("YR") == (None, "YR")
+    assert _split_family(None) == (None, None)

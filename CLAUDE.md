@@ -218,7 +218,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
-  (`importer.channel_of`). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
+  (`importer.channel_of`). Season is only a code like F26 / S27 (`importer.SEASON_CODE`): Product Family
+  'F27 - LUXE' is season F27 + collection LUXE, 'LUXE - CHRISTMAS' is a collection (the user, 2026-12-15;
+  migration `0027` read old rows again). Laporan gudang's cards are Produk lengkap and Produk belum lengkap
+  (to date); no Sudah diterima card, those two already split it (the user, 2026-12-15). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
   output per line per day, `/api/v1/report/output`, now feeds only the /st5 chart: the Output per line
   tab, moved to Laporan on 2026-12-11 with no number cards, held only the worker report, so
   `/laporan?tab=output` and `/dashboard-laporan?view=output` open `/performa-worker`) are in
