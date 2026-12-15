@@ -637,6 +637,10 @@ export interface ItemRow {
   channel: string | null
   rep_name: string | null
   line_code: string | null
+  /** KANBAN: the day the job went to the line (YYYY-MM-DD). */
+  kanban_date: string | null
+  /** HARI: the day the job must be finished (YYYY-MM-DD). */
+  target_date: string | null
   status_process: string | null
   status_label: string | null
   /** e.g. "Attach Header 4/8, 2 dikerjakan" */

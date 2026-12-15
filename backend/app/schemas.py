@@ -611,6 +611,8 @@ class ItemRow(BaseModel):
     channel: str | None = Field(description="SY or Wholesale, from the kanban ACCOUNT column")
     rep_name: str | None
     line_code: str | None
+    kanban_date: dt.date | None = Field(description="KANBAN: the day the job went to the line")
+    target_date: dt.date | None = Field(description="HARI: the day the job must be finished")
     status_process: str | None = Field(description="Furthest process with activity")
     status_label: str | None = Field(description="STATUS Persection value for this product type")
     status_text: str = Field(description="e.g. 'Attach Header 4/8, 2 dikerjakan'")
