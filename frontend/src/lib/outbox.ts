@@ -235,6 +235,20 @@ export async function createOutbox(options: OutboxOptions) {
     emit({ type: 'change' })
   }
 
+  /** The device now works for another station (a leader's account may not use the one it had, so
+   * it left it): its drafts, not confirmed yet, are this station's scans from now on, so the leader
+   * here confirms them and they go out with this station's token (the old one is released). */
+  async function moveDrafts(station: DraftStation): Promise<number> {
+    let moved = 0
+    for (const item of await byState('draft')) {
+      if (item.kind !== 'scan' || item.body.station_id === station.id) continue
+      await db.put(STORE, movedDraft(item, station))
+      moved += 1
+    }
+    if (moved) emit({ type: 'change' })
+    return moved
+  }
+
   /** Edit in "Baru di-scan": the leader scanned a part again (worker, product, process, MULAI/SELESAI).
    * The draft keeps its place and id; only drafts change. */
   async function replaceDraft(id: string, body: ScanRequest, info?: DraftInfo): Promise<void> {
@@ -318,6 +332,7 @@ export async function createOutbox(options: OutboxOptions) {
     drafts,
     updateDraft,
     replaceDraft,
+    moveDrafts,
     removeDraft,
     confirm,
     recent,
@@ -329,6 +344,30 @@ export async function createOutbox(options: OutboxOptions) {
 }
 
 export type Outbox = Awaited<ReturnType<typeof createOutbox>>
+
+/** The station a draft is moved to: its id and its line's code. */
+export interface DraftStation {
+  id: number
+  line: string
+}
+
+/** A draft made at another station, stamped for this one. A job of another line the leader said Ya
+ * to stays confirmed as such, now worked here; when it is this line's own job it no longer is. */
+export function movedDraft(item: ScanItem, station: DraftStation): ScanItem {
+  const body = { ...item.body, station_id: station.id }
+  const info = item.info ? { ...item.info } : undefined
+  const planned = info?.planned_line
+  if (info && planned && body.other_line_ok) {
+    if (planned.toUpperCase() === station.line.toUpperCase()) {
+      delete body.other_line_ok
+      delete info.planned_line
+      delete info.worked_line
+    } else {
+      info.worked_line = station.line
+    }
+  }
+  return { ...item, body, info }
+}
 
 /** A new scan as the station records it (a draft until the leader confirms it). */
 export function scanItem(body: ScanRequest, info?: DraftInfo): NewItem {

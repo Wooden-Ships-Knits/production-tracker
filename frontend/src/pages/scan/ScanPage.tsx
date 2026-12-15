@@ -457,7 +457,11 @@ function Kiosk({
         }
         void refresh()
       })
-      void refresh()
+      // Drafts left from a station this device no longer has (another account used it) are this
+      // station's now, so "Line" shows this line and Konfirmasi sends them with this token.
+      void created
+        .moveDrafts({ id: station.id, line: station.line.code })
+        .then(() => (closed ? undefined : refresh()))
       void created.flush({ force: true })
     })
     const timer = setInterval(() => void box?.flush(), 2000)
@@ -470,7 +474,7 @@ function Kiosk({
       box?.close()
       outbox.current = null
     }
-  }, [token, station.id, kind])
+  }, [token, station.id, station.line.code, kind])
 
   // Phone as scanner: a phone on /hp that chose this station sends what its camera reads; it is
   // handled exactly like a USB scan, so operator, qty and confirmation all stay on this screen.

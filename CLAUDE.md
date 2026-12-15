@@ -368,7 +368,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   open: a line station on /scan, a warehouse one on /st5) and add a device with its own token, heartbeat and number (`device_id`, "Komputer N" on `/hp`; the kiosk header no longer shows it);
   nothing takes a station over. A remembered station the logged-in account may not use is let go and the
   device joins its own (`mayUseStation` in `lib/auth.ts`; the user, 2026-12-15: a leader after the admin stayed on
-  ASTIN). Device auth is `current_device` / `current_station`
+  ASTIN); drafts made at the old station become this one's when the outbox opens (`outbox.moveDrafts`,
+  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
