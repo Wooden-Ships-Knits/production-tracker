@@ -307,5 +307,48 @@ def test_filters(client: TestClient, line: None) -> None:
     assert (res.status_code, res.json()["error"]["code"]) == (422, "unknown_product_type")
 
 
+def test_hari_filter(client: TestClient, line: None) -> None:
+    """Realtime's HARI filter (spec 2026-12-15-production-report-hari-filter-design.md): only the
+    jobs due in the range; a job without HARI is left out while a date is set."""
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE products SET target_date = CASE barcode"
+                " WHEN 'PR-A0001' THEN DATE '2026-12-01' WHEN 'PR-B0001' THEN DATE '2026-12-05' END"
+            )
+        )  # PR-C0001 has no HARI
+    assert report(client)["totals"]["target"] == 38  # no date: every job, as before
+    first = report(client, target_from="2026-12-01", target_to="2026-12-01")
+    assert first["totals"]["target"] == 20
+    assert [so["so_number"] for so in first["sos"]] == [SO_A]
+    assert report(client, target_from="2026-12-02")["totals"]["target"] == 10  # open end
+    assert report(client, target_to="2026-12-31")["totals"]["target"] == 30  # C has no HARI
+    assert report(client, target_from="2026-12-06")["totals"]["target"] == 0
+    res = client.get(
+        "/api/v1/report/production",
+        params={"target_from": "2026-12-05", "target_to": "2026-12-01"},
+        headers=reader(),
+    )
+    assert (res.status_code, res.json()["error"]["code"]) == (422, "bad_range")
+
+
+def test_hari_filter_scopes_the_problems(client: TestClient) -> None:
+    """A problem belongs to a job: one due outside the range is not shown."""
+    make_product("PR-Q0001", qty=10, so_number=SO_A)
+    make_product("PR-Q0002", qty=10, so_number=SO_A)
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE products SET target_date = DATE '2026-12-01'"))
+        conn.execute(
+            sa.text(
+                "INSERT INTO orders (so_number, style, color, size, category, order_qty)"
+                " VALUES (:so, 'MERRY CREW CHUNKY', 'NIGHT NAVY/RED PAPRIKA', 'S/M', 'SY', 30)"
+            ),
+            {"so": SO_A},
+        )
+    assert report(client)["totals"]["problems"] == 1  # 20 pcs in the kanban against 30 ordered
+    assert report(client, target_from="2026-12-01")["totals"]["problems"] == 1
+    assert report(client, target_from="2026-12-02")["totals"]["problems"] == 0
+
+
 def test_the_report_needs_a_key(client: TestClient) -> None:
     assert client.get("/api/v1/report/production").status_code == 401

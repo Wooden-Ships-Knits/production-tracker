@@ -266,7 +266,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Enter on /scan or /st5 never presses it. Nobody logged in (login, a TV with a read key): no sidebar.
 - **Dashboard laporan** (Laporan › Produksi › Realtime, `app/production_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-report-design.md`): one product type's route at a time;
-  pieces from `summary._cum_cte` like every summary. Problems are only a mismatch after a scan, never
+  pieces from `summary._cum_cte` like every summary. A HARI filter (the user, 2026-12-15; spec
+  `2026-12-15-production-report-hari-filter-design.md`): `target_from` / `target_to` (link `hari_dari` /
+  `hari_sampai`, not Analisis' `dari` / `sampai`), read by `summary._where`, keeps only the jobs due in the
+  range (none without HARI) for the cards, Per SO and the problems; empty = every job. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more

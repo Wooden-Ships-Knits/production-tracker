@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, period, share, signed, typeName } from '../pages/production/format.ts'
+import { agoText, hariText, period, share, signed, typeName } from '../pages/production/format.ts'
 
 const NOW = Date.parse('2026-12-10T08:00:00Z')
 
@@ -31,5 +31,15 @@ describe('signed and share', () => {
   it('writes a difference with its sign, and a part as a whole percent of its total', () => {
     expect([signed(5), signed(0), signed(-3)]).toEqual(['+5', '0', '-3'])
     expect([share(4, 10), share(1, 3), share(5, 0)]).toEqual(['40%', '33%', '–'])
+  })
+})
+
+describe('hariText', () => {
+  it('names the HARI range for a file name, either side open', () => {
+    expect(hariText('2026-12-01', '2026-12-07')).toBe('HARI 2026-12-01 sd 2026-12-07')
+    expect(hariText('2026-12-01', '2026-12-01')).toBe('HARI 2026-12-01')
+    expect(hariText('2026-12-01', '')).toBe('HARI dari 2026-12-01')
+    expect(hariText('', '2026-12-07')).toBe('HARI sd 2026-12-07')
+    expect(hariText('', '')).toBe('')
   })
 })

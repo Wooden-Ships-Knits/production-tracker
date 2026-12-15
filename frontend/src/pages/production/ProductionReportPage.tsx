@@ -16,7 +16,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
-import { PROBLEM_LABEL, typeName } from './format.ts'
+import { hariText, PROBLEM_LABEL, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import LaporanNav from '../report/LaporanNav.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
@@ -159,6 +159,10 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
+  // HARI range (spec 2026-12-15-production-report-hari-filter-design.md): not Analisis' dari / sampai,
+  // which are scan days; empty = every job.
+  const hariFrom = params.get('hari_dari') ?? ''
+  const hariTo = params.get('hari_sampai') ?? ''
   // Realtime and Analisis keep the filters.
   const selectTab = (next: ProduksiTab) => set({ tab: next })
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
@@ -182,7 +186,14 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   async function load() {
     try {
       const body = await readApi.production(
-        { product_type: productType, line: line || null, season: season || null, account: account || null },
+        {
+          product_type: productType,
+          line: line || null,
+          season: season || null,
+          account: account || null,
+          target_from: hariFrom || null,
+          target_to: hariTo || null,
+        },
         apiKey,
       )
       setData(body)
@@ -197,7 +208,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
     if (view !== 'realtime') return
     const first = setTimeout(() => loadNow(), 0)
     return () => clearTimeout(first)
-  }, [productType, line, season, account, apiKey, view])
+  }, [productType, line, season, account, hariFrom, hariTo, apiKey, view])
 
   // Every scan, receipt, correction or import at the factory: load again a second later.
   function scheduleLoad() {
@@ -258,6 +269,40 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
           <FilterSelect label="Line" value={line} options={withAll(data?.lines)} onChange={(v) => set({ line: v })} />
           <FilterSelect label="Season" value={season} options={withAll(data?.seasons)} onChange={(v) => set({ season: v })} />
           <FilterSelect label="Account (kanban)" value={account} options={withAll(data?.accounts)} onChange={(v) => set({ account: v })} />
+          {/* A group with a plain title like PeriodFilter's, so it sits level with the selects' labels. */}
+          <div role="group" aria-labelledby="realtime-hari" className="grid gap-1">
+            <span id="realtime-hari" className="text-body-sm font-semibold text-muted">
+              HARI
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="HARI dari tanggal"
+                value={hariFrom}
+                max={hariTo || undefined}
+                onChange={(e) => set({ hari_dari: e.target.value })}
+                className="rounded-lg border border-line bg-paper px-3 py-2 text-body hover:border-blue"
+              />
+              <span className="text-muted">–</span>
+              <input
+                type="date"
+                aria-label="HARI sampai tanggal"
+                value={hariTo}
+                min={hariFrom || undefined}
+                onChange={(e) => set({ hari_sampai: e.target.value })}
+                className="rounded-lg border border-line bg-paper px-3 py-2 text-body hover:border-blue"
+              />
+              {(hariFrom || hariTo) && (
+                <button
+                  type="button"
+                  onClick={() => set({ hari_dari: '', hari_sampai: '' })}
+                  className="rounded-lg px-2 py-2 text-body-sm font-semibold text-blue hover:underline"
+                >
+                  Semua tanggal
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {problem && (
@@ -305,6 +350,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                     line && `Line ${line}`,
                     season && `Season ${season}`,
                     account && `Account ${account}`,
+                    hariText(hariFrom, hariTo),
                   ],
                   factoryToday(),
                 )}
