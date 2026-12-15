@@ -180,13 +180,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   it MASTER DATA's order `MASTER_DATA_COLUMNS`; KANBAN pasted as `8-Dec` takes the year of its HARI,
   `importer._kanban_days`). Neither writes anything. Step 2 (Kembali goes back to an empty paste box) shows
   the Kanban page's columns (no barcode; cards below xl, full screen on a phone), editable, chosen by
-  HARI (a file: a week back by default, a whole MASTER DATA of past days would all be Terlambat; pasted cells: every date), and blocks
+  HARI (a file: a week back by default, a whole MASTER DATA holds every past day; pasted cells: every date), and blocks
   Import while a chosen row has a problem (barcode the kiosk cannot scan or twice, no qty, HARI
   written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
   through `importer._upsert_products`, change `import` (`what=kanban`).
 - **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
   user, 2026-12-11): every role opens it. The jobs due on a day (HARI, `products.target_date`, today
-  by default) plus earlier ones not fully received at the route's last step yet ("Terlambat"), per
+  by default) and no other: the filter is titled "Hari" and an earlier day's job not received yet no
+  longer stays on as "Terlambat" (the user, 2026-12-15), per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).

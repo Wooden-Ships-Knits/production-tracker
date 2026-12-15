@@ -1364,8 +1364,6 @@ export interface KanbanJob {
   qty: number
   kanban_date: string | null
   target_date: string
-  /** Due before the day asked and not fully received yet. */
-  overdue: boolean
   /** The furthest step with any piece, or null. */
   current: { process_code: string; label: string; done: number } | null
   received: number
@@ -1381,7 +1379,7 @@ export interface KanbanToday {
   line: string | null
   lines: string[]
   rows: KanbanJob[]
-  totals: { jobs: number; qty: number; received: number; overdue: number }
+  totals: { jobs: number; qty: number; received: number }
 }
 
 export interface AuthUser {
