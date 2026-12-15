@@ -288,7 +288,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `2026-12-15-production-report-hari-filter-design.md`): `target_from` / `target_to` (link `hari_dari` /
   `hari_sampai`, not Analisis' `dari` / `sampai`), read by `summary._where`, keeps only the jobs due in the
   range (none without HARI) for the cards, Per SO and the problems; empty = every job in the API, but the
-  page opens on today (the user, 2026-12-15; `hariRange` in `production/format.ts`, `hari=semua` = every job). Problems are only a mismatch after a scan, never
+  page opens on today (the user, 2026-12-15; `hariRange` in `production/format.ts`, `hari=semua` = every job).
+  The card Kirim ke ST5 (between Di line and Diterima; the user, 2026-12-15) is `totals.sent`, every piece of
+  `st5_transfers` of the jobs shown, received or still on its way. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
@@ -364,7 +366,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 - **Several devices per station** (migration `0007`, `station_devices`): /scan and /st5 have no station
   picker (`AutoStation.tsx` joins this device's previous station, else the first one the user may
   open: a line station on /scan, a warehouse one on /st5) and add a device with its own token, heartbeat and number (`device_id`, "Komputer N" on `/hp`; the kiosk header no longer shows it);
-  nothing takes a station over. Device auth is `current_device` / `current_station`
+  nothing takes a station over. A remembered station the logged-in account may not use is let go and the
+  device joins its own (`mayUseStation` in `lib/auth.ts`; the user, 2026-12-15: a leader after the admin stayed on
+  ASTIN); drafts made at the old station become this one's when the outbox opens (`outbox.moveDrafts`,
+  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
@@ -381,6 +386,7 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 ```bash
 make up / make dev          # stack on :8098 / hot reload (Vite :5190, API :8040; + https :8443 for
                             # phones and other computers when make certs was run; make dev-bg = detached)
+make dev-prod               # make dev-bg on the PRODUCTION database (tunnel, no migrations): every write is real
 make test                   # pytest in the backend image (no local Python 3.12) + vitest
 make test-backend ARGS="tests/test_scan_rules.py -x"
 make lint                   # ruff + ruff format --check + mypy strict; oxlint + tsc build

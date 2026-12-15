@@ -72,3 +72,13 @@ export function hariText(from: string, to: string): string {
  * "1 dari 18.120 baris"). */
 export const soRowKey = (so: { so_number: string; style: string | null; color: string | null; size: string | null; lines: string[] }) =>
   [so.so_number, so.style ?? '', so.color ?? '', so.size ?? '', so.lines.join(',')].join('|')
+
+/** A number to show: 0 instead of NaN when it is missing or not a number (the user, 2026-12-15:
+ * "kalau NaN buatkan jadi 0"), e.g. a field an older server does not send yet. */
+export const orZero = (n: number | null | undefined): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
+
+/** `part` as a whole percent of `whole`; 0 when there is no whole or either side is not a number. */
+export function percent(part: number | null | undefined, whole: number | null | undefined): number {
+  const w = orZero(whole)
+  return w ? Math.round((orZero(part) * 100) / w) : 0
+}

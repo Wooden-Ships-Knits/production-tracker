@@ -1365,6 +1365,7 @@ class ProductionTotals(BaseModel):
     target: int = Field(description="Kanban qty of the jobs shown")
     not_started: int
     in_line: int = Field(description="Started, not received at the last step yet")
+    sent: int = Field(description="Sent to ST5 by the lines (Kirim ke ST5), received or not")
     received: int = Field(description="Finished at the last step (ST5)")
     problems: int
 

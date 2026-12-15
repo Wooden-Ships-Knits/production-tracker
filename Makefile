@@ -5,7 +5,7 @@ ifneq ($(wildcard data/local/certs/tracker.pem),)
 COMPOSE_DEV  += -f docker-compose.dev-https.yml
 endif
 
-.PHONY: dev dev-bg up down seed reset-db test test-backend test-frontend lint lint-backend lint-frontend fmt simulate logs phone certs
+.PHONY: dev dev-bg dev-prod up down seed reset-db test test-backend test-frontend lint lint-backend lint-frontend fmt simulate logs phone certs
 
 .env:
 	cp .env.example .env
@@ -15,6 +15,9 @@ dev: .env       ## Hot-reload stack: Vite on :5190, API on :8040 (+ HTTPS :8443 
 
 dev-bg: .env    ## Same as dev, in the background
 	$(COMPOSE_DEV) up --build -d --wait
+
+dev-prod: .env  ## Same as dev-bg, on the PRODUCTION database (tunnel; needs PROD_POSTGRES_PASSWORD). Writes are real
+	$(COMPOSE_DEV) -f docker-compose.prod-db.yml -f docker-compose.dev-prod-db.yml up --build -d --wait
 
 up: .env        ## Production-style stack (nginx) on :8098
 	$(COMPOSE) up --build -d --wait
