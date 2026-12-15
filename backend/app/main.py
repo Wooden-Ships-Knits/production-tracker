@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import changes
+from app import changes, kanban_prune
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
@@ -56,6 +56,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if settings.enable_broker:
         tasks.append(asyncio.create_task(broker.run(conninfo_from_url(settings.database_url))))
         tasks.append(asyncio.create_task(changes.prune_forever()))
+        tasks.append(asyncio.create_task(kanban_prune.prune_forever()))
     yield
     for task in tasks:
         task.cancel()

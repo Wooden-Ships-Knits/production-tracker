@@ -190,7 +190,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   by default the last 2 months up to today, latest HARI first (the user, 2026-12-15; `monthsAgo`), or a
   month of the Bulan filter (the months with a job due, response `months`; `today/kanbanMonths.ts`); the
   filter is titled "Hari" and an earlier day's job not received yet no longer stays on as "Terlambat"
-  (the user, 2026-12-15), per
+  (the user, 2026-12-15). A job due more than 5 months ago is deleted once nothing was ever done with it
+  (no scan, progress, lot, Kirim ke ST5 or warehouse event; `app/kanban_prune.py`, hourly from the broker
+  like the change feed, change `import` `what=kanban_prune`; the user, 2026-12-15); a job with history or
+  without HARI stays, per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
