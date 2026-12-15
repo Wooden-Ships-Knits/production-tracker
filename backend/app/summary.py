@@ -3,9 +3,9 @@ process_progress, work_lots and scan_events; definitions follow spec §8.2 and v
 
 import re
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -355,13 +355,54 @@ def _where(filters: Filters, extra: str = "") -> tuple[str, dict[str, Any]]:
     return " AND ".join(clauses) or "TRUE", params
 
 
+# A job with no process_progress row has nothing anywhere: in `cum` every step's st, fi, reached
+# and done are 0. Readers that walk every job of a big scope (Laporan produksi, Kanban) take `cum`
+# for the jobs with progress only (this as `extra`) and a `no_progress` row for the rest: the
+# window functions then run over the few jobs on the line, not every job ever imported.
+HAS_PROGRESS = "EXISTS (SELECT 1 FROM process_progress pp0 WHERE pp0.barcode = p.barcode)"
+
+
+class NoProgress(NamedTuple):
+    """`cum`'s row of a step of a job with no progress (see HAS_PROGRESS)."""
+
+    process_code: str
+    st: int = 0
+    fi: int = 0
+    reached: int = 0
+    done: int = 0
+
+
+def no_progress(process_codes: Iterable[str]) -> dict[str, NoProgress]:
+    """A job with no progress, per step, as `cum` would give it."""
+    return {code: NoProgress(code) for code in process_codes}
+
+
 def _cum_cte(
-    filters: dict[str, str | None], group_by: str = "collection", extra: str = ""
+    filters: dict[str, str | None],
+    group_by: str = "collection",
+    extra: str = "",
+    *,
+    idle: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """cum: one row per product per route step with st/fi and cumulative reached/done.
-    items: one row per product with qty, queue, qc_final, done (pieces)."""
-    where, params = _where(filters, extra)
+    items: one row per product with qty, queue, qc_final, done (pieces).
+    With `idle`, cum and items hold only the products with progress, and `idle` (barcode, key,
+    qty) the others with a route: all queue, nothing reached or done (HAS_PROGRESS)."""
     group = GROUP_COLUMNS[group_by]
+    if idle:
+        both = f"{extra} AND " if extra else ""
+        where, params = _where(filters, f"{both}{HAS_PROGRESS}")
+        none, _ = _where(filters, f"{both}NOT {HAS_PROGRESS}")
+        idle_sql = f""",
+    idle AS (
+        SELECT p.barcode, coalesce({group}, '{EMPTY_GROUP}') AS key, p.qty
+        FROM products p LEFT JOIN lines l ON l.id = p.line_id
+        WHERE {none}
+          AND EXISTS (SELECT 1 FROM route_steps s WHERE s.product_type = p.product_type)
+    )"""
+    else:
+        where, params = _where(filters, extra)
+        idle_sql = ""
     sql = f"""
     WITH base AS (
         SELECT p.barcode, p.product_type, p.qty, coalesce({group}, '{EMPTY_GROUP}') AS key,
@@ -396,7 +437,7 @@ def _cum_cte(
                coalesce(max(c.done) FILTER (WHERE c.seq = b.final_seq), 0) AS done
         FROM cum c JOIN bounds b ON b.product_type = c.product_type
         GROUP BY c.barcode, c.key
-    )
+    ){idle_sql}
     """
     return sql, params
 
@@ -418,11 +459,12 @@ def collections_summary(
     session: Session, filters: dict[str, str | None], group_by: str = "collection"
 ) -> dict[str, Any]:
     """Per group, in pieces: total, queue (not started), WIP (started), QC FINAL reached, done."""
-    cte, params = _cum_cte(filters, group_by)
+    cte, params = _cum_cte(filters, group_by, idle=True)
     rows = session.execute(
         text(
             cte + " SELECT key, sum(qty) AS total, sum(queue) AS queue, sum(qc_final) AS qc,"
-            " sum(done) AS done FROM items GROUP BY key ORDER BY key"
+            " sum(done) AS done FROM (SELECT key, qty, queue, qc_final, done FROM items"
+            " UNION ALL SELECT key, qty, qty, 0, 0 FROM idle) x GROUP BY key ORDER BY key"
         ),
         params,
     ).all()
@@ -448,10 +490,14 @@ def stages_summary(
         ),
         {"t": filters["product_type"]},
     ).all()
-    cte, params = _cum_cte(filters, group_by)
+    cte, params = _cum_cte(filters, group_by, idle=True)
     totals = dict(
         session.execute(
-            text(cte + " SELECT key, sum(qty) FROM items GROUP BY key ORDER BY key"), params
+            text(
+                cte + " SELECT key, sum(qty) FROM (SELECT key, qty FROM items"
+                " UNION ALL SELECT key, qty FROM idle) x GROUP BY key ORDER BY key"
+            ),
+            params,
         )
         .tuples()
         .all()
@@ -697,17 +743,23 @@ def items_list(
         )
         params["q"] = f"%{search.strip()}%"
     where_sql = " WHERE " + " AND ".join(clauses)
-    total = int(session.scalar(text("SELECT count(*) " + _ITEMS_FROM + where_sql), params) or 0)
-    rows = session.execute(
-        text(
-            _ITEM_COLUMNS
-            + _ITEMS_FROM
-            + where_sql
-            + " ORDER BY p.so_number NULLS LAST, p.style, p.color, p.size, p.barcode"
-            " LIMIT :limit OFFSET :offset"
-        ),
-        {**params, "limit": limit, "offset": offset},
-    ).all()
+    order = " ORDER BY p.so_number NULLS LAST, p.style, p.color, p.size, p.barcode"
+    page = {**params, "limit": limit, "offset": offset}
+    if status:  # the status is read from the progress: every product's laterals
+        total = int(session.scalar(text("SELECT count(*) " + _ITEMS_FROM + where_sql), params) or 0)
+        rows = session.execute(
+            text(_ITEM_COLUMNS + _ITEMS_FROM + where_sql + order + " LIMIT :limit OFFSET :offset"),
+            page,
+        ).all()
+    else:
+        # Count and pick the page from the products alone, then read the progress of that page
+        # only (the laterals for every product took ~250 ms on production's 21k).
+        plain = " FROM products p LEFT JOIN lines l ON l.id = p.line_id" + where_sql
+        total = int(session.scalar(text("SELECT count(*)" + plain), params) or 0)
+        picked = f"(SELECT p.*{plain}{order} LIMIT :limit OFFSET :offset) p"
+        rows = session.execute(
+            text(_ITEM_COLUMNS + _ITEMS_FROM.replace("products p", picked, 1) + order), page
+        ).all()
     return {"as_of": now_utc(), "total": total, "rows": [_item_row(r) for r in rows]}
 
 
@@ -1018,25 +1070,43 @@ def report_st5(
         {**params, "empty": EMPTY_GROUP},
     ).all()
 
-    def group(key_of: Any) -> list[dict[str, Any]]:
-        acc: dict[str, dict[str, int]] = defaultdict(
-            lambda: {"kanban_qty": 0, "received_qty": 0, "complete": 0, "partial": 0}
-        )
-        for r in rows:
-            g = acc[key_of(r)]
-            g["kanban_qty"] += r.qty
-            g["received_qty"] += min(r.received, r.qty)
-            g["complete"] += r.received >= r.qty
-            g["partial"] += 0 < r.received < r.qty
+    # Total, per channel, per line and per collection in one pass over the products (a pass per
+    # grouping read every row four times).
+    sums: dict[str, dict[str, list[int]]] = {
+        "total": {},
+        "channel": {},
+        "line": {},
+        "collection": {},
+    }
+    for r in rows:
+        qty, received = r.qty, r.received
+        add = (qty, min(received, qty), received >= qty, 0 < received < qty)
+        collection = " ".join(x for x in (r.season, r.collection) if x) or EMPTY_GROUP
+        for name, key in (
+            ("total", "TOTAL"),
+            ("channel", r.channel),
+            ("line", r.line_code),
+            ("collection", collection),
+        ):
+            g = sums[name].get(key)
+            if g is None:
+                g = sums[name][key] = [0, 0, 0, 0]
+            g[0] += add[0]
+            g[1] += add[1]
+            g[2] += add[2]
+            g[3] += add[3]
+
+    def group(name: str) -> list[dict[str, Any]]:
         return [
             {
                 "key": key,
-                **v,
-                "received_pct": round(v["received_qty"] * 100 / v["kanban_qty"], 1)
-                if v["kanban_qty"]
-                else 0.0,
+                "kanban_qty": kanban,
+                "received_qty": got,
+                "complete": complete,
+                "partial": part,
+                "received_pct": round(got * 100 / kanban, 1) if kanban else 0.0,
             }
-            for key, v in sorted(acc.items())
+            for key, (kanban, got, complete, part) in sorted(sums[name].items())
         ]
 
     start, _ = local_day_bounds(from_date)
@@ -1074,7 +1144,7 @@ def report_st5(
             "last_received_at": r.last_finished_at,
         }
 
-    totals = group(lambda r: "TOTAL")
+    totals = group("total")
     return {
         "as_of": now_utc(),
         "from": from_date,
@@ -1090,11 +1160,9 @@ def report_st5(
             "received_pct": 0.0,
         },
         "received_in_period": sum(per_day.values()),
-        "by_channel": group(lambda r: r.channel),
-        "by_line": group(lambda r: r.line_code),
-        "by_collection": group(
-            lambda r: " ".join(x for x in (r.season, r.collection) if x) or EMPTY_GROUP
-        ),
+        "by_channel": group("channel"),
+        "by_line": group("line"),
+        "by_collection": group("collection"),
         "by_day": days,
         "seasons": seasons(session),
         "received_products": received_products,

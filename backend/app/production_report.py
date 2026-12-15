@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.clock import now_utc
 from app.errors import ApiError
 from app.routing import Step, load_route
-from app.summary import EMPTY_GROUP, _cum_cte, _where
+from app.summary import EMPTY_GROUP, HAS_PROGRESS, _cum_cte, _where, no_progress
 
 
 def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
@@ -68,15 +68,19 @@ def production_report(
         raise ApiError(422, "unknown_product_type", f"Tipe produk {product_type} tidak punya alur")
     steps = route.steps
     scope = {**filters, "product_type": product_type}
-    cte, params = _cum_cte(scope, "so")
+    # `cum` for the jobs with progress only; every other job is all zeros (HAS_PROGRESS).
+    cte, params = _cum_cte(scope, "so", HAS_PROGRESS)
     rows = session.execute(
         text(cte + " SELECT barcode, key, qty, process_code, st, fi, reached, done FROM cum"),
         params,
     ).all()
-    per_job: dict[str, dict[str, Any]] = defaultdict(dict)
-    for r in rows:
-        per_job[r.barcode][r.process_code] = r
     jobs = _jobs(session, scope)
+    nothing = no_progress(s.process_code for s in steps)
+    per_job: dict[str, dict[str, Any]] = dict.fromkeys(jobs, nothing)
+    for r in rows:
+        if per_job[r.barcode] is nothing:
+            per_job[r.barcode] = {}
+        per_job[r.barcode][r.process_code] = r
     now = now_utc()
     first = next(s for s in steps if not s.is_optional)
     final = steps[-1]
@@ -87,6 +91,10 @@ def production_report(
     for barcode, at in per_job.items():
         job = jobs[barcode]
         qty = job.qty
+        if at is nothing:  # not started: nothing reached, done or in progress anywhere
+            totals["target"] += qty
+            totals["not_started"] += qty
+            continue
         received = at[final.process_code].done
         started = any(r.st or r.fi for r in at.values())
         totals["target"] += qty
@@ -110,7 +118,7 @@ def production_report(
     problems.sort(key=lambda p: (p["since"] is None, p["since"] or now))
     # Who handles it: the line that last worked on the job (it may have taken it over from the
     # kanban's line), else the kanban's line.
-    last_line = _last_worked_lines(session, list(jobs))
+    worked_lines, last_line = _worked_lines(session, jobs)
     for p in problems:
         job = jobs.get(p["barcode"])
         p["line"] = last_line.get(p["barcode"]) or (job.line if job is not None else None)
@@ -137,9 +145,7 @@ def production_report(
             }
             for s in steps
         ],
-        "sos": _per_so(
-            per_job, jobs, steps, final.process_code, problems, _worked_lines(session, list(jobs))
-        ),
+        "sos": _per_so(per_job, jobs, steps, final.process_code, problems, worked_lines),
         "problems": problems,
     }
 
@@ -164,35 +170,30 @@ def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
     }
 
 
-def _last_worked_lines(session: Session, barcodes: list[str]) -> dict[str, str]:
-    """The line of each job's latest accepted scan at a line station (not the warehouse)."""
+def _worked_lines(
+    session: Session, jobs: dict[str, Any]
+) -> tuple[dict[str, set[str]], dict[str, str]]:
+    """Per job, the lines whose stations scanned it (accepted scans) and the line of its latest
+    such scan. Warehouse stations (a fixed action, ST5) receive every line, so they do not count,
+    as in scans._other_line. Read for every scanned job and kept for `jobs`: far fewer rows than
+    the jobs on screen, and no list of thousands of barcodes sent to the database."""
     rows = session.execute(
         text(
-            "SELECT DISTINCT ON (e.barcode) e.barcode, l.code FROM scan_events e"
+            "SELECT e.barcode, l.code, max(e.scanned_at) AS last_at FROM scan_events e"
             " JOIN stations s ON s.id = e.station_id JOIN lines l ON l.id = s.line_id"
-            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL AND e.barcode = ANY(:b)"
-            " ORDER BY e.barcode, e.scanned_at DESC"
-        ),
-        {"b": barcodes},
-    ).tuples()
-    return dict(rows.all())  # not dict(rows): a result has keys(), so dict() reads it as a mapping
-
-
-def _worked_lines(session: Session, barcodes: list[str]) -> dict[str, set[str]]:
-    """The lines whose stations scanned each job (accepted scans). Warehouse stations (a fixed
-    action, ST5) receive every line, so they do not count, as in scans._other_line."""
-    rows = session.execute(
-        text(
-            "SELECT DISTINCT e.barcode, l.code FROM scan_events e"
-            " JOIN stations s ON s.id = e.station_id JOIN lines l ON l.id = s.line_id"
-            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL AND e.barcode = ANY(:b)"
-        ),
-        {"b": barcodes},
+            " WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL"
+            " GROUP BY e.barcode, l.code"
+        )
     ).all()
     worked: dict[str, set[str]] = defaultdict(set)
-    for barcode, code in rows:
+    latest: dict[str, tuple[datetime, str]] = {}
+    for barcode, code, last_at in rows:
+        if barcode not in jobs:
+            continue
         worked[barcode].add(code)
-    return worked
+        if barcode not in latest or last_at > latest[barcode][0]:
+            latest[barcode] = (last_at, code)
+    return worked, {barcode: code for barcode, (_, code) in latest.items()}
 
 
 def _per_so(
@@ -334,25 +335,31 @@ def _transfer_mismatch(
     No time window: the dashboard is a snapshot under its filters."""
     if not jobs:
         return []
+    # Only a job worked at a line (an accepted scan before the final step) or sent can have a
+    # mismatch: start from those, not from every job on screen.
     rows = session.execute(
         text(
-            "SELECT p.barcode, r.last_received_at,"
-            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = p.barcode), 0)"
+            "WITH c AS (SELECT barcode, true AS worked FROM scan_events"
+            "  WHERE status = 'ACCEPTED' AND process_code <> :final"
+            "  UNION SELECT barcode, false FROM st5_transfers),"
+            " cand AS (SELECT barcode, bool_or(worked) AS worked FROM c GROUP BY barcode)"
+            " SELECT cand.barcode, cand.worked, r.last_received_at,"
+            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = cand.barcode), 0)"
             "  AS sent,"
-            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = p.barcode"
-            "   AND t.sent_at <= r.last_received_at), 0) AS sent_by_receipt,"
-            " EXISTS (SELECT 1 FROM scan_events e WHERE e.barcode = p.barcode"
-            "   AND e.status = 'ACCEPTED' AND e.process_code <> :final) AS worked"
-            " FROM products p LEFT JOIN LATERAL ("
+            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = cand.barcode"
+            "   AND t.sent_at <= r.last_received_at), 0) AS sent_by_receipt"
+            " FROM cand LEFT JOIN LATERAL ("
             "  SELECT max(e.scanned_at) AS last_received_at FROM scan_events e"
-            "  WHERE e.barcode = p.barcode AND e.status = 'ACCEPTED' AND e.action = 'SELESAI'"
+            "  WHERE e.barcode = cand.barcode AND e.status = 'ACCEPTED' AND e.action = 'SELESAI'"
             "   AND e.process_code = :final) r ON true"
-            " WHERE p.barcode = ANY(:b) ORDER BY p.barcode"
+            " ORDER BY cand.barcode"
         ),
-        {"b": list(jobs), "final": final},
+        {"final": final},
     ).all()
     out = []
     for r in rows:
+        if r.barcode not in jobs:
+            continue
         got, sent, by_receipt = received.get(r.barcode, 0), int(r.sent), int(r.sent_by_receipt)
         if not (r.worked or sent):
             continue

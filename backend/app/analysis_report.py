@@ -363,13 +363,16 @@ def _row(key: str) -> dict[str, Any]:
 
 def products_now(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
     """Where the jobs are now: not started, in the line, received at the last step."""
-    cte, params = _cum_cte(filters, "so")
+    # `cum` for the jobs with progress only; a job with none (`idle`) is all queue.
+    cte, params = _cum_cte(filters, "so", idle=True)
     jobs = session.execute(
         text(
             cte + " SELECT i.barcode, i.qty, i.queue, i.done, pr.style, pr.account,"
             " pr.product_type, pr.so_number,"
             " (SELECT min(pp.first_at) FROM process_progress pp WHERE pp.barcode = i.barcode)"
             " AS first_at FROM items i JOIN products pr ON pr.barcode = i.barcode"
+            " UNION ALL SELECT d.barcode, d.qty, d.qty, 0, pr.style, pr.account, pr.product_type,"
+            " pr.so_number, NULL FROM idle d JOIN products pr ON pr.barcode = d.barcode"
         ),
         params,
     ).all()

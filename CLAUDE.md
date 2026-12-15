@@ -205,6 +205,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   user, 2026-12-15), except that a column the system keeps (SKU, UPC, SO (5 digits),
   family, product code, name, color, size, qty, STOCK?, LINE, HARI, KANBAN) shows what it keeps when that
   differs (an edit since; HARI / KANBAN as written while they still read as the kept day).
+- **Reading every job is slow, the jobs with progress are few** (production, 2026-12-15: 21k products, a
+  few thousand scanned): a reader that walks a big scope takes `summary._cum_cte` for the jobs with
+  progress only (`HAS_PROGRESS` as `extra`, or `idle=True`, which adds `idle` (barcode, key, qty) for the
+  rest) and counts the others as all queue (`no_progress`): window functions over every product × step
+  took most of Laporan produksi, Kanban, Analisis and the summaries. Don't send thousands of barcodes as
+  `= ANY(:b)`: read the scanned ones and keep those on screen. Lists page in SQL before their laterals
+  (`items_list`).
 - **Summary definitions** (queue, wip, qc_final, done, stage funnel, daily plan vs actual, warehouse
   report) are in `app/summary.py` and must keep matching the F27 sheet's "Grid to PB" meaning (spec
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column

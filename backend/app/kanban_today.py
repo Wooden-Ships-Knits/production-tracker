@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.clock import now_utc
 from app.importer import _header, _split_family, kanban_day
 from app.routing import load_route
-from app.summary import _cum_cte
+from app.summary import HAS_PROGRESS, _cum_cte, no_progress
 
 # Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 # columns in its order and with its titles (TT is hidden there), nothing added.
@@ -28,6 +28,8 @@ SHEET_COLUMNS = (
     "Product Code", "Product: Product Name", "COLOR", "SIZE", "Qty", "STOCK?", "LINE", "HARI",
     "KANBAN", "DELIVER", "Status", "DATE", "CHECK", "SETOR", "CC",
 )  # fmt: skip
+# Each column's title as the import keys it (importer._header), worked out once, not per job.
+_SHEET_NAMES = tuple((title, name) for title in SHEET_COLUMNS if (name := _header(title)))
 _DAYS = ("SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU", "MINGGU")
 _BULAN = ("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")
 # The kanban's count next to the day name ("SENIN (5), 14 DES") means nothing (importer.kanban_day);
@@ -84,11 +86,7 @@ def _sheet_row(job: Any) -> dict[str, str | None]:
             kanban and f"{kanban.day}-{_MONTHS[kanban.month - 1]}",
         ),
     }
-    return {
-        title: kept[name] if name in kept else raw.get(name)
-        for title in SHEET_COLUMNS
-        if (name := _header(title))
-    }
+    return {title: kept[name] if name in kept else raw.get(name) for title, name in _SHEET_NAMES}
 
 
 # The state of one job, in the order a line works through it.
@@ -104,7 +102,8 @@ def kanban_today(
     extra = "p.target_date BETWEEN :day_from AND :day_to" + (
         " AND coalesce(l.code, p.kanban_line) = :planned" if line else ""
     )
-    cte, params = _cum_cte(filters, "so", extra)
+    # `cum` for the jobs with progress only; every other job is all zeros (HAS_PROGRESS).
+    cte, params = _cum_cte(filters, "so", f"{extra} AND {HAS_PROGRESS}")
     params = {
         **params,
         "day_from": day_from,
@@ -135,15 +134,20 @@ def kanban_today(
     ).all()
 
     routes: dict[str, Any] = {}
+    nothing: dict[str, Any] = {}  # per product type: a job with no progress
     rows: list[dict[str, Any]] = []
     for job in jobs:
         if job.product_type not in routes:
             routes[job.product_type] = load_route(session, job.product_type)
+            found = routes[job.product_type]
+            nothing[job.product_type] = (
+                no_progress(s.process_code for s in found.steps) if found else {}
+            )
         route = routes[job.product_type]
-        at = {r.process_code: r for r in per_job.get(job.barcode, [])}
-        if route is None or not at:
+        if route is None:
             continue
         steps = route.steps
+        at = {r.process_code: r for r in per_job.get(job.barcode, [])} or nothing[job.product_type]
         final = steps[-1]
         received = int(at[final.process_code].done)
         # The furthest step with any piece, and how many pieces are done there.
