@@ -1148,6 +1148,8 @@ export interface ReceiptLogRow {
   /** SCAN rows: pieces left after edits (0: nothing left to edit). A SCAN row's `qty` includes
    * pieces an edit added to it; pieces taken back are KOREKSI rows. */
   editable_qty: number
+  /** SCAN rows: pieces first scanned; an edit goes no higher (0: a KOREKSI row). */
+  scanned_qty: number
   /** Reason of a correction, of an edit that added pieces, or of the edit that made this row. */
   note: string | null
 }

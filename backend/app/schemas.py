@@ -1357,6 +1357,9 @@ class ReceiptLogRow(BaseModel):
     category: Literal["sy", "wh0", "sample", "swatch"]
     line: str
     editable_qty: int = Field(description="SCAN rows: pieces left after edits (0: nothing to edit)")
+    scanned_qty: int = Field(
+        description="SCAN rows: pieces first scanned; an edit goes no higher (0: a KOREKSI row)"
+    )
     note: str | None = Field(
         description="Reason of a correction, or of the edit that made this row"
     )

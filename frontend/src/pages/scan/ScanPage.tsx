@@ -38,7 +38,7 @@ import {
   type SlotPart,
   type SlotStatus,
 } from '../../lib/slot.ts'
-import { receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
+import { editMaxQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import {
   localDay,
@@ -1703,6 +1703,7 @@ function Kiosk({
                         scan_id: r.scan_id,
                         barcode: r.barcode,
                         qty: r.qty,
+                        max_qty: editMaxQty(r.qty, r.original_qty),
                         at: r.scanned_at,
                         product: [r.style, r.color, r.size].filter(Boolean).join(' '),
                       },

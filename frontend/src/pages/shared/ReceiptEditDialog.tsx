@@ -15,6 +15,9 @@ export interface EditableReceipt {
   product: string
   /** A production scan: MULAI or SELESAI, shown as its chip after the product. */
   action?: Action
+  /** A receipt: the most pieces Ubah qty may set (`editMaxQty`: the pieces scanned, or its qty now when higher; the
+   * server refuses more). None: no limit here (a production scan; the server keeps it to the job). */
+  max_qty?: number
 }
 
 type Kind = ReceiptCorrectionIn['kind']
@@ -76,14 +79,17 @@ export default function ReceiptEditDialog({
   }, [])
 
   const finalReason = reason === 'Lainnya' ? other.trim() : reason
+  const most = receipt.max_qty ?? null
   const problem =
     finalReason.length < 5
       ? 'Tulis alasan (minimal 5 huruf)'
       : kind === 'QTY' && (qty < 1 || qty === receipt.qty)
         ? `Qty baru harus beda dari ${receipt.qty}`
-        : kind === 'BARCODE' && !barcode.trim()
-          ? 'Isi atau scan barcode yang benar'
-          : null
+        : kind === 'QTY' && most !== null && qty > most
+          ? `Qty tidak boleh lebih dari qty scan (${most})`
+          : kind === 'BARCODE' && !barcode.trim()
+            ? 'Isi atau scan barcode yang benar'
+            : null
 
   async function save() {
     if (problem) return
@@ -186,13 +192,17 @@ export default function ReceiptEditDialog({
                       />
                       <button
                         type="button"
-                        className={stepper}
+                        className={`${stepper} disabled:cursor-not-allowed disabled:opacity-40`}
                         aria-label="Tambah qty"
-                        onClick={() => setQty((q) => q + 1)}
+                        disabled={most !== null && qty >= most}
+                        onClick={() => setQty((q) => (most === null ? q + 1 : Math.min(most, q + 1)))}
                       >
                         +
                       </button>
-                      <span className="text-body text-muted">dari {num(receipt.qty)} sekarang</span>
+                      <span className="text-body text-muted">
+                        dari {num(receipt.qty)} sekarang
+                        {most !== null && <>, paling banyak {num(most)}</>}
+                      </span>
                     </span>
                   )}
                   {k.kind === 'BARCODE' && kind === 'BARCODE' && (
