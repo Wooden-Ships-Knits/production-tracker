@@ -61,6 +61,7 @@ import RemoveSheet from './RemoveSheet.tsx'
 import { draftAsk, receivingAsk } from './removeAsk.ts'
 import SendSheet from './SendSheet.tsx'
 import SentList from './SentList.tsx'
+import SentDetailSheet from './SentDetailSheet.tsx'
 import ProductionTabs, { type ProductionTab } from './ProductionTabs.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
@@ -364,6 +365,8 @@ function Kiosk({
   // Today's sends of the line, one per Kirim ke ST5: the list "Sudah dikirim ke ST5 hari ini".
   const [sentList, setSentList] = useState<TransferOut[]>([])
   const [sendList, setSendList] = useState<ScanItem[] | null>(null)
+  // Tab Dikirim ke ST5: the send whose job's production rows show in the Detail pop-up.
+  const [sentDetail, setSentDetail] = useState<TransferOut | null>(null)
   // KIRIM ST5 cards scanned so far: a new one confirms the open Kirim Barang ke ST5 pop-up.
   const [sendScan, setSendScan] = useState<{ barcode: string; n: number } | null>(null)
   // The phone's back gesture closes the pop-up on top (confirm, complete, edit), not the page.
@@ -372,6 +375,7 @@ function Kiosk({
     setCompleting(null)
     setEditing(null)
     setSendList(null)
+    setSentDetail(null)
     // Back on Hapus / Buang keeps the tag or the draft.
     setRemovingDraft(null)
     if (removing) {
@@ -436,13 +440,11 @@ function Kiosk({
       a.body.scanned_at.localeCompare(b.body.scanned_at),
     )
   }, [lineScans, confirmed])
-  // Rows that left the line (wasSent) move to tab Dikirim ke ST5; Daftar Produksi keeps the rest.
-  const [producedOpen, producedSent] = useMemo(() => {
+  // Rows that left the line (wasSent) no longer show in Daftar Produksi: tab Dikirim ke ST5 has them,
+  // under Detail of each send.
+  const producedOpen = useMemo(() => {
     const jobs = sentJobs(sentToSt5)
-    const open: ScanItem[] = []
-    const gone: ScanItem[] = []
-    for (const item of produced) (wasSent(item, sentToSt5, jobs) ? gone : open).push(item)
-    return [open, gone]
+    return produced.filter((item) => !wasSent(item, sentToSt5, jobs))
   }, [produced, sentToSt5])
   const todays = useMemo(
     () => [...produced, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at)),
@@ -1324,6 +1326,12 @@ function Kiosk({
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
     }
+    if (sentDetail) {
+      // Detail of a send is only to read: a scan means the leader is back at work, so it closes and the
+      // code is handled as usual.
+      sheetHistory.close()
+      setSentDetail(null)
+    }
     if (sendList) {
       // Kirim Barang ke ST5 is open: only a product barcode means something here (it sends that product).
       const code = classifyScan(raw, cardMap)
@@ -1655,22 +1663,18 @@ function Kiosk({
                   </>
                 )}
                 {/* What left the line today, one row per Kirim ke ST5 (the user, 2026-12-16). */}
-                {/* Tab Dikirim ke ST5 (the user, 2026-12-16): what left the line today, one row per Kirim ke ST5,
-                    then the production rows of those goods, moved out of Daftar Produksi ("jangan disatukan"). */}
+                {/* Tab Dikirim ke ST5 (the user, 2026-12-16): what left the line today, one row per Kirim ke ST5;
+                    Detail shows the job's production rows in Daftar Produksi's format, in a pop-up. Those rows
+                    no longer show in Daftar Produksi ("jangan disatukan"). */}
                 {tab === 'dikirim' && (
-                  <>
-                    <SentList items={sentList} loading={!serverLoaded} />
-                    <DraftList
-                      variant="list"
-                      title="Produksi yang sudah dikirim"
-                      empty="Scan barang yang sudah dikirim ke ST5 hari ini pindah ke sini."
-                      items={producedSent}
-                      all={todays}
-                      loading={!outboxLoaded}
-                      sent={sentToSt5}
-                      onCorrect={correctScan}
-                    />
-                  </>
+                  <SentList
+                    items={sentList}
+                    loading={!serverLoaded}
+                    onDetail={(t) => {
+                      sheetHistory.open()
+                      setSentDetail(t)
+                    }}
+                  />
                 )}
               </div>
             )}
@@ -1765,6 +1769,23 @@ function Kiosk({
           onClose={() => {
             sheetHistory.close()
             setRemovingDraft(null)
+          }}
+        />
+      )}
+      {sentDetail && (
+        <SentDetailSheet
+          transfer={sentDetail}
+          items={produced.filter((item) => (item.response?.product?.barcode ?? item.body.barcode) === sentDetail.barcode)}
+          all={todays}
+          sent={sentToSt5}
+          // Edit closes the detail and opens the edit pop-up in its place.
+          onCorrect={(item) => {
+            setSentDetail(null)
+            correctScan(item)
+          }}
+          onClose={() => {
+            sheetHistory.close()
+            setSentDetail(null)
           }}
         />
       )}

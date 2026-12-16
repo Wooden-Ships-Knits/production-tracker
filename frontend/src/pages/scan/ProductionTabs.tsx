@@ -1,9 +1,10 @@
+import { tabClass, tabsRow } from '../../components/tabs.ts'
 import { num } from '../../lib/format.ts'
 
 export type ProductionTab = 'produksi' | 'dikirim'
 
 /** /scan under the scan boxes (the user, 2026-12-16): tab Produksi holds Menunggu Konfirmasi and Daftar
- * Produksi, tab Dikirim ke ST5 the line's sends of today. Underlined like the Laporan tabs. Each tab
+ * Produksi, tab Dikirim ke ST5 the line's sends of today. The look of every page's tabs (`components/tabs.ts`). Each tab
  * says how many it holds, so a new draft is noticed from the other tab too. A click lets go of the
  * focus, so a scanner's Enter never presses a tab. */
 export default function ProductionTabs({
@@ -24,7 +25,7 @@ export default function ProductionTabs({
     { key: 'dikirim', label: 'Dikirim ke ST5', count: sent },
   ]
   return (
-    <nav aria-label="Bagian produksi" className="flex gap-8 overflow-x-auto">
+    <nav aria-label="Bagian produksi" className={tabsRow}>
       {tabs.map((t) => (
         <button
           key={t.key}
@@ -34,9 +35,7 @@ export default function ProductionTabs({
             e.currentTarget.blur()
             onSelect(t.key)
           }}
-          className={`flex shrink-0 items-center gap-2 border-b-2 py-3 text-body-lg font-semibold whitespace-nowrap transition-colors ${
-            current === t.key ? 'border-blue text-blue' : 'border-transparent text-muted hover:text-ink'
-          }`}
+          className={`flex items-center gap-2 ${tabClass(current === t.key)}`}
         >
           {t.label}
           {t.count > 0 && (
