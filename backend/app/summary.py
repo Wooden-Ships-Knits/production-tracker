@@ -347,9 +347,16 @@ def _where(filters: Filters, extra: str = "") -> tuple[str, dict[str, Any]]:
             params[name] = value
     # HARI range (Laporan produksi Realtime; spec 2026-12-15-production-report-hari-filter-design):
     # a job without HARI is outside every range.
-    for name, op in (("target_from", ">="), ("target_to", "<=")):
+    # KANBAN range (Factory Live's Progress by barcode: this month and the last; the user,
+    # 2026-12-15): the day the job went to the line; a job without KANBAN is outside every range.
+    for name, column, op in (
+        ("target_from", "target_date", ">="),
+        ("target_to", "target_date", "<="),
+        ("kanban_from", "kanban_date", ">="),
+        ("kanban_to", "kanban_date", "<="),
+    ):
         if filters.get(name):
-            clauses.append(f"p.target_date {op} CAST(:{name} AS date)")
+            clauses.append(f"p.{column} {op} CAST(:{name} AS date)")
             params[name] = filters[name]
     if extra:
         clauses.append(extra)
@@ -677,6 +684,7 @@ LEFT JOIN LATERAL (
 _ITEM_COLUMNS = """
 SELECT p.barcode, p.product_type, p.so_number, p.product_code, p.style, p.color, p.size, p.qty,
        p.season, p.collection, p.channel, p.rep_name, l.code AS line_code,
+       p.kanban_date, p.target_date,
        last.process_code AS status_process, last.label AS status_label,
        last.started_qty AS last_started, last.finished_qty AS last_finished,
        coalesce(fin.finished_qty, 0) AS received_qty, act.last_at AS last_scanned_at
@@ -713,6 +721,8 @@ def _item_row(r: Any) -> dict[str, Any]:
         "channel": r.channel,
         "rep_name": r.rep_name,
         "line_code": r.line_code,
+        "kanban_date": r.kanban_date,
+        "target_date": r.target_date,
         "status_process": r.status_process,
         "status_label": r.status_label,
         "status_text": text_,
