@@ -67,7 +67,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   SELESAI at the send step (`send_step`, mirrored by `sendStep` / `sendable` in `draftText.ts`): the step before
   QC FINAL, so QC on a sweater and ATT. HEADER on a swatch (the user, 2026-12-16: the lines never scan QC FINAL; a
   QC FINAL SELESAI is not sendable), else the route step before ST5, can be sent: "Kirim ke ST5 (N)", the primary button left of Export Excel in the Daftar Produksi header, opens
-  `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
+  `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style; /scan shows two tabs under the scan boxes, `ProductionTabs.tsx`: Produksi (Menunggu Konfirmasi + Daftar Produksi; a new draft switches back to it) and Dikirim ke ST5, where "Sudah dikirim ke ST5 hari ini" (`SentList.tsx`) lists every send of the line today, one row per send with SO, style, colour, size, qty and who sent it, from `GET /api/station/transfers`, and under it "Produksi yang sudah dikirim": the confirmed rows that left the line move there out of Daftar Produksi (`wasSent` in `draftText.ts`: a finished row once all its pieces went, any other row once its job was sent; a finished row with pieces left stays); the user, 2026-12-16: "jangan disatukan"), and the logged-in leader of the line
   sends them by scanning each product's own barcode in the pop-up (it sends that product's ticked
   rows, which leave the list; the pop-up closes when none is left; no send button; the KIRIM ST5 card,
   `CMD-KIRIM ST5`, `classify.ts` kind `send`, only opens the pop-up; the button is always shown,
@@ -198,9 +198,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
-  The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=kapasitas`): **Data Barang**,
-  this list (it was titled "Target hari ini"), opened by default, and **Kapasitas line** for whoever may fill
-  it; the line filter serves both, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
+  The page has three tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=status` / `?tab=kapasitas`):
+  **Data Barang**, this list (it was titled "Target hari ini"), opened by default; **Status Barang** (the user,
+  2026-12-16: "lebih simple"), every role, the same jobs, filters and search in a few columns (SO, Style, Warna,
+  Size, Qty, Line (not for a leader, who sees only their own line; the user, 2026-12-16), HARI) with the
+  progress Data Barang leaves out: Proses (the user, 2026-12-16: every process and part being worked on at
+  once, one per line, from `working` in the API: parts with pieces started and not finished at a step not every
+  piece has passed, every part touched at the furthest step, at least the furthest step; `kanban_today._working`),
+  Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`, both lists are `JobList` in
+  `KanbanTodayPage.tsx`, each tab its own column filters); and **Kapasitas line** for whoever may fill it; the
+  line filter serves all, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
   2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
   line per job, nothing added (no progress or status columns; the API still returns them). The import keeps
   every cell of the kanban row as text by its title (`products.kanban_cells`, migration `0025`,
@@ -267,7 +274,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
   Realtime and Analisis (the former Dashboard laporan), `/laporan-gudang` (`ReportPage`, admin and gudang) has
-  Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`LaporanNav.tsx`,
+  Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`components/PageTabs.tsx`, also Kanban's tabs and the admin pages' row of links
+  while the sidebar is a rail: one tab style on every page; the user, 2026-12-16;
   `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
   a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to the Kanban tab Kapasitas line,
   `output` to Performa worker, the

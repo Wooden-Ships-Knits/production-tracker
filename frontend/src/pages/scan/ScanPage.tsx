@@ -60,6 +60,8 @@ import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
 import RemoveSheet from './RemoveSheet.tsx'
 import { draftAsk, receivingAsk } from './removeAsk.ts'
 import SendSheet from './SendSheet.tsx'
+import SentList from './SentList.tsx'
+import ProductionTabs, { type ProductionTab } from './ProductionTabs.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
@@ -67,7 +69,17 @@ import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
 import { capacityInputLink } from '../report/capacityLink.ts'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
-import { leftToSend, lineScanItem, mergeTransfers, missing, processName, sendable, workTimes } from './draftText.ts'
+import {
+  leftToSend,
+  lineScanItem,
+  mergeTransfers,
+  missing,
+  processName,
+  sendable,
+  sentJobs,
+  wasSent,
+  workTimes,
+} from './draftText.ts'
 import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
@@ -349,6 +361,8 @@ function Kiosk({
   const otherLineOk = useRef(new Set<string>())
   // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
   const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
+  // Today's sends of the line, one per Kirim ke ST5: the list "Sudah dikirim ke ST5 hari ini".
+  const [sentList, setSentList] = useState<TransferOut[]>([])
   const [sendList, setSendList] = useState<ScanItem[] | null>(null)
   // KIRIM ST5 cards scanned so far: a new one confirms the open Kirim Barang ke ST5 pop-up.
   const [sendScan, setSendScan] = useState<{ barcode: string; n: number } | null>(null)
@@ -404,6 +418,14 @@ function Kiosk({
   const status = slotStatus(slot, station, operator?.badge ?? null, otherDrafts)
   // What the leader confirms: every scan in Baru di-scan (a complete scan goes there by itself).
   const confirmCount = drafts.length
+  // Tab under the scan boxes: Produksi (Menunggu Konfirmasi + Daftar Produksi) or Dikirim ke ST5. A new
+  // draft (a finished scan) brings Produksi back, so the leader sees it without looking for it.
+  const [tab, setTab] = useState<ProductionTab>('produksi')
+  const [seenDrafts, setSeenDrafts] = useState(confirmCount)
+  if (seenDrafts !== confirmCount) {
+    setSeenDrafts(confirmCount)
+    if (confirmCount > seenDrafts && tab !== 'produksi') setTab('produksi')
+  }
   const confirmPieces = drafts.reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
   // Today's scans on this device, oldest first (Jam Mulai and notes read across both lists).
   // Daftar Produksi: the line's scans from the server, plus this computer's confirmed scans the
@@ -414,6 +436,14 @@ function Kiosk({
       a.body.scanned_at.localeCompare(b.body.scanned_at),
     )
   }, [lineScans, confirmed])
+  // Rows that left the line (wasSent) move to tab Dikirim ke ST5; Daftar Produksi keeps the rest.
+  const [producedOpen, producedSent] = useMemo(() => {
+    const jobs = sentJobs(sentToSt5)
+    const open: ScanItem[] = []
+    const gone: ScanItem[] = []
+    for (const item of produced) (wasSent(item, sentToSt5, jobs) ? gone : open).push(item)
+    return [open, gone]
+  }, [produced, sentToSt5])
   const todays = useMemo(
     () => [...produced, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at)),
     [produced, drafts],
@@ -526,7 +556,10 @@ function Kiosk({
       if (today) setReceipts(today)
       if (output) setTodayOutput(output.by_line)
       if (capacity) setTodayCapacity(capacity)
-      if (sent) setSentToSt5(mergeTransfers(new Map(), sent))
+      if (sent) {
+        setSentToSt5(mergeTransfers(new Map(), sent))
+        setSentList(sent)
+      }
       if (line) setLineScans(line.map(lineScanItem))
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthProblem(true)
@@ -566,6 +599,29 @@ function Kiosk({
     reconnect: () => void loadFlags(),
   })
 
+  /** Edit a confirmed scan (Daftar Produksi, or a row of tab Dikirim ke ST5): cancel, qty, other barcode. */
+  function correctScan(item: ScanItem) {
+    sheetHistory.open()
+    setEditing({
+      scanned: null,
+      production: true,
+      receipt: {
+        scan_id: item.id,
+        barcode: item.response?.product?.barcode ?? item.body.barcode,
+        qty: item.response?.qty ?? item.body.qty ?? 0,
+        at: item.body.scanned_at,
+        action: item.body.action,
+        // "LINKING - DEMO CREW CHUNKY PURE SNOW M/L": the process, then the job.
+        product: [
+          item.info?.process_label,
+          [item.info?.style, item.info?.color, item.info?.size].filter(Boolean).join(' '),
+        ]
+          .filter(Boolean)
+          .join(' - '),
+      },
+    })
+  }
+
   /** Kirim ke ST5 (Daftar Produksi footer, or the KIRIM ST5 card): the pop-up lists every finished
    * row not sent yet, all ticked; scanning a product's barcode there sends its ticked rows. */
   function openSend() {
@@ -586,6 +642,8 @@ function Kiosk({
       // No toast: the pop-up says what went, and each sent row shows "Dikirim ke ST5" (or
       // "Dikirim 3 dari 4") in Daftar Produksi.
       setSentToSt5((now) => mergeTransfers(now, sent))
+      // A fully sent scan sent again returns its last send: keep one row per send.
+      setSentList((now) => [...now, ...sent.filter((t) => !now.some((n) => n.transfer_id === t.transfer_id))])
       return true
     } catch (e) {
       showToast({
@@ -1555,61 +1613,65 @@ function Kiosk({
             pendingPieces={pendingPieces}
             aside={outputAside}
           >
-            {/* Menunggu Konfirmasi: complete scans waiting for the leader (qty, Edit, Hapus, Konfirmasi);
-                Daftar Produksi under it: what was confirmed today. Same columns, 15px apart. */}
+            {/* Two tabs (the user, 2026-12-16). Produksi: Menunggu Konfirmasi, complete scans waiting for the
+                leader (qty, Edit, Hapus, Konfirmasi), and Daftar Produksi under it, what was confirmed today
+                (same columns, 15px apart). Dikirim ke ST5: what the line sent today. */}
             {!receiving && (
               <div className="flex min-w-0 flex-col gap-[15px]">
-                <DraftList
-                  variant="new"
-                  items={drafts}
-                  all={todays}
-                  loading={!outboxLoaded}
-                  confirmCount={confirmCount}
-                  confirming={confirming}
-                  onConfirm={() => void startConfirm()}
-                  // The draft being edited takes its qty from the boxes.
-                  onQty={(id, qty) =>
-                    id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void outbox.current?.updateDraft(id, { qty })
-                  }
-                  // Hapus asks first (RemoveSheet); the draft goes only on "Ya, hapus".
-                  onRemove={(id) => {
-                    const item = drafts.find((d) => d.id === id)
-                    if (!item) return
-                    sheetHistory.open()
-                    setRemovingDraft(item)
-                  }}
-                  onEdit={startEdit}
-                  editingId={edit?.id ?? null}
-                />
-                <DraftList
-                  variant="list"
-                  items={produced}
-                  all={todays}
-                  loading={!outboxLoaded}
-                  sent={sentToSt5}
-                  onSend={openSend}
-                  onCorrect={(item) => {
-                    sheetHistory.open()
-                    setEditing({
-                      scanned: null,
-                      production: true,
-                      receipt: {
-                        scan_id: item.id,
-                        barcode: item.response?.product?.barcode ?? item.body.barcode,
-                        qty: item.response?.qty ?? item.body.qty ?? 0,
-                        at: item.body.scanned_at,
-                        action: item.body.action,
-                        // "LINKING - DEMO CREW CHUNKY PURE SNOW M/L": the process, then the job.
-                        product: [
-                          item.info?.process_label,
-                          [item.info?.style, item.info?.color, item.info?.size].filter(Boolean).join(' '),
-                        ]
-                          .filter(Boolean)
-                          .join(' - '),
-                      },
-                    })
-                  }}
-                />
+                <ProductionTabs current={tab} onSelect={setTab} waiting={confirmCount} sent={sentList.length} />
+                {tab === 'produksi' && (
+                  <>
+                    <DraftList
+                      variant="new"
+                      items={drafts}
+                      all={todays}
+                      loading={!outboxLoaded}
+                      confirmCount={confirmCount}
+                      confirming={confirming}
+                      onConfirm={() => void startConfirm()}
+                      // The draft being edited takes its qty from the boxes.
+                      onQty={(id, qty) =>
+                        id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void outbox.current?.updateDraft(id, { qty })
+                      }
+                      // Hapus asks first (RemoveSheet); the draft goes only on "Ya, hapus".
+                      onRemove={(id) => {
+                        const item = drafts.find((d) => d.id === id)
+                        if (!item) return
+                        sheetHistory.open()
+                        setRemovingDraft(item)
+                      }}
+                      onEdit={startEdit}
+                      editingId={edit?.id ?? null}
+                    />
+                    <DraftList
+                      variant="list"
+                      items={producedOpen}
+                      all={todays}
+                      loading={!outboxLoaded}
+                      sent={sentToSt5}
+                      onSend={openSend}
+                      onCorrect={correctScan}
+                    />
+                  </>
+                )}
+                {/* What left the line today, one row per Kirim ke ST5 (the user, 2026-12-16). */}
+                {/* Tab Dikirim ke ST5 (the user, 2026-12-16): what left the line today, one row per Kirim ke ST5,
+                    then the production rows of those goods, moved out of Daftar Produksi ("jangan disatukan"). */}
+                {tab === 'dikirim' && (
+                  <>
+                    <SentList items={sentList} loading={!serverLoaded} />
+                    <DraftList
+                      variant="list"
+                      title="Produksi yang sudah dikirim"
+                      empty="Scan barang yang sudah dikirim ke ST5 hari ini pindah ke sini."
+                      items={producedSent}
+                      all={todays}
+                      loading={!outboxLoaded}
+                      sent={sentToSt5}
+                      onCorrect={correctScan}
+                    />
+                  </>
+                )}
               </div>
             )}
             {/* /st5: what was just scanned (problems solved in their row, then Simpan), then what is saved;

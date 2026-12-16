@@ -15,6 +15,7 @@ import {
   processPart,
   productType,
   sendable,
+  sentJobs,
   soNumber,
   workTimes,
   type Confirmation,
@@ -61,6 +62,10 @@ interface DraftListProps {
   onCorrect?: (item: ScanItem) => void
   /** The device's list is still being read: a loading ring instead of the empty text. */
   loading?: boolean
+  /** Another title for the list variant (tab Dikirim ke ST5: the rows that left the line). */
+  title?: string
+  /** What an empty list says instead of the default. */
+  empty?: string
 }
 
 const NO_SENT: ReadonlyMap<string, TransferOut> = new Map()
@@ -457,6 +462,8 @@ export default function DraftList({
   onSend,
   onCorrect,
   loading = false,
+  title: heading,
+  empty,
 }: DraftListProps) {
   const fresh = variant === 'new'
   const titleId = fresh ? 'new-scans-title' : 'drafts-title'
@@ -485,11 +492,7 @@ export default function DraftList({
   // Finished rows (SELESAI at the send step, QC, confirmed) with pieces not sent yet: the count on Kirim ke ST5.
   const toSend = fresh || !onSend ? 0 : items.filter((item) => sendable(item) && leftToSend(item, sent) > 0).length
   // Jobs the line sent to ST5 today: barcode -> the last time.
-  const jobs = new Map<string, string>()
-  for (const t of sent.values()) {
-    const last = jobs.get(t.barcode)
-    if (!last || t.sent_at > last) jobs.set(t.barcode, t.sent_at)
-  }
+  const jobs = sentJobs(sent)
   return (
     // overflow-hidden keeps the grey header row and footer inside the rounded corners; the shadow is
     // drawn outside the box, so it is not cut.
@@ -502,7 +505,7 @@ export default function DraftList({
         {/* Same font as the scan headline ("Siapa yang bekerja di stasiun ini?"), at the h2 size. */}
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id={titleId} className={panelTitle}>
-            {fresh ? 'Menunggu Konfirmasi' : 'Daftar Produksi'}
+            {heading ?? (fresh ? 'Menunggu Konfirmasi' : 'Daftar Produksi')}
           </h2>
           <FilterSummary
             shown={rows.length}
@@ -534,7 +537,7 @@ export default function DraftList({
           )}
           {!fresh && (
             <ExportButton
-              fileName={excelFileName(['Daftar produksi'], factoryToday())}
+              fileName={excelFileName([heading ?? 'Daftar produksi'], factoryToday())}
               sheets={() => [listSheet(rows.map((r) => r.item), all)]}
               disabled={rows.length === 0}
             />
@@ -557,9 +560,10 @@ export default function DraftList({
         <Loading text={fresh ? 'Memuat scan baru…' : 'Memuat daftar produksi…'} size="sm" className="px-5 py-6" />
       ) : items.length === 0 ? (
         <p className="px-5 py-6 text-body text-muted">
-          {fresh
-            ? 'Scan yang lengkap masuk ke sini. Cek dan edit bila perlu, lalu Konfirmasi.'
-            : 'Scan yang sudah dikonfirmasi hari ini muncul di sini.'}
+          {empty ??
+            (fresh
+              ? 'Scan yang lengkap masuk ke sini. Cek dan edit bila perlu, lalu Konfirmasi.'
+              : 'Scan yang sudah dikonfirmasi hari ini muncul di sini.')}
         </p>
       ) : (
         <>
