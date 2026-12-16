@@ -56,6 +56,17 @@ def test_leader_sends_a_finished_scan_once(client: TestClient, st: Stations) -> 
     assert again[0]["sent_at"] == sent["sent_at"]
     today = client.get("/api/station/transfers", headers=auth(st["QC"][1])).json()
     assert [r["scan_id"] for r in today] == [first]
+    # Each send carries the job and who sent it (Daftar Produksi lists "Sudah dikirim ke ST5").
+    (row,) = today
+    assert row["transfer_id"] == sent["transfer_id"]
+    assert (row["so_number"], row["style"], row["color"], row["size"], row["product_type"]) == (
+        "SO-261119-0074124",
+        "MERRY CREW CHUNKY",
+        "NIGHT NAVY/RED PAPRIKA",
+        "S/M",
+        "SWEATER",
+    )
+    assert row["sent_by"] == "admin"
     with get_engine().connect() as conn:
         assert conn.scalar(sa.text("SELECT count(*) FROM st5_transfers")) == 1
     # The change feed hears about it once (the repeat sent nothing new).

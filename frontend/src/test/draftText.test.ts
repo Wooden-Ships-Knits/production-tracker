@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Action, ScanResponse } from '../lib/api.ts'
+import type { Action, ScanResponse, TransferOut } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
 import {
   confirmation,
@@ -278,7 +278,19 @@ describe('Daftar Produksi from the server (every computer of the line)', () => {
 })
 
 describe('Kirim ke ST5 in parts', () => {
-  const t = (scan_id: string, qty: number, sent_at: string) => ({ scan_id, barcode: '9900000000072', qty, sent_at })
+  const t = (scan_id: string, qty: number, sent_at: string): TransferOut => ({
+    transfer_id: `${scan_id}-${sent_at}`,
+    scan_id,
+    barcode: '9900000000072',
+    qty,
+    sent_at,
+    sent_by: 'leader',
+    so_number: '74124',
+    style: 'MERRY CREW',
+    color: 'NAVY',
+    size: 'S/M',
+    product_type: 'SWEATER',
+  })
 
   it('adds up the sends of one scan and keeps the last time', () => {
     const sent = mergeTransfers(new Map(), [t('a', 3, '2026-12-12T01:00:00Z'), t('b', 2, '2026-12-12T01:05:00Z')])

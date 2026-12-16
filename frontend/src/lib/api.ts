@@ -187,12 +187,22 @@ export interface ProductBrief {
   planned_line?: string | null
 }
 
-/** Kirim ke ST5: a finished SELESAI scan the line leader sent to the warehouse. */
+/** Kirim ke ST5: pieces of a finished SELESAI scan the line leader sent to the warehouse (one send;
+ * a scan may go in parts), with the job it sent and who sent it. */
 export interface TransferOut {
+  transfer_id: string
   scan_id: string
   barcode: string
   qty: number
   sent_at: string
+  /** The account's name, else its username. */
+  sent_by: string
+  /** Typed on the scan, else the kanban's. */
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  product_type: string
 }
 
 /** Kirim ke ST5 with a qty: the pieces of one scan sent now, at most what is left of it. */
