@@ -185,10 +185,10 @@ def test_only_the_lines_leader_and_admins_edit(client: TestClient, st: Stations)
 
 
 def test_a_scan_sent_to_st5_is_not_edited(client: TestClient, st: Stations) -> None:
-    sent = ok(scan(client, st["QC FINAL"], EIGHT, "SELESAI", qty=2, at=t(0), badge="1001"))
-    cancelled = ok(scan(client, st["QC FINAL"], FOUR, "SELESAI", qty=2, at=t(5), badge="1001"))
+    sent = ok(scan(client, st["QC"], EIGHT, "SELESAI", qty=2, at=t(0), badge="1001"))
+    cancelled = ok(scan(client, st["QC"], FOUR, "SELESAI", qty=2, at=t(5), badge="1001"))
     login(client)
-    token = st["QC FINAL"][1]
+    token = st["QC"][1]
     res = client.post(
         "/api/station/transfers", json={"scan_ids": [sent]}, headers={**auth(token), **CSRF}
     )

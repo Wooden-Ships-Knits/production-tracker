@@ -9,6 +9,7 @@ import {
   minutesOf,
   missing,
   sendable,
+  sendStep,
   workTimes,
 } from '../pages/scan/draftText.ts'
 
@@ -83,7 +84,7 @@ describe('missing data before Konfirmasi', () => {
 })
 
 describe('Kirim ke ST5', () => {
-  const steps = ['KNIT', 'QC_FINAL', 'ST5'].map((code, i) => ({
+  const steps = ['KNIT', 'QC', 'QC_FINAL', 'ST5'].map((code, i) => ({
     process_code: code,
     label: code === 'QC_FINAL' ? 'QC FINAL' : code,
     seq: i + 1,
@@ -125,12 +126,23 @@ describe('Kirim ke ST5', () => {
     }
   }
 
-  it('only a confirmed SELESAI at the step before ST5 (QC FINAL) can be sent', () => {
-    expect(sendable(answered('SELESAI', 'QC_FINAL'))).toBe(true)
-    expect(sendable(answered('MULAI', 'QC_FINAL'))).toBe(false)
+  it('only a confirmed SELESAI at QC (the step before QC FINAL) can be sent', () => {
+    // the user, 2026-12-16: "kalau dia udah selesai QC aja, jangan QC final"
+    expect(sendable(answered('SELESAI', 'QC'))).toBe(true)
+    expect(sendable(answered('SELESAI', 'QC_FINAL'))).toBe(false)
+    expect(sendable(answered('MULAI', 'QC'))).toBe(false)
     expect(sendable(answered('SELESAI', 'KNIT'))).toBe(false)
-    expect(sendable(answered('SELESAI', 'QC_FINAL', 'REJECTED'))).toBe(false)
+    expect(sendable(answered('SELESAI', 'QC', 'REJECTED'))).toBe(false)
     expect(sendable(item('d1', 'SELESAI', '2026-12-10T02:00:00Z'))).toBe(false) // a draft
+  })
+
+  it('the send step: the one before QC FINAL, else the last before ST5', () => {
+    const route = (...codes: string[]) => codes.map((process_code) => ({ process_code }))
+    expect(sendStep(route('KNIT', 'STAMP', 'LINKING', 'FIN', 'EMBRO', 'QC', 'QC_FINAL', 'ST5'))).toBe('QC')
+    expect(sendStep(route('KNIT', 'FIN', 'QC', 'STAMP', 'ATTACH_HEADER', 'QC_FINAL', 'ST5'))).toBe('ATTACH_HEADER')
+    expect(sendStep(route('KNIT', 'QC', 'ST5'))).toBe('QC')
+    expect(sendStep(route('QC_FINAL', 'ST5'))).toBe('QC_FINAL')
+    expect(sendStep(route('ST5'))).toBeUndefined()
   })
 })
 
