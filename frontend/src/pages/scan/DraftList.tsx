@@ -482,7 +482,7 @@ export default function DraftList({
     }, 0)
   const pieces = countOf(allRows)
   const shownPieces = countOf(rows)
-  // Finished rows (SELESAI at QC FINAL, confirmed) with pieces not sent yet: the count on Kirim ke ST5.
+  // Finished rows (SELESAI at the send step, QC, confirmed) with pieces not sent yet: the count on Kirim ke ST5.
   const toSend = fresh || !onSend ? 0 : items.filter((item) => sendable(item) && leftToSend(item, sent) > 0).length
   // Jobs the line sent to ST5 today: barcode -> the last time.
   const jobs = new Map<string, string>()
@@ -518,10 +518,10 @@ export default function DraftList({
               this device). Scan-safe: it never takes focus by itself, and useScanner cancels the
               scanner's keys, so a scan never presses it. */}
           {/* Kirim ke ST5, the primary action, left of Export Excel (the user, 2026-12-12). Always
-              there; greyed out, with why, while nothing finished QC FINAL waits to be sent. */}
+              there; greyed out, with why, while nothing finished QC waits to be sent. */}
           {!fresh && onSend && (
             <>
-              {toSend === 0 && <span className="text-body-sm text-muted">Belum ada yang selesai QC FINAL</span>}
+              {toSend === 0 && <span className="text-body-sm text-muted">Belum ada yang selesai QC</span>}
               <button
                 type="button"
                 onClick={onSend}

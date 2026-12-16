@@ -5,7 +5,7 @@ import type { ScanItem } from '../../lib/outbox.ts'
 import { ActionChip } from '../../components/ActionChip.tsx'
 
 interface SendSheetProps {
-  /** Finished rows with pieces not sent yet (confirmed SELESAI at QC FINAL), oldest first. */
+  /** Finished rows with pieces not sent yet (confirmed SELESAI at the send step, QC), oldest first. */
   items: ScanItem[]
   /** Pieces of a row not sent yet: the most its − qty + goes to. */
   left: (item: ScanItem) => number

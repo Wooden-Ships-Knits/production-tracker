@@ -82,13 +82,22 @@ export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | 
   return { start: typed ?? prefer(before)?.body.scanned_at ?? null, finish: at }
 }
 
-/** Kirim ke ST5: a confirmed SELESAI at the last production step (the route step before ST5, QC
- * FINAL) can be sent to the warehouse. Same rule as the server's transfers.send_step. */
+/** The step a job is sent to ST5 after: the last production step (the route step before ST5), or
+ * the one before it when that is QC FINAL (QC on a sweater; the user, 2026-12-16: the lines never
+ * scan QC FINAL). Same rule as the server's transfers.send_step. */
+export function sendStep(steps: readonly { process_code: string }[]): string | undefined {
+  const production = steps.slice(0, -1)
+  const last = production.at(-1)
+  if (last?.process_code === 'QC_FINAL' && production.length >= 2) return production.at(-2)?.process_code
+  return last?.process_code
+}
+
+/** Kirim ke ST5: a confirmed SELESAI at the send step (`sendStep`) can be sent to the warehouse. */
 export function sendable(item: ScanItem): boolean {
   const r = item.response
   if (!r || r.result !== 'OK' || r.action !== 'SELESAI' || !r.process || !r.product) return false
   if (r.qty === 0) return false // cancelled in Daftar Produksi
-  return r.product.steps.at(-2)?.process_code === r.process.code
+  return sendStep(r.product.steps) === r.process.code
 }
 
 /** Today's Kirim ke ST5 per scan: a scan may go in parts, so its pieces add up and the time is
