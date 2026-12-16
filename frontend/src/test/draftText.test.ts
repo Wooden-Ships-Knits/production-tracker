@@ -10,6 +10,7 @@ import {
   missing,
   sendable,
   sendStep,
+  wasSent,
   workTimes,
 } from '../pages/scan/draftText.ts'
 
@@ -134,6 +135,35 @@ describe('Kirim ke ST5', () => {
     expect(sendable(answered('SELESAI', 'KNIT'))).toBe(false)
     expect(sendable(answered('SELESAI', 'QC', 'REJECTED'))).toBe(false)
     expect(sendable(item('d1', 'SELESAI', '2026-12-10T02:00:00Z'))).toBe(false) // a draft
+  })
+
+  it('moves a row to tab Dikirim ke ST5 once it left the line, never a finished row with pieces left', () => {
+    // the user, 2026-12-16: what was sent goes to its own tab, not mixed with Daftar Produksi
+    const send = (scan_id: string, qty: number): TransferOut => ({
+      transfer_id: `${scan_id}-${qty}`,
+      scan_id,
+      barcode: '9900000000072',
+      qty,
+      sent_at: '2026-12-10T03:00:00Z',
+      sent_by: 'leader',
+      so_number: null,
+      style: 'DEMO',
+      color: null,
+      size: null,
+      product_type: 'SWEATER',
+    })
+    const finished = answered('SELESAI', 'QC') // 2 pieces, scan s1
+    const start = { ...answered('MULAI', 'QC'), id: 's0' }
+    const none = new Map<string, TransferOut>()
+    const part = mergeTransfers(new Map(), [send('s1', 1)])
+    const all = mergeTransfers(new Map(), [send('s1', 2)])
+    expect([wasSent(finished, none), wasSent(start, none)]).toEqual([false, false])
+    // Part of it sent: the finished row stays for the rest; its MULAI moves with the job.
+    expect([wasSent(finished, part), wasSent(start, part)]).toEqual([false, true])
+    expect([wasSent(finished, all), wasSent(start, all)]).toEqual([true, true])
+    // Another finished scan of the same job waits for its own send; a draft never moves.
+    expect(wasSent({ ...answered('SELESAI', 'QC'), id: 's2' }, all)).toBe(false)
+    expect(wasSent(item('d1', 'MULAI', '2026-12-10T02:00:00Z'), all)).toBe(false)
   })
 
   it('the send step: the one before QC FINAL, else the last before ST5', () => {
