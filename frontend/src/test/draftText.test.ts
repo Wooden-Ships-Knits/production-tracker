@@ -164,6 +164,10 @@ describe('Kirim ke ST5', () => {
     // Another finished scan of the same job waits for its own send; a draft never moves.
     expect(wasSent({ ...answered('SELESAI', 'QC'), id: 's2' }, all)).toBe(false)
     expect(wasSent(item('d1', 'MULAI', '2026-12-10T02:00:00Z'), all)).toBe(false)
+    // QA, 2026-12-16: a refused scan of a sent job (OVER_QTY) and one the server has not answered yet
+    // stay in Daftar Produksi, where the leader sees them.
+    expect(wasSent({ ...answered('SELESAI', 'QC', 'REJECTED'), id: 's3' }, all)).toBe(false)
+    expect(wasSent(item('p1', 'MULAI', '2026-12-10T02:00:00Z', { state: 'pending' }), all)).toBe(false)
   })
 
   it('the send step: the one before QC FINAL, else the last before ST5', () => {

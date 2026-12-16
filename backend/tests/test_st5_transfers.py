@@ -100,6 +100,24 @@ def test_sending_needs_a_login_of_the_line(client: TestClient, st: Stations) -> 
     assert send(client, st["QC"], [first]).status_code == 403
 
 
+def test_reading_the_sends_needs_a_login_of_the_line(client: TestClient, st: Stations) -> None:
+    """QA, 2026-12-16: the list carries SO, style and who sent it, so the kiosk's device token
+    alone is not enough (as for Daftar Produksi, /station/scans)."""
+    first = finished(client, st, 1)
+    login(client)
+    assert send(client, st["QC"], [first]).status_code == 200
+    client.post("/api/auth/logout", headers=CSRF)
+    assert client.get("/api/station/transfers", headers=auth(st["QC"][1])).status_code == 401
+    make_line("LAIN", "Line lain", [])
+    make_user("leader-lain", line_code="LAIN")
+    login(client, "leader-lain", "rahasia-123")
+    assert client.get("/api/station/transfers", headers=auth(st["QC"][1])).status_code == 403
+    make_user("leader-parwati", line_code="PARWATI")
+    login(client, "leader-parwati", "rahasia-123")
+    today = client.get("/api/station/transfers", headers=auth(st["QC"][1])).json()
+    assert [r["scan_id"] for r in today] == [first]
+
+
 def test_st5_receives_what_was_sent_and_warns_beyond_it(client: TestClient, st: Stations) -> None:
     login(client)
     assert send(client, st["QC"], [finished(client, st, 2)]).status_code == 200

@@ -11,6 +11,9 @@ import { useColumnFilters, type FilterColumn } from './useColumnFilters.tsx'
 
 const th = `${cellX} py-2 text-left align-bottom text-body-sm font-semibold text-muted whitespace-nowrap`
 const td = `${cellX} py-2.5 align-middle break-words`
+/** Aksi stays in view at the right edge while the table scrolls sideways (a 1024px screen hid Detail;
+ * QA, 2026-12-16). */
+const pinned = 'sticky right-0 shadow-[-1px_0_0_var(--color-line)]'
 
 const COLUMNS: FilterColumn<TransferOut>[] = [
   { key: 'jam', label: 'Jam kirim', value: (r) => hhmm(r.sent_at), sortBy: (r) => r.sent_at },
@@ -93,7 +96,7 @@ export default function SentList({
                   <th className={th}>{column('size', 'Size')}</th>
                   <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
                   <th className={th}>{column('oleh', 'Dikirim oleh')}</th>
-                  {onDetail && <th className={th}>Aksi</th>}
+                  {onDetail && <th className={`${th} ${pinned} bg-snow`}>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
@@ -120,7 +123,7 @@ export default function SentList({
                     <td className={`${td} text-right font-display text-h3 tabular-nums`}>{num(r.qty)}</td>
                     <td className={td}>{r.sent_by}</td>
                     {onDetail && (
-                      <td className={td}>
+                      <td className={`${td} ${pinned} bg-paper`}>
                         {/* Lets go of the focus, so a scanner's Enter never presses it again. */}
                         <button
                           type="button"

@@ -344,9 +344,14 @@ def station_send_to_st5(
 
 @router.get("/station/transfers", response_model=list[TransferOut])
 def station_transfers(
-    station: Station = Depends(current_station), session: Session = Depends(get_session)
+    station: Station = Depends(current_station),
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
 ) -> list[dict[str, Any]]:
-    """What this station's line sent to ST5 today (Daftar Produksi marks those rows)."""
+    """What this station's line sent to ST5 today, with the job and who sent it (tab Dikirim ke
+    ST5). Like Daftar Produksi (`/station/scans`): a login of the line, not the device token
+    alone."""
+    check_line_access(user, station.line_id)
     return line_transfers_today(session, station.line_id)
 
 

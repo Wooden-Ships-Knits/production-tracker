@@ -138,13 +138,14 @@ export function sentJobs(sent: ReadonlyMap<string, TransferOut>): Map<string, st
 /** A confirmed row that left the line: tab Dikirim ke ST5 shows it, Daftar Produksi no longer (the user,
  * 2026-12-16: "jangan disatukan"). A finished row once all its pieces went; any other row (its MULAI,
  * earlier steps) once its job was sent. A finished row with pieces left, or not sent itself yet, stays
- * in Daftar Produksi, where Kirim ke ST5 takes it. */
+ * in Daftar Produksi, where Kirim ke ST5 takes it. Only a scan the server accepted moves: one still on
+ * its way ("Menunggu terkirim") or refused (OVER_QTY…) stays where the leader sees it. */
 export function wasSent(
   item: ScanItem,
   sent: ReadonlyMap<string, TransferOut>,
   jobs: ReadonlyMap<string, string> = sentJobs(sent),
 ): boolean {
-  if (item.state === 'draft') return false
+  if (item.state === 'draft' || item.response?.result !== 'OK') return false
   if (sent.has(item.id)) return leftToSend(item, sent) === 0
   if (sendable(item)) return false
   return jobs.has(item.response?.product?.barcode ?? item.body.barcode)
