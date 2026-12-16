@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ApiError, readApi, type KanbanJob, type KanbanToday } from '../../lib/api.ts'
+import { ApiError, readApi, type KanbanJob, type KanbanState, type KanbanToday } from '../../lib/api.ts'
 import { useAuth } from '../../lib/auth.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
@@ -8,13 +8,15 @@ import { cellX, panel, panelFooter, panelHeader, panelThead, panelTitle } from '
 import FilterSelect from '../../components/FilterSelect.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
-import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import { useColumnFilters } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { daysAgo, monthsAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
-import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
+import PageTabs from '../../components/PageTabs.tsx'
+import { kanbanTab, kanbanTabs } from './kanbanTabs.ts'
+import { EMPTY, STATE_LABEL, STATUS_COLUMNS, type JobColumn } from './kanbanStatus.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
 import { searchJobs } from './kanbanSearch.ts'
@@ -46,12 +48,11 @@ const SHEET = [
 ] as const
 const NUMBERS = new Set<string>(['#', 'Qty'])
 const cell = (r: KanbanJob, title: string) => (r.sheet[title] ?? '').trim()
-/** An empty cell shows a dash, like every list (the user, 2026-12-14); the filter's Kosong finds it. */
-const EMPTY = '–'
 
-const COLUMNS: FilterColumn<KanbanJob>[] = SHEET.map((title, i) => ({
+const SHEET_COLUMNS: JobColumn[] = SHEET.map((title, i) => ({
   key: String(i),
   label: title,
+  numeric: NUMBERS.has(title),
   value: (r) => cell(r, title) || EMPTY,
   ...(NUMBERS.has(title) && { sortBy: (r: KanbanJob) => cell(r, title).padStart(8, '0') }),
   ...(title === 'HARI' && { sortBy: (r: KanbanJob) => r.target_date }),
@@ -59,6 +60,14 @@ const COLUMNS: FilterColumn<KanbanJob>[] = SHEET.map((title, i) => ({
 }))
 
 const EMPTY_JOBS: KanbanJob[] = []
+
+/** Status Barang's state as a word on a tint (status is never colour alone). */
+const STATE_TINT: Record<KanbanState, string> = {
+  not_started: 'bg-subtle text-muted',
+  in_progress: 'bg-sun-soft text-sun-ink',
+  line_done: 'bg-blue-soft text-blue',
+  received: 'bg-kale-soft text-kale-ink',
+}
 
 /** Data Barang opens on the jobs due in the last 2 months up to today (the user, 2026-12-15). */
 const RANGE_MONTHS = 2
@@ -131,16 +140,7 @@ export default function KanbanTodayPage() {
   })
 
   const jobs = data?.rows ?? EMPTY_JOBS
-  // Cari: every word somewhere in the job's row, over the jobs of the range (kept in the link as `cari`).
-  // Deferred and memoised, so typing stays quick on a low-spec PC and the column filters run only when
-  // the found jobs change.
   const search = params.get('cari') ?? ''
-  const query = useDeferredValue(search)
-  const found = useMemo(() => searchJobs(jobs, query), [jobs, query])
-  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, COLUMNS)
-  // Every job of the range is loaded; the list draws a page (a new range, line or search starts at page 1).
-  const paged = usePagination(rows, `${key}|${dayFrom}|${dayTo}|${line}|${query}`, 'job')
-  const shownQty = rows.reduce((sum, r) => sum + r.qty, 0)
   const isToday = day === daysAgo(0)
   // The months with a job due, plus the one chosen while the list loads; a hand-typed range shows as such.
   const months = new Set(data?.months ?? [])
@@ -166,22 +166,16 @@ export default function KanbanTodayPage() {
             <h1 className="font-display text-h2">Kanban</h1>
           </div>
         </div>
-        {canFillCapacity && (
-          <nav aria-label="Bagian kanban" className="mt-4 -mb-5 flex gap-1">
-            {KANBAN_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                aria-current={tab === t.key ? 'page' : undefined}
-                onClick={() => set({ tab: t.key === 'barang' ? '' : t.key })}
-                className={`shrink-0 rounded-t-lg border-b-2 px-4 py-3 text-body-lg font-semibold whitespace-nowrap ${
-                  tab === t.key ? 'border-blue bg-blue-soft text-blue' : 'border-transparent text-muted hover:bg-snow hover:text-ink'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </nav>
+        {/* The tabs of Laporan produksi (the user, 2026-12-16). */}
+        {user != null && (
+          <div className="-mb-5">
+            <PageTabs
+              label="Bagian kanban"
+              tabs={kanbanTabs(canFillCapacity)}
+              current={tab}
+              onSelect={(t) => set({ tab: t === 'barang' ? '' : t })}
+            />
+          </div>
         )}
       </header>
 
@@ -275,92 +269,16 @@ export default function KanbanTodayPage() {
             isAdmin={user?.role === 'admin'}
           />
         ) : (
-          <section aria-labelledby="kanban-title" className={`${panel} flex min-h-80 flex-1 flex-col`}>
-            <header className={panelHeader}>
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 id="kanban-title" className={panelTitle}>
-                  Data Barang
-                </h2>
-                <FilterSummary
-                  shown={rows.length}
-                  total={jobs.length}
-                  unit="job"
-                  filtered={filtered || found !== jobs}
-                  sorted={sorted}
-                  onClear={() => {
-                    clear()
-                    set({ cari: '' })
-                  }}
-                />
-              </div>
-              <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
-                <SearchInput
-                  label="Cari di Data Barang"
-                  placeholder="Cari SO, barcode, style, warna…"
-                  value={search}
-                  onChange={(v) => set({ cari: v })}
-                />
-                {user?.role === 'admin' && (
-                  <button
-                    type="button"
-                    onClick={() => setUploading(true)}
-                    className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
-                  >
-                    <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
-                    </svg>
-                    Upload Kanban
-                  </button>
-                )}
-              </div>
-            </header>
-            {loading && !data ? (
-              <Loading text="Memuat kanban…" className="px-5 py-4" />
-            ) : (
-              <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
-                <table className="w-full border-collapse text-body">
-                  <thead className={`${panelThead} sticky top-0 z-10`}>
-                    <tr>
-                      {COLUMNS.map((c) => (
-                        <th key={c.key} className={NUMBERS.has(c.label) ? thNum : th}>
-                          {title(c.key, c.label)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {rows.length === 0 && (
-                      <tr>
-                        <td colSpan={COLUMNS.length} className={`${cellX} py-6 text-center text-muted`}>
-                          {jobs.length === 0
-                            ? 'Tidak ada job dengan HARI di rentang ini.'
-                            : found.length === 0
-                              ? `Tidak ada job yang cocok dengan “${query.trim()}” di rentang HARI ini.`
-                              : 'Tidak ada job yang cocok dengan filter.'}
-                        </td>
-                      </tr>
-                    )}
-                    {paged.rows.map((r) => (
-                      <tr key={r.barcode}>
-                        {SHEET.map((t) => (
-                          <td key={t} className={NUMBERS.has(t) ? tdNum : td}>
-                            {cell(r, t) || <span className="text-muted">{EMPTY}</span>}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {/* The pager on the row of the Total (the user, 2026-12-14). */}
-            <footer className={panelFooter}>
-              <p>
-                Total <strong className="tabular-nums">{num(shownQty)} pcs</strong>
-              </p>
-              {paged.inlinePager}
-            </footer>
-          </section>
+          <JobList
+            key={tab}
+            status={tab === 'status'}
+            jobs={jobs}
+            loading={loading && !data}
+            search={search}
+            onSearch={(v) => set({ cari: v })}
+            resetKey={`${dayFrom}|${dayTo}|${line}`}
+            onUpload={tab === 'barang' && user?.role === 'admin' ? () => setUploading(true) : undefined}
+          />
         )}
       </main>
       {uploading && (
@@ -373,5 +291,140 @@ export default function KanbanTodayPage() {
         />
       )}
     </div>
+  )
+}
+
+/** The jobs of the range as a list: Data Barang (the kanban sheet's columns) or Status Barang (a few
+ * columns and how far each job is). Each tab keeps its own column filters (`key={tab}`); the search (`cari`)
+ * is the page's. */
+function JobList({
+  status,
+  jobs,
+  loading,
+  search,
+  onSearch,
+  resetKey,
+  onUpload,
+}: {
+  status: boolean
+  jobs: KanbanJob[]
+  loading: boolean
+  search: string
+  onSearch: (v: string) => void
+  resetKey: string
+  onUpload?: () => void
+}) {
+  const columns = status ? STATUS_COLUMNS : SHEET_COLUMNS
+  const name = status ? 'Status Barang' : 'Data Barang'
+  // Cari: every word somewhere in the job's row, over the jobs of the range (kept in the link as `cari`).
+  // Deferred and memoised, so typing stays quick on a low-spec PC and the column filters run only when
+  // the found jobs change.
+  const query = useDeferredValue(search)
+  const found = useMemo(() => searchJobs(jobs, query), [jobs, query])
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, columns)
+  // Every job of the range is loaded; the list draws a page (a new range, line or search starts at page 1).
+  const paged = usePagination(rows, `${key}|${resetKey}|${query}`, 'job')
+  const shownQty = rows.reduce((sum, r) => sum + r.qty, 0)
+  const shownReceived = rows.reduce((sum, r) => sum + r.received, 0)
+
+  const body = (r: KanbanJob, c: JobColumn) => {
+    if (status && c.key === 'state') {
+      return (
+        <span className={`inline-flex rounded-md px-2 py-0.5 text-body-sm font-semibold ${STATE_TINT[r.state]}`}>
+          {STATE_LABEL[r.state]}
+        </span>
+      )
+    }
+    const text = c.value(r)
+    return text === EMPTY ? <span className="text-muted">{EMPTY}</span> : text
+  }
+
+  return (
+    <section aria-labelledby="kanban-title" className={`${panel} flex min-h-80 flex-1 flex-col`}>
+      <header className={panelHeader}>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="kanban-title" className={panelTitle}>
+            {name}
+          </h2>
+          <FilterSummary
+            shown={rows.length}
+            total={jobs.length}
+            unit="job"
+            filtered={filtered || found !== jobs}
+            sorted={sorted}
+            onClear={() => {
+              clear()
+              onSearch('')
+            }}
+          />
+        </div>
+        <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
+          <SearchInput label={`Cari di ${name}`} placeholder="Cari SO, barcode, style, warna…" value={search} onChange={onSearch} />
+          {onUpload && (
+            <button
+              type="button"
+              onClick={onUpload}
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+              </svg>
+              Upload Kanban
+            </button>
+          )}
+        </div>
+      </header>
+      {loading ? (
+        <Loading text="Memuat kanban…" className="px-5 py-4" />
+      ) : (
+        <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full border-collapse text-body">
+            <thead className={`${panelThead} sticky top-0 z-10`}>
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.key} className={c.numeric ? thNum : th}>
+                    {title(c.key, c.label)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={columns.length} className={`${cellX} py-6 text-center text-muted`}>
+                    {jobs.length === 0
+                      ? 'Tidak ada job dengan HARI di rentang ini.'
+                      : found.length === 0
+                        ? `Tidak ada job yang cocok dengan “${query.trim()}” di rentang HARI ini.`
+                        : 'Tidak ada job yang cocok dengan filter.'}
+                  </td>
+                </tr>
+              )}
+              {paged.rows.map((r) => (
+                <tr key={r.barcode}>
+                  {columns.map((c) => (
+                    <td key={c.key} className={c.numeric ? tdNum : td}>
+                      {body(r, c)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {/* The pager on the row of the Total (the user, 2026-12-14). */}
+      <footer className={panelFooter}>
+        <p>
+          Total <strong className="tabular-nums">{num(shownQty)} pcs</strong>
+          {status && (
+            <>
+              {' · '}Diterima <strong className="tabular-nums">{num(shownReceived)} pcs</strong>
+            </>
+          )}
+        </p>
+        {paged.inlinePager}
+      </footer>
+    </section>
   )
 }

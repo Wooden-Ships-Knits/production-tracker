@@ -13,10 +13,12 @@ import { useSidebar } from '../shared/sidebar.ts'
 import { ADMIN_NAV } from './adminNav.ts'
 import UsersPage from './UsersPage.tsx'
 import { pageX } from '../../components/page.ts'
+import { tabClass, tabsRow } from '../../components/tabs.ts'
 
 /** Admin screens; App's RequireRole lets only admins in (the API refuses everyone else too). The pages are
  * listed under Pengaturan in the sidebar (AppShell, the user, 2026-12-14); while the sidebar is an icon
- * rail (folded, or below lg) they are a row of links above the page instead. */
+ * rail (folded, or below lg) they are a row of links above the page instead, drawn as every page's tabs
+ * (components/PageTabs.tsx; the user, 2026-12-16). */
 export default function AdminApp() {
   const { collapsed } = useSidebar()
 
@@ -24,7 +26,7 @@ export default function AdminApp() {
     <div className="flex min-h-full flex-col">
       <nav
         aria-label="Halaman pengaturan"
-        className={`flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-paper py-3 print:hidden ${pageX} ${
+        className={`${tabsRow} shrink-0 border-b border-line bg-paper pt-1 print:hidden ${pageX} ${
           collapsed ? '' : 'lg:hidden'
         }`}
       >
@@ -32,11 +34,7 @@ export default function AdminApp() {
           <NavLink
             key={item.to}
             to={item.to}
-            className={({ isActive }) =>
-              `shrink-0 rounded-lg px-3 py-2 text-body font-medium whitespace-nowrap ${
-                isActive ? 'bg-blue-soft font-semibold text-blue' : 'text-ink hover:bg-snow'
-              }`
-            }
+            className={({ isActive }) => `${tabClass(isActive)} -mb-px`}
           >
             {item.label}
           </NavLink>
