@@ -387,6 +387,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   `/api/stations/{id}/listeners` lists them), so a code is handled once. Nothing is stored; the
   relay is in memory, so it assumes one backend process. The phone reads only while "Tahan untuk scan"
   is held, one code per press (`createHoldGate` in `lib/cameraScanner.ts`; the user, 2026-12-12).
+  The phone remembers its station and computer (`ptk.hp.station`) and checks them again
+  (`lib/remoteTarget.ts`, 2026-12-16: phone scans never reached the ST5 desktop): a station the
+  account may not open is let go, a computer that stopped listening is looked up again, and the
+  browser's own /scan or /st5 kiosk (`device_id` in `stationStore`) is never a target.
 - **React Router 7**: links inside the `/admin/*` splat route must be absolute (`/admin/...`):
   relative links resolve against the full URL there.
 
