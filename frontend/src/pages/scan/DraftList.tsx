@@ -563,10 +563,14 @@ export default function DraftList({
         </p>
       ) : (
         <>
-          {/* Never scrolls sideways; the layout follows the screen width instead. From 1680px every
-              field has its own column. From 1280px (the scan boxes in a row) related fields share a
-              cell: Jenis, Warna and Size under the style, Line under the account, Total menit under Menit/pcs. Below 1280px each scan is a card. Nothing is left out. */}
-          <div ref={paged.top} className="relative hidden scroll-mt-24 xl:block">
+          {/* The layout follows the screen width: from 1680px every field has its own column; from
+              1280px (the scan boxes in a row) related fields share a cell: Jenis, Warna and Size under
+              the style, Line under the account, Total menit under Menit/pcs. Below 1280px each scan is
+              a card. Nothing is left out. The breakpoints go by the window, not the card (the sidebar
+              and a zoomed page take width), so when the columns are still wider than the card it
+              scrolls sideways instead of cutting off Status and Aksi; the filter menus are in a portal,
+              so the scroll box does not clip them. */}
+          <div ref={paged.top} className="relative hidden scroll-mt-24 overflow-x-auto xl:block">
             <table className="w-full border-collapse text-body">
               <thead className={panelThead}>
                 <tr>
