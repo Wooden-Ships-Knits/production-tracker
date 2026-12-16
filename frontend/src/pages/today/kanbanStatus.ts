@@ -55,3 +55,8 @@ export const STATUS_COLUMNS: JobColumn[] = [
     sortBy: (r) => String(STATE_ORDER.indexOf(r.state)),
   },
 ]
+
+/** A line's own account (a leader) sees only its own line's jobs, so Status Barang leaves Line out (the user,
+ * 2026-12-16). Both lists are constants, so the column filters run only when the data changes. */
+const OWN_LINE_COLUMNS = STATUS_COLUMNS.filter((c) => c.key !== 'line')
+export const statusColumns = (ownLine: boolean): JobColumn[] => (ownLine ? OWN_LINE_COLUMNS : STATUS_COLUMNS)

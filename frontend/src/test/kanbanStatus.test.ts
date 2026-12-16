@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KanbanJob } from '../lib/api.ts'
-import { EMPTY, STATE_LABEL, STATUS_COLUMNS, progressText } from '../pages/today/kanbanStatus.ts'
+import { EMPTY, STATE_LABEL, STATUS_COLUMNS, progressText, statusColumns } from '../pages/today/kanbanStatus.ts'
 
 const job = (over: Partial<KanbanJob> = {}): KanbanJob => ({
   barcode: '30144741926',
@@ -29,6 +29,14 @@ describe('Status Barang', () => {
     expect(STATUS_COLUMNS.map((c) => c.label)).toEqual([
       'SO', 'Style', 'Warna', 'Size', 'Qty', 'Line', 'HARI', 'Posisi', 'Progres', 'Diterima', 'Status',
     ])
+  })
+
+  it('leaves Line out for a line account, which sees only its own jobs', () => {
+    expect(statusColumns(true).map((c) => c.label)).not.toContain('Line')
+    expect(statusColumns(true)).toHaveLength(STATUS_COLUMNS.length - 1)
+    expect(statusColumns(false)).toBe(STATUS_COLUMNS)
+    // The same array every time, so the column filters do not run again on each render.
+    expect(statusColumns(true)).toBe(statusColumns(true))
   })
 
   it('shows the furthest step and its pieces of the qty, a dash before the first scan', () => {

@@ -200,7 +200,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   The page has three tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=status` / `?tab=kapasitas`):
   **Data Barang**, this list (it was titled "Target hari ini"), opened by default; **Status Barang** (the user,
   2026-12-16: "lebih simple"), every role, the same jobs, filters and search in a few columns (SO, Style, Warna,
-  Size, Qty, Line, HARI) with the progress Data Barang leaves out: Posisi (furthest step), Progres (done there /
+  Size, Qty, Line (not for a leader, who sees only their own line; the user, 2026-12-16), HARI) with the
+  progress Data Barang leaves out: Posisi (furthest step), Progres (done there /
   qty), Diterima and Status (`state` in words; `today/kanbanStatus.ts`, both lists are `JobList` in
   `KanbanTodayPage.tsx`, each tab its own column filters); and **Kapasitas line** for whoever may fill it; the
   line filter serves all, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,

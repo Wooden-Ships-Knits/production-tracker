@@ -16,7 +16,7 @@ import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { kanbanTab, kanbanTabs } from './kanbanTabs.ts'
-import { EMPTY, STATE_LABEL, STATUS_COLUMNS, type JobColumn } from './kanbanStatus.ts'
+import { EMPTY, STATE_LABEL, statusColumns, type JobColumn } from './kanbanStatus.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
 import { searchJobs } from './kanbanSearch.ts'
@@ -272,6 +272,7 @@ export default function KanbanTodayPage() {
           <JobList
             key={tab}
             status={tab === 'status'}
+            ownLine={leaderLine !== null}
             jobs={jobs}
             loading={loading && !data}
             search={search}
@@ -299,6 +300,7 @@ export default function KanbanTodayPage() {
  * is the page's. */
 function JobList({
   status,
+  ownLine,
   jobs,
   loading,
   search,
@@ -307,6 +309,8 @@ function JobList({
   onUpload,
 }: {
   status: boolean
+  /** A line's own account: Status Barang without the Line column. */
+  ownLine: boolean
   jobs: KanbanJob[]
   loading: boolean
   search: string
@@ -314,7 +318,7 @@ function JobList({
   resetKey: string
   onUpload?: () => void
 }) {
-  const columns = status ? STATUS_COLUMNS : SHEET_COLUMNS
+  const columns = status ? statusColumns(ownLine) : SHEET_COLUMNS
   const name = status ? 'Status Barang' : 'Data Barang'
   // Cari: every word somewhere in the job's row, over the jobs of the range (kept in the link as `cari`).
   // Deferred and memoised, so typing stays quick on a low-spec PC and the column filters run only when
