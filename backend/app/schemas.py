@@ -1443,6 +1443,14 @@ class KanbanStep(BaseModel):
     done: int = Field(description="Pieces done at this step (cumulative, like every summary)")
 
 
+class KanbanWork(BaseModel):
+    process_code: str
+    label: str
+    part: str | None = Field(description="The card's part (Badan depan), null without part")
+    started: int
+    finished: int = Field(description="Pieces finished in this part (or at the step, without part)")
+
+
 class KanbanJob(BaseModel):
     barcode: str
     product_type: str
@@ -1457,6 +1465,10 @@ class KanbanJob(BaseModel):
     kanban_date: dt.date | None = Field(description="KANBAN: the day the job goes to the line")
     target_date: dt.date = Field(description="HARI: the day it must be finished")
     current: KanbanStep | None = Field(description="The furthest step with any piece, or null")
+    working: list[KanbanWork] = Field(
+        description="Being worked on, in route order: parts with pieces started and not finished,"
+        " every part touched at the furthest step, at least the furthest step (Status Barang)"
+    )
     received: int = Field(description="Pieces done at the route's last step (ST5)")
     state: Literal["not_started", "in_progress", "line_done", "received"]
     sheet: dict[str, str | None] = Field(

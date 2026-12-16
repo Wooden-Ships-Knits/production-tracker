@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KanbanJob } from '../lib/api.ts'
-import { EMPTY, STATE_LABEL, STATUS_COLUMNS, progressText, statusColumns } from '../pages/today/kanbanStatus.ts'
+import { EMPTY, STATE_LABEL, STATUS_COLUMNS, statusColumns } from '../pages/today/kanbanStatus.ts'
 
 const job = (over: Partial<KanbanJob> = {}): KanbanJob => ({
   barcode: '30144741926',
@@ -16,6 +16,7 @@ const job = (over: Partial<KanbanJob> = {}): KanbanJob => ({
   kanban_date: null,
   target_date: '2026-12-07',
   current: null,
+  working: [],
   received: 0,
   state: 'not_started',
   sheet: {},
@@ -27,7 +28,7 @@ const column = (key: string) => STATUS_COLUMNS.find((c) => c.key === key)!
 describe('Status Barang', () => {
   it('has a few columns of the job and its progress', () => {
     expect(STATUS_COLUMNS.map((c) => c.label)).toEqual([
-      'SO', 'Style', 'Warna', 'Size', 'Qty', 'Line', 'HARI', 'Posisi', 'Progres', 'Diterima', 'Status',
+      'SO', 'Style', 'Warna', 'Size', 'Qty', 'Line', 'HARI', 'Proses', 'Progres', 'Diterima', 'Status',
     ])
   })
 
@@ -39,12 +40,31 @@ describe('Status Barang', () => {
     expect(statusColumns(true)).toBe(statusColumns(true))
   })
 
-  it('shows the furthest step and its pieces of the qty, a dash before the first scan', () => {
-    expect(progressText(job())).toBe(EMPTY)
-    expect(column('posisi').value(job())).toBe(EMPTY)
-    const started = job({ current: { process_code: 'KNIT', label: 'KNIT', done: 3 }, state: 'in_progress' })
-    expect(progressText(started)).toBe('3/10')
-    expect(column('posisi').value(started)).toBe('KNIT')
+  it('shows the process being worked on and its pieces of the qty, a dash before the first scan', () => {
+    expect(column('proses').value(job())).toBe(EMPTY)
+    expect(column('progres').value(job())).toBe(EMPTY)
+    expect(column('proses').parts!(job())).toEqual([EMPTY])
+    const started = job({
+      current: { process_code: 'LINKING', label: 'LINKING', done: 0 },
+      working: [{ process_code: 'LINKING', label: 'LINKING', part: null, started: 3, finished: 0 }],
+      state: 'in_progress',
+    })
+    expect(column('proses').value(started)).toBe('LINKING')
+    expect(column('progres').value(started)).toBe('0/10')
+  })
+
+  it('lists parts worked at the same time under one Proses, each its own filter choice', () => {
+    const both = job({
+      current: { process_code: 'KNIT', label: 'KNIT', done: 0 },
+      working: [
+        { process_code: 'KNIT', label: 'KNIT', part: 'Badan belakang', started: 10, finished: 4 },
+        { process_code: 'KNIT', label: 'KNIT', part: 'Badan depan', started: 10, finished: 0 },
+      ],
+      state: 'in_progress',
+    })
+    expect(column('proses').parts!(both)).toEqual(['KNIT · Badan belakang', 'KNIT · Badan depan'])
+    expect(column('proses').value(both)).toBe('KNIT · Badan belakang, KNIT · Badan depan')
+    expect(column('progres').value(both)).toBe('4/10, 0/10')
   })
 
   it('names every state in words', () => {

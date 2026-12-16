@@ -1,4 +1,5 @@
-import type { KanbanJob, KanbanState } from '../../lib/api.ts'
+import type { KanbanJob, KanbanState, KanbanWork } from '../../lib/api.ts'
+import { processPartLabel } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import type { FilterColumn } from '../scan/useColumnFilters.tsx'
 
@@ -21,8 +22,10 @@ export const EMPTY = '–'
 const HARI_FORMAT = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 const hari = (iso: string) => HARI_FORMAT.format(new Date(`${iso}T00:00:00`))
 
-/** "3/10": pieces done at the furthest step with any piece, of the job's qty; a dash before the first. */
-export const progressText = (r: KanbanJob) => (r.current ? `${r.current.done}/${r.qty}` : EMPTY)
+/** "KNIT · Badan depan": one process being worked on. */
+export const workLabel = (w: KanbanWork) => processPartLabel(w.label, w.part)
+/** "1/3": its pieces finished, of the job's qty. */
+export const workProgress = (w: KanbanWork, qty: number) => `${w.finished}/${qty}`
 
 const pad = (n: number) => String(n).padStart(8, '0')
 
@@ -38,12 +41,19 @@ export const STATUS_COLUMNS: JobColumn[] = [
   { key: 'qty', label: 'Qty', numeric: true, value: (r) => String(r.qty), sortBy: (r) => pad(r.qty) },
   { key: 'line', label: 'Line', value: (r) => r.line || EMPTY },
   { key: 'hari', label: 'HARI', value: (r) => hari(r.target_date), sortBy: (r) => r.target_date },
-  { key: 'posisi', label: 'Posisi', value: (r) => r.current?.label ?? EMPTY },
+  // Proses (the user, 2026-12-16; was Posisi): every process and part being worked on at once, one per line
+  // (`working`), each its own choice in the filter; Progres puts each one's pieces on the same line.
+  {
+    key: 'proses',
+    label: 'Proses',
+    value: (r) => r.working.map(workLabel).join(', ') || EMPTY,
+    parts: (r) => (r.working.length ? r.working.map(workLabel) : [EMPTY]),
+  },
   {
     key: 'progres',
     label: 'Progres',
     numeric: true,
-    value: progressText,
+    value: (r) => r.working.map((w) => workProgress(w, r.qty)).join(', ') || EMPTY,
     // By the share done, a job not started first.
     sortBy: (r) => (r.current ? pad(Math.round((r.current.done / Math.max(r.qty, 1)) * 1e6)) : ''),
   },

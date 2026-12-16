@@ -106,7 +106,54 @@ def test_states_follow_the_scans(client: TestClient, st: Stations) -> None:
     rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
     assert rows["7000000006"]["state"] == "line_done"  # finished at QC FINAL, not received yet
     assert rows["7000000006"]["current"]["label"] == "QC FINAL"
+    # The furthest step without lanes of its own still shows, with its pieces done.
+    assert [(w["label"], w["part"], w["finished"]) for w in rows["7000000006"]["working"]] == [
+        ("QC FINAL", None, 2)
+    ]
+    received = rows["7000000007"]["working"]
+    assert [(w["label"], w["finished"]) for w in received] == [("ST5", 2)]
     assert (rows["7000000007"]["state"], rows["7000000007"]["received"]) == ("received", 2)
+
+
+def test_working_lists_the_parts_worked_at_once(client: TestClient, st: Stations) -> None:
+    """Status Barang's Proses (the user, 2026-12-16): RAJUT Badan depan and Badan belakang worked at
+    the same time are two entries under one job; a part finished at an earlier step drops off, one
+    still open there stays."""
+    make_product("7000000008", qty=3)
+    make_product("7000000009", qty=3)
+    make_product("7000000010", qty=3)
+    make_product("7000000011", qty=3)
+    for b in ("7000000008", "7000000009", "7000000010", "7000000011"):
+        due(b, DAY)
+    # Both parts started, one partly finished.
+    scan(client, st["RAJUT"], "7000000008", "MULAI", at=t(0), qty=3, card="RAJUT-BDN DPN")
+    scan(client, st["RAJUT"], "7000000008", "MULAI", at=t(1), qty=3, card="RAJUT-BDN BLKNG")
+    scan(client, st["RAJUT"], "7000000008", "SELESAI", at=t(2), qty=1, card="RAJUT-BDN BLKNG")
+    # Badan depan finished, Badan belakang still open, and pieces already at LINKING.
+    scan(client, st["RAJUT"], "7000000009", "MULAI", at=t(0), qty=3, card="RAJUT-BDN DPN")
+    scan(client, st["RAJUT"], "7000000009", "SELESAI", at=t(1), qty=3, card="RAJUT-BDN DPN")
+    scan(client, st["RAJUT"], "7000000009", "MULAI", at=t(2), qty=2, card="RAJUT-BDN BLKNG")
+    scan(client, st["LINKING"], "7000000009", "MULAI", at=t(3), qty=1)
+
+    rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
+    two = rows["7000000008"]["working"]
+    assert [(w["label"], w["part"], w["started"], w["finished"]) for w in two] == [
+        ("KNIT", "Badan belakang", 3, 1),
+        ("KNIT", "Badan depan", 3, 0),
+    ]
+    later = rows["7000000009"]["working"]
+    assert [(w["label"], w["part"], w["finished"]) for w in later] == [
+        ("KNIT", "Badan belakang", 0),  # still open, though LINKING is further
+        ("LINKING", None, 0),  # the furthest step, without part
+    ]
+    assert rows["7000000009"]["current"]["label"] == "LINKING"
+    # Every piece received: a MULAI never closed at KNIT is no longer worked on.
+    scan(client, st["RAJUT"], "7000000010", "MULAI", at=t(0), qty=3, card="RAJUT-BDN DPN")
+    received_at_st5("7000000010", 3)
+    rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
+    assert [(w["label"], w["finished"]) for w in rows["7000000010"]["working"]] == [("ST5", 3)]
+    # Nothing scanned: nothing worked on.
+    assert rows["7000000011"]["working"] == []
 
 
 def test_a_leader_sees_only_their_line_others_choose(client: TestClient, st: Stations) -> None:

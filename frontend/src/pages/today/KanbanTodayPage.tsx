@@ -16,7 +16,7 @@ import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { kanbanTab, kanbanTabs } from './kanbanTabs.ts'
-import { EMPTY, STATE_LABEL, statusColumns, type JobColumn } from './kanbanStatus.ts'
+import { EMPTY, STATE_LABEL, statusColumns, workLabel, workProgress, type JobColumn } from './kanbanStatus.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
 import { searchJobs } from './kanbanSearch.ts'
@@ -337,6 +337,16 @@ function JobList({
         <span className={`inline-flex rounded-md px-2 py-0.5 text-body-sm font-semibold ${STATE_TINT[r.state]}`}>
           {STATE_LABEL[r.state]}
         </span>
+      )
+    }
+    // Proses and Progres: one line per process being worked on, side by side, 3px apart (the user, 2026-12-16).
+    if (status && (c.key === 'proses' || c.key === 'progres') && r.working.length) {
+      return (
+        <div className="grid gap-[3px]">
+          {r.working.map((w) => (
+            <div key={`${w.process_code}|${w.part ?? ''}`}>{c.key === 'proses' ? workLabel(w) : workProgress(w, r.qty)}</div>
+          ))}
+        </div>
       )
     }
     const text = c.value(r)

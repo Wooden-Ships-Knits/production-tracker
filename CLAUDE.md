@@ -201,8 +201,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   **Data Barang**, this list (it was titled "Target hari ini"), opened by default; **Status Barang** (the user,
   2026-12-16: "lebih simple"), every role, the same jobs, filters and search in a few columns (SO, Style, Warna,
   Size, Qty, Line (not for a leader, who sees only their own line; the user, 2026-12-16), HARI) with the
-  progress Data Barang leaves out: Posisi (furthest step), Progres (done there /
-  qty), Diterima and Status (`state` in words; `today/kanbanStatus.ts`, both lists are `JobList` in
+  progress Data Barang leaves out: Proses (the user, 2026-12-16: every process and part being worked on at
+  once, one per line, from `working` in the API: parts with pieces started and not finished at a step not every
+  piece has passed, every part touched at the furthest step, at least the furthest step; `kanban_today._working`),
+  Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`, both lists are `JobList` in
   `KanbanTodayPage.tsx`, each tab its own column filters); and **Kapasitas line** for whoever may fill it; the
   line filter serves all, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
   2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
