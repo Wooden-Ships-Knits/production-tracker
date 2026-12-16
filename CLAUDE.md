@@ -64,8 +64,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
   piece; a repeat is held or confirmed, not dropped).
 - **Kirim ke ST5** (`app/transfers.py`, migration `0013`, `st5_transfers`, append-only): a confirmed
-  SELESAI at the route step before ST5 (QC FINAL; `send_step`, mirrored by `sendable` in
-  `draftText.ts`) can be sent: "Kirim ke ST5 (N)", the primary button left of Export Excel in the Daftar Produksi header, opens
+  SELESAI at the send step (`send_step`, mirrored by `sendStep` / `sendable` in `draftText.ts`): the step before
+  QC FINAL, so QC on a sweater and ATT. HEADER on a swatch (the user, 2026-12-16: the lines never scan QC FINAL; a
+  QC FINAL SELESAI is not sendable), else the route step before ST5, can be sent: "Kirim ke ST5 (N)", the primary button left of Export Excel in the Daftar Produksi header, opens
   `SendSheet.tsx` with every such row not sent yet, all ticked (every confirmed row of a sent job shows "Dikirim ke ST5" and when, under its style), and the logged-in leader of the line
   sends them by scanning each product's own barcode in the pop-up (it sends that product's ticked
   rows, which leave the list; the pop-up closes when none is left; no send button; the KIRIM ST5 card,

@@ -573,7 +573,7 @@ function Kiosk({
       .filter((item) => sendable(item) && leftToSend(item, sentToSt5) > 0)
       .sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at))
     if (ready.length === 0) {
-      showToast({ tone: 'info', text: 'Belum ada barang yang selesai QC FINAL untuk dikirim ke ST5' })
+      showToast({ tone: 'info', text: 'Belum ada barang yang selesai QC untuk dikirim ke ST5' })
       return
     }
     sheetHistory.open()

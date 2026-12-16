@@ -1,8 +1,9 @@
 """Kirim ke ST5: the line leader marks finished goods as sent to the warehouse (migration 0013).
 
-Only a SELESAI at the last production step (the route step before ST5) can be sent, from Daftar
-Produksi, with the qty the leader chose (the user, 2026-12-12): a scan may go in parts, and the
-pieces sent of a scan never pass its qty after its edits (migration 0023). Sending a fully sent
+Only a SELESAI at the send step (`send_step`: the step before QC FINAL, QC on a sweater; the
+user, 2026-12-16, since the lines never scan QC FINAL) can be sent, from Daftar Produksi, with
+the qty the leader chose (the user, 2026-12-12): a scan may go in parts, and the pieces sent of
+a scan never pass its qty after its edits (migration 0023). Sending a fully sent
 scan again "all that is left" changes nothing.
 ST5 still scans every tag to receive it: a receipt beyond what the line sent is counted, with
 warning NOT_SENT (`not_sent_warning`, called by the scan engine).
@@ -24,10 +25,19 @@ from app.reasons import warning
 from app.routing import Route, Step, load_route
 from app.summary import local_day_bounds
 
+# The step a job is sent to ST5 after is the one before this (the user, 2026-12-16: "kalau dia udah
+# selesai QC aja, jangan QC FINAL"; no line scans QC FINAL).
+SKIPPED_BEFORE_SENDING = "QC_FINAL"
+
 
 def send_step(route: Route) -> Step | None:
-    """The last production step: the one before the warehouse (QC FINAL)."""
-    return route.steps[-2] if len(route.steps) >= 2 else None
+    """The step whose SELESAI can be sent to ST5: the last production step (the one before the
+    warehouse), or the one before it when that is QC FINAL (QC on a sweater, ATT. HEADER on a
+    swatch). Mirrored by `sendable` in frontend/src/pages/scan/draftText.ts."""
+    steps = route.steps[:-1]  # without the warehouse
+    if steps and steps[-1].process_code == SKIPPED_BEFORE_SENDING and len(steps) >= 2:
+        return steps[-2]
+    return steps[-1] if steps else None
 
 
 def _out(t: St5Transfer) -> dict[str, Any]:
@@ -40,8 +50,8 @@ def send_to_st5(
     user: SessionUser,
     wanted: list[tuple[uuid.UUID, int | None]],
 ) -> list[dict[str, Any]]:
-    """Send the chosen scans, all or none: every one must be an accepted SELESAI at the last
-    production step of this station's line. Each pair is a scan and the pieces to send now
+    """Send the chosen scans, all or none: every one must be an accepted SELESAI at the send step
+    (`send_step`) of this station's line. Each pair is a scan and the pieces to send now
     (None = all that is left). A scan with nothing left and no qty asked returns its last
     transfer as it is."""
     check_line_access(user, station.line_id)
