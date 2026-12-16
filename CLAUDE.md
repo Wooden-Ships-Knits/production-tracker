@@ -79,7 +79,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   ST5 still scans every tag: a receipt beyond what was sent is counted with warning `NOT_SENT`
   (kiosk: `unsent` in `lib/receiving.ts`, never blocks Simpan). `/st5` does not list what the lines
   sent (the user, 2026-12-11); `GET /api/station/incoming` (sent, not received yet) stays in the API
-  but the frontend no longer calls it.
+  but the frontend no longer calls it. The read API gives each job's sends (the user, 2026-12-16, for the
+  wholesale dashboard's Progress by barcode): `/api/v1/items` `sent_qty` / `last_sent_at`,
+  `/api/v1/items/{barcode}` `transfers` (oldest first).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned

@@ -627,6 +627,8 @@ class ItemRow(BaseModel):
     status_text: str = Field(description="e.g. 'Attach Header 4/8, 2 dikerjakan'")
     received_qty: int = Field(description="Pieces finished at the last step (ST5 / Done)")
     last_scanned_at: datetime | None
+    sent_qty: int = Field(description="Pieces the line sent to ST5 (Kirim ke ST5)")
+    last_sent_at: datetime | None = Field(description="The line's last Kirim ke ST5 of the job")
 
 
 class ItemList(BaseModel):
@@ -635,11 +637,22 @@ class ItemList(BaseModel):
     rows: list[ItemRow]
 
 
+class ItemTransfer(BaseModel):
+    """One Kirim ke ST5 of a job."""
+
+    transfer_id: uuid.UUID
+    sent_at: datetime
+    qty: int
+    sent_by: str = Field(description="The account that sent it: its name, else its username")
+    line_code: str | None
+
+
 class ItemDetail(BaseModel):
     item: ItemRow
     steps: list[StepProgress]
     open_lots: list[OpenLot]
     events: list[FeedItem]
+    transfers: list[ItemTransfer] = Field(description="Kirim ke ST5 of the job, oldest first")
 
 
 class WipProcess(BaseModel):

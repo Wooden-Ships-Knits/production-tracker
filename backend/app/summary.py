@@ -679,6 +679,10 @@ LEFT JOIN LATERAL (
     SELECT min(seq) AS start_seq FROM route_steps r3
     WHERE r3.product_type = p.product_type AND NOT r3.is_optional
 ) b ON true
+LEFT JOIN LATERAL (
+    SELECT sum(t.qty) AS sent_qty, max(t.sent_at) AS last_sent_at
+    FROM st5_transfers t WHERE t.barcode = p.barcode
+) sent ON true
 """
 
 _ITEM_COLUMNS = """
@@ -687,7 +691,8 @@ SELECT p.barcode, p.product_type, p.so_number, p.product_code, p.style, p.color,
        p.kanban_date, p.target_date,
        last.process_code AS status_process, last.label AS status_label,
        last.started_qty AS last_started, last.finished_qty AS last_finished,
-       coalesce(fin.finished_qty, 0) AS received_qty, act.last_at AS last_scanned_at
+       coalesce(fin.finished_qty, 0) AS received_qty, act.last_at AS last_scanned_at,
+       coalesce(sent.sent_qty, 0) AS sent_qty, sent.last_sent_at
 """
 
 # Same meaning as the collection summary: queued = nothing at or beyond the first mandatory step.
@@ -728,6 +733,8 @@ def _item_row(r: Any) -> dict[str, Any]:
         "status_text": text_,
         "received_qty": int(r.received_qty),
         "last_scanned_at": r.last_scanned_at,
+        "sent_qty": int(r.sent_qty),
+        "last_sent_at": r.last_sent_at,
     }
 
 
@@ -791,7 +798,25 @@ def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
         "steps": steps,
         "open_lots": open_lots_view(session, barcode=barcode),
         "events": [_feed_row(e) for e in events],
+        "transfers": item_transfers(session, barcode),
     }
+
+
+def item_transfers(session: Session, barcode: str) -> list[dict[str, Any]]:
+    """Kirim ke ST5 of one job, oldest first: when, how many pieces, who sent them (the account's
+    name, else its username) and from which line."""
+    rows = session.execute(
+        text(
+            "SELECT t.transfer_id, t.sent_at, t.qty, coalesce(u.name, t.sent_by) AS sent_by,"
+            " l.code AS line_code"
+            " FROM st5_transfers t"
+            " LEFT JOIN users u ON u.username = t.sent_by"
+            " LEFT JOIN lines l ON l.id = t.line_id"
+            " WHERE t.barcode = :b ORDER BY t.sent_at, t.transfer_id"
+        ),
+        {"b": barcode},
+    )
+    return [dict(r._mapping) for r in rows]
 
 
 # ---- open lots (work in progress per worker) --------------------------------------------------
