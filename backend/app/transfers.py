@@ -40,8 +40,31 @@ def send_step(route: Route) -> Step | None:
     return steps[-1] if steps else None
 
 
-def _out(t: St5Transfer) -> dict[str, Any]:
-    return {"scan_id": t.scan_id, "barcode": t.barcode, "qty": t.qty, "sent_at": t.sent_at}
+# One row per send, with the job it sent: Daftar Produksi's list "Sudah dikirim ke ST5" shows them
+# (the user, 2026-12-16). The SO is the one typed on the scan (CompleteSheet), else the kanban's;
+# who sent it is the account's name, else its username.
+_ROWS = (
+    "SELECT t.transfer_id, t.scan_id, t.barcode, t.qty, t.sent_at,"
+    " coalesce(u.name, t.sent_by) AS sent_by,"
+    " coalesce(nullif(trim(e.detail->>'so_number'), ''), p.so_number) AS so_number,"
+    " p.style, p.color, p.size, p.product_type"
+    " FROM st5_transfers t"
+    " JOIN scan_events e ON e.scan_id = t.scan_id"
+    " JOIN products p ON p.barcode = t.barcode"
+    " LEFT JOIN users u ON u.username = t.sent_by"
+)
+
+
+def _rows(session: Session, where: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = session.execute(text(f"{_ROWS} WHERE {where} ORDER BY t.sent_at, t.transfer_id"), params)
+    return [dict(r._mapping) for r in rows]
+
+
+def _out(session: Session, transfer_ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+    """The sends asked for, in the order asked."""
+    found = _rows(session, "t.transfer_id = ANY(:ids)", {"ids": transfer_ids})
+    by_id = {r["transfer_id"]: r for r in found}
+    return [by_id[i] for i in transfer_ids]
 
 
 def send_to_st5(
@@ -55,7 +78,7 @@ def send_to_st5(
     (None = all that is left). A scan with nothing left and no qty asked returns its last
     transfer as it is."""
     check_line_access(user, station.line_id)
-    out: list[dict[str, Any]] = []
+    out: list[uuid.UUID] = []
     seen: set[uuid.UUID] = set()
     for scan_id, asked in wanted:
         if scan_id in seen:  # one entry per scan: the first
@@ -96,7 +119,7 @@ def send_to_st5(
         left = qty - sum(t.qty for t in earlier)
         if left <= 0:
             if asked is None and earlier:
-                out.append(_out(earlier[-1]))
+                out.append(earlier[-1].transfer_id)
                 continue
             raise ApiError(409, "already_sent", "Scan ini sudah dikirim semua ke ST5")
         if asked is not None and asked > left:
@@ -125,22 +148,20 @@ def send_to_st5(
             barcode=event.barcode,
             qty=transfer.qty,
         )
-        session.refresh(transfer)
-        out.append(_out(transfer))
+        out.append(transfer.transfer_id)
     session.commit()
-    return out
+    return _out(session, out)
 
 
 def line_transfers_today(session: Session, line_id: int) -> list[dict[str, Any]]:
-    """What the line sent to ST5 today: Daftar Produksi marks those rows "Dikirim ke ST5"."""
+    """What the line sent to ST5 today, one row per send: Daftar Produksi marks those rows
+    "Dikirim ke ST5" and lists them under "Sudah dikirim ke ST5"."""
     start, end = local_day_bounds(today_local())
-    rows = session.scalars(
-        select(St5Transfer)
-        .where(St5Transfer.line_id == line_id)
-        .where(St5Transfer.sent_at >= start, St5Transfer.sent_at < end)
-        .order_by(St5Transfer.sent_at)
+    return _rows(
+        session,
+        "t.line_id = :line AND t.sent_at >= :start AND t.sent_at < :end",
+        {"line": line_id, "start": start, "end": end},
     )
-    return [_out(t) for t in rows]
 
 
 def sent_qty(session: Session, barcode: str) -> int:

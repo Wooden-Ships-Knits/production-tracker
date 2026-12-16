@@ -330,10 +330,19 @@ class TransferIn(BaseModel):
 
 
 class TransferOut(BaseModel):
+    """One Kirim ke ST5 (a scan may go in parts), with the job it sent and who sent it."""
+
+    transfer_id: uuid.UUID
     scan_id: uuid.UUID
     barcode: str
     qty: int
     sent_at: datetime
+    sent_by: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    product_type: str
 
 
 class IncomingOut(BaseModel):
