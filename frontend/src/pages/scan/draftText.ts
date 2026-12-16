@@ -125,6 +125,31 @@ export function leftToSend(item: ScanItem, sent: ReadonlyMap<string, TransferOut
   return Math.max(0, qty - (sent.get(item.id)?.qty ?? 0))
 }
 
+/** Jobs the line sent to ST5 today: barcode -> the last send's time. */
+export function sentJobs(sent: ReadonlyMap<string, TransferOut>): Map<string, string> {
+  const jobs = new Map<string, string>()
+  for (const t of sent.values()) {
+    const last = jobs.get(t.barcode)
+    if (!last || t.sent_at > last) jobs.set(t.barcode, t.sent_at)
+  }
+  return jobs
+}
+
+/** A confirmed row that left the line: tab Dikirim ke ST5 shows it, Daftar Produksi no longer (the user,
+ * 2026-12-16: "jangan disatukan"). A finished row once all its pieces went; any other row (its MULAI,
+ * earlier steps) once its job was sent. A finished row with pieces left, or not sent itself yet, stays
+ * in Daftar Produksi, where Kirim ke ST5 takes it. */
+export function wasSent(
+  item: ScanItem,
+  sent: ReadonlyMap<string, TransferOut>,
+  jobs: ReadonlyMap<string, string> = sentJobs(sent),
+): boolean {
+  if (item.state === 'draft') return false
+  if (sent.has(item.id)) return leftToSend(item, sent) === 0
+  if (sendable(item)) return false
+  return jobs.has(item.response?.product?.barcode ?? item.body.barcode)
+}
+
 /** SWEATER / SWATCH of a scan: from the server's answer, else what the kiosk knew when saving. */
 export function productType(item: ScanItem): string | null {
   return item.response?.product?.product_type ?? item.info?.product_type ?? null
