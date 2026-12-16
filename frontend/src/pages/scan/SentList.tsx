@@ -40,10 +40,19 @@ const sentSheet = (rows: TransferOut[]) =>
     rows,
   )
 
-/** /scan, under Daftar Produksi: what the line sent to ST5 today (Kirim ke ST5), one row per send, newest
+/** /scan, tab Dikirim ke ST5: what the line sent to ST5 today (Kirim ke ST5), one row per send, newest
  * first, so the leader sees which goods already left the line (the user, 2026-12-16). A scan sent in parts
  * is a row per part. */
-export default function SentList({ items, loading = false }: { items: TransferOut[]; loading?: boolean }) {
+export default function SentList({
+  items,
+  loading = false,
+  onDetail,
+}: {
+  items: TransferOut[]
+  loading?: boolean
+  /** Detail: the job's production rows in a pop-up (the user, 2026-12-16). */
+  onDetail?: (transfer: TransferOut) => void
+}) {
   const pieces = items.reduce((sum, r) => sum + r.qty, 0)
   // Newest send first, unless a column sort is chosen (like every list on /scan and /st5).
   const newest = useMemo(() => [...items].sort((a, b) => b.sent_at.localeCompare(a.sent_at)), [items])
@@ -84,12 +93,13 @@ export default function SentList({ items, loading = false }: { items: TransferOu
                   <th className={th}>{column('size', 'Size')}</th>
                   <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
                   <th className={th}>{column('oleh', 'Dikirim oleh')}</th>
+                  {onDetail && <th className={th}>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className={`${cellX} py-4 text-body text-muted`}>
+                    <td colSpan={onDetail ? 9 : 8} className={`${cellX} py-4 text-body text-muted`}>
                       Tidak ada kiriman yang cocok dengan filter.
                     </td>
                   </tr>
@@ -109,6 +119,21 @@ export default function SentList({ items, loading = false }: { items: TransferOu
                     <td className={td}>{r.size ?? '–'}</td>
                     <td className={`${td} text-right font-display text-h3 tabular-nums`}>{num(r.qty)}</td>
                     <td className={td}>{r.sent_by}</td>
+                    {onDetail && (
+                      <td className={td}>
+                        {/* Lets go of the focus, so a scanner's Enter never presses it again. */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.currentTarget.blur()
+                            onDetail(r)
+                          }}
+                          className="h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft"
+                        >
+                          Detail
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
