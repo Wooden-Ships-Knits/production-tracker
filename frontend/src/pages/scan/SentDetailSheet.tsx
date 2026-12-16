@@ -17,7 +17,9 @@ interface SentDetailSheetProps {
 }
 
 /** Tab Dikirim ke ST5, Detail on a send (the user, 2026-12-16): the job's production rows of today in
- * Daftar Produksi's format, in a pop-up over the scan screen. Escape, Tutup or a tap outside closes it. */
+ * Daftar Produksi's format, in a pop-up over the scan screen. Escape, Tutup or a tap outside closes it.
+ * As wide as the screen allows: Daftar Produksi lays its columns out by the window's width, so a
+ * narrower pop-up cut off Status and Edit on a 1920px screen (QA, 2026-12-16). */
 export default function SentDetailSheet({ transfer, items, all, sent, onCorrect, onClose }: SentDetailSheetProps) {
   const close = useEffectEvent(onClose)
   useEffect(() => {
@@ -37,7 +39,7 @@ export default function SentDetailSheet({ transfer, items, all, sent, onCorrect,
         role="dialog"
         aria-modal="true"
         aria-labelledby="sent-detail-title"
-        className="flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-lg animate-[pop-in_220ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
+        className="flex max-h-full w-full flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-lg animate-[pop-in_220ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
       >
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 py-4">
           <div className="min-w-0">
