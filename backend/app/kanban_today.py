@@ -89,6 +89,49 @@ def _sheet_row(job: Any) -> dict[str, str | None]:
     return {title: kept[name] if name in kept else raw.get(name) for title, name in _SHEET_NAMES}
 
 
+def _working(
+    barcode: str,
+    qty: int,
+    steps: Any,
+    at: dict[str, Any],
+    current: dict[str, Any] | None,
+    lanes: dict[tuple[str, str], list[Any]],
+) -> list[dict[str, Any]]:
+    """What a job is being worked on, in route order (Status Barang's Proses; the user, 2026-12-16):
+    every part with pieces started and not finished at any step (RAJUT Badan depan and Badan
+    belakang at once are two), and every part touched at the furthest step; at least the furthest
+    step itself (the last step, ST5, or a step without lanes) with its pieces done. A part left open
+    at a step every piece has passed (cumulative `done`, a MULAI never closed) is not worked on."""
+    if current is None:
+        return []
+    furthest = current["process_code"]
+    working = [
+        {
+            "process_code": s.process_code,
+            "label": s.label,
+            "part": lane.part or None,
+            "started": int(lane.started_qty),
+            "finished": int(lane.finished_qty),
+        }
+        for s in steps[:-1]
+        for lane in lanes.get((barcode, s.process_code), [])
+        if s.process_code == furthest
+        or (lane.started_qty > lane.finished_qty and int(at[s.process_code].done) < qty)
+    ]
+    if not any(w["process_code"] == furthest for w in working):
+        r = at[furthest]
+        working.append(
+            {
+                "process_code": furthest,
+                "label": current["label"],
+                "part": None,
+                "started": int(r.st),
+                "finished": current["done"],
+            }
+        )
+    return working
+
+
 # The state of one job, in the order a line works through it.
 NOT_STARTED, IN_PROGRESS, AT_SEND, RECEIVED = "not_started", "in_progress", "line_done", "received"
 
@@ -117,6 +160,22 @@ def kanban_today(
     per_job: dict[str, list[Any]] = defaultdict(list)
     for r in progress:
         per_job[r.barcode].append(r)
+    # The lanes (process and part, part_progress) with any piece: what Status Barang lists as being
+    # worked on (`_working`). Few rows: only scanned jobs have lanes.
+    lanes: dict[tuple[str, str], list[Any]] = defaultdict(list)
+    for r in session.execute(
+        text(
+            "SELECT pp.barcode, pp.process_code, pp.part, pp.started_qty, pp.finished_qty"
+            " FROM part_progress pp JOIN products p ON p.barcode = pp.barcode"
+            " LEFT JOIN lines l ON l.id = p.line_id"
+            " WHERE p.target_date BETWEEN :day_from AND :day_to"
+            + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
+            + " AND (pp.started_qty > 0 OR pp.finished_qty > 0)"
+            " ORDER BY pp.part"
+        ),
+        params,
+    ):
+        lanes[(r.barcode, r.process_code)].append(r)
 
     jobs = session.execute(
         text(
@@ -181,6 +240,7 @@ def kanban_today(
                 "kanban_date": job.kanban_date,
                 "target_date": job.target_date,
                 "current": current,
+                "working": _working(job.barcode, job.qty, steps, at, current, lanes),
                 "received": received,
                 "state": state,
                 "sheet": _sheet_row(job),

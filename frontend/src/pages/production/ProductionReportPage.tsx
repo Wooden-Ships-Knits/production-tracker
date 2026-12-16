@@ -20,7 +20,7 @@ import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
-import LaporanNav from '../report/LaporanNav.tsx'
+import PageTabs from '../../components/PageTabs.tsx'
 import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
@@ -260,7 +260,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
           </div>
         </div>
         <div className="-mb-5">
-          <LaporanNav label="Laporan produksi" tabs={PRODUKSI_TABS} current={view} onSelect={selectTab} />
+          <PageTabs label="Laporan produksi" tabs={PRODUKSI_TABS} current={view} onSelect={selectTab} />
         </div>
       </header>
 

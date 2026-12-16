@@ -16,7 +16,7 @@ import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
-import LaporanNav from './LaporanNav.tsx'
+import PageTabs from '../../components/PageTabs.tsx'
 import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
 import { pageX } from '../../components/page.ts'
 import { dateFormat } from '../../lib/intl.ts'
@@ -162,7 +162,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
         {own ? (
           <div className="mt-4" />
         ) : (
-          <LaporanNav label="Laporan gudang" tabs={GUDANG_TABS} current={tab as GudangTab} onSelect={selectTab} />
+          <PageTabs label="Laporan gudang" tabs={GUDANG_TABS} current={tab as GudangTab} onSelect={selectTab} />
         )}
       </header>
 

@@ -1381,10 +1381,23 @@ export interface KanbanJob {
   target_date: string
   /** The furthest step with any piece, or null. */
   current: { process_code: string; label: string; done: number } | null
+  /** Being worked on, in route order (Status Barang's Proses): parts with pieces started and not finished,
+   * every part touched at the furthest step, at least the furthest step; [] before the first scan. */
+  working: KanbanWork[]
   received: number
   state: KanbanState
   /** The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang). */
   sheet: Record<string, string | null>
+}
+
+export interface KanbanWork {
+  process_code: string
+  label: string
+  /** The card's part (Badan depan), null without part. */
+  part: string | null
+  started: number
+  /** Pieces finished in this part (or at the step, without part). */
+  finished: number
 }
 
 export interface KanbanToday {
