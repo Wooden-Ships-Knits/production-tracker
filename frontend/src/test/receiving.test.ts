@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProductLookup, StepProgress } from '../lib/api.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
-import { receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
+import { editMaxQty, receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
 
 function step(code: string, finished = 0): StepProgress {
   return {
@@ -134,5 +134,16 @@ describe('the most qty a tag may carry (/st5 Baru di-scan − qty +)', () => {
   it('is unknown while the product is not', () => {
     expect(most([tag('A')], new Map<string, ReceivingLookup>([['A', 'offline']]))).toEqual([null])
     expect(most([tag('A')], new Map<string, ReceivingLookup>([['A', 'missing']]))).toEqual([null])
+  })
+})
+
+describe('editMaxQty', () => {
+  it('lets an edit give back pieces taken back, never more than were scanned', () => {
+    expect(editMaxQty(3, 3)).toBe(3)
+    expect(editMaxQty(1, 3)).toBe(3)
+  })
+
+  it('keeps a receipt an older edit raised above its scan where it is: it only goes down', () => {
+    expect(editMaxQty(3, 1)).toBe(3)
   })
 })

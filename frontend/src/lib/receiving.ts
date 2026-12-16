@@ -101,3 +101,8 @@ export function receivingProblems(
   }
   return out
 }
+
+/** The most pieces an edit of a saved receipt may give it (Ubah qty): the pieces scanned, or its qty now when an edit
+ * from before this rule took it higher, so it only goes down (the user, 2026-12-16: pieces not scanned are scanned as
+ * tags, not added by an edit). Mirrors `corrections.most_qty` on the server. */
+export const editMaxQty = (qty: number, scanned: number): number => Math.max(qty, scanned)

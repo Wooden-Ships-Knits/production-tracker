@@ -39,7 +39,7 @@ SELECT e.scan_id, e.barcode, e.scanned_at AS at, e.qty + coalesce(d.added, 0) AS
        p.so_number, p.style, p.color, p.size, p.account, p.channel, p.product_type,
        p.product_code, {line} AS line_code,
        coalesce('Dikoreksi: ' || d.added_reason, e.detail ->> 'reason') AS note,
-       e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS editable
+       e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS editable, e.qty AS scanned
 FROM scan_events e
 JOIN products p ON p.barcode = e.barcode
 JOIN final_step f ON f.product_type = p.product_type AND f.process_code = e.process_code
@@ -52,7 +52,7 @@ WHERE e.status = 'ACCEPTED' AND e.action = 'SELESAI'
 UNION ALL
 SELECT NULL, w.barcode, coalesce(se.scanned_at, w.created_at), -w.qty, 'KOREKSI',
        p.so_number, p.style, p.color, p.size, p.account, p.channel, p.product_type,
-       p.product_code, {line}, w.reason, 0
+       p.product_code, {line}, w.reason, 0, 0
 FROM warehouse_events w
 JOIN products p ON p.barcode = w.barcode
 LEFT JOIN lines l ON l.id = p.line_id
@@ -184,6 +184,7 @@ def receipt_log(
                 "category": category(r.product_type, r.channel),
                 "line": _line(r),
                 "editable_qty": int(r.editable or 0),
+                "scanned_qty": int(r.scanned or 0),
                 "note": r.note,
             }
             for r in newest[:limit]

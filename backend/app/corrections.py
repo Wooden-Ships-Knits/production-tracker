@@ -3,8 +3,10 @@ wrong. Nothing is changed in place: scan_events and warehouse_events stay append
 
 - CANCEL: the whole receipt goes back (UNRECEIVE linked to it).
 - QTY: a lower qty takes the difference back (UNRECEIVE); a higher one receives the extra pieces
-  (a new ACCEPTED event, source 'admin', detail.corrects). Those pieces are part of the receipt:
-  its qty is the pieces first scanned + added - taken back, the lists show it as one row
+  (a new ACCEPTED event, source 'admin', detail.corrects), never above the pieces scanned
+  (`most_qty`; the user, 2026-12-16: pieces not scanned are scanned as tags, not added by an
+  edit), so it only gives back pieces taken back by mistake. Those pieces are part of the
+  receipt: its qty is the pieces first scanned + added - taken back, the lists show it as one row
   (summary.RECEIPT_EDITS_CTE), and an edit of the added part is an edit of the receipt.
 - BARCODE: the pieces belonged to another job: taken back here, received on the right barcode,
   at the time of the original scan. The new job's limits (qty, order, closed shipment) apply.
@@ -38,6 +40,13 @@ def net_qty(session: Session, event: ScanEvent) -> int:
         {"s": event.scan_id},
     ).scalar()
     return int(event.qty or 0) + int(edits or 0)
+
+
+def most_qty(event: ScanEvent, now: int) -> int:
+    """The most pieces a QTY edit may give the receipt: the pieces scanned, or its qty now when an
+    edit from before this rule took it higher (it may only go down). Mirrored by `editMaxQty` in
+    frontend/src/lib/receiving.ts."""
+    return max(int(event.qty or 0), now)
 
 
 def _receipt_of(session: Session, scan_id: uuid.UUID) -> uuid.UUID:
@@ -142,6 +151,9 @@ def correct_receipt(
         elif body.kind == "QTY":
             if body.qty is None or body.qty == before:
                 raise ApiError(422, "same_qty", f"Qty sekarang sudah {before}")
+            most = most_qty(event, before)
+            if body.qty > most:
+                raise ApiError(422, "over_scanned", f"Qty tidak boleh lebih dari qty scan ({most})")
             if body.qty < before:
                 take_back(before - body.qty)
             else:

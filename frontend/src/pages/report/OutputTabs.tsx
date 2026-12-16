@@ -30,6 +30,7 @@ import {
 } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet } from '../../lib/excel.ts'
 import { hhmm, num } from '../../lib/format.ts'
+import { editMaxQty } from '../../lib/receiving.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import { Card, Kpi } from './Card.tsx'
 import { cellX, panel, panelBody, panelThead } from '../../components/panel.ts'
@@ -681,6 +682,7 @@ export function ReceiptLogTab({ from, to, line, apiKey, tick, onAuth, onLines }:
                                 scan_id: r.scan_id!,
                                 barcode: r.barcode,
                                 qty: r.editable_qty,
+                                max_qty: editMaxQty(r.editable_qty, r.scanned_qty),
                                 at: r.at,
                                 product: [r.style, r.color, r.size].filter(Boolean).join(' '),
                               })

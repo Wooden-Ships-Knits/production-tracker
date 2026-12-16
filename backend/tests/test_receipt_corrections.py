@@ -9,7 +9,9 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from app.clock import now_utc, today_local
-from app.db import get_engine
+from app.db import get_engine, session_factory
+from app.models import Product, ScanEvent, Station
+from app.scans import receive_pieces
 from tests.factories import (
     USER_PASSWORD,
     Stations,
@@ -81,6 +83,7 @@ def test_qty_down_and_up(client: TestClient, st: Stations) -> None:
     login(client)
     assert correct(client, sid, kind="QTY", qty=1).json()["qty"] == 1
     assert received(EIGHT) == 1
+    # Back up, within the 3 pieces scanned: pieces taken back by mistake.
     up = correct(client, sid, kind="QTY", qty=2)
     assert up.status_code == 200, up.text
     assert up.json()["new_scan_id"] is not None
@@ -89,8 +92,74 @@ def test_qty_down_and_up(client: TestClient, st: Stations) -> None:
     same = correct(client, sid, kind="QTY", qty=2)
     assert same.status_code == 422
     over = correct(client, sid, kind="QTY", qty=9)
-    assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+    assert (over.status_code, over.json()["error"]["code"]) == (422, "over_scanned")
     assert received(EIGHT) == 2  # nothing applied
+
+
+def test_an_edit_never_goes_above_the_pieces_scanned(client: TestClient, st: Stations) -> None:
+    """The user, 2026-12-16 (a receipt of 1 edited to 3 on /st5): an edit corrects what was
+    scanned; pieces the warehouse did not scan are scanned as tags, not added by an edit."""
+    sid = receipt(client, st, qty=1)
+    before = changes()
+    login(client)
+    res = correct(client, sid, kind="QTY", qty=3)
+    assert (res.status_code, res.json()["error"]["code"]) == (422, "over_scanned")
+    assert res.json()["error"]["message"] == "Qty tidak boleh lebih dari qty scan (1)"
+    assert received(EIGHT) == 1
+    assert changes() == before
+
+
+def test_back_up_stays_within_the_job(client: TestClient, st: Stations) -> None:
+    """Pieces given back to a receipt still keep to the job's qty."""
+    sid = receipt(client, st)
+    login(client)
+    assert correct(client, sid, kind="QTY", qty=1).status_code == 200
+    rest = scan(client, st["ST5"], EIGHT, "SELESAI", qty=7, at=t(5), extra={"repeat_ok": True})
+    assert rest["result"] == "OK", rest  # the job's 8 pieces are in
+    over = correct(client, sid, kind="QTY", qty=3)
+    assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+    assert received(EIGHT) == 8
+
+
+def added_by_an_old_edit(scan_id: str, qty: int) -> None:
+    """Pieces an edit added above a receipt's scan, as an edit could before 2026-12-16."""
+    with session_factory()() as session:
+        event = session.get(ScanEvent, uuid.UUID(scan_id))
+        assert event is not None and event.station_id is not None
+        station, product = session.get(Station, event.station_id), session.get(Product, EIGHT)
+        assert station is not None and product is not None
+        receive_pieces(
+            session,
+            station=station,
+            product=product,
+            qty=qty,
+            at=event.scanned_at,
+            confirmed_at=event.confirmed_at,
+            operator_id=event.operator_id,
+            operator_badge=event.operator_badge,
+            line_id=event.line_id,
+            part=event.part,
+            source="admin",
+            detail={"corrects": scan_id, "reason": "Kurang scan", "actor": "Admin"},
+        )
+        session.commit()
+
+
+def test_a_receipt_raised_before_the_rule_only_goes_down(client: TestClient, st: Stations) -> None:
+    """A receipt an old edit took above its scan (1 scanned, now 3) keeps its pieces and may be
+    lowered, never raised."""
+    sid = receipt(client, st, qty=1)
+    added_by_an_old_edit(sid, 2)
+    login(client)
+    raised = correct(client, sid, kind="QTY", qty=4)
+    assert (raised.status_code, raised.json()["error"]["message"]) == (
+        422,
+        "Qty tidak boleh lebih dari qty scan (3)",
+    )
+    assert correct(client, sid, kind="QTY", qty=2).json()["qty"] == 2
+    again = correct(client, sid, kind="QTY", qty=3)
+    assert (again.status_code, again.json()["error"]["code"]) == (422, "over_scanned")
+    assert received(EIGHT) == 2
 
 
 def test_other_barcode_moves_the_pieces(client: TestClient, st: Stations) -> None:
@@ -176,35 +245,41 @@ def test_an_edit_upward_shows_in_the_receipts_row(client: TestClient, st: Statio
     res = scan(client, st["ST5"], EIGHT, "SELESAI", qty=3, at=now_utc())
     sid = str(res["scan_id"])
     login(client)
-    up = correct(client, sid, kind="QTY", qty=5, reason="Kurang scan")
-    assert (up.status_code, up.json()["qty"]) == (200, 5)
+    assert correct(client, sid, kind="QTY", qty=1, reason="Qty salah").status_code == 200
+    up = correct(client, sid, kind="QTY", qty=3, reason="Salah koreksi")
+    assert (up.status_code, up.json()["qty"]) == (200, 3)
     added = up.json()["new_scan_id"]
     rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()
     assert [(r["scan_id"], r["qty"], r["original_qty"], r["note"]) for r in rows] == [
-        (sid, 5, 3, "Dikoreksi: Kurang scan")
+        (sid, 3, 3, "Dikoreksi: Salah koreksi")
     ]
-    # Down from the receipt's 5, not from the 3 first scanned; an edit of the added part is
-    # an edit of the receipt.
-    down = correct(client, sid, kind="QTY", qty=4, reason="Satu tag dobel")
-    assert (down.status_code, down.json()["qty"]) == (200, 4)
-    again = correct(client, added, kind="QTY", qty=4)
+    # An edit of the added part is an edit of the receipt.
+    down = correct(client, added, kind="QTY", qty=2, reason="Satu tag dobel")
+    assert (down.status_code, down.json()["qty"]) == (200, 2)
+    again = correct(client, added, kind="QTY", qty=2)
     assert (again.status_code, again.json()["error"]["code"]) == (422, "same_qty")
-    assert received(EIGHT) == 4
+    assert received(EIGHT) == 2
     rows = client.get("/api/station/receipts", headers=auth(st["ST5"][1])).json()
     assert [(r["scan_id"], r["qty"], r["original_qty"], r["note"]) for r in rows] == [
-        (sid, 4, 3, "Dikoreksi: Satu tag dobel")
+        (sid, 2, 3, "Dikoreksi: Satu tag dobel")
     ]
-    # Report log: one SCAN row with every piece received, the take-back its own KOREKSI row.
+    # Report log: one SCAN row with every piece received, each take-back its own KOREKSI row;
+    # scanned_qty is the pieces first scanned (an edit goes no higher).
     day = {"from": today_local().isoformat(), "to": today_local().isoformat()}
     log = client.get("/api/v1/report/output/log", params=day, headers=reader()).json()
-    assert sorted((r["kind"], r["scan_id"], r["qty"], r["editable_qty"]) for r in log["rows"]) == [
-        ("KOREKSI", None, -1, 0),
-        ("SCAN", sid, 5, 4),
+    rows_log = sorted(
+        (r["kind"], r["scan_id"], r["qty"], r["editable_qty"], r["scanned_qty"])
+        for r in log["rows"]
+    )
+    assert rows_log == [
+        ("KOREKSI", None, -2, 0, 0),
+        ("KOREKSI", None, -1, 0, 0),
+        ("SCAN", sid, 5, 2, 3),
     ]
-    assert log["total"] == 4
-    assert [p["qty"] for p in log["pivot"]] == [4]
+    assert log["total"] == 2
+    assert [p["qty"] for p in log["pivot"]] == [2]
     daily = client.get("/api/v1/report/output", params=day, headers=reader()).json()
-    assert daily["total"]["total"] == 4
+    assert daily["total"]["total"] == 2
 
 
 def test_a_barcode_edit_stays_two_rows(client: TestClient, st: Stations) -> None:
