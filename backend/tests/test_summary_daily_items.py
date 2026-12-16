@@ -12,6 +12,7 @@ from tests.factories import (
     Stations,
     accept_flag,
     make_product,
+    make_transfer,
     reader,
     scan,
     set_progress,
@@ -280,6 +281,31 @@ def test_item_detail_has_steps_lots_and_timeline(client: TestClient, st: Station
     assert events[0]["station_name"] == "RAJUT"
     assert events[0]["operator_name"] == "Operator Satu"
     assert events[2]["reason"] == "Sudah selesai semua di KNIT (1/1)"
+
+
+def test_items_say_what_the_line_sent_to_st5(client: TestClient, st: Stations) -> None:
+    """Kirim ke ST5 per job, for the wholesale dashboard's Progress by barcode: the pieces the
+    line sent and when it last sent, and in the detail each send."""
+    make_product("1000000008", qty=8)
+    first = scan(client, st["QC"], "1000000008", "SELESAI", at=t(0), qty=3)
+    later = scan(client, st["QC"], "1000000008", "SELESAI", at=t(10), qty=2)
+    make_transfer(first["scan_id"], at=t(20))
+    make_transfer(later["scan_id"], at=t(40))
+    for query in ("", "status=wip"):  # the page alone, and every product's laterals
+        by_code = {r["barcode"]: r for r in items(client, query)["rows"]}
+        job = by_code["1000000008"]
+        assert (job["sent_qty"], job["received_qty"]) == (5, 0)
+        assert datetime.fromisoformat(job["last_sent_at"]) == t(40)
+    plain = {r["barcode"]: r for r in items(client)["rows"]}[SWEATER]
+    assert (plain["sent_qty"], plain["last_sent_at"]) == (0, None)
+    body = client.get("/api/v1/items/1000000008", headers=reader()).json()
+    assert body["item"]["sent_qty"] == 5
+    assert [
+        (datetime.fromisoformat(s["sent_at"]), s["qty"], s["sent_by"], s["line_code"])
+        for s in body["transfers"]
+    ] == [(t(20), 3, "leader", "PARWATI"), (t(40), 2, "leader", "PARWATI")]
+    assert len({s["transfer_id"] for s in body["transfers"]}) == 2
+    assert client.get(f"/api/v1/items/{SWEATER}", headers=reader()).json()["transfers"] == []
 
 
 def test_unknown_item_is_404(client: TestClient) -> None:

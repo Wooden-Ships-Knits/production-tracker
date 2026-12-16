@@ -658,6 +658,10 @@ export interface ItemRow {
   /** Pieces finished at the last step (ST5 / Done). */
   received_qty: number
   last_scanned_at: string | null
+  /** Pieces the line sent to ST5 (Kirim ke ST5). */
+  sent_qty: number
+  /** The line's last Kirim ke ST5 of the job. */
+  last_sent_at: string | null
 }
 
 export interface ItemList {
