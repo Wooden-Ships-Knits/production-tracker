@@ -66,7 +66,8 @@ import ProductionTabs, { type ProductionTab } from './ProductionTabs.tsx'
 import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
-import LineOutputChart, { type LineOutput } from '../report/LineOutputChart.tsx'
+import LineOutputChart from '../report/LineOutputChart.tsx'
+import { st5Rows, type LineOutput } from '../report/st5Chart.ts'
 import { capacityInputLink } from '../report/capacityLink.ts'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
@@ -395,7 +396,7 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
-  // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and a mark per line.
+  // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and the chart's numbers.
   const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
   // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
   // list (outbox) and what comes from the server (receipts, output chart).
@@ -1521,16 +1522,9 @@ function Kiosk({
     return () => clearTimeout(soon)
   }, [unknownKey])
 
-  // /st5: a line with a capacity but nothing received yet still gets its place (and mark) on the chart.
-  const capacityByLine = todayCapacity
-    ? Object.fromEntries(todayCapacity.rows.map((r) => [r.line, r.capacity]))
-    : undefined
-  const chartRows: LineOutput[] = [
-    ...todayOutput,
-    ...(todayCapacity?.rows ?? [])
-      .filter((r) => (r.capacity ?? 0) > 0 && !todayOutput.some((o) => o.line === r.line))
-      .map((r) => ({ line: r.line, sy: 0, wh0: 0, sample: 0, swatch: 0, total: 0 })),
-  ]
+  // /st5: the Excel "ST 5" chart: every line of Kapasitas line (VERA … DEV) with its capacity, actual
+  // and variance; the receipts alone while Kapasitas line cannot be read.
+  const chartRows = st5Rows(todayCapacity, todayOutput)
 
   // /st5: today's output chart, next to the Produk box and as tall as it (stacked on narrow screens).
   const outputAside = receiving ? (
@@ -1557,7 +1551,6 @@ function Kiosk({
           label="Output ST5 hari ini per line"
           fill
           loading={!serverLoaded}
-          capacity={capacityByLine}
         />
       </div>
     </section>

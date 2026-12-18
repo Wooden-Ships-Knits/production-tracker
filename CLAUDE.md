@@ -161,9 +161,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`shortSo` in `lib/format.ts`, like `so_key`: SO-260930-0073809 → 73809; full SO on hover and in Export),
   and style and colour are never broken over two lines (the user, 2026-12-18).
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
-  right of the scan box): per line, SY and WH0 side by side
-  (Sample / Swatch only when the data has them), from
-  `/api/v1/report/output`, reloaded on every `scan` event of `/api/v1/stream` (session login).
+  right of the scan box; the user, 2026-12-18: "like the one in the excel"): every line of Kapasitas line
+  (VERA … DEV, its order) with a Kapasitas and an Actual output column and Variance as a line, and under
+  the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
+  line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
+  capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
+  off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
+  on every `scan` event of `/api/v1/stream` (session login).
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
   `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook
@@ -263,7 +267,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`/report/capacity.xlsx`, sheets Menu, Manpower and Data HR) is left of "Salin dari hari sebelumnya". Actuals
   come from the same receipts, and the sheet's formulas
   (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
-  variance, typed over if needed). Rekap bulanan and /st5 (totals, capacity marks on its chart) read it too.
+  variance, typed over if needed). Rekap bulanan and /st5 (totals, its ST 5 chart) read it too.
   Performa worker is its own screen, `/performa-worker` in the menu's
   Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
   gudang like /laporan), built on `app/worker_report.py`
