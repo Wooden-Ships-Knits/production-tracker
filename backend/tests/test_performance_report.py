@@ -239,6 +239,15 @@ def test_shipment_balance(client: TestClient, day: Any) -> None:
     (line,) = body["by_line"]
     assert (line["line"], line["orders"]) == ("PARWATI", 2)
     assert [d["date"] for d in body["by_date"]] == ["2026-12-05", "2026-12-20"]
+    # One search for the whole tab: the kanban's short SO finds its order, words in any order.
+    month = {"from": "2026-12-01", "to": "2026-12-31"}
+    found = get(client, "performance/shipment", **month, q="74124")
+    assert (found["total"]["orders"], found["total"]["order_qty"]) == (1, 10)
+    assert [d["date"] for d in found["by_date"]] == ["2026-12-05"]
+    both = get(client, "performance/shipment", **month, q="chunky merry parwati")
+    assert both["total"]["orders"] == 2
+    none = get(client, "performance/shipment", **month, q="IMA")
+    assert (none["total"]["orders"], none["by_line"], none["by_date"]) == (0, [], [])
 
 
 def test_one_line_shows_its_own_row(client: TestClient, day: Any) -> None:

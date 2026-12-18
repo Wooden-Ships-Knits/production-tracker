@@ -12,6 +12,7 @@ import {
   type AnalysisWorkers,
 } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
+import { useCardSearch } from '../../components/useCardSearch.tsx'
 import { Loading as Spinner } from '../../components/ui/loading.tsx'
 import { excelFileName, factoryToday, type ExcelSheet } from '../../lib/excel.ts'
 import { Card } from '../report/Card.tsx'
@@ -91,14 +92,17 @@ function Table<T>({
   rowKey,
   empty = 'Tidak ada data.',
   foot,
+  resetKey,
 }: {
   columns: { header: string; numeric?: boolean; cell: (row: T) => ReactNode }[]
   rows: T[]
   rowKey: (row: T) => string
   empty?: string
   foot?: ReactNode[]
+  /** Back to page 1 when it changes (a search). */
+  resetKey?: string
 }) {
-  const paged = usePagination(rows)
+  const paged = usePagination(rows, resetKey)
   if (rows.length === 0) return <p className={`${panelBody} text-muted`}>{empty}</p>
   return (
     <>
@@ -216,7 +220,28 @@ function ProsesPanel({ processes }: { processes: AnalysisProcess[] }) {
 }
 
 /** Not started / in the line / received per group, and the share received. */
-function GroupTable({ groups, label }: { groups: AnalysisGroup[]; label: string }) {
+/** The small grey text after a card's title: how many rows a search leaves, and what the card is. */
+function CardNote({ count, text }: { count?: string | null; text?: string }) {
+  const parts = [count, text].filter(Boolean)
+  return parts.length ? <p className="text-body-sm text-muted">{parts.join(' · ')}</p> : null
+}
+
+// What each card's search looks in.
+const styleText = (g: AnalysisGroup) => [g.key]
+// 74104 finds SO-261119-0074104.
+const soText = (so: AnalysisProducts['top_sos'][number]) => [so.so_number]
+const lotText = (lot: AnalysisWorkers['open_lots'][number]) => [
+  lot.operator_name,
+  lot.operator_badge,
+  lot.process_label,
+  lot.process_code,
+  lot.so_number,
+  lot.product,
+  lot.barcode,
+]
+const workerText = (w: AnalysisWorkers['workers'][number]) => [w.name, w.badge]
+
+function GroupTable({ groups, label, empty, resetKey }: { groups: AnalysisGroup[]; label: string; empty?: string; resetKey?: string }) {
   return (
     <Table
       columns={[
@@ -229,16 +254,24 @@ function GroupTable({ groups, label }: { groups: AnalysisGroup[]; label: string 
       ]}
       rows={groups}
       rowKey={(g) => g.key}
+      empty={empty}
+      resetKey={resetKey}
     />
   )
 }
 
 function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
+  const styles = useCardSearch(data.by_style, styleText, 'Cari style', 'style')
+  const sos = useCardSearch(data.top_sos, soText, 'Cari SO', 'SO')
   return (
     <div className="grid gap-[15px]">
       <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
-      <Card title="Per style" aside={<p className="text-body-sm text-muted">{data.styles_total} style, pcs belum diterima terbanyak dulu</p>}>
-        <GroupTable groups={data.by_style} label="Style" />
+      <Card
+        title="Per style"
+        note={<CardNote text={`${styles.count ?? `${data.styles_total} style`}, pcs belum diterima terbanyak dulu`} />}
+        aside={styles.box}
+      >
+        <GroupTable groups={styles.rows} label="Style" empty={styles.searching ? 'Tidak ada style yang cocok.' : undefined} resetKey={styles.resetKey} />
       </Card>
       <div className="grid gap-[15px] xl:grid-cols-2">
         <Card title="Per tipe produk">
@@ -248,7 +281,11 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
           <GroupTable groups={data.by_account} label="Account" />
         </Card>
       </div>
-      <Card title="SO dengan pcs belum diterima terbanyak">
+      <Card
+        title="SO dengan pcs belum diterima terbanyak"
+        note={<CardNote count={sos.count} />}
+        aside={sos.box}
+      >
         <Table
           columns={[
             { header: 'SO', cell: (so: AnalysisProducts['top_sos'][number]) => so.so_number },
@@ -258,9 +295,10 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
             { header: '% diterima', numeric: true, cell: (so) => share(so.received, so.target) },
             { header: 'Mulai dikerjakan', cell: (so) => <span className="text-muted">{agoText(so.first_at, now) ?? 'belum mulai'}</span> },
           ]}
-          rows={data.top_sos}
+          rows={sos.rows}
           rowKey={(so) => so.so_number}
-          empty="Semua SO sudah diterima penuh."
+          empty={sos.searching ? 'Tidak ada SO yang cocok.' : 'Semua SO sudah diterima penuh.'}
+          resetKey={sos.resetKey}
         />
       </Card>
     </div>
@@ -270,9 +308,15 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
 function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
   type Worker = AnalysisWorkers['workers'][number]
   type Lot = AnalysisWorkers['open_lots'][number]
+  // A search per card (the user, 2026-12-18): the worker (name or NIK), in the open lots also process, SO,
+  // product and barcode.
+  const lots = useCardSearch(data.open_lots, lotText, 'Cari worker, proses, SO, produk', 'lot')
+  const byProcess = useCardSearch(data.workers, workerText, 'Cari worker', 'worker')
+  const perWorker = useCardSearch(data.workers, workerText, 'Cari worker', 'worker')
+  const noMatch = 'Tidak ada yang cocok.'
   return (
     <div className="grid gap-[15px]">
-      <Card title="Sedang dikerjakan sekarang" aside={<p className="text-body-sm text-muted">Lot MULAI yang belum SELESAI, live</p>}>
+      <Card title="Sedang dikerjakan sekarang" note={<CardNote count={lots.count} text="Lot MULAI yang belum SELESAI, live" />} aside={lots.box}>
         <Table
           columns={[
             { header: 'Worker', cell: (lot: Lot) => lot.operator_name ?? lot.operator_badge ?? '–' },
@@ -290,24 +334,39 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
               ),
             },
           ]}
-          rows={data.open_lots}
+          rows={lots.rows}
           rowKey={(lot) => `${lot.barcode}-${lot.process_code}-${lot.operator_badge}-${lot.started_at}`}
-          empty="Tidak ada pekerjaan terbuka."
+          empty={lots.searching ? noMatch : 'Tidak ada pekerjaan terbuka.'}
+          resetKey={lots.resetKey}
         />
       </Card>
-      <Card title="Pcs selesai per worker dan proses" aside={<p className="text-body-sm text-muted">Dalam periode; tiap bagian dihitung seperti pivot Excel, repair tidak</p>}>
+      <Card
+        title="Pcs selesai per worker dan proses"
+        note={<CardNote count={byProcess.count} text="Dalam periode; tiap bagian dihitung seperti pivot Excel, repair tidak" />}
+        aside={byProcess.box}
+      >
         <Table
           columns={[
             { header: 'Worker', cell: (w: Worker) => w.name },
             ...data.processes.map((p) => ({ header: p.label, numeric: true, cell: (w: Worker) => num(w.by_process[p.process_code] ?? 0) })),
             { header: 'Total', numeric: true, cell: (w: Worker) => <strong>{pcs(w.pcs)}</strong> },
           ]}
-          rows={data.workers}
+          rows={byProcess.rows}
           rowKey={(w) => w.badge}
-          empty="Belum ada pcs selesai dalam periode ini."
+          empty={byProcess.searching ? noMatch : 'Belum ada pcs selesai dalam periode ini.'}
+          resetKey={byProcess.resetKey}
         />
       </Card>
-      <Card title="Per worker" aside={<p className="text-body-sm text-muted">Usaha worker: menit / pcs per pcs bagian yang di-scan (badan depan dan belakang masing-masing), repair ikut</p>}>
+      <Card
+        title="Per worker"
+        note={
+          <CardNote
+            count={perWorker.count}
+            text="Usaha worker: menit / pcs per pcs bagian yang di-scan (badan depan dan belakang masing-masing), repair ikut"
+          />
+        }
+        aside={perWorker.box}
+      >
         <Table
           columns={[
             { header: 'Worker', cell: (w: Worker) => w.name },
@@ -316,9 +375,10 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
             { header: 'Jam kerja', numeric: true, cell: (w) => idNumber(w.work_hours) },
             { header: 'Menit / pcs', numeric: true, cell: (w) => orDash(w.minutes_per_pcs) },
           ]}
-          rows={data.workers}
+          rows={perWorker.rows}
           rowKey={(w) => w.badge}
-          empty="Belum ada pcs selesai dalam periode ini."
+          empty={perWorker.searching ? noMatch : 'Belum ada pcs selesai dalam periode ini.'}
+          resetKey={perWorker.resetKey}
         />
       </Card>
     </div>

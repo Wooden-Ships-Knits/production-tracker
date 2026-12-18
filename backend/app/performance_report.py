@@ -844,11 +844,21 @@ def wip_estimate(session: Session, line: str | None) -> dict[str, Any]:
 # ---- shipment balance -----------------------------------------------------------------------
 
 
-def shipment_balance(session: Session, day_from: date, day_to: date) -> dict[str, Any]:
+def _order_matches(words: list[str], *fields: str | None) -> bool:
+    """Every word of the search somewhere in the order's texts, case ignored (none: every order)."""
+    text_ = "\n".join(f for f in fields if f).upper()
+    return all(w in text_ for w in words)
+
+
+def shipment_balance(
+    session: Session, day_from: date, day_to: date, query: str | None = None
+) -> dict[str, Any]:
     """Orders whose shipment date (T, else K: `orders.plan_date`) is in [day_from, day_to], per
     line of the plan and per date: order qty, received at the last step (capped at the order qty
     for the balance), balance = what is still to receive, packed, and the overdue balance (a date
-    before today)."""
+    before today). `query` keeps the orders whose SO, style, colour, size, line, client or channel
+    hold every word of it (the user, 2026-12-18: one search for the whole tab), so the cards and
+    both tables count only those."""
     rows = session.execute(
         text(
             "WITH "
@@ -861,6 +871,7 @@ def shipment_balance(session: Session, day_from: date, day_to: date) -> dict[str
             " pk AS (SELECT order_key, sum(CASE kind WHEN 'PACK' THEN qty ELSE -qty END) AS packed"
             "  FROM warehouse_events WHERE kind IN ('PACK', 'UNPACK') GROUP BY order_key)"
             " SELECT o.order_key, o.plan_date, o.line_name, o.order_qty,"
+            " o.so_number, o.style, o.color, o.size, o.client, o.channel,"
             " coalesce(rec.received, 0) AS received, coalesce(pk.packed, 0) AS packed"
             " FROM orders o LEFT JOIN rec ON rec.order_key = o.order_key"
             " LEFT JOIN pk ON pk.order_key = o.order_key"
@@ -868,6 +879,15 @@ def shipment_balance(session: Session, day_from: date, day_to: date) -> dict[str
         ),
         {"a": day_from, "b": day_to},
     ).all()
+    words = (query or "").upper().split()
+    if words:
+        rows = [
+            o
+            for o in rows
+            if _order_matches(
+                words, o.so_number, o.style, o.color, o.size, o.line_name, o.client, o.channel
+            )
+        ]
     today = today_local()
 
     def zero() -> dict[str, int]:

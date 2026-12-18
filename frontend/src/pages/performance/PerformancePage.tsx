@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   ApiError,
@@ -13,6 +13,9 @@ import {
   type WipLine,
 } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
+import SearchInput from '../../components/SearchInput.tsx'
+import { searchRows } from '../../lib/search.ts'
+import { useCardSearch } from '../../components/useCardSearch.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import PageTabs from '../../components/PageTabs.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
@@ -282,7 +285,26 @@ function totalColumns(report: PerformanceReport): Column<PerfRow>[] {
   ]
 }
 
+// The factory's row (app/performance_report.py FACTORY): the total, kept on screen while searching.
+const FACTORY_KEY = 'PABRIK'
+const perfRowText = (r: PerfRow) => [r.label, r.badge, r.line, r.section_label]
+const SEARCH_LABEL = { factory: 'Cari', line: 'Cari line', section: 'Cari section', operator: 'Cari operator, NIK, line' } as const
+
 function EfficiencyTab({ report, fileName }: { report: PerformanceReport; fileName: string }) {
+  // One search for both tables, which list the same rows (the user, 2026-12-18); deferred for low-spec PCs.
+  const [search, setSearch] = useState('')
+  const query = useDeferredValue(search)
+  const searching = query.trim() !== ''
+  const rows = useMemo(() => {
+    if (!searching) return report.rows
+    const found = new Set(searchRows(report.rows, query, perfRowText))
+    return report.rows.filter((r) => found.has(r) || r.key === FACTORY_KEY)
+  }, [report.rows, query, searching])
+  const matched = rows.filter((r) => r.key !== FACTORY_KEY).length
+  const of = report.rows.filter((r) => r.key !== FACTORY_KEY).length
+  const count = searching ? `${matched} dari ${of}` : null
+  const resetKey = `${report.by}|${report.period}|${query}`
+  const empty = searching ? 'Tidak ada yang cocok.' : undefined
   const labels = report.periods.map((p) => periodLabel(p, report.period))
   const columns: Column<PerfRow>[] = [
     ...identityColumns(report),
@@ -329,17 +351,28 @@ function EfficiencyTab({ report, fileName }: { report: PerformanceReport; fileNa
       {!report.minutes_loaded && <MinutesMissing />}
       <Card
         title={`Efisiensi per ${BY_OPTIONS.find((o) => o.value === report.by)?.label.toLowerCase()}`}
-        note={muted(PERIOD_OPTIONS.find((o) => o.value === report.period)?.label)}
-        aside={<ExportButton fileName={fileName} sheets={sheets} />}
+        note={muted([PERIOD_OPTIONS.find((o) => o.value === report.period)?.label, count].filter(Boolean).join(' · '))}
+        aside={
+          <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
+            {report.by !== 'factory' && (
+              <SearchInput label={SEARCH_LABEL[report.by]} placeholder={`${SEARCH_LABEL[report.by]}…`} value={search} onChange={setSearch} />
+            )}
+            <ExportButton fileName={fileName} sheets={sheets} />
+          </div>
+        }
       >
-        <Table columns={columns} rows={report.rows} rowKey={(r) => r.key} resetKey={`${report.by}|${report.period}`} />
+        <Table columns={columns} rows={rows} rowKey={(r) => r.key} resetKey={resetKey} empty={empty} />
       </Card>
-      <Card title="Total periode" note={muted(withMp(report) ? 'efisiensi dan produktivitas' : 'efisiensi')}>
+      <Card
+        title="Total periode"
+        note={muted([withMp(report) ? 'efisiensi dan produktivitas' : 'efisiensi', count].filter(Boolean).join(' · '))}
+      >
         <Table
           columns={[...identityColumns(report), ...totalColumns(report)]}
-          rows={report.rows}
+          rows={rows}
           rowKey={(r) => r.key}
-          resetKey={`${report.by}|${report.period}`}
+          resetKey={resetKey}
+          empty={empty}
         />
       </Card>
       <Card title="Dasar perhitungan">
@@ -458,15 +491,35 @@ function TransferTab({ data, fileName }: { data: TransfersHourly; fileName: stri
 
 const hoursText = (h: number | null | undefined) => (h === null || h === undefined ? '–' : `${dec(h)} jam`)
 
+type WipDetail = WipLine['sections'][number] & { line: string; key: string; hours: number | null }
+// What each WIP card's search looks in (the user, 2026-12-18).
+const wipLineText = (l: WipLine) => [l.line]
+const wipDetailText = (d: WipDetail) => [d.line, d.label, d.section]
+const withNote = (...parts: (string | null | undefined)[]) => muted(parts.filter(Boolean).join(' · '))
+
 function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
   const sections = data.factory.sections
   const afterQc = (l: WipLine) => Math.max(0, l.wip - (l.sections.find((s) => s.section === 'QC')?.remaining ?? 0))
-  type Detail = WipLine['sections'][number] & { line: string; key: string; hours: number | null }
-  const details: Detail[] = data.lines.flatMap((l) =>
-    l.sections
-      .filter((s) => s.remaining > 0)
-      .map((s) => ({ ...s, line: l.line, key: `${l.line}|${s.section}`, hours: l.hours_per_day })),
+  type Detail = WipDetail
+  const details = useMemo<Detail[]>(
+    () =>
+      data.lines.flatMap((l) =>
+        l.sections
+          .filter((s) => s.remaining > 0)
+          .map((s) => ({ ...s, line: l.line, key: `${l.line}|${s.section}`, hours: l.hours_per_day })),
+      ),
+    [data.lines],
   )
+  const sectionLabel = (code: string | null) => sections.find((s) => s.section === code)?.label ?? '–'
+  // A search per card: the line, the bottleneck's section, a section of the line.
+  const wipLines = useCardSearch(data.lines, wipLineText, 'Cari line', 'line')
+  const estimateText = useMemo(
+    () => (l: WipLine) => [l.line, l.bottleneck, sections.find((s) => s.section === l.bottleneck)?.label],
+    [sections],
+  )
+  const estimates = useCardSearch(data.lines, estimateText, 'Cari line, bottleneck', 'line')
+  const loads = useCardSearch(details, wipDetailText, 'Cari line, section', 'baris')
+  const noMatch = 'Tidak ada yang cocok.'
   const sheets = (): ExcelSheet[] => [
     sheet<WipLine>(
       'WIP per line',
@@ -506,7 +559,6 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
       details,
     ),
   ]
-  const sectionLabel = (code: string | null) => sections.find((s) => s.section === code)?.label ?? '–'
   return (
     <div className="grid gap-[15px]">
       {!data.minutes_loaded && <MinutesMissing />}
@@ -521,7 +573,16 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
           hint={`Line terlama · efisiensi planning ${pct(data.planning_efficiency)}`}
         />
       </div>
-      <Card title="WIP per line" note={muted('pcs sekarang')} aside={<ExportButton fileName={fileName} sheets={sheets} />}>
+      <Card
+        title="WIP per line"
+        note={withNote('pcs sekarang', wipLines.count)}
+        aside={
+          <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
+            {wipLines.box}
+            <ExportButton fileName={fileName} sheets={sheets} />
+          </div>
+        }
+      >
         <Table<WipLine>
           columns={[
             { header: 'Line', cell: (l) => l.line },
@@ -534,8 +595,10 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
             })),
             { header: 'Setelah QC', numeric: true, cell: (l) => int(afterQc(l)) },
           ]}
-          rows={data.lines}
+          rows={wipLines.rows}
           rowKey={(l) => l.line}
+          resetKey={wipLines.resetKey}
+          empty={wipLines.searching ? noMatch : undefined}
           foot={[
             'Pabrik',
             int(data.factory.jobs),
@@ -545,7 +608,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
           ]}
         />
       </Card>
-      <Card title="Estimasi WIP selesai" note={muted('beban ÷ (MP × efisiensi planning)')}>
+      <Card title="Estimasi WIP selesai" note={withNote('beban ÷ (MP × efisiensi planning)', estimates.count)} aside={estimates.box}>
         <Table<WipLine>
           columns={[
             { header: 'Line', cell: (l) => l.line },
@@ -571,8 +634,10 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
             { header: 'Kapasitas / hari', numeric: true, cell: (l) => wholePcs(l.capacity_per_day) },
             { header: 'MP dari', cell: (l) => muted(dayText(l.mp_day)) },
           ]}
-          rows={data.lines}
+          rows={estimates.rows}
           rowKey={(l) => l.line}
+          resetKey={estimates.resetKey}
+          empty={estimates.searching ? noMatch : undefined}
         />
         <p className={`${panelBody} text-body-sm text-muted`}>
           Beban section = Σ (WIP pcs yang belum lewat section × menit standar section). Jam dibutuhkan = beban ÷ (MP
@@ -582,7 +647,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
           lengkap&quot;: ada section dengan WIP tanpa menit standar atau MP.
         </p>
       </Card>
-      <Card title="Beban per section" note={muted('line × section')}>
+      <Card title="Beban per section" note={withNote('line × section', loads.count)} aside={loads.box}>
         <Table<Detail>
           columns={[
             { header: 'Line', cell: (d) => d.line },
@@ -595,8 +660,10 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
             { header: 'Jam dibutuhkan', numeric: true, cell: (d) => hoursText(d.hours_needed) },
             { header: 'Kapasitas / hari', numeric: true, cell: (d) => wholePcs(d.capacity_per_day) },
           ]}
-          rows={details}
+          rows={loads.rows}
           rowKey={(d) => d.key}
+          resetKey={loads.resetKey}
+          empty={loads.searching ? noMatch : undefined}
         />
       </Card>
     </div>
@@ -605,7 +672,8 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
 
 // ---- Balance shipment ----------------------------------------------------------------------
 
-function ShipmentTab({ data, fileName }: { data: ShipmentBalance; fileName: string }) {
+function ShipmentTab({ data, fileName, searching }: { data: ShipmentBalance; fileName: string; searching: boolean }) {
+  const noMatch = 'Tidak ada order yang cocok dengan pencarian di periode ini.'
   type Row = ShipmentBalance['by_line'][number] | ShipmentBalance['by_date'][number]
   const counts: Column<Row>[] = [
     { header: 'Order', numeric: true, cell: (r) => int(r.orders) },
@@ -644,7 +712,7 @@ function ShipmentTab({ data, fileName }: { data: ShipmentBalance; fileName: stri
           rows={data.by_line}
           rowKey={(r) => ('line' in r ? r.line : '')}
           foot={foot}
-          empty="Tidak ada order dengan tanggal kirim di periode ini. Plan shipment (RAW Master Updated) diimport di Pengaturan › Shipment."
+          empty={searching ? noMatch : 'Tidak ada order dengan tanggal kirim di periode ini. Plan shipment (RAW Master Updated) diimport di Pengaturan › Shipment.'}
         />
       </Card>
       <Card title="Balance per tanggal kirim" note={muted('T, atau K bila T kosong')}>
@@ -653,7 +721,7 @@ function ShipmentTab({ data, fileName }: { data: ShipmentBalance; fileName: stri
           rows={data.by_date}
           rowKey={(r) => ('date' in r ? r.date : '')}
           foot={foot}
-          empty="Tidak ada order dengan tanggal kirim di periode ini."
+          empty={searching ? noMatch : 'Tidak ada order dengan tanggal kirim di periode ini.'}
         />
       </Card>
     </div>
@@ -689,6 +757,10 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
   const kind = periodKind(params.get('periode'))
   const by = byKind(params.get('per'))
   const line = params.get('line') ?? ''
+  // Balance shipment's one search (the user, 2026-12-18), worked out on the server over the orders, so
+  // the cards and both tables follow it; in the link as `cari`, sent once typing stops.
+  const cari = params.get('cari') ?? ''
+  const [typed, setTyped] = useState(cari)
   const today = factoryToday()
   const range = tab === 'transfer' ? { from: today, to: today } : tab === 'shipment' ? monthRange(today) : defaultRange(kind, today)
   const from = params.get('dari') || range.from
@@ -707,6 +779,14 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
       { replace: true },
     )
 
+  const applySearch = useEffectEvent((value: string) => {
+    if (value !== cari) set({ cari: value })
+  })
+  useEffect(() => {
+    const wait = setTimeout(() => applySearch(typed.trim()), 400)
+    return () => clearTimeout(wait)
+  }, [typed])
+
   const [lines, setLines] = useState<string[]>([])
   useEffect(() => {
     readApi.analysisOptions().then(
@@ -715,13 +795,13 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
     )
   }, [])
 
-  const perfKey = `${tab}|${from}|${to}|${kind}|${by}|${line}`
+  const perfKey = `${tab}|${from}|${to}|${kind}|${by}|${line}|${tab === 'shipment' ? cari : ''}`
   const report = useLoad<unknown>(() => {
     if (tab === 'output' || tab === 'efisiensi')
       return readApi.performance({ from, to, period: kind, by, line: line || null })
     if (tab === 'transfer') return readApi.performanceTransfers({ from, to, line: line || null })
     if (tab === 'wip') return readApi.performanceWip(line || null)
-    return readApi.performanceShipment({ from, to })
+    return readApi.performanceShipment({ from, to, q: cari || null })
   }, perfKey)
 
   // New scans, receipts and sends change every tab: load again once they settle (5 s after the last
@@ -756,6 +836,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
       tab === 'output' || tab === 'efisiensi' ? `per ${BY_OPTIONS.find((o) => o.value === by)?.label}` : null,
       tab === 'output' || tab === 'efisiensi' ? PERIOD_OPTIONS.find((o) => o.value === kind)?.label : null,
       line && tab !== 'shipment' ? `Line ${line}` : null,
+      cari && tab === 'shipment' ? `cari ${cari}` : null,
       tab !== 'wip' ? `${from} ${to}` : null,
     ],
     today,
@@ -792,6 +873,12 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
             </>
           )}
           {tab !== 'wip' && <DateRange from={from} to={to} onChange={(a, b) => set({ dari: a, sampai: b })} />}
+          {tab === 'shipment' && (
+            <label className="grid gap-1">
+              <span className="text-body-sm font-semibold text-muted">Cari</span>
+              <SearchInput label="Cari SO, style, warna, line" placeholder="SO, style, warna, size, line…" value={typed} onChange={setTyped} />
+            </label>
+          )}
           {tab !== 'shipment' && (
             <FilterSelect
               label="Line"
@@ -826,7 +913,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
           )}
           {data !== null && tab === 'wip' && 'factory' in (data as object) && <WipTab data={data as WipEstimate} fileName={fileName} />}
           {data !== null && tab === 'shipment' && 'by_date' in (data as object) && (
-            <ShipmentTab data={data as ShipmentBalance} fileName={fileName} />
+            <ShipmentTab data={data as ShipmentBalance} fileName={fileName} searching={cari !== ''} />
           )}
         </Status>
         </div>
