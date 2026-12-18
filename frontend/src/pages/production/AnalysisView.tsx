@@ -12,6 +12,7 @@ import {
   type AnalysisWorkers,
 } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
+import { Loading as Spinner } from '../../components/ui/loading.tsx'
 import { excelFileName, factoryToday, type ExcelSheet } from '../../lib/excel.ts'
 import { Card } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
@@ -34,15 +35,24 @@ const pcs = (n: number) => idNumber(n)
 const todayIso = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10) // factory day (WITA)
 const dayLabel = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
-/** Load one panel's data whenever its inputs (or the stream's tick) change. */
-function usePanel<T>(load: () => Promise<T>, key: string, onAuth: () => void) {
-  const [state, setState] = useState<{ data: T | null; error: string | null; at: number }>({ data: null, error: null, at: 0 })
+type PanelState<T> = { data: T | null; error: string | null; at: number; stale: boolean }
+
+/** Load one panel's data whenever its inputs (`key`: period and filters) or the stream's tick change.
+ * `stale` while the data on screen is of other inputs (a new period or filter is loading); a tick's reload
+ * keeps the data as it is, so a scan never makes the panel blink. */
+function usePanel<T>(load: () => Promise<T>, key: string, tick: number, onAuth: () => void): PanelState<T> {
+  const [state, setState] = useState<{ data: T | null; error: string | null; at: number; dataKey: string }>({
+    data: null,
+    error: null,
+    at: 0,
+    dataKey: '',
+  })
   const run = useEffectEvent(load)
   const auth = useEffectEvent(onAuth)
   useEffect(() => {
     let current = true
     run().then(
-      (data) => current && setState({ data, error: null, at: Date.now() }),
+      (data) => current && setState({ data, error: null, at: Date.now(), dataKey: key }),
       (e: unknown) => {
         if (!current) return
         if (e instanceof ApiError && e.status === 401) auth()
@@ -52,14 +62,21 @@ function usePanel<T>(load: () => Promise<T>, key: string, onAuth: () => void) {
     return () => {
       current = false
     }
-  }, [key])
-  return state
+  }, [key, tick])
+  return { data: state.data, error: state.error, at: state.at, stale: state.data !== null && state.dataKey !== key }
 }
 
-function Loading({ state, children }: { state: { data: unknown; error: string | null }; children: ReactNode }) {
+/** The panel's error, a spinner until its first data, and while another period or filter loads (the user,
+ * 2026-12-18) the spinner above the panel's last data, dimmed. */
+function Loading({ state, children }: { state: PanelState<unknown>; children: ReactNode }) {
   if (state.error) return <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">{state.error}</p>
-  if (!state.data) return <p className="text-muted">Memuat…</p>
-  return <>{children}</>
+  if (!state.data) return <Spinner size="sm" text="Memuat data…" />
+  return (
+    <div className="grid gap-[15px]" aria-busy={state.stale}>
+      {state.stale && <Spinner size="sm" text="Memuat data…" />}
+      <div className={state.stale ? 'pointer-events-none opacity-50 transition-opacity' : 'transition-opacity'}>{children}</div>
+    </div>
+  )
 }
 
 const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
@@ -352,7 +369,7 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
     account && `account ${account}`,
   ]
   const fileName = excelFileName(panel === 'barang' ? named : [...named, `${from} sd ${to}`], factoryToday())
-  const key = `${panel}|${JSON.stringify(ranged)}|${apiKey ?? ''}|${tick}`
+  const key = `${panel}|${JSON.stringify(ranged)}|${apiKey ?? ''}`
 
   return (
     <div className="grid gap-[15px]">
@@ -405,15 +422,15 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
         <FilterSelect label="Account (kanban)" value={account} options={[ALL, ...asOptions(options?.accounts ?? [])]} onChange={(v) => set({ account: v })} />
       </div>
 
-      {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} />}
-      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
-      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
-      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
+      {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} tick={tick} onAuth={onAuth} fileName={fileName} />}
+      {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} tick={tick} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
+      {panel === 'barang' && <BarangSection params={filters} apiKey={apiKey} k={key} tick={tick} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
+      {panel === 'worker' && <WorkerSection params={ranged} apiKey={apiKey} k={key} tick={tick} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}
     </div>
   )
 }
 
-type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; onAuth: () => void; fileName: string; slot?: HTMLElement | null }
+type SectionProps = { params: Record<string, string | null>; apiKey?: string; k: string; tick: number; onAuth: () => void; fileName: string; slot?: HTMLElement | null }
 
 /** The panel, with its "Export Excel" (every table of the panel, one sheet each) put right of the
  * panel buttons through `slot`. */
@@ -426,8 +443,8 @@ function WithExport({ fileName, sheets, slot, children }: { fileName: string; sh
   )
 }
 
-function TrenSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
-  const state = usePanel(() => readApi.analysisOutput(params, apiKey), k, onAuth)
+function TrenSection({ params, apiKey, k, tick, onAuth, fileName }: SectionProps) {
+  const state = usePanel(() => readApi.analysisOutput(params, apiKey), k, tick, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
@@ -438,8 +455,8 @@ function TrenSection({ params, apiKey, k, onAuth, fileName }: SectionProps) {
   )
 }
 
-function ProsesSection({ params, apiKey, k, onAuth, fileName, slot }: SectionProps) {
-  const state = usePanel(() => readApi.analysisProcesses(params, apiKey), k, onAuth)
+function ProsesSection({ params, apiKey, k, tick, onAuth, fileName, slot }: SectionProps) {
+  const state = usePanel(() => readApi.analysisProcesses(params, apiKey), k, tick, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
@@ -452,8 +469,8 @@ function ProsesSection({ params, apiKey, k, onAuth, fileName, slot }: SectionPro
   )
 }
 
-function BarangSection({ params, apiKey, k, onAuth, fileName, slot }: SectionProps) {
-  const state = usePanel(() => readApi.analysisProducts(params, apiKey), k, onAuth)
+function BarangSection({ params, apiKey, k, tick, onAuth, fileName, slot }: SectionProps) {
+  const state = usePanel(() => readApi.analysisProducts(params, apiKey), k, tick, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
@@ -466,8 +483,8 @@ function BarangSection({ params, apiKey, k, onAuth, fileName, slot }: SectionPro
   )
 }
 
-function WorkerSection({ params, apiKey, k, onAuth, fileName, slot }: SectionProps) {
-  const state = usePanel(() => readApi.analysisWorkers(params, apiKey), k, onAuth)
+function WorkerSection({ params, apiKey, k, tick, onAuth, fileName, slot }: SectionProps) {
+  const state = usePanel(() => readApi.analysisWorkers(params, apiKey), k, tick, onAuth)
   const data = state.data
   return (
     <Loading state={state}>
