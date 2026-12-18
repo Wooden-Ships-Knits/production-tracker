@@ -54,3 +54,36 @@ export function draftProblems(
   }
   return problems
 }
+
+const laneOf = (part: string | null | undefined): string => part ?? ''
+
+/** Scanned before `item`: the outbox order, which is the order the server counts them in. */
+function before(d: ScanItem, item: ScanItem): boolean {
+  if (d.seq !== undefined && item.seq !== undefined) return d.seq < item.seq
+  return d.body.scanned_at < item.body.scanned_at
+}
+
+/** The most pieces a draft's − / + in Menunggu Konfirmasi allows, from the drafts as they are now.
+ * A SELESAI of a worker who started some of it: their open MULAI on the server when it was scanned
+ * (`own_open`) plus their MULAI drafts of the same job, process and part scanned before it, less
+ * their SELESAI drafts there before it (the user, 2026-12-18: MULAI 1 -> 3 must let its SELESAI go
+ * to 3). Nothing started, a repair, unknown, or a MULAI: the job's qty. Konfirmasi still checks
+ * everything (draftProblems). */
+export function draftMax(item: ScanItem, drafts: ScanItem[]): number | null {
+  const total = item.info?.product_qty ?? null
+  const own = item.info?.own_open
+  if (item.body.action !== 'SELESAI' || own === undefined) return total
+  const same = (d: ScanItem) =>
+    d.id !== item.id &&
+    before(d, item) &&
+    d.body.barcode === item.body.barcode &&
+    d.body.process_code === item.body.process_code &&
+    d.body.operator_badge === item.body.operator_badge &&
+    laneOf(d.info?.part) === laneOf(item.info?.part)
+  const sum = (action: 'MULAI' | 'SELESAI') =>
+    drafts.filter((d) => same(d) && d.body.action === action).reduce((n, d) => n + (d.body.qty ?? 0), 0)
+  const started = own + sum('MULAI')
+  if (started === 0) return total
+  const left = Math.max(0, started - sum('SELESAI'))
+  return total === null ? left : Math.min(total, left)
+}

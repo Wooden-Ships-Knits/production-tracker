@@ -126,7 +126,7 @@ function draftQty(
 }
 
 /** The worker's open lots of this process and part (a SELESAI closes only those, like the server). */
-function ownOpen(lookup: ProductLookup, code: string, part: string | null, badge: string | null): number {
+export function ownOpen(lookup: ProductLookup, code: string, part: string | null, badge: string | null): number {
   return lookup.open_lots
     .filter((lot) => lot.operator_badge === badge && lot.process_code === code && laneOf(lot.part) === laneOf(part))
     .reduce((sum, lot) => sum + lot.open_qty, 0)

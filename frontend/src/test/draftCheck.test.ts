@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OpenLot, ProductLookup, StationConfig, StepProgress } from '../lib/api.ts'
-import { draftProblems } from '../lib/draftCheck.ts'
+import { draftMax, draftProblems } from '../lib/draftCheck.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
 
 const RAJUT: StationConfig = {
@@ -98,7 +98,13 @@ function draft(action: 'MULAI' | 'SELESAI', part: string, qty: number | null, ba
       part,
     },
   )
-  return { ...(item as ScanItem), state: 'draft', attempts: 0, created_at: 0 }
+  return { ...(item as ScanItem), seq: n, state: 'draft', attempts: 0, created_at: 0 }
+}
+
+/** A SELESAI draft as the kiosk saves it: with the worker's open MULAI on the server then. */
+function finish(part: string, qty: number, badge: string, own: number): ScanItem {
+  const item = draft('SELESAI', part, qty, badge)
+  return { ...item, info: { ...item.info!, own_open: own } }
 }
 
 describe('Konfirmasi checks the drafts first (draftProblems)', () => {
@@ -137,5 +143,40 @@ describe('Konfirmasi checks the drafts first (draftProblems)', () => {
 
   it('a product that could not be read (offline) is left to the server', () => {
     expect(draftProblems([draft('MULAI', 'Badan depan', 9, 'SUDI')], [], new Map(), RAJUT).size).toBe(0)
+  })
+})
+
+describe('the − / + of a SELESAI draft follows what was started (draftMax)', () => {
+  it('MULAI 1 then SELESAI 1: raising the MULAI to 3 lets the SELESAI go to 3', () => {
+    // A job of 3 (THREE SARDINES CREW COTTON in the report).
+    const three = (item: ScanItem): ScanItem => ({ ...item, info: { ...item.info!, product_qty: 3 } })
+    const start = three(draft('MULAI', 'Kerah', 1, 'MERDON'))
+    const done = three(finish('Kerah', 1, 'MERDON', 0))
+    expect(draftMax(done, [start, done])).toBe(1)
+    const raised = { ...start, body: { ...start.body, qty: 3 } }
+    expect(draftMax(done, [raised, done])).toBe(3)
+  })
+
+  it('counts the open MULAI on the server, less this worker’s SELESAI drafts before it', () => {
+    const first = finish('Kerah', 1, 'MERDON', 2)
+    const second = finish('Kerah', 1, 'MERDON', 2)
+    expect(draftMax(first, [first, second])).toBe(2)
+    expect(draftMax(second, [first, second])).toBe(1)
+  })
+
+  it('another worker’s or part’s MULAI, or one scanned after it, does not count', () => {
+    const done = finish('Kerah', 1, 'MERDON', 0)
+    const later = draft('MULAI', 'Kerah', 2, 'MERDON')
+    const other = draft('MULAI', 'Kerah', 2, 'SUDI')
+    const front = draft('MULAI', 'Badan depan', 2, 'MERDON')
+    // Nothing started before it: the Excel flow (no MULAI), only the job's qty.
+    expect(draftMax(done, [done, later, other, front])).toBe(2)
+  })
+
+  it('never above the job’s qty; a MULAI and an older draft without own_open take the job’s qty', () => {
+    const start = draft('MULAI', 'Kerah', 5, 'MERDON')
+    expect(draftMax(finish('Kerah', 1, 'MERDON', 0), [start])).toBe(2)
+    expect(draftMax(start, [start])).toBe(2)
+    expect(draftMax(draft('SELESAI', 'Kerah', 1, 'MERDON'), [start])).toBe(2)
   })
 })

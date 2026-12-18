@@ -31,7 +31,9 @@ import {
 import {
   clearPart,
   emptySlot,
+  isRepair,
   otherLine,
+  ownOpen,
   slotStatus,
   type Lookup,
   type Slot,
@@ -822,7 +824,10 @@ function Kiosk({
           line_code: product?.line_code ?? null,
           product_type: product?.product_type ?? null,
           product_qty: product?.qty ?? null,
-          ...(st.byStart && st.remaining !== null ? { max_qty: st.remaining } : {}),
+          // The worker's open MULAI on the server: its − / + follows their MULAI drafts (draftMax).
+          ...(current.action === 'SELESAI' && product && !isRepair(current.card) && current.lookup?.state === 'found'
+            ? { own_open: ownOpen(current.lookup.data, st.process.code, st.process.part, op.badge) }
+            : {}),
           process_label: st.process.label,
           part: st.process.part,
           started_at: current.action === 'SELESAI' ? openedAt(current, st.process.code, st.process.part, op.badge) : null,

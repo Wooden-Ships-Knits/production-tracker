@@ -155,8 +155,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   it with warning `NO_START` (below the last step, no `started_at`): its minutes are not counted. But a
   worker who did MULAI never finishes more than they started and have not finished yet (that process
   and part): `OVER_STARTED` (`scans._quantity_rules`, also `add_pieces`), mirrored by `remainingQty` /
-  `byStart` in `lib/slot.ts` (server lots + this computer's drafts) and `max_qty` on the draft's − / +
-  (the user, 2026-12-18: MULAI 1 then SELESAI 3 was let through). The server only ever sees
+  `byStart` in `lib/slot.ts` (server lots + this computer's drafts) and by the draft's − / +, worked out
+  live from the drafts (`draftMax` in `lib/draftCheck.ts`: `own_open` saved on the SELESAI + that worker's
+  MULAI drafts scanned before it − their SELESAI drafts before it; raising the MULAI raises it) (the user,
+  2026-12-18: MULAI 1 then SELESAI 3 was let through; then MULAI 1 → 3 must let its SELESAI follow). The server only ever sees
   confirmed scans (`confirmed_at`). Operator events skip the drafts. On `/st5`
   the drafts are listed under the scan ("Daftar terima", its own outbox database) and "Simpan" sends
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
