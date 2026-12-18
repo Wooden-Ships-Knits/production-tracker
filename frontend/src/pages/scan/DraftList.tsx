@@ -46,6 +46,8 @@ interface DraftListProps {
   /** Scans the Konfirmasi button would confirm. */
   confirmCount?: number
   confirming?: boolean
+  /** Drafts Konfirmasi will not confirm, with why (lib/draftCheck.ts): marked until fixed. */
+  problems?: ReadonlyMap<string, string>
   onConfirm?: () => void
   onQty?: (id: string, qty: number | null) => void
   onRemove?: (id: string) => void
@@ -69,6 +71,7 @@ interface DraftListProps {
 }
 
 const NO_SENT: ReadonlyMap<string, TransferOut> = new Map()
+const NO_PROBLEMS: ReadonlyMap<string, string> = new Map()
 
 /** A field the leader has to fill in before Konfirmasi (glyph and word, not colour alone). */
 function Lacking({ text = 'Belum diisi' }: { text?: string }) {
@@ -118,7 +121,7 @@ function Details({ parts }: { parts: string[] }) {
   ))
 }
 
-function rowOf(item: ScanItem): Row {
+function rowOf(item: ScanItem, problem?: string): Row {
   const info = item.info
   const draft = item.state === 'draft'
   const lacks = missing(item)
@@ -127,8 +130,9 @@ function rowOf(item: ScanItem): Row {
     item,
     draft,
     qty: rowQty(item),
-    max: info?.product_qty ?? null,
-    state: confirmation(item),
+    max: info?.max_qty ?? info?.product_qty ?? null,
+    // A draft Konfirmasi will not confirm: refused before it is sent.
+    state: problem ? { kind: 'reject', text: 'Tidak bisa dikonfirmasi', reason: problem } : confirmation(item),
     time: dayTime(item.body.scanned_at),
     so: shortSo(soNumber(item)) ?? (lacks.includes('so') ? <Lacking /> : '–'),
     kind,
@@ -464,6 +468,7 @@ export default function DraftList({
   all,
   confirmCount = 0,
   confirming = false,
+  problems = NO_PROBLEMS,
   onConfirm,
   onQty,
   onRemove,
@@ -485,8 +490,8 @@ export default function DraftList({
     () =>
       [...items]
         .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
-        .map((item) => rowOf(item)),
-    [items],
+        .map((item) => rowOf(item, problems.get(item.id))),
+    [items, problems],
   )
   const { rows, title, filtered, sorted, clear, key } = useColumnFilters(allRows, FILTERS)
   // Daftar Produksi draws a page of the day's scans (it reloads by itself and stays on that page);

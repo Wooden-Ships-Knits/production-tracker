@@ -1,0 +1,56 @@
+// Konfirmasi checks Menunggu Konfirmasi before anything goes to the server (the user, 2026-12-18:
+// MULAI of pieces already started, SELESAI of more than was started, were confirmed and then
+// refused). Each draft is checked as the scan box checks a scan (`slotStatus`), against the
+// product as the server has it now and the drafts confirmed before it, in the order they were
+// scanned; a draft that would be refused is not confirmed and does not count for the ones after it.
+import type { CardOut, ProductLookup, StationConfig } from './api.ts'
+import type { ScanItem } from './outbox.ts'
+import { slotStatus, type Slot } from './slot.ts'
+
+/** The card a draft was scanned with, as the scan box had it. */
+function cardOf(item: ScanItem): CardOut | null {
+  const code = item.body.process_code
+  if (!code) return null
+  return {
+    code: item.body.process_card ?? code,
+    process_code: code,
+    process_name: item.info?.process_label ?? code,
+    part: item.info?.part ?? null,
+  }
+}
+
+/** Why each draft cannot be confirmed (scan_id -> the reason), for the drafts in outbox order.
+ * `before`: this computer's confirmed scans the server has not counted yet (still to be sent).
+ * A draft whose product is not in `lookups` (offline) is not judged: the server decides. */
+export function draftProblems(
+  drafts: ScanItem[],
+  before: ScanItem[],
+  lookups: ReadonlyMap<string, ProductLookup>,
+  station: StationConfig,
+): Map<string, string> {
+  const problems = new Map<string, string>()
+  const counted = [...before]
+  for (const item of drafts) {
+    const data = lookups.get(item.body.barcode)
+    const card = cardOf(item)
+    if (!data || !card || !item.body.action) {
+      counted.push(item)
+      continue
+    }
+    const slot: Slot = {
+      barcode: item.body.barcode,
+      scannedAt: item.body.scanned_at,
+      lookup: { state: 'found', data },
+      action: item.body.action,
+      card,
+      qty: item.body.qty ?? null,
+    }
+    const status = slotStatus(slot, station, item.body.operator_badge ?? null, counted)
+    if (status.problem) {
+      problems.set(item.id, status.problem)
+    } else {
+      counted.push(item)
+    }
+  }
+  return problems
+}

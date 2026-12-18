@@ -275,6 +275,21 @@ describe('SELESAI without a MULAI', () => {
     expect(finishWithoutStart(fresh, RAJUT, '1001', [front])).toBe(NOTE)
   })
 
+  it('never finishes more than the worker started: MULAI 1 then SELESAI 3 is caught on the kiosk', () => {
+    // MULAI 1 still a draft on this computer: the SELESAI takes 1, not the job's 8.
+    const fresh = slot({ card: KNIT_CARD, action: 'SELESAI' }, lookup(SWEATER))
+    const one = slotStatus(fresh, RAJUT, '1001', [draft('MULAI', 'KNIT', 1)])
+    expect([one.ready, one.qty, one.byStart, one.note]).toEqual([true, 1, true, null])
+    const three = slotStatus({ ...fresh, qty: 3 }, RAJUT, '1001', [draft('MULAI', 'KNIT', 1)])
+    expect([three.ready, three.problem]).toEqual([false, 'Melebihi yang dimulai: baru 1 pcs di-MULAI'])
+    // MULAI 1 confirmed (an open lot on the server), the same.
+    const served = slot({ card: KNIT_CARD, action: 'SELESAI', qty: 3 }, lookup(SWEATER, [lot('KNIT', 1)]))
+    expect(slotStatus(served, RAJUT, '1001', []).problem).toBe('Melebihi yang dimulai: baru 1 pcs di-MULAI')
+    // Its SELESAI already drafted: nothing started is left to finish.
+    const done = slotStatus(fresh, RAJUT, '1001', [draft('MULAI', 'KNIT', 1), draft('SELESAI', 'KNIT', 1)])
+    expect([done.ready, done.problem]).toEqual([false, 'Yang di-MULAI sudah selesai semua: scan MULAI dulu'])
+  })
+
   it('never notes MULAI, a SELESAI-only station (ST5), or a product still unknown (offline)', () => {
     expect(finishWithoutStart(slot({ card: KNIT_CARD, action: 'MULAI' }, lookup(SWEATER)), RAJUT, '1001', [])).toBeNull()
     expect(finishWithoutStart(slot({ card: GUDANG_CARD, action: 'SELESAI' }, lookup(SWEATER)), GUDANG, null, [])).toBeNull()

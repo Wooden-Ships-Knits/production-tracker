@@ -9,6 +9,7 @@ import {
   type FlagDecision,
   type FlagOut,
   type OpenLot,
+  type ProductLookup,
   type RemoteCode,
   type ScanRequest,
   type StationClaim,
@@ -53,6 +54,8 @@ import { mayUseStation, useAuth } from '../../lib/auth.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
+import BlockedSheet from './BlockedSheet.tsx'
+import { draftProblems } from '../../lib/draftCheck.ts'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
@@ -93,6 +96,7 @@ const APP_VERSION = '0.2.0'
 const WAIT_FOR_ANSWER_MS = 4000
 // Confirmed scans kept on the device (newest first), enough for a busy day at one station.
 const KEEP_SENT = 1000
+const NO_ISSUES: ReadonlyMap<string, string> = new Map()
 
 /** SELESAI closes the worker's oldest open MULAI of this process (FIFO, like the server's
  * work_lots): its start time, preferring the same sweater part; null when none is open. */
@@ -340,6 +344,12 @@ function Kiosk({
   const [confirming, setConfirming] = useState(false)
   // The "are you sure" pop-up after Konfirmasi is pressed.
   const [asking, setAsking] = useState(false)
+  // The drafts Konfirmasi will confirm: the ones the check found nothing wrong with.
+  const [confirmIds, setConfirmIds] = useState<string[]>([])
+  // Konfirmasi's check (draftCheck.ts): each draft's product as the server had it then. The drafts
+  // that would be refused are marked in Menunggu Konfirmasi until fixed, and listed in BlockedSheet.
+  const [draftLookups, setDraftLookups] = useState<ReadonlyMap<string, ProductLookup>>(() => new Map())
+  const [blocked, setBlocked] = useState<string[] | null>(null)
   // Scans that lack an SO or a Jam Mulai: the leader fills them in before confirming.
   const [completing, setCompleting] = useState<Gap[] | null>(null)
   // A saved receipt (/st5) or a confirmed production scan (Daftar Produksi) being edited; `scanned`
@@ -371,6 +381,7 @@ function Kiosk({
   // The phone's back gesture closes the pop-up on top (confirm, complete, edit), not the page.
   const sheetHistory = useSheetHistory(() => {
     setAsking(false)
+    setBlocked(null)
     setCompleting(null)
     setEditing(null)
     setSendList(null)
@@ -429,7 +440,9 @@ function Kiosk({
     setSeenDrafts(confirmCount)
     if (confirmCount > seenDrafts && tab !== 'produksi') setTab('produksi')
   }
-  const confirmPieces = drafts.reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
+  const confirmPieces = drafts
+    .filter((d) => confirmIds.includes(d.id))
+    .reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
   // Today's scans on this device, oldest first (Jam Mulai and notes read across both lists).
   // Daftar Produksi: the line's scans from the server, plus this computer's confirmed scans the
   // server list does not have yet (offline, or just sent).
@@ -449,6 +462,13 @@ function Kiosk({
     () => [...produced, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at)),
     [produced, drafts],
   )
+  // Drafts Konfirmasi would not confirm, checked again whenever they change (an Edit or − / + that
+  // fixes one clears its mark); this computer's confirmed scans still on their way count before them.
+  const draftIssues = useMemo(() => {
+    if (draftLookups.size === 0) return NO_ISSUES
+    const unsent = confirmed.filter((item) => item.state === 'pending')
+    return draftProblems(drafts, unsent, draftLookups, station)
+  }, [drafts, confirmed, draftLookups, station])
   // /st5 Sudah disimpan hari ini: the same array while the receipts are the same, so its filters and
   // sort are not worked out again on every scan or render (thousands of tags a day).
   const savedReceipts = useMemo(() => receipts.filter((r) => r.status === 'ACCEPTED'), [receipts])
@@ -802,6 +822,7 @@ function Kiosk({
           line_code: product?.line_code ?? null,
           product_type: product?.product_type ?? null,
           product_qty: product?.qty ?? null,
+          ...(st.byStart && st.remaining !== null ? { max_qty: st.remaining } : {}),
           process_label: st.process.label,
           part: st.process.part,
           started_at: current.action === 'SELESAI' ? openedAt(current, st.process.code, st.process.part, op.badge) : null,
@@ -1235,11 +1256,27 @@ function Kiosk({
     if (!box || confirming) return
     if (slot.barcode && status.ready && (await addDraft(slot, status, operator))) finishScan()
     const current = await box.drafts()
+    // Each product as the server has it now (another computer may have scanned it meanwhile); a
+    // product that cannot be read (offline) is left to the server.
+    const barcodes = [...new Set(current.map((item) => item.body.barcode))]
+    const read = await Promise.all(
+      barcodes.map((code) => stationApi.product(token, code).then((data) => [code, data] as const, () => null)),
+    )
+    const lookups = new Map(read.filter((entry) => entry !== null))
+    setDraftLookups(lookups)
+    const unsent = (await box.recent(KEEP_SENT)).filter((item) => item.state === 'pending')
+    const problems = draftProblems(current, unsent, lookups, station)
+    sheetHistory.open()
+    // One draft the server would refuse holds them all back (the user, 2026-12-18).
+    if (problems.size > 0) {
+      setBlocked([...problems.keys()])
+      return
+    }
+    setConfirmIds(current.map((item) => item.id))
     const all = [...produced, ...current]
     const gaps = current
       .map((item) => ({ item, need: missing(item), start: workTimes(item, all).start }))
       .filter((gap) => gap.need.length > 0)
-    sheetHistory.open()
     if (gaps.length > 0) {
       setCompleting(gaps)
     } else {
@@ -1257,13 +1294,13 @@ function Kiosk({
 
   /** Konfirmasi in Daftar Produksi: the leader confirms every draft at once (a ready scan on
    * screen is added first), no pop-up. The rows stay in the list, marked as confirmed. */
-  async function confirmAll() {
+  async function confirmAll(checked: string[]) {
     const box = outbox.current
     if (!box || confirming) return
     setConfirming(true)
     try {
-      if (slot.barcode && status.ready && (await addDraft(slot, status, operator))) finishScan()
-      const ids = (await box.drafts()).map((d) => d.id)
+      // Only the drafts Konfirmasi checked (still drafts): one it found a problem with stays.
+      const ids = (await box.drafts()).map((d) => d.id).filter((id) => checked.includes(id))
       if (ids.length === 0) return
       await box.confirm(ids, serverNowIso())
       void box.flush({ force: true })
@@ -1627,6 +1664,7 @@ function Kiosk({
                       loading={!outboxLoaded}
                       confirmCount={confirmCount}
                       confirming={confirming}
+                      problems={draftIssues}
                       onConfirm={() => void startConfirm()}
                       // The draft being edited takes its qty from the boxes.
                       onQty={(id, qty) =>
@@ -1716,6 +1754,17 @@ function Kiosk({
       </main>
 
       {overlay && <ResultOverlay content={overlay} onClose={() => setOverlay(null)} />}
+      {blocked && (
+        <BlockedSheet
+          blocked={drafts
+            .filter((item) => blocked.includes(item.id))
+            .map((item) => ({ item, problem: draftIssues.get(item.id) ?? 'Akan ditolak server' }))}
+          onClose={() => {
+            sheetHistory.close()
+            setBlocked(null)
+          }}
+        />
+      )}
       {completing && (
         <CompleteSheet
           gaps={completing}
@@ -1795,12 +1844,12 @@ function Kiosk({
       )}
       {asking && (
         <ConfirmSheet
-          count={confirmCount}
+          count={confirmIds.length}
           pieces={confirmPieces}
           onConfirm={() => {
             sheetHistory.close()
             setAsking(false)
-            void confirmAll()
+            void confirmAll(confirmIds)
           }}
           onClose={() => {
             sheetHistory.close()

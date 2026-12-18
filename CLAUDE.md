@@ -128,7 +128,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   changes the qty, removes a draft (Hapus asks first, `RemoveSheet.tsx` with `removeAsk.ts`), or presses Edit: the draft goes back into the scan boxes and
   scanning a code again replaces that part (`outbox.replaceDraft`, same scan_id; no LOGIN/LOGOUT for
   another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Menunggu Konfirmasi (then a
-  yes/no pop-up, `ConfirmSheet.tsx`) flips all drafts to `pending` in one transaction. Daftar
+  yes/no pop-up, `ConfirmSheet.tsx`) flips the drafts to `pending` in one transaction. First it reads
+  each draft's product again and checks the drafts in scan order with `slotStatus`
+  (`lib/draftCheck.ts`, this computer's unsent scans before them): a draft the server would refuse
+  (over qty, `OVER_STARTED`) holds every draft back (the user, 2026-12-18: nothing is confirmed): `BlockedSheet.tsx`
+  lists them with only Kembali, and Menunggu Konfirmasi marks them "Tidak bisa dikonfirmasi" until an
+  Edit, − / + or Hapus fixes them. Daftar
   Produksi lists today's scans of the whole line from the server (`GET /api/station/scans`,
   `summary.line_scans_today`: scanned at the line's stations, so its own jobs and the ones it took
   over, not the warehouse; a leader only their own line, `check_line_access`; rows from `detail.response`
@@ -147,7 +152,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   line's Excel has many) is never refused: the kiosk notes it in the Aksi box and the toast
   (`finishWithoutStart` in `lib/slot.ts` → `note`: the worker's open lots of that process and part,
   on the server or in this computer's drafts; never at SELESAI-only stations), and the server counts
-  it with warning `NO_START` (below the last step, no `started_at`): its minutes are not counted. The server only ever sees
+  it with warning `NO_START` (below the last step, no `started_at`): its minutes are not counted. But a
+  worker who did MULAI never finishes more than they started and have not finished yet (that process
+  and part): `OVER_STARTED` (`scans._quantity_rules`, also `add_pieces`), mirrored by `remainingQty` /
+  `byStart` in `lib/slot.ts` (server lots + this computer's drafts) and `max_qty` on the draft's − / +
+  (the user, 2026-12-18: MULAI 1 then SELESAI 3 was let through). The server only ever sees
   confirmed scans (`confirmed_at`). Operator events skip the drafts. On `/st5`
   the drafts are listed under the scan ("Daftar terima", its own outbox database) and "Simpan" sends
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
