@@ -168,7 +168,7 @@ function workMinutes(item: ScanItem, perPiece: boolean): number | null {
  * like the screen (the user, 2026-12-12). */
 function listSheet(shown: ScanItem[], items: ScanItem[]) {
   return sheet<ScanItem>(
-    'Daftar produksi',
+    'Sudah dikonfirmasi',
     [
       { header: 'Jam scan', value: (item) => item.body.scanned_at, kind: 'datetime' },
       { header: 'Jam Mulai', value: (item) => workTimes(item, items).start, kind: 'datetime' },
@@ -516,7 +516,7 @@ export default function DraftList({
         {/* Same font as the scan headline ("Siapa yang bekerja di stasiun ini?"), at the h2 size. */}
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id={titleId} className={panelTitle}>
-            {heading ?? (fresh ? 'Menunggu Konfirmasi' : 'Daftar Produksi')}
+            {heading ?? (fresh ? 'Menunggu Konfirmasi' : 'Sudah Dikonfirmasi')}
           </h2>
           <FilterSummary
             shown={rows.length}
@@ -548,7 +548,7 @@ export default function DraftList({
           )}
           {!fresh && (
             <ExportButton
-              fileName={excelFileName([heading ?? 'Daftar produksi'], factoryToday())}
+              fileName={excelFileName([heading ?? 'Sudah dikonfirmasi'], factoryToday())}
               sheets={() => [listSheet(rows.map((r) => r.item), all)]}
               disabled={rows.length === 0}
             />

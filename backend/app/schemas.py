@@ -1634,7 +1634,7 @@ class KanbanJob(BaseModel):
         " every part touched at the furthest step, at least the furthest step (Status Barang)"
     )
     received: int = Field(description="Pieces done at the route's last step (ST5)")
-    state: Literal["not_started", "in_progress", "line_done", "received"]
+    state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
     sheet: dict[str, str | None] = Field(
         description="The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang)"
     )

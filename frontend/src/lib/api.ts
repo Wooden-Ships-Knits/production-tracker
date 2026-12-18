@@ -1666,7 +1666,7 @@ export type UserRole = 'admin' | 'leader' | 'warehouse'
 
 /** Who is logged in on this browser. A leader has a line; an admin sees every line. */
 /** Kanban hari ini (GET /api/v1/report/kanban-today, app/kanban_today.py). */
-export type KanbanState = 'not_started' | 'in_progress' | 'line_done' | 'received'
+export type KanbanState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
 
 export interface KanbanJob {
   barcode: string

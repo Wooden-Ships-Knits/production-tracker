@@ -153,7 +153,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   scanning a code again replaces that part (`outbox.replaceDraft`, same scan_id; no LOGIN/LOGOUT for
   another worker's card; Selesai keeps it, Batal restores it). Konfirmasi in Menunggu Konfirmasi (then a
   yes/no pop-up, `ConfirmSheet.tsx`) flips all drafts to `pending` in one transaction. Daftar
-  Produksi lists today's scans of the whole line from the server (`GET /api/station/scans`,
+  Produksi (titled "Sudah Dikonfirmasi" on screen since 2026-12-18) lists today's scans of the whole line from the server (`GET /api/station/scans`,
   `summary.line_scans_today`: scanned at the line's stations, so its own jobs and the ones it took
   over, not the warehouse; a leader only their own line, `check_line_access`; rows from `detail.response`
   via `lineScanItem`), reloaded on the line's `scan` events of `/api/v1/stream?line=` and every
@@ -243,7 +243,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   progress Data Barang leaves out: Proses (the user, 2026-12-16: every process and part being worked on at
   once, one per line, from `working` in the API: parts with pieces started and not finished at a step not every
   piece has passed, every part touched at the furthest step, at least the furthest step; `kanban_today._working`),
-  Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`, both lists are `JobList` in
+  Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`; Di QC = a piece reached QC, Selesai QC =
+  every piece finished `send_step`, the user, 2026-12-18; both lists are `JobList` in
   `KanbanTodayPage.tsx`, each tab its own column filters); and **Kapasitas line** for whoever may fill it; the
   line filter serves all, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
   2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one

@@ -65,6 +65,7 @@ const EMPTY_JOBS: KanbanJob[] = []
 const STATE_TINT: Record<KanbanState, string> = {
   not_started: 'bg-subtle text-muted',
   in_progress: 'bg-sun-soft text-sun-ink',
+  at_qc: 'bg-sun-soft text-sun-ink',
   line_done: 'bg-blue-soft text-blue',
   received: 'bg-kale-soft text-kale-ink',
 }

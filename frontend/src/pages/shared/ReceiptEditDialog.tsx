@@ -48,7 +48,7 @@ const productionKinds = (action: Action | undefined): { kind: Kind; title: strin
 
 /** A Kirim ke ST5 (Transaksi): cancel it or lower its qty; more pieces are a new send. */
 const TRANSFER_KINDS: { kind: Kind; title: string; hint: string }[] = [
-  { kind: 'CANCEL', title: 'Batalkan pengiriman ini', hint: 'Semua qty kembali bisa dikirim dari Daftar Produksi' },
+  { kind: 'CANCEL', title: 'Batalkan pengiriman ini', hint: 'Semua qty kembali bisa dikirim dari Sudah Dikonfirmasi' },
   { kind: 'QTY', title: 'Kurangi qty', hint: 'Qty yang benar-benar dikirim; sisanya kembali bisa dikirim' },
 ]
 
