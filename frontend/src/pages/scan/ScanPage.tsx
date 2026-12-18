@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import {
   ApiError,
   readApi,
@@ -68,7 +67,6 @@ import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart from '../report/LineOutputChart.tsx'
 import { st5Rows, type LineOutput } from '../report/st5Chart.ts'
-import { capacityInputLink } from '../report/capacityLink.ts'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import {
@@ -1840,7 +1838,7 @@ function Kiosk({
 
 const oneDecimal = (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n)
 
-/** /st5: today's Actual / Kapasitas / Variance of Kapasitas line, and the way to fill it in. */
+/** /st5: today's Actual / Kapasitas / Variance of Kapasitas line. */
 function CapacityStrip({ day }: { day: CapacityDay | null }) {
   if (!day) return null
   const { actual, capacity, variance } = day.total
@@ -1868,9 +1866,6 @@ function CapacityStrip({ day }: { day: CapacityDay | null }) {
       {day.total.unfilled > 0 && (
         <span className="text-body-sm text-sun-ink">{day.total.unfilled} line belum diisi</span>
       )}
-      <Link to={capacityInputLink()} className="ml-auto font-semibold text-blue hover:underline">
-        Isi manpower
-      </Link>
     </div>
   )
 }
