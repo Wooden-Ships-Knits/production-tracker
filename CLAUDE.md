@@ -214,7 +214,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Upload Kanban** (the user, 2026-12-12; `app/kanban_import.py`, `pages/today/KanbanUpload.tsx` →
   `KanbanImportDialog.tsx`, rules in `kanbanImport.ts`): admin only, a button on the Kanban page. Step 1
   chooses the source: an Excel file (`POST /api/admin/import/kanban/preview`, sheet MASTER DATA, else
-  KANBAN / DATABARANG / the first with GENERATE CODE) or cells copied from MASTER DATA and pasted
+  KANBAN / DATABARANG / the first with GENERATE CODE), the same workbook from Dropbox ("Ambil dari
+  Dropbox", the user, 2026-12-18, like sticker-generator: `app/dropbox_source.py` downloads the shared
+  link `KANBAN_DROPBOX_LINK` in `.env`, the one sticker-generator's `PPIC_DROPBOX_LINK` holds, and
+  `.../kanban/preview-dropbox` reads it like a file; no account or token, the link is the access, never
+  returned; empty hides the card, `GET .../kanban/dropbox`) or cells copied from MASTER DATA and pasted
   (`.../kanban/preview-text`, tab-separated; with the title row the columns are found by name, without
   it MASTER DATA's order `MASTER_DATA_COLUMNS`; KANBAN pasted as `8-Dec` takes the year of its HARI,
   `importer._kanban_days`). Neither writes anything. Step 2 (Kembali goes back to an empty paste box) shows
@@ -223,6 +227,31 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Import while a chosen row has a problem (barcode the kiosk cannot scan or twice, no qty, HARI
   written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
   through `importer._upsert_products`, change `import` (`what=kanban`).
+- **Kanban sync from Dropbox** (the user, 2026-12-18: "aku ingin auto fetch", a known job follows Excel;
+  `app/kanban_sync.py`, migration `0030`, `kanban_syncs`): every `KANBAN_SYNC_MINUTES` (15; the user, 2026-12-18: 60 was too long) the backend
+  downloads the workbook (`dropbox_source`), reads it like Upload Kanban and imports the jobs due from a week
+  back on (`DAYS_BACK`, the pop-up's default) through `kanban_import.import_rows` (change `import`
+  `what=kanban`). A row the pop-up would block is left out, never guessed (no / unscannable barcode, a barcode
+  twice in the range (every copy), no qty) and kept in `kanban_syncs.skipped` with its Excel row and why; a job
+  without HARI is in no range. A workbook byte for byte the last imported one imports nothing (`unchanged`);
+  Sinkron sekarang (`POST .../kanban/dropbox/sync`, admin) imports anyway. One run at a time (advisory lock on
+  its own connection). The Kanban page shows the admin the last run, the rows left out and Sinkron sekarang
+  (`today/DropboxSync.tsx`). Started with the broker like the prune; off with `ENABLE_KANBAN_SYNC=false`
+  (`docker-compose.prod-db.yml`) or without a link; tests blank `KANBAN_DROPBOX_LINK` in `conftest.py`.
+- **Product photos from Dropbox** (the user, 2026-12-18: "saat st5 menerima produk cari fotonya di dropbox";
+  `app/product_photos.py`, `app/dropbox_api.py`, migration `0031`): the shoot's pictures IM Matrix's release
+  plan reads (`DROPBOX_PHOTOS_ROOT` = the Photos shared folder's namespace, the same app key / secret /
+  refresh token), season folders from `DROPBOX_PHOTO_FROM` (25SPRING) on, swatches' HANGING SWATCH folders
+  too, indexed every `PHOTO_SYNC_MINUTES` (15) into `product_photos` (images only, one Dropbox cursor per
+  folder in `photo_folders`; a first listing of a big season takes minutes). A file name is the product
+  (`F26 CHRISTMAS TREE CR CH RED CHILE GEMSTONE PINE HEATHERED T 0001.jpg`); CREW / CHUNKY / COTTON /
+  LIGHTWEIGHT are shortened (`ABBR`), so both sides go through `slug`, and a name is matched from its start
+  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Best = swatch for a swatch,
+  own season, `rank` (still image, colour corrected, front T 0001 over model shots, doubles, AI, old or
+  cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
+  (a typed `products.image_url` wins); `/api/photos/{id}?size=s|m` (any login) serves Dropbox's thumbnail,
+  kept in memory. Shown on /st5 in the Produk box and as a thumbnail in Daftar terima. Off with
+  `ENABLE_PHOTO_SYNC=false` (prod-db laptop) or without the key; tests blank `DROPBOX_APP_KEY`.
 - **Kanban** (menu and page title; `/hari-ini`, `app/kanban_today.py`, `GET /api/v1/report/kanban-today`; the
   user, 2026-12-11): every role opens it. Data Barang lists the jobs due in a HARI range
   (`products.target_date`; `?dari=&sampai=`, API `day_from` / `day_to`, `day` = one day) and no other,

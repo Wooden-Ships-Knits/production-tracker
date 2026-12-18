@@ -19,7 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes, style_parts
+from app import changes, product_photos, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -452,6 +452,8 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         step["parts"] = parts.get(step["process_code"], [])
     status, _ = status_text(steps, product.qty)
     line = session.get(Line, product.line_id) if product.line_id else None
+    # A photo typed on the product, else the shoot's in Dropbox (app/product_photos.py).
+    photo = None if product.image_url else product_photos.find(session, product)
     return ProductBrief(
         barcode=product.barcode,
         product_type=product.product_type,
@@ -467,7 +469,9 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         status_text=status,
         steps=steps,
         order=_order_brief(session, product),
-        image_url=product.image_url,
+        image_url=product.image_url or (photo["url"] if photo else None),
+        image_thumb_url=product.image_url or (photo["thumb_url"] if photo else None),
+        image_match=photo["match"] if photo else ("color" if product.image_url else None),
         sent_to_st5=sent_qty(session, product.barcode),
         planned_line=planned_line(session, product),
     )

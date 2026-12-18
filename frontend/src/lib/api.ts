@@ -179,8 +179,12 @@ export interface ProductBrief {
   steps: StepProgress[]
   /** The order (SO + style + color + size) of this job, when it is in the shipment plan. */
   order?: OrderBrief | null
-  /** Product photo, when there is one (nothing fills it yet: the kiosk shows "no image"). */
+  /** Product photo, when there is one: the shoot's picture in Dropbox (app/product_photos.py). */
   image_url?: string | null
+  /** The same photo, small (lists). */
+  image_thumb_url?: string | null
+  /** color: a photo of this colour; style: of the style in another colour. */
+  image_match?: 'color' | 'style' | null
   /** Pieces the line sent to ST5 (Kirim ke ST5 in Daftar Produksi). */
   sent_to_st5?: number
   /** The line the kanban planned this job for (its LINE), also a line without stations (IMA). */
@@ -1919,6 +1923,51 @@ export interface KanbanPreview {
   rows: KanbanPreviewRow[]
 }
 
+export interface KanbanSyncSkipped {
+  /** The Excel row of MASTER DATA. */
+  row: number
+  barcode: string | null
+  target_date: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  line: string | null
+  /** The job is already in the system (it was left as it is). */
+  exists: boolean
+  reasons: string[]
+}
+
+/** One run of the Dropbox kanban sync (app/kanban_sync.py). */
+export interface KanbanSync {
+  id: number
+  started_at: string
+  finished_at: string
+  trigger: 'auto' | 'manual'
+  actor: string | null
+  ok: boolean
+  /** The workbook was the one last imported: nothing imported. */
+  unchanged: boolean
+  /** Jobs due from this day on were imported. */
+  day_from: string | null
+  inserted: number
+  updated: number
+  skipped: KanbanSyncSkipped[]
+  error: string | null
+}
+
+export interface KanbanDropboxStatus {
+  /** KANBAN_DROPBOX_LINK is set: Ambil dari Dropbox is shown. */
+  configured: boolean
+  /** The backend syncs the kanban from Dropbox by itself. */
+  auto: boolean
+  every_minutes: number
+  /** The latest run, unchanged ones included. */
+  last: KanbanSync | null
+  /** The latest run that read a new workbook (imported, or failed reading it). */
+  last_import: KanbanSync | null
+}
+
 export interface KanbanImportRow extends KanbanRowBase {
   qty: number
 }
@@ -2005,6 +2054,13 @@ export const adminApi = {
   /** The same from cells copied in Excel and pasted (with or without the title row). */
   kanbanPreviewText: (text: string) =>
     request<KanbanPreview>('/api/admin/import/kanban/preview-text', { method: 'POST', body: { text } }),
+  /** Whether the kanban workbook can be read from Dropbox (KANBAN_DROPBOX_LINK is set). */
+  kanbanDropbox: () => request<KanbanDropboxStatus>('/api/admin/import/kanban/dropbox'),
+  /** Sinkron sekarang: the Dropbox sync at once, also when the workbook did not change. */
+  kanbanDropboxSync: () => request<KanbanSync>('/api/admin/import/kanban/dropbox/sync', { method: 'POST' }),
+  /** The same from the workbook in Dropbox (read like a chosen file). */
+  kanbanPreviewDropbox: () =>
+    request<KanbanPreview>('/api/admin/import/kanban/preview-dropbox', { method: 'POST' }),
   /** Upload Kanban, step 2: the rows confirmed in the pop-up, as sent (all or nothing). */
   importKanban: (rows: KanbanImportRow[]) =>
     request<ProductImportReport>('/api/admin/import/kanban', { method: 'POST', body: { rows } }),

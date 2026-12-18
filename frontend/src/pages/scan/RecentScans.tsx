@@ -16,6 +16,8 @@ export interface ReceivingRow {
     size: string | null
     qty: number
     status: string | null
+    /** The product's photo, small (from Dropbox, app/product_photos.py). */
+    photo?: string | null
   } | null
   /** draft: not saved yet; held: saved but held by the server; rejected: refused by the server. */
   kind: 'draft' | 'held' | 'rejected'
@@ -188,6 +190,9 @@ export default function RecentScans({
             <table className="w-full min-w-4xl border-collapse text-body">
               <thead className={panelThead}>
                 <tr>
+                  <th className={th}>
+                    <span className="sr-only">Foto</span>
+                  </th>
                   <th className={th}>Time</th>
                   <th className={th}>SO</th>
                   <th className={th}>Style</th>
@@ -218,6 +223,9 @@ export default function RecentScans({
                     row.problem?.kind === 'over'
                   return (
                     <tr key={row.id} className={`border-t border-line ${rowMark(row)}`}>
+                      <td className={`${td} w-14 py-1`}>
+                        <Thumb url={p?.photo} />
+                      </td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{dayTime(row.at)}</td>
                       <td className={`${td} whitespace-nowrap`}>{p?.so ?? '–'}</td>
                       <td className={td}>{p?.style ?? '–'}</td>
@@ -292,5 +300,20 @@ export default function RecentScans({
         </>
       )}
     </section>
+  )
+}
+
+/** The product's photo in a row (the user, 2026-12-18); an empty frame when there is none. */
+function Thumb({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false)
+  if (!url || failed) return <div className="size-11 rounded-md border border-dashed border-line bg-subtle" aria-hidden="true" />
+  return (
+    <img
+      src={url}
+      alt="Foto produk"
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="size-11 rounded-md border border-line bg-subtle object-cover"
+    />
   )
 }

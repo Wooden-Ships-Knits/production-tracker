@@ -1418,7 +1418,15 @@ function Kiosk({
       const known = lookups.get(code)
       if (known && typeof known !== 'string') {
         const p = known.product
-        return { so: p.so_number, style: p.style, color: p.color, size: p.size, qty: p.qty, status: p.status_text }
+        return {
+          so: p.so_number,
+          style: p.style,
+          color: p.color,
+          size: p.size,
+          qty: p.qty,
+          status: p.status_text,
+          photo: p.image_thumb_url ?? null,
+        }
       }
       return d?.info
         ? {
@@ -1476,6 +1484,7 @@ function Kiosk({
           size: f.product.size,
           qty: f.product.qty,
           status: f.product.status_text,
+          photo: f.product.image_thumb_url ?? null,
         },
         kind: 'held',
         problem: null,

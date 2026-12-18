@@ -23,6 +23,26 @@ class Settings(BaseSettings):
     # The hourly delete of old untouched kanban jobs (app/kanban_prune.py). Off on a laptop that
     # uses the production database (docker-compose.prod-db.yml): only a deploy prunes production.
     enable_kanban_prune: bool = True
+    # Upload Kanban's "Ambil dari Dropbox" (app/dropbox_source.py): the kanban workbook's Dropbox
+    # shared link, as Copy link gives it (the one sticker-generator reads). The link is the access:
+    # .env only, never returned or logged. Empty hides the button.
+    kanban_dropbox_link: str = ""
+    dropbox_timeout_seconds: int = 60
+    # The kanban from Dropbox by itself every so many minutes (app/kanban_sync.py), while the link
+    # is set. Off on a laptop that uses the production database, like the prune.
+    enable_kanban_sync: bool = True
+    kanban_sync_minutes: int = 15
+    # Product photos on /st5 (app/product_photos.py): the shoot's pictures in Dropbox, read with the
+    # Dropbox API (an app's key, secret and refresh token, the IM Matrix release plan's) under
+    # `dropbox_photos_root` (the Photos shared folder's namespace, "ns:<id>"). Season folders from
+    # `dropbox_photo_from` on are indexed every `photo_sync_minutes`. Empty key: no photos.
+    dropbox_app_key: str = ""
+    dropbox_app_secret: str = ""
+    dropbox_refresh_token: str = ""
+    dropbox_photos_root: str = ""
+    dropbox_photo_from: str = "25SPRING"
+    enable_photo_sync: bool = True
+    photo_sync_minutes: int = 15
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -214,6 +214,11 @@ class ProductBrief(BaseModel):
     steps: list[StepProgress]
     order: OrderBrief | None = None
     image_url: str | None = Field(default=None, description="Product photo, when there is one")
+    image_thumb_url: str | None = Field(default=None, description="The same photo, small")
+    image_match: Literal["color", "style"] | None = Field(
+        default=None,
+        description="color: a photo of this colour; style: of the style in another colour",
+    )
     planned_line: str | None = Field(
         default=None,
         description="The line the kanban planned this job for (its LINE text if not known here)",
@@ -1178,6 +1183,44 @@ class KanbanPreview(BaseModel):
     )
     sheet: str
     rows: list[KanbanPreviewRow]
+
+
+class KanbanSyncSkipped(BaseModel):
+    row: int = Field(description="The Excel row of MASTER DATA")
+    barcode: str | None
+    target_date: dt.date
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    line: str | None
+    exists: bool = Field(description="The job is already in the system (it was left as it is)")
+    reasons: list[str]
+
+
+class KanbanSync(BaseModel):
+    id: int
+    started_at: datetime
+    finished_at: datetime
+    trigger: Literal["auto", "manual"]
+    actor: str | None
+    ok: bool
+    unchanged: bool = Field(description="The workbook was the one last imported: nothing imported")
+    day_from: dt.date | None = Field(description="Jobs due from this day on were imported")
+    inserted: int
+    updated: int
+    skipped: list[KanbanSyncSkipped]
+    error: str | None
+
+
+class KanbanDropboxStatus(BaseModel):
+    configured: bool = Field(description="KANBAN_DROPBOX_LINK is set: Ambil dari Dropbox is shown")
+    auto: bool = Field(description="The backend syncs the kanban from Dropbox by itself")
+    every_minutes: int
+    last: KanbanSync | None = Field(description="The latest run, unchanged ones included")
+    last_import: KanbanSync | None = Field(
+        description="The latest run that read a new workbook (imported, or failed reading it)"
+    )
 
 
 class KanbanPasteIn(BaseModel):

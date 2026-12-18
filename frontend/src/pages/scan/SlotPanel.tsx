@@ -159,16 +159,21 @@ const ICON_PATHS: Record<'operator' | 'product' | 'process' | 'start' | 'finish'
 
 /** /st5, above the product's name: its photo, or a box saying there is none (also when the
  * picture fails to load). Keyed by the URL where it is used, so a new product tries again. */
-function ProductPhoto({ url }: { url: string | null | undefined }) {
+/** The product's photo from the shoot's Dropbox (the user, 2026-12-18); "warna lain" when only the
+ * style was found, in another colour. */
+function ProductPhoto({ url, match }: { url: string | null | undefined; match?: 'color' | 'style' | null }) {
   const [failed, setFailed] = useState(false)
   if (url && !failed) {
     return (
-      <img
-        src={url}
-        alt="Foto produk"
-        onError={() => setFailed(true)}
-        className="size-40 rounded-lg border border-line bg-subtle object-contain"
-      />
+      <figure className="grid justify-items-center gap-1">
+        <img
+          src={url}
+          alt="Foto produk"
+          onError={() => setFailed(true)}
+          className="size-40 rounded-lg border border-line bg-subtle object-contain"
+        />
+        {match === 'style' && <figcaption className="text-body-sm text-sun-ink">Foto warna lain</figcaption>}
+      </figure>
     )
   }
   return (
@@ -475,7 +480,7 @@ export default function SlotPanel(props: SlotPanelProps) {
                 // /st5: the product's photo in place of the icon, once the barcode is a known product.
                 media={
                   receiving && product ? (
-                    <ProductPhoto key={product.image_url ?? ''} url={product.image_url} />
+                    <ProductPhoto key={product.image_url ?? ''} url={product.image_url} match={product.image_match} />
                   ) : undefined
                 }
               >

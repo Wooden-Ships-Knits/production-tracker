@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import changes, kanban_prune
+from app import changes, kanban_prune, kanban_sync, product_photos
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
@@ -21,6 +21,7 @@ from app.routers import (
     auth,
     capacity,
     health,
+    photos,
     read_v1,
     receipts,
     remote,
@@ -59,6 +60,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(changes.prune_forever()))
         if settings.enable_kanban_prune:
             tasks.append(asyncio.create_task(kanban_prune.prune_forever()))
+        if settings.enable_kanban_sync:
+            tasks.append(asyncio.create_task(kanban_sync.sync_forever()))
+        if settings.enable_photo_sync:
+            tasks.append(asyncio.create_task(product_photos.sync_forever()))
     yield
     for task in tasks:
         task.cancel()
@@ -135,6 +140,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_shipment.router)
     app.include_router(admin_style_parts.router)
     app.include_router(capacity.router)
+    app.include_router(photos.router)
     return app
 
 
