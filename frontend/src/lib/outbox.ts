@@ -17,6 +17,11 @@ export interface DraftInfo {
   color: string | null
   size: string | null
   product_qty: number | null
+  /** SELESAI (not a repair): the worker's open MULAI of this process and part on the server when it
+   * was scanned. With their MULAI drafts it gives the most the − / + allows (`draftMax`), worked out
+   * again whenever the drafts change: a MULAI raised from 1 to 3 lets its SELESAI go to 3. Absent =
+   * unknown (offline, a repair, an older draft): only the job's qty limits it. */
+  own_open?: number
   process_label: string | null
   part: string | null
   /** For the scan list on the kiosk; missing in drafts saved before they existed. */

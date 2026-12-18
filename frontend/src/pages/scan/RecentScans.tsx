@@ -155,7 +155,9 @@ export default function RecentScans({
     'h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-ink enabled:hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50'
 
   return (
-    <section aria-labelledby="recent-title" className={panel}>
+    // /st5 in two columns: half of the room under Output ST5 (Sudah disimpan hari ini the other half),
+    // the rows scrolling inside under a pinned header row (the user, 2026-12-18).
+    <section aria-labelledby="recent-title" className={`${panel} lg:flex lg:min-h-60 lg:flex-[1_1_0] lg:flex-col`}>
       <header className={panelHeader}>
         <h2 id="recent-title" className={panelTitle}>
           Daftar terima
@@ -184,9 +186,9 @@ export default function RecentScans({
               ! Selesaikan {num(blocking)} masalah dulu (baris merah atau kuning), baru bisa disimpan
             </p>
           )}
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             <table className="w-full min-w-4xl border-collapse text-body">
-              <thead className={panelThead}>
+              <thead className={`${panelThead} lg:sticky lg:top-0 lg:z-10`}>
                 <tr>
                   <th className={th}>Time</th>
                   <th className={th}>SO</th>

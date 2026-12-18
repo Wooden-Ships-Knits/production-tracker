@@ -52,7 +52,7 @@ export default function AutoStation({
   }, [attempt])
 
   return (
-    <main className={`flex min-h-full flex-col gap-8 bg-snow pt-5 pb-10 text-ink ${pageX}`}>
+    <main className={`flex min-h-full flex-col gap-8 bg-snow pt-2 pb-10 text-ink ${pageX}`}>
       <header className={titleRow}>
         <h1 className="font-display text-h2">{title}</h1>
       </header>

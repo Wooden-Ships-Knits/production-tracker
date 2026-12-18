@@ -40,6 +40,9 @@ export interface SlotStatus {
   step: StepProgress | null
   /** Pieces left for this action at this process, after the drafts; null when unknown. */
   remaining: number | null
+  /** A SELESAI of a worker who started some of it: `remaining` is what they started and have not
+   * finished yet (MULAI on the server or in the drafts), never more. */
+  byStart: boolean
   /** The qty that will be recorded; null = the server works it out. */
   qty: number | null
   /** The scan can be added, but the server will hold it for the ST5 operator (why, for the worker). */
@@ -123,21 +126,23 @@ function draftQty(
 }
 
 /** The worker's open lots of this process and part (a SELESAI closes only those, like the server). */
-function ownOpen(lookup: ProductLookup, code: string, part: string | null, badge: string | null): number {
+export function ownOpen(lookup: ProductLookup, code: string, part: string | null, badge: string | null): number {
   return lookup.open_lots
     .filter((lot) => lot.operator_badge === badge && lot.process_code === code && laneOf(lot.part) === laneOf(part))
     .reduce((sum, lot) => sum + lot.open_qty, 0)
 }
 
-/** Pieces left: MULAI = qty − started; SELESAI = the worker's open work, else qty − finished. Below
- * the last step these count the scanned card's part only (each part goes up to the job's qty); the
- * last step (receiving) counts the process. A repair card may always take the job's qty. */
+/** Pieces left: MULAI = qty − started; SELESAI = the worker's open work (MULAI on the server or in
+ * this computer's drafts, less their SELESAI drafts), else qty − finished. Below the last step these
+ * count the scanned card's part only (each part goes up to the job's qty); the last step (receiving)
+ * counts the process. A repair card may always take the job's qty. Same rule as the server's
+ * OVER_STARTED: a worker who started 1 finishes at most 1. */
 export function remainingQty(
   slot: Slot,
   code: string,
   badge: string | null,
   drafts: ScanItem[],
-): { remaining: number; step: StepProgress } | null {
+): { remaining: number; step: StepProgress; byStart?: boolean } | null {
   const lookup = found(slot)
   const step = lookup?.product.steps.find((s) => s.process_code === code)
   if (!lookup || !step || !slot.barcode || !slot.action) return null
@@ -163,9 +168,10 @@ export function remainingQty(
     // Receiving at the last step: the order (all its jobs) is capped at its order qty.
     left = Math.min(left, order.closed ? 0 : order.remaining - draftQty(drafts, slot.barcode, code, 'SELESAI'))
   }
-  if (own > 0) {
-    const ownLeft = own - draftQty(drafts, slot.barcode, code, 'SELESAI', badge, laneOf(part))
-    return { remaining: Math.max(0, Math.min(ownLeft, left)), step }
+  const started = own + draftQty(drafts, slot.barcode, code, 'MULAI', badge, laneOf(part))
+  if (started > 0) {
+    const ownLeft = started - draftQty(drafts, slot.barcode, code, 'SELESAI', badge, laneOf(part))
+    return { remaining: Math.max(0, Math.min(ownLeft, left)), step, byStart: ownLeft <= left }
   }
   return { remaining: Math.max(0, left), step }
 }
@@ -207,6 +213,7 @@ export function slotStatus(
     process: null,
     step: null,
     remaining: null,
+    byStart: false,
     qty: null,
     held: null,
     note: null,
@@ -237,7 +244,8 @@ export function slotStatus(
   const remaining = left?.remaining ?? null
   const qty = slot.qty ?? (countsPieces(station) ? 1 : remaining)
   const note = finishWithoutStart(slot, station, badge, drafts, qty)
-  const status = { ...base, process, step: left?.step ?? null, remaining, qty, note }
+  const byStart = left?.byStart ?? false
+  const status = { ...base, process, step: left?.step ?? null, remaining, byStart, qty, note }
   const order = lookup?.product.order
   const lastStep = lookup?.product.steps.at(-1)
   const last = lastStep?.process_code
@@ -258,6 +266,9 @@ export function slotStatus(
       problem: order.closed ? 'Shipment order ini sudah ditutup' : `Order sudah penuh: ${order.received}/${order.order_qty} pcs`,
     }
   }
+  if (remaining === 0 && byStart) {
+    return { ...status, problem: 'Yang di-MULAI sudah selesai semua: scan MULAI dulu' }
+  }
   if (remaining === 0) {
     const verb = slot.action === 'MULAI' ? 'dimulai' : 'selesai'
     // Counted per part (below the last step): say which part is full.
@@ -266,6 +277,9 @@ export function slotStatus(
     return { ...status, problem: `Sudah ${verb} semua di ${where}` }
   }
   if (qty !== null && qty < 1) return { ...status, problem: 'Qty harus 1 atau lebih' }
+  if (qty !== null && remaining !== null && qty > remaining && byStart) {
+    return { ...status, problem: `Melebihi yang dimulai: baru ${remaining} pcs di-MULAI` }
+  }
   if (qty !== null && remaining !== null && qty > remaining) {
     return { ...status, problem: `Melebihi qty: sisa ${remaining}` }
   }

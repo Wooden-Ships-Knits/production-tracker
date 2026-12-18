@@ -283,6 +283,10 @@ def _quantity_rules(
             raise Rejected("BAD_QTY")
         if qty < 1 or here.finished + qty > total:
             raise Rejected("OVER_QTY", why=_over("selesai", here.finished, total, where))
+        if 0 < covered < qty:
+            # The worker started some of it: a SELESAI never finishes more than they started and
+            # have not finished yet (with none started it is the Excel flow, NO_START below).
+            raise Rejected("OVER_STARTED", started=covered, where=where)
         after = Counts(here.started, here.finished + qty)
         if no_start and covered < qty:
             notes.append(warning("NO_START"))
@@ -841,7 +845,12 @@ def add_pieces(
         if operator_badge
         else []
     )
-    if action == "SELESAI" and not final and sum(lot.open_qty for lot in own) < qty:
+    covered = sum(lot.open_qty for lot in own)
+    if action == "SELESAI" and not final and not repair and 0 < covered < qty:
+        # Like a scan: never finish more than the worker started and has not finished yet.
+        where = f"{step.label} {part}" if part else step.label
+        raise Rejected("OVER_STARTED", started=covered, where=where)
+    if action == "SELESAI" and not final and covered < qty:
         warnings.append(warning("NO_START"))  # no lot covers these pieces: no minutes
     operator = (
         session.scalar(select(Operator).where(Operator.badge_code == operator_badge))

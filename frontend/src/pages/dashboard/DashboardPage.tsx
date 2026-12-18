@@ -126,7 +126,7 @@ export default function DashboardPage() {
   return (
     <div className={`min-h-full bg-snow py-5 text-ink ${pageX}`}>
       {/* Pinned while the page scrolls: the line, Live and the clock stay in view. */}
-      <header className={`sticky top-0 z-30 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow pt-5 pb-4 ${pageBleed} ${pageX}`}>
+      <header className={`sticky top-0 z-30 -mt-5 flex flex-wrap items-start justify-between gap-6 border-b border-line bg-snow pt-2 pb-4 ${pageBleed} ${pageX}`}>
         <div className="flex items-start gap-4">
           <div>
             <div className={titleRow}>

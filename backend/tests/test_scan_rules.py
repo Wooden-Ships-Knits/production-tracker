@@ -319,9 +319,13 @@ def test_typed_start_only_covers_pieces_no_mulai_covers(
 ) -> None:
     ok(scan(client, st["RAJUT"], eight, "MULAI", at=t(0), qty=2))
     extra = {"started_at": t(20).isoformat()}
-    ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(30), qty=5, extra=extra))
+    # A typed start never lets a SELESAI finish more than the worker's open MULAI (OVER_STARTED).
+    over = scan(client, st["RAJUT"], eight, "SELESAI", at=t(25), qty=5, extra=extra)
+    assert over["reason_code"] == "OVER_STARTED"
+    ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(26), qty=2))
+    ok(scan(client, st["RAJUT"], eight, "SELESAI", at=t(30), qty=3, extra=extra))
     first, typed = lots(eight)
-    assert (first.qty, first.open_qty, first.work_seconds) == (2, 0, 30 * 60)
+    assert (first.qty, first.open_qty, first.work_seconds) == (2, 0, 26 * 60)
     assert (typed.qty, typed.started_at, typed.work_seconds) == (3, t(20), 10 * 60)
 
 

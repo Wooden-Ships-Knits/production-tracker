@@ -9,6 +9,7 @@ import {
   type FlagDecision,
   type FlagOut,
   type OpenLot,
+  type ProductLookup,
   type RemoteCode,
   type ScanRequest,
   type StationClaim,
@@ -30,7 +31,9 @@ import {
 import {
   clearPart,
   emptySlot,
+  isRepair,
   otherLine,
+  ownOpen,
   slotStatus,
   type Lookup,
   type Slot,
@@ -53,6 +56,8 @@ import { mayUseStation, useAuth } from '../../lib/auth.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
+import BlockedSheet from './BlockedSheet.tsx'
+import { draftProblems, followStart } from '../../lib/draftCheck.ts'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
@@ -93,6 +98,7 @@ const APP_VERSION = '0.2.0'
 const WAIT_FOR_ANSWER_MS = 4000
 // Confirmed scans kept on the device (newest first), enough for a busy day at one station.
 const KEEP_SENT = 1000
+const NO_ISSUES: ReadonlyMap<string, string> = new Map()
 
 /** SELESAI closes the worker's oldest open MULAI of this process (FIFO, like the server's
  * work_lots): its start time, preferring the same sweater part; null when none is open. */
@@ -340,6 +346,12 @@ function Kiosk({
   const [confirming, setConfirming] = useState(false)
   // The "are you sure" pop-up after Konfirmasi is pressed.
   const [asking, setAsking] = useState(false)
+  // The drafts Konfirmasi will confirm: the ones the check found nothing wrong with.
+  const [confirmIds, setConfirmIds] = useState<string[]>([])
+  // Konfirmasi's check (draftCheck.ts): each draft's product as the server had it then. The drafts
+  // that would be refused are marked in Menunggu Konfirmasi until fixed, and listed in BlockedSheet.
+  const [draftLookups, setDraftLookups] = useState<ReadonlyMap<string, ProductLookup>>(() => new Map())
+  const [blocked, setBlocked] = useState<string[] | null>(null)
   // Scans that lack an SO or a Jam Mulai: the leader fills them in before confirming.
   const [completing, setCompleting] = useState<Gap[] | null>(null)
   // A saved receipt (/st5) or a confirmed production scan (Daftar Produksi) being edited; `scanned`
@@ -374,6 +386,7 @@ function Kiosk({
   // The phone's back gesture closes the pop-up on top (confirm, complete, edit), not the page.
   const sheetHistory = useSheetHistory(() => {
     setAsking(false)
+    setBlocked(null)
     setCompleting(null)
     setEditing(null)
     setSendList(null)
@@ -399,6 +412,8 @@ function Kiosk({
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
   // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and the chart's numbers.
   const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
+  // /st5: the Output ST5 hari ini card is closed on every load until "Lihat laporan" (the user, 2026-12-18).
+  const [outputOpen, setOutputOpen] = useState(false)
   // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
   // list (outbox) and what comes from the server (receipts, output chart).
   const [outboxLoaded, setOutboxLoaded] = useState(false)
@@ -432,7 +447,9 @@ function Kiosk({
     setSeenDrafts(confirmCount)
     if (confirmCount > seenDrafts && tab !== 'produksi') setTab('produksi')
   }
-  const confirmPieces = drafts.reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
+  const confirmPieces = drafts
+    .filter((d) => confirmIds.includes(d.id))
+    .reduce((sum, d) => sum + (d.body.qty ?? 0), 0)
   // Today's scans on this device, oldest first (Jam Mulai and notes read across both lists).
   // Daftar Produksi: the line's scans from the server, plus this computer's confirmed scans the
   // server list does not have yet (offline, or just sent).
@@ -452,6 +469,13 @@ function Kiosk({
     () => [...produced, ...drafts].sort((a, b) => a.body.scanned_at.localeCompare(b.body.scanned_at)),
     [produced, drafts],
   )
+  // Drafts Konfirmasi would not confirm, checked again whenever they change (an Edit or − / + that
+  // fixes one clears its mark); this computer's confirmed scans still on their way count before them.
+  const draftIssues = useMemo(() => {
+    if (draftLookups.size === 0) return NO_ISSUES
+    const unsent = confirmed.filter((item) => item.state === 'pending')
+    return draftProblems(drafts, unsent, draftLookups, station)
+  }, [drafts, confirmed, draftLookups, station])
   // /st5 Sudah disimpan hari ini: the same array while the receipts are the same, so its filters and
   // sort are not worked out again on every scan or render (thousands of tags a day).
   const savedReceipts = useMemo(() => receipts.filter((r) => r.status === 'ACCEPTED'), [receipts])
@@ -805,6 +829,10 @@ function Kiosk({
           line_code: product?.line_code ?? null,
           product_type: product?.product_type ?? null,
           product_qty: product?.qty ?? null,
+          // The worker's open MULAI on the server: its − / + follows their MULAI drafts (draftMax).
+          ...(current.action === 'SELESAI' && product && !isRepair(current.card) && current.lookup?.state === 'found'
+            ? { own_open: ownOpen(current.lookup.data, st.process.code, st.process.part, op.badge) }
+            : {}),
           process_label: st.process.label,
           part: st.process.part,
           started_at: current.action === 'SELESAI' ? openedAt(current, st.process.code, st.process.part, op.badge) : null,
@@ -922,11 +950,31 @@ function Kiosk({
     if (changed) void outbox.current?.replaceDraft(edit.id, body, draft.info)
   })
 
+  /** − / + on a draft in Menunggu Konfirmasi. A MULAI lowered below its SELESAI takes the SELESAI down
+   * with it; a MULAI raised leaves it (the user, 2026-12-18). */
+  async function changeDraftQty(id: string, qty: number | null) {
+    const box = outbox.current
+    if (!box) return
+    await box.updateDraft(id, { qty })
+    await followMulai(id)
+  }
+
+  /** The SELESAI drafts above what the changed MULAI draft now starts come down to it. */
+  async function followMulai(id: string) {
+    const box = outbox.current
+    if (!box) return
+    const current = await box.drafts()
+    const changed = current.find((item) => item.id === id)
+    if (!changed) return
+    for (const [selesai, qty] of followStart(changed, current)) await box.updateDraft(selesai, { qty })
+  }
+
   /** Selesai (keep the changes) or Batal (the draft as it was): the boxes show what was there before. */
   async function endEdit(keep: boolean) {
     const current = edit
     if (!current) return
     if (!keep) await outbox.current?.replaceDraft(current.id, current.original.body, current.original.info)
+    else await followMulai(current.id)
     setEdit(null)
     setSlot(current.stash.slot)
     setOperatorState(current.stash.operator)
@@ -1238,11 +1286,27 @@ function Kiosk({
     if (!box || confirming) return
     if (slot.barcode && status.ready && (await addDraft(slot, status, operator))) finishScan()
     const current = await box.drafts()
+    // Each product as the server has it now (another computer may have scanned it meanwhile); a
+    // product that cannot be read (offline) is left to the server.
+    const barcodes = [...new Set(current.map((item) => item.body.barcode))]
+    const read = await Promise.all(
+      barcodes.map((code) => stationApi.product(token, code).then((data) => [code, data] as const, () => null)),
+    )
+    const lookups = new Map(read.filter((entry) => entry !== null))
+    setDraftLookups(lookups)
+    const unsent = (await box.recent(KEEP_SENT)).filter((item) => item.state === 'pending')
+    const problems = draftProblems(current, unsent, lookups, station)
+    sheetHistory.open()
+    // One draft the server would refuse holds them all back (the user, 2026-12-18).
+    if (problems.size > 0) {
+      setBlocked([...problems.keys()])
+      return
+    }
+    setConfirmIds(current.map((item) => item.id))
     const all = [...produced, ...current]
     const gaps = current
       .map((item) => ({ item, need: missing(item), start: workTimes(item, all).start }))
       .filter((gap) => gap.need.length > 0)
-    sheetHistory.open()
     if (gaps.length > 0) {
       setCompleting(gaps)
     } else {
@@ -1260,13 +1324,13 @@ function Kiosk({
 
   /** Konfirmasi in Daftar Produksi: the leader confirms every draft at once (a ready scan on
    * screen is added first), no pop-up. The rows stay in the list, marked as confirmed. */
-  async function confirmAll() {
+  async function confirmAll(checked: string[]) {
     const box = outbox.current
     if (!box || confirming) return
     setConfirming(true)
     try {
-      if (slot.barcode && status.ready && (await addDraft(slot, status, operator))) finishScan()
-      const ids = (await box.drafts()).map((d) => d.id)
+      // Only the drafts Konfirmasi checked (still drafts): one it found a problem with stays.
+      const ids = (await box.drafts()).map((d) => d.id).filter((id) => checked.includes(id))
       if (ids.length === 0) return
       await box.confirm(ids, serverNowIso())
       void box.flush({ force: true })
@@ -1532,42 +1596,64 @@ function Kiosk({
   // and variance; the receipts alone while Kapasitas line cannot be read.
   const chartRows = st5Rows(todayCapacity, todayOutput)
 
-  // /st5: today's output chart, next to the Produk box and as tall as it (stacked on narrow screens).
-  const outputAside = receiving ? (
-    <section
-      aria-labelledby="output-title"
-      className={`${panel} flex flex-1 flex-col`}
-    >
-      <header className={panelHeader}>
+  // /st5: today's output chart, a card of the list stack like Daftar terima and Sudah disimpan hari ini,
+  // closed until "Lihat laporan" (the user, 2026-12-18), so the scan box has the whole width.
+  const outputCard = receiving ? (
+    <section aria-labelledby="output-title" className={panel}>
+      <header className={`${panelHeader} transition-colors duration-300 ${outputOpen ? '' : 'border-b-transparent'}`}>
         <h2 id="output-title" className={panelTitle}>
           Output ST5 hari ini
         </h2>
-        <p className="flex items-center gap-2 text-body text-muted">
-          <span
-            className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
-            aria-hidden="true"
-          />
-          {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="flex items-center gap-2 text-body text-muted">
+            <span
+              className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
+              aria-hidden="true"
+            />
+            {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
+          </p>
+          <button
+            type="button"
+            aria-expanded={outputOpen}
+            aria-controls="output-body"
+            onClick={() => setOutputOpen((open) => !open)}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              className={`size-4 transition-transform ${outputOpen ? 'rotate-180' : ''}`}
+            >
+              <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {outputOpen ? 'Tutup laporan' : 'Lihat laporan'}
+          </button>
+        </div>
       </header>
-      <div className={`${panelBody} flex min-h-0 flex-1 flex-col gap-3`}>
-        <CapacityStrip day={todayCapacity} />
-        <LineOutputChart
-          rows={chartRows}
-          label="Output ST5 hari ini per line"
-          fill
-          loading={!serverLoaded}
-        />
+      {/* Opens and closes by sliding (grid rows 0fr ↔ 1fr, 300ms like the sidebar; the user, 2026-12-18).
+          Kept mounted so the chart has its width when it slides open; inert while closed. */}
+      <div
+        id="output-body"
+        inert={!outputOpen}
+        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${outputOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className={`${panelBody} grid gap-3`}>
+            <CapacityStrip day={todayCapacity} />
+            <LineOutputChart rows={chartRows} label="Output ST5 hari ini per line" height={340} loading={!serverLoaded} />
+          </div>
+        </div>
       </div>
     </section>
   ) : null
 
 
   return (
-    <div className="flex min-h-full flex-col bg-snow pb-20 text-ink">
+    // /st5 from 1024px fills the window exactly (Produk box and lists), so no room is kept under it.
+    <div className={`flex min-h-full flex-col bg-snow pb-20 text-ink ${receiving ? 'lg:pb-0' : ''}`}>
       {/* Pinned to the top of the window: the menu, the screen name and the user stay in view while
           the page scrolls down to Daftar Produksi. Above the page (z-30), under pop-ups and toasts. */}
-      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
         </div>
@@ -1618,7 +1704,6 @@ function Kiosk({
             onRescan={rescan}
             receiving={receiving}
             pendingPieces={pendingPieces}
-            aside={outputAside}
           >
             {/* Two tabs (the user, 2026-12-16). Produksi: Menunggu Konfirmasi, complete scans waiting for the
                 leader (qty, Edit, Hapus, Konfirmasi), and Daftar Produksi under it, what was confirmed today
@@ -1635,10 +1720,11 @@ function Kiosk({
                       loading={!outboxLoaded}
                       confirmCount={confirmCount}
                       confirming={confirming}
+                      problems={draftIssues}
                       onConfirm={() => void startConfirm()}
                       // The draft being edited takes its qty from the boxes.
                       onQty={(id, qty) =>
-                        id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void outbox.current?.updateDraft(id, { qty })
+                        id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void changeDraftQty(id, qty)
                       }
                       // Hapus asks first (RemoveSheet); the draft goes only on "Ya, hapus".
                       onRemove={(id) => {
@@ -1681,7 +1767,10 @@ function Kiosk({
                 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. "Dikirim dari line" is not
                 shown here (the user, 2026-12-11). */}
             {receiving && (
-              <div className="flex min-w-0 flex-col gap-[15px]">
+              // From 1024px the column fills the window: Output ST5 its own height, the two lists half of the
+              // rest each (at least 240px; the page scrolls when the chart is open on a short window).
+              <div className="flex min-w-0 flex-col gap-[15px] lg:flex-1">
+                {outputCard}
                 <RecentScans
                   rows={receivingRows}
                   saving={storing}
@@ -1724,6 +1813,17 @@ function Kiosk({
       </main>
 
       {overlay && <ResultOverlay content={overlay} onClose={() => setOverlay(null)} />}
+      {blocked && (
+        <BlockedSheet
+          blocked={drafts
+            .filter((item) => blocked.includes(item.id))
+            .map((item) => ({ item, problem: draftIssues.get(item.id) ?? 'Akan ditolak server' }))}
+          onClose={() => {
+            sheetHistory.close()
+            setBlocked(null)
+          }}
+        />
+      )}
       {completing && (
         <CompleteSheet
           gaps={completing}
@@ -1803,12 +1903,12 @@ function Kiosk({
       )}
       {asking && (
         <ConfirmSheet
-          count={confirmCount}
+          count={confirmIds.length}
           pieces={confirmPieces}
           onConfirm={() => {
             sheetHistory.close()
             setAsking(false)
-            void confirmAll()
+            void confirmAll(confirmIds)
           }}
           onClose={() => {
             sheetHistory.close()
