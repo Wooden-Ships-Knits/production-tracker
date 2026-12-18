@@ -218,6 +218,31 @@ def test_wip_estimate(client: TestClient, day: Any) -> None:
     assert sections["FINISHING"]["capacity_per_day"] == pytest.approx(136)
     assert line["capacity_per_day"] == pytest.approx(136)
     assert body["factory"]["wip"] == 6
+    # The kanban does not say where the job is finished: neither FAF nor FAH.
+    assert (line["faf"], line["fah"]) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("cells", "faf", "fah"),
+    [
+        ({"DELIVER": "FAF"}, 6, 0),
+        ({"DELIVER": " fah "}, 0, 6),
+        # A newer kanban's FINISHING wins over DELIVER.
+        ({"FINISHING": "FAH", "DELIVER": "FAF"}, 0, 6),
+        ({"FINISHING": "", "DELIVER": "FAF"}, 6, 0),
+    ],
+)
+def test_wip_where_finished(
+    client: TestClient, day: Any, cells: dict[str, str], faf: int, fah: int
+) -> None:
+    """Progress produksi's FAF / FAH: the line's WIP split by the kanban's FINISHING or DELIVER."""
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET kanban_cells = CAST(:c AS jsonb) WHERE barcode = :b"),
+            {"c": json.dumps(cells), "b": BC},
+        )
+    (line,) = get(client, "performance/wip")["lines"]
+    assert (line["wip"], line["faf"], line["fah"]) == (6, faf, fah)
 
 
 def test_shipment_balance(client: TestClient, day: Any) -> None:

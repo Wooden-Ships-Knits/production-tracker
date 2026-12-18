@@ -452,10 +452,15 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
       </div>
 
       <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter analisis">
-        <fieldset className="grid gap-1">
-          <legend className="text-body-sm font-semibold text-muted">Periode</legend>
+        {/* A group with a plain title like PeriodFilter's: a fieldset's legend is laid out outside the grid
+            (no gap under it), so it sat 2px lower than the selects' labels (the user, 2026-12-18). Every
+            box is 40px: the presets fill one (4px padding + 32px buttons). */}
+        <div role="group" aria-labelledby="analysis-period" className="grid gap-1">
+          <span id="analysis-period" className="text-body-sm font-semibold text-muted">
+            Periode
+          </span>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex gap-1 rounded-lg bg-subtle p-1">
+            <div className="flex h-10 gap-1 rounded-lg bg-subtle p-1">
               {PRESETS.map((n) => {
                 const on = !params.get('dari') && preset === n
                 return (
@@ -464,18 +469,18 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
                     type="button"
                     aria-pressed={on}
                     onClick={() => set({ hari: n === 14 ? '' : String(n), dari: '', sampai: '' })}
-                    className={`rounded-md px-3 py-1.5 text-body font-semibold ${on ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
+                    className={`h-8 rounded-md px-3 text-body font-semibold ${on ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
                   >
                     {n} hari
                   </button>
                 )
               })}
             </div>
-            <input type="date" aria-label="Dari tanggal" value={from} max={to} onChange={(e) => e.target.value && set({ dari: e.target.value, sampai: to })} className="rounded-lg border border-line bg-paper px-3 py-2 text-body" />
+            <input type="date" aria-label="Dari tanggal" value={from} max={to} onChange={(e) => e.target.value && set({ dari: e.target.value, sampai: to })} className="h-10 rounded-lg border border-line bg-paper px-3 text-body" />
             <span className="text-muted">–</span>
-            <input type="date" aria-label="Sampai tanggal" value={to} min={from} onChange={(e) => e.target.value && set({ dari: from, sampai: e.target.value })} className="rounded-lg border border-line bg-paper px-3 py-2 text-body" />
+            <input type="date" aria-label="Sampai tanggal" value={to} min={from} onChange={(e) => e.target.value && set({ dari: from, sampai: e.target.value })} className="h-10 rounded-lg border border-line bg-paper px-3 text-body" />
           </div>
-        </fieldset>
+        </div>
         <FilterSelect label="Tipe produk" value={type} options={[ALL, ...(options?.product_types ?? []).map((t) => ({ value: t, label: typeName(t) }))]} onChange={(v) => set({ atipe: v })} />
         <FilterSelect label="Line" value={line} options={[ALL, ...asOptions(options?.lines ?? [])]} onChange={(v) => set({ line: v })} />
         <FilterSelect label="Season" value={season} options={[ALL, ...asOptions(options?.seasons ?? [])]} onChange={(v) => set({ season: v })} />

@@ -154,6 +154,8 @@ def test_default_settings() -> None:
         "capacity_qty_mp_divisor": 212,
         "capacity_qty_mp_factor": 0.9,
         "planning_efficiency": 0.85,
+        "work_start": "07:00",
+        "work_breaks": [["12:00", "13:00"]],
     }
 
 

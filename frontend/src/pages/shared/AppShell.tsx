@@ -70,19 +70,20 @@ const MOTION = 'duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:tr
 /** Every screen with the sidebar on its left (the user, 2026-12-14, like the wholesale dashboard; it was a
  * drawer behind a menu button): the screens this user may open in groups, the admin pages under
  * Pengaturan while one is open, and who is logged in with Keluar at the bottom. It is an icon rail below
- * `lg`, and on a wider screen when folded (kept on the device), with an animation between the two.
+ * `lg`, and on a wider screen too unless opened (the rail by default, the user, 2026-12-18; an opened one
+ * is kept on the device), with an animation between the two.
  * Nobody logged in (login, a TV with a read key): the page alone. */
 export default function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const { pathname } = useLocation()
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === 'rail')
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== 'wide')
   if (!user || pathname === '/login') return children
 
   const fold = () => {
     const next = !collapsed
     setCollapsed(next)
-    if (next) localStorage.setItem(SIDEBAR_KEY, 'rail')
-    else localStorage.removeItem(SIDEBAR_KEY)
+    if (next) localStorage.removeItem(SIDEBAR_KEY)
+    else localStorage.setItem(SIDEBAR_KEY, 'wide')
   }
   const screens = screensFor(user)
   const groups = GROUPS.map((g) => ({ ...g, items: screens.filter((s) => g.paths.includes(s.to)) })).filter(
@@ -95,7 +96,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // A word next to an icon: stays in the layout (and for screen readers), fades out on the rail and is
   // cut off by the narrow sidebar.
   const label = `min-w-0 truncate whitespace-nowrap transition-opacity ${MOTION} ${wide}`
-  const itemBase = 'group flex h-10 items-center gap-3 rounded-lg px-3 text-body transition-colors duration-150'
+  const itemBase = 'group flex h-10 items-center gap-3 rounded-lg px-3 text-body-lg transition-colors duration-150'
 
   return (
     <SidebarContext value={{ collapsed }}>
@@ -106,10 +107,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
             collapsed ? 'w-[68px]' : 'w-60 max-lg:w-[68px]'
           }`}
         >
-          {/* Like a page header: 20px down, a 48px row, so the logo is level with every page title. The logo
+          {/* Like a page header: 8px down, a 48px row, so the logo is level with every page title. The logo
               24px in, on the menu icons' edge; the pages use the same 24px (pageX). The button is as wide as
               a menu item and ends where they end, so on the rail it is in the middle. */}
-          <div className="relative mt-5 mb-2 flex h-12 shrink-0 items-center justify-end px-3">
+          <div className="relative mt-2 mb-2 flex h-12 shrink-0 items-center justify-end px-3">
             <img
               src={logo}
               alt="PT In Fashion"
@@ -136,7 +137,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             {/* Below lg there is no folding: the button's place shows the mark only. */}
             <span
               aria-hidden="true"
-              className="grid h-9 w-11 place-items-center rounded-lg bg-blue-soft font-display text-body-sm font-bold text-blue lg:hidden"
+              className="grid h-9 w-11 place-items-center rounded-lg bg-blue-soft font-display text-body font-bold text-blue lg:hidden"
             >
               PT
             </span>
@@ -149,7 +150,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 {group.title && (
                   <div className="relative h-[42px]">
                     <p
-                      className={`absolute bottom-1.5 left-3 text-caption font-semibold tracking-wider whitespace-nowrap text-muted uppercase transition-opacity ${MOTION} ${wide}`}
+                      className={`absolute bottom-1.5 left-3 text-body-sm font-semibold tracking-wider whitespace-nowrap text-muted uppercase transition-opacity ${MOTION} ${wide}`}
                     >
                       {group.title}
                     </p>
@@ -206,7 +207,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                                       to={a.to}
                                       onClick={dropFocus}
                                       aria-current={here ? 'page' : undefined}
-                                      className={`flex h-8 items-center rounded-lg px-2.5 text-body-sm whitespace-nowrap transition-colors duration-150 ${
+                                      className={`flex h-8 items-center rounded-lg px-2.5 text-body whitespace-nowrap transition-colors duration-150 ${
                                         here ? 'font-semibold text-blue' : 'font-medium text-muted hover:text-ink'
                                       }`}
                                     >
@@ -239,11 +240,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
               >
                 <span
                   aria-hidden="true"
-                  className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-soft text-caption font-bold text-blue"
+                  className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-soft text-body-sm font-bold text-blue"
                 >
                   {initials(user.name)}
                 </span>
-                <span className={`flex-1 text-left text-body-sm ${label}`}>{user.username}</span>
+                <span className={`flex-1 text-left text-body ${label}`}>{user.username}</span>
                 <span className={`text-muted transition-opacity ${MOTION} ${wide}`}>
                   {icon('M8 9l4-4 4 4M8 15l4 4 4-4')}
                 </span>
@@ -255,13 +256,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
                     className="w-56 origin-[var(--transform-origin)] rounded-xl border border-line bg-paper p-1.5 text-ink shadow-lg outline-none transition-[opacity,scale] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
                   >
                     <div className="px-3 pt-2 pb-2.5">
-                      <p className="truncate text-body font-semibold">{user.name}</p>
-                      <p className="truncate text-body-sm text-muted">{roleText(user)}</p>
+                      <p className="truncate text-body-lg font-semibold">{user.name}</p>
+                      <p className="truncate text-body text-muted">{roleText(user)}</p>
                     </div>
                     <div role="separator" className="-mx-1.5 my-1 border-t border-line" />
                     <Menu.Item
                       onClick={() => void logout()}
-                      className="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-body font-medium text-ink outline-none data-[highlighted]:bg-subtle"
+                      className="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-body-lg font-medium text-ink outline-none data-[highlighted]:bg-subtle"
                     >
                       <span className="text-muted">{icon('M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 17l5-5-5-5M21 12H9')}</span>
                       Keluar

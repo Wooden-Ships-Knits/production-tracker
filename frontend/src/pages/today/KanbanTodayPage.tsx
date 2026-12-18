@@ -162,7 +162,7 @@ export default function KanbanTodayPage() {
     // anything absolutely placed inside (a hidden file input) scrolls with this box, never stretching the
     // window past the screen, which made the whole page scroll away into an empty one.
     <div className="relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink">
-      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Kanban</h1>
@@ -170,7 +170,7 @@ export default function KanbanTodayPage() {
         </div>
         {/* The tabs of Laporan produksi (the user, 2026-12-16). */}
         {user != null && (
-          <div className="-mb-5">
+          <div className="-mb-[7px]">
             <PageTabs
               label="Bagian kanban"
               tabs={kanbanTabs(canFillCapacity)}

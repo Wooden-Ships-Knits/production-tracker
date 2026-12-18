@@ -12,11 +12,14 @@ export default function FilterSelect({
   options: { value: string; label: string }[]
   onChange: (value: string) => void
 }) {
+  // h-10 like every box and button beside it (date boxes, Export Excel): without a height of its own the
+  // select came out 37px next to the Kanban's 40px date boxes, and the labels of one row were not level
+  // (the user, 2026-12-18).
   return (
     <label className="grid gap-1 text-body-sm font-semibold text-muted">
       {label}
       <select
-        className="w-full rounded-lg border border-line bg-paper py-2 pl-3 text-body font-normal text-ink hover:border-blue"
+        className="h-10 w-full rounded-lg border border-line bg-paper py-2 pl-3 text-body font-normal text-ink hover:border-blue"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >

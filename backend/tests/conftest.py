@@ -21,6 +21,8 @@ os.environ["ENABLE_BROKER"] = "false"
 # Never the real Dropbox from a test (the .env of a laptop may hold the link): tests set their own.
 os.environ["KANBAN_DROPBOX_LINK"] = ""
 os.environ["DROPBOX_APP_KEY"] = ""
+# Never the real Google Sheet of Shipment hari ini (a .env value reaches the container).
+os.environ["SHIPMENT_SHEET_ID"] = ""
 
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

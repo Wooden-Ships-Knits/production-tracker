@@ -3,7 +3,7 @@
 import datetime as dt
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -1124,6 +1124,14 @@ class SettingsOut(BaseModel):
     capacity_qty_mp_factor: float
     # Performa produksi: the planning efficiency of capacity and the WIP estimate (85%).
     planning_efficiency: float
+    # Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini.
+    work_start: str
+    work_breaks: list[tuple[str, str]]
+
+
+# A time of day as the factory writes it, "07:00".
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+TimeOfDay = Annotated[str, Field(pattern=_HHMM)]
 
 
 class SettingsPatch(BaseModel):
@@ -1136,6 +1144,15 @@ class SettingsPatch(BaseModel):
     capacity_qty_mp_divisor: float | None = Field(default=None, gt=0, le=10000)
     capacity_qty_mp_factor: float | None = Field(default=None, gt=0, le=10)
     planning_efficiency: float | None = Field(default=None, gt=0, le=1)
+    work_start: TimeOfDay | None = None
+    work_breaks: list[tuple[TimeOfDay, TimeOfDay]] | None = Field(default=None, max_length=6)
+
+    @model_validator(mode="after")
+    def _breaks_in_order(self) -> "SettingsPatch":
+        for start, end in self.work_breaks or []:
+            if start >= end:
+                raise ValueError(f"istirahat {start}-{end}: jam selesai harus setelah jam mulai")
+        return self
 
 
 class ProductImportReport(BaseModel):
@@ -2171,6 +2188,122 @@ class TransfersHourly(BaseModel):
     model_config = _ALIASED
 
 
+class St5HourlyLine(BaseModel):
+    line: str
+    capacity: float | None = Field(description="Kapasitas line's CAPACITY of the day (debt in)")
+    hours: float | None = Field(description="The line's work hours (Working Hour)")
+    effective_hours: float = Field(description="Hours worked so far: from work_start, no breaks")
+    target_now: float | None = Field(description="capacity x effective_hours / hours")
+    received: int
+    projection: float | None = Field(description="received / effective_hours x hours")
+    mp: float | None = Field(
+        description="Kapasitas line's Total MP of the day (null: not filled in)"
+    )
+    efficiency: float | None = Field(
+        description="MINUTE PRODUCE minutes / (MP x effective_hours x 60), as the card"
+    )
+
+
+class ShipmentCounts(BaseModel):
+    target: int = Field(description="Pieces to ship today")
+    done: int = Field(description="Settled: ST5 log / AP complete, as the sheet counts")
+    left: int = Field(description="Still to produce for today's shipment")
+
+
+class ShipmentPriority(BaseModel):
+    key: str = Field(description="ASAP-SAMPLE, SY, ASAP-WH0, PREPRODUCE, CONTAINER S27 ...")
+    label: str = Field(description="'1 · Asap Sample' ... '5 · Pre-container S27'")
+
+
+class ShipmentBasis(ShipmentCounts):
+    key: Literal["actual", "target"]
+    label: str
+
+
+class ShipmentTodayLine(BaseModel):
+    line: str
+    cells: list[ShipmentCounts] = Field(description="One per priority, in `priorities` order")
+    total: ShipmentCounts
+
+
+class ShipmentTodayTotal(BaseModel):
+    cells: list[ShipmentCounts]
+    total: ShipmentCounts
+
+
+class ShipmentTodayRow(ShipmentCounts):
+    line: str
+    priority: str
+    basis: Literal["actual", "target"]
+    so: str
+    style: str
+    color: str
+    size: str
+    review: str
+
+
+class ShipmentToday(BaseModel):
+    """Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py)."""
+
+    configured: bool = Field(description="False: no SHIPMENT_SHEET_ID, the table is not shown")
+    date: dt.date
+    read_at: datetime | None = Field(description="The last good read of the sheet")
+    checked_at: datetime | None
+    error: str | None = Field(description="Why the last read was not used; the rows are older")
+    priorities: list[ShipmentPriority]
+    bases: list[ShipmentBasis]
+    lines: list[ShipmentTodayLine]
+    total: ShipmentTodayTotal
+    rows: list[ShipmentTodayRow]
+
+
+class St5HourlyNoCapacity(BaseModel):
+    line: str
+    received: int
+
+
+class St5HourlyHour(BaseModel):
+    hour: int
+    actual: int | None = Field(description="Receipts in the hour; null for an hour still to come")
+    running: bool
+    gone: bool
+    previous: int | None = Field(description="The same hour of the previous work day")
+    change: int | None = Field(description="actual - previous, for a gone hour")
+    average: float | None = Field(
+        description="Mean receipts of the hour over last week's work days where it was a work hour"
+    )
+    average_days: int
+
+
+class St5Hourly(BaseModel):
+    """Output per jam ST5 (spec 2026-12-18-st5-hourly-design.md)."""
+
+    as_of: datetime
+    date: dt.date
+    line: str | None
+    today: bool
+    work_start: str
+    work_breaks: list[tuple[str, str]]
+    effective_hours: float
+    in_break: bool
+    target_day: float | None = Field(description="Sum of Kapasitas line's CAPACITY")
+    target_now: float | None
+    received: int = Field(description="ST5 receipts by the job's kanban line, net of corrections")
+    received_capacity_lines: int = Field(description="Receipts of the lines with a capacity")
+    achievement: float | None = Field(description="received_capacity_lines / target_now")
+    efficiency: float | None = Field(description="MINUTE PRODUCE minutes / (MP x effective x 60)")
+    projection: float | None
+    projection_ratio: float | None = Field(description="projection / target_day")
+    lines: list[St5HourlyLine]
+    no_capacity: list[St5HourlyNoCapacity]
+    last_receipt_at: datetime | None
+    previous_day: dt.date | None
+    week_from: dt.date
+    week_to: dt.date
+    week_days: int
+    hours: list[St5HourlyHour]
+
+
 class WipSection(BaseModel):
     section: str
     label: str
@@ -2198,6 +2331,10 @@ class WipLine(BaseModel):
     bottleneck: str | None
     complete: bool = Field(description="Every section with WIP has minutes and MP")
     capacity_per_day: float | None = Field(description="Pieces per day of the slowest section")
+    faf: int = Field(
+        description="WIP of jobs the kanban finishes at the factory (FINISHING/DELIVER FAF)"
+    )
+    fah: int = Field(description="WIP of jobs the kanban finishes at home (FAH)")
 
 
 class WipFactory(BaseModel):

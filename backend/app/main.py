@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import changes, kanban_prune, kanban_sync, product_photos
+from app import changes, kanban_prune, kanban_sync, product_photos, shipment_feed
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
@@ -64,6 +64,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             tasks.append(asyncio.create_task(kanban_sync.sync_forever()))
         if settings.enable_photo_sync:
             tasks.append(asyncio.create_task(product_photos.sync_forever()))
+        if shipment_feed.configured():
+            tasks.append(asyncio.create_task(shipment_feed.sync_forever()))
     yield
     for task in tasks:
         task.cancel()

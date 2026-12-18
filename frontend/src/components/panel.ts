@@ -13,9 +13,9 @@ export const panel =
   ' [&_table:has(>thead.bg-snow)_:is(th,td):last-child]:pr-5'
 /** The title band: title (and its count) on the left, actions on the right; as tall without actions. */
 export const panelHeader =
-  'flex min-h-17 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3'
+  'flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-2.5'
 /** The card title. */
-export const panelTitle = 'font-display text-h2'
+export const panelTitle = 'font-display text-h3'
 /** Anything that is not an edge-to-edge table (text, a chart, an empty or loading note). */
 export const panelBody = 'px-5 py-4'
 /** The grey band under the rows (totals, a send button). */

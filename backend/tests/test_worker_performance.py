@@ -35,8 +35,8 @@ def _log(client: TestClient, badge: str = "1001", **params: str) -> dict[str, An
 
 
 def _day_of_work(client: TestClient, st: Stations) -> None:
-    """Operator Satu on 7 Dec: a timed lot, a repair, a SELESAI half covered by MULAI, a SELESAI
-    without MULAI, and a lot still open."""
+    """Operator Satu on 7 Dec: a timed lot, a repair, a MULAI finished and more finished without
+    one, a SELESAI without MULAI, and a lot still open."""
     make_product(JOB, qty=4)
     make_product(JOB2, qty=3)
     rajut, linking, fin = st["RAJUT"], st["LINKING"], st["FINISHING"]
@@ -45,7 +45,9 @@ def _day_of_work(client: TestClient, st: Stations) -> None:
     scan(client, rajut, JOB, "MULAI", at=t(50), qty=1, card="REPAIR RAJUT-LENGAN")
     scan(client, rajut, JOB, "SELESAI", at=t(70), qty=1, card="REPAIR RAJUT-LENGAN")  # 20 min
     scan(client, linking, JOB, "MULAI", at=t(80), qty=2)
-    scan(client, linking, JOB, "SELESAI", at=t(100), qty=4)  # 2 timed, 2 without MULAI
+    scan(client, linking, JOB, "SELESAI", at=t(100), qty=2)  # timed
+    # A SELESAI never finishes more than was started (OVER_STARTED): the other 2 come after it.
+    scan(client, linking, JOB, "SELESAI", at=t(101), qty=2)  # without MULAI
     scan(client, fin, JOB, "SELESAI", at=t(110), qty=3)  # no MULAI at all
     scan(client, rajut, JOB2, "MULAI", at=t(120), qty=3)  # 11:00, still open
 
@@ -99,12 +101,12 @@ def test_log_sessions_newest_first(client: TestClient, st: Stations) -> None:
     assert got == [
         ("open", "KNIT", None, False, 3, None),  # still being worked on: first
         ("untimed", "FIN", None, False, 3, None),
-        ("done", "LINKING", None, False, 2, 20 * 60),
         ("untimed", "LINKING", None, False, 2, None),  # the 2 pcs no MULAI covered
+        ("done", "LINKING", None, False, 2, 20 * 60),
         ("done", "KNIT", "Repair lengan", True, 1, 20 * 60),
         ("done", "KNIT", None, False, 4, 45 * 60),
     ]
-    open_, untimed, linking, _, repair, knit = log["sessions"]
+    open_, untimed, _, linking, repair, knit = log["sessions"]
     assert open_["started_at"].startswith("2026-12-07T03:00") and open_["finished_at"] is None
     assert open_["open_qty"] == 3
     assert untimed["started_at"] is None
@@ -253,8 +255,8 @@ def test_excel_has_summary_rows_and_history(client: TestClient, st: Stations) ->
     assert [(r[4], r[16]) for r in rows] == [
         ("KNIT", "Sedang dikerjakan"),
         ("FINISHING", "Tanpa MULAI"),
-        ("LINKING", "Selesai"),
         ("LINKING", "Tanpa MULAI"),
+        ("LINKING", "Selesai"),
         ("KNIT · Repair lengan", "Selesai"),
         ("KNIT", "Selesai"),
     ]

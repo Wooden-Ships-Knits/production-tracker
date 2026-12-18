@@ -635,6 +635,12 @@ def transfers_hourly(
 
 # ---- WIP, capacity and the estimate of WIP finished -----------------------------------------
 
+# Where the job is finished, as the kanban says: FINISHING (newer kanbans) or DELIVER, FAF (at the
+# factory) or FAH (at home); anything else is neither (the user, 2026-12-18, Progress produksi).
+_FINISHING_OF_JOB = (
+    "upper(btrim(coalesce(nullif(btrim(p2.kanban_cells->>'FINISHING'), ''),"
+    " p2.kanban_cells->>'DELIVER', '')))"
+)
 _LINE_OF_JOB = "coalesce(l2.code, nullif(btrim(p2.kanban_line), ''), '" + EMPTY_GROUP + "')"
 
 
@@ -699,7 +705,8 @@ def wip_estimate(session: Session, line: str | None) -> dict[str, Any]:
                 GROUP BY c.barcode
             )
             SELECT c.barcode, c.process_code, c.reached, c.done, f.reached AS started,
-                   la.done AS received, p2.product_code, p2.style, {_LINE_OF_JOB} AS line
+                   la.done AS received, p2.product_code, p2.style, {_LINE_OF_JOB} AS line,
+                   {_FINISHING_OF_JOB} AS finishing
             FROM cum c JOIN first f ON f.barcode = c.barcode JOIN last la ON la.barcode = c.barcode
             JOIN products p2 ON p2.barcode = c.barcode
             LEFT JOIN lines l2 ON l2.id = p2.line_id
@@ -714,6 +721,7 @@ def wip_estimate(session: Session, line: str | None) -> dict[str, Any]:
     staff = _latest_manpower(session, today)
 
     wip: dict[str, int] = defaultdict(int)
+    finishing: dict[tuple[str, str], int] = defaultdict(int)
     job_count: dict[str, int] = defaultdict(int)
     seen: set[str] = set()
     for r in rows:
@@ -721,6 +729,7 @@ def wip_estimate(session: Session, line: str | None) -> dict[str, Any]:
             continue
         seen.add(r.barcode)  # every route has KNIT, so every job in WIP has a row
         wip[r.line] += int(r.started) - int(r.received)
+        finishing[(r.line, r.finishing or "")] += int(r.started) - int(r.received)
         job_count[r.line] += 1
 
     # (line, section) -> in the section now, remaining pieces, workload, pieces with minutes
@@ -813,6 +822,8 @@ def wip_estimate(session: Session, line: str | None) -> dict[str, Any]:
                 "bottleneck": bottleneck,
                 "complete": complete,
                 "capacity_per_day": capacity,
+                "faf": finishing.get((name, "FAF"), 0),
+                "fah": finishing.get((name, "FAH"), 0),
             }
         )
     return {

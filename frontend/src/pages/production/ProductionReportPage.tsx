@@ -246,7 +246,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
     // window it keeps a minimum height and the page scrolls instead.
     // relative: anything absolutely placed inside scrolls with this box and never stretches the window.
     <div className={view !== 'analisis' ? 'relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
-      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>
@@ -259,7 +259,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
             </p>
           </div>
         </div>
-        <div className="-mb-5">
+        <div className="-mb-[7px]">
           <PageTabs label="Laporan produksi" tabs={PRODUKSI_TABS} current={view} onSelect={selectTab} />
         </div>
       </header>
@@ -294,7 +294,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
                 value={hariFrom}
                 max={hariTo || undefined}
                 onChange={(e) => set(hariChange('from', e.target.value, { from: hariFrom, to: hariTo }))}
-                className="rounded-lg border border-line bg-paper px-3 py-2 text-body hover:border-blue"
+                className="h-10 rounded-lg border border-line bg-paper px-3 text-body hover:border-blue"
               />
               <span className="text-muted">–</span>
               <input
@@ -303,13 +303,13 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
                 value={hariTo}
                 min={hariFrom || undefined}
                 onChange={(e) => set(hariChange('to', e.target.value, { from: hariFrom, to: hariTo }))}
-                className="rounded-lg border border-line bg-paper px-3 py-2 text-body hover:border-blue"
+                className="h-10 rounded-lg border border-line bg-paper px-3 text-body hover:border-blue"
               />
               {!hariToday && (
                 <button
                   type="button"
                   onClick={() => set({ hari: '', hari_dari: '', hari_sampai: '' })}
-                  className="rounded-lg px-2 py-2 text-body-sm font-semibold text-blue hover:underline"
+                  className="h-10 rounded-lg px-2 text-body-sm font-semibold text-blue hover:underline"
                 >
                   Hari ini
                 </button>
@@ -318,7 +318,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
                 <button
                   type="button"
                   onClick={() => set({ hari: 'semua', hari_dari: '', hari_sampai: '' })}
-                  className="rounded-lg px-2 py-2 text-body-sm font-semibold text-blue hover:underline"
+                  className="h-10 rounded-lg px-2 text-body-sm font-semibold text-blue hover:underline"
                 >
                   Semua tanggal
                 </button>

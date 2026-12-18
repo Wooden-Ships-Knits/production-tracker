@@ -39,6 +39,7 @@ services:
       DROPBOX_APP_SECRET: ${DROPBOX_APP_SECRET:-}
       DROPBOX_REFRESH_TOKEN: ${DROPBOX_REFRESH_TOKEN:-}
       DROPBOX_PHOTOS_ROOT: ${DROPBOX_PHOTOS_ROOT:-}
+      SHIPMENT_SHEET_ID: ${SHIPMENT_SHEET_ID:-}
     depends_on:
       db:
         condition: service_healthy

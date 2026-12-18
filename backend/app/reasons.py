@@ -11,6 +11,8 @@ REJECT_MESSAGES: dict[str, str] = {
     "NOT_IN_ROUTE": "{process} tidak ada di alur {product_type}",
     "BAD_QTY": "Qty harus 1 atau lebih",
     "OVER_QTY": "{why}",
+    # SELESAI above the worker's open MULAI (started, not finished) of that process and part.
+    "OVER_STARTED": "Melebihi yang dimulai: {started} pcs di-MULAI belum selesai di {where}",
     "PREVIOUS_NOT_DONE": "Urutan salah: {label} belum selesai",
     "ORDER_FULL": "Order sudah penuh: {received}/{total} pcs diterima gudang",
     "SHIPMENT_CLOSED": "Shipment {date} sudah ditutup",

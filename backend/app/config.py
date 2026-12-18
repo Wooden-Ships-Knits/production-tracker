@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     dropbox_photo_from: str = "25SPRING"
     enable_photo_sync: bool = True
     photo_sync_minutes: int = 15
+    # Shipment hari ini (app/shipment_feed.py): the Google Sheet with the tab ST5 Live Feed, shared
+    # by link (the id in its address). Empty: no shipment table. Read with the broker.
+    shipment_sheet_id: str = ""
+    shipment_sheet_name: str = "ST5 Live Feed"
+    shipment_feed_minutes: int = 15
 
     @property
     def cors_origin_list(self) -> list[str]:

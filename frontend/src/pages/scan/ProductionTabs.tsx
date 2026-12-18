@@ -1,4 +1,4 @@
-import { tabClass, tabsRow } from '../../components/tabs.ts'
+import { tabClass } from '../../components/tabs.ts'
 import { num } from '../../lib/format.ts'
 
 export type ProductionTab = 'produksi' | 'dikirim'
@@ -25,7 +25,8 @@ export default function ProductionTabs({
     { key: 'dikirim', label: 'Dikirim ke ST5', count: sent },
   ]
   return (
-    <nav aria-label="Bagian produksi" className={tabsRow}>
+    // The row of `tabsRow` with 5px less between the tabs than the other pages (27px, not 32px; the user, 2026-12-18).
+    <nav aria-label="Bagian produksi" className="flex gap-[27px] overflow-x-auto">
       {tabs.map((t) => (
         <button
           key={t.key}

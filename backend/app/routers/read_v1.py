@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app import capacity_report, changes, performance_report
+from app import capacity_report, changes, performance_report, shipment_feed, st5_hourly
 from app.analysis_report import (
     MAX_DAYS,
     filter_choices,
@@ -51,6 +51,8 @@ from app.schemas import (
     Report,
     ShipmentBalance,
     ShipmentBoard,
+    ShipmentToday,
+    St5Hourly,
     StageSummary,
     StationList,
     TransfersHourly,
@@ -553,6 +555,27 @@ def capacity(
     debt (the previous report's variance, or typed) and variance; Data HR; the receipts of kanban
     lines outside the sheet's list."""
     return capacity_report.capacity_day(session, day or today_local())
+
+
+@router.get("/report/st5-hourly", response_model=St5Hourly)
+def report_st5_hourly(
+    day: date | None = Query(default=None, alias="date"),
+    line: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Output per jam ST5 of one factory date (today by default): Target hari ini and saat ini
+    from Kapasitas line over the work time setting, ST5 receipts (net of corrections), efficiency,
+    projection, and the receipts per hour against the previous work day and last week's average."""
+    return st5_hourly.st5_hourly(session, day or today_local(), line or None, now_utc())
+
+
+@router.get("/report/shipment-today", response_model=ShipmentToday)
+def report_shipment_today(
+    line: str | None = None, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Shipment hari ini: target, settled and pending pieces of today's shipment per line and
+    priority and per date basis, from the factory's Google Sheet (tab ST5 Live Feed)."""
+    return shipment_feed.shipment_today(session, line or None)
 
 
 @router.get("/report/capacity/lines", response_model=list[CapacityLine])
