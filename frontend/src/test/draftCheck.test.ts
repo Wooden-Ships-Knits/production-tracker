@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OpenLot, ProductLookup, StationConfig, StepProgress } from '../lib/api.ts'
-import { draftMax, draftProblems } from '../lib/draftCheck.ts'
+import { draftMax, draftProblems, followStart } from '../lib/draftCheck.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
 
 const RAJUT: StationConfig = {
@@ -178,5 +178,42 @@ describe('the − / + of a SELESAI draft follows what was started (draftMax)', (
     expect(draftMax(finish('Kerah', 1, 'MERDON', 0), [start])).toBe(2)
     expect(draftMax(start, [start])).toBe(2)
     expect(draftMax(draft('SELESAI', 'Kerah', 1, 'MERDON'), [start])).toBe(2)
+  })
+})
+
+describe('a SELESAI draft follows its MULAI down, never up (followStart)', () => {
+  const three = (item: ScanItem): ScanItem => ({ ...item, info: { ...item.info!, product_qty: 3 } })
+  const withQty = (item: ScanItem, qty: number): ScanItem => ({ ...item, body: { ...item.body, qty } })
+
+  it('MULAI 3 / SELESAI 3: the MULAI lowered to 2 takes the SELESAI to 2', () => {
+    const start = three(draft('MULAI', 'Kerah', 3, 'MERDON'))
+    const done = three(finish('Kerah', 3, 'MERDON', 0))
+    const lowered = withQty(start, 2)
+    expect([...followStart(lowered, [lowered, done])]).toEqual([[done.id, 2]])
+  })
+
+  it('a MULAI raised above its SELESAI leaves the SELESAI as it is', () => {
+    const start = three(draft('MULAI', 'Kerah', 3, 'MERDON'))
+    const done = three(finish('Kerah', 1, 'MERDON', 0))
+    expect(followStart(start, [start, done]).size).toBe(0)
+  })
+
+  it('two SELESAI: the first keeps what was started, in scan order; never below 1', () => {
+    const start = three(draft('MULAI', 'Kerah', 3, 'MERDON'))
+    const first = three(finish('Kerah', 2, 'MERDON', 0))
+    const second = three(finish('Kerah', 1, 'MERDON', 0))
+    // MULAI 1: the first SELESAI comes down to 1; the second is already at 1 (Konfirmasi holds it).
+    expect([...followStart(withQty(start, 1), [withQty(start, 1), first, second])]).toEqual([[first.id, 1]])
+    const big = three(finish('Kerah', 3, 'MERDON', 0))
+    // MULAI 3 -> 2 with SELESAI 1 and 3: only the one above what is left (2 - 1) comes down.
+    expect([...followStart(withQty(start, 2), [withQty(start, 2), second, big])]).toEqual([[big.id, 1]])
+  })
+
+  it('only that worker’s SELESAI of that job, process and part; a SELESAI does not lead', () => {
+    const start = three(draft('MULAI', 'Kerah', 1, 'MERDON'))
+    const other = three(finish('Kerah', 3, 'SUDI', 0))
+    const front = three(finish('Badan depan', 3, 'MERDON', 0))
+    expect(followStart(start, [start, other, front]).size).toBe(0)
+    expect(followStart(other, [start, other]).size).toBe(0)
   })
 })

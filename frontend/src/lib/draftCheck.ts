@@ -87,3 +87,30 @@ export function draftMax(item: ScanItem, drafts: ScanItem[]): number | null {
   const left = Math.max(0, started - sum('SELESAI'))
   return total === null ? left : Math.min(total, left)
 }
+
+/** After the leader changed a MULAI draft: the SELESAI drafts of the same worker, job, process and
+ * part that are now above what was started, and the qty each comes down to (the user, 2026-12-18:
+ * MULAI 3 / SELESAI 3, the MULAI lowered to 2 takes the SELESAI to 2; a MULAI raised changes no
+ * SELESAI). In scan order, as each one's limit counts the SELESAI before it. Never below 1: a
+ * SELESAI nothing is left for stays at 1 and Konfirmasi holds it. */
+export function followStart(changed: ScanItem, drafts: ScanItem[]): Map<string, number> {
+  const lower = new Map<string, number>()
+  if (changed.body.action !== 'MULAI') return lower
+  const current = [...drafts].sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0))
+  for (const [i, item] of current.entries()) {
+    const qty = item.body.qty
+    const same =
+      item.body.action === 'SELESAI' &&
+      item.body.barcode === changed.body.barcode &&
+      item.body.process_code === changed.body.process_code &&
+      item.body.operator_badge === changed.body.operator_badge &&
+      laneOf(item.info?.part) === laneOf(changed.info?.part)
+    if (!same || qty === null || qty === undefined) continue
+    const most = draftMax(item, current)
+    if (most === null || qty <= Math.max(1, most)) continue
+    const down = Math.max(1, most)
+    lower.set(item.id, down)
+    current[i] = { ...item, body: { ...item.body, qty: down } }
+  }
+  return lower
+}

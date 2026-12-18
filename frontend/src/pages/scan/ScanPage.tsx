@@ -57,7 +57,7 @@ import { toast } from '../../components/ui/toast-manager.ts'
 import CompleteSheet, { type Filled, type Gap } from './CompleteSheet.tsx'
 import ConfirmSheet from './ConfirmSheet.tsx'
 import BlockedSheet from './BlockedSheet.tsx'
-import { draftProblems } from '../../lib/draftCheck.ts'
+import { draftProblems, followStart } from '../../lib/draftCheck.ts'
 import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
@@ -945,11 +945,31 @@ function Kiosk({
     if (changed) void outbox.current?.replaceDraft(edit.id, body, draft.info)
   })
 
+  /** − / + on a draft in Menunggu Konfirmasi. A MULAI lowered below its SELESAI takes the SELESAI down
+   * with it; a MULAI raised leaves it (the user, 2026-12-18). */
+  async function changeDraftQty(id: string, qty: number | null) {
+    const box = outbox.current
+    if (!box) return
+    await box.updateDraft(id, { qty })
+    await followMulai(id)
+  }
+
+  /** The SELESAI drafts above what the changed MULAI draft now starts come down to it. */
+  async function followMulai(id: string) {
+    const box = outbox.current
+    if (!box) return
+    const current = await box.drafts()
+    const changed = current.find((item) => item.id === id)
+    if (!changed) return
+    for (const [selesai, qty] of followStart(changed, current)) await box.updateDraft(selesai, { qty })
+  }
+
   /** Selesai (keep the changes) or Batal (the draft as it was): the boxes show what was there before. */
   async function endEdit(keep: boolean) {
     const current = edit
     if (!current) return
     if (!keep) await outbox.current?.replaceDraft(current.id, current.original.body, current.original.info)
+    else await followMulai(current.id)
     setEdit(null)
     setSlot(current.stash.slot)
     setOperatorState(current.stash.operator)
@@ -1673,7 +1693,7 @@ function Kiosk({
                       onConfirm={() => void startConfirm()}
                       // The draft being edited takes its qty from the boxes.
                       onQty={(id, qty) =>
-                        id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void outbox.current?.updateDraft(id, { qty })
+                        id === edit?.id ? setSlot((s) => ({ ...s, qty })) : void changeDraftQty(id, qty)
                       }
                       // Hapus asks first (RemoveSheet); the draft goes only on "Ya, hapus".
                       onRemove={(id) => {
