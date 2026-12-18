@@ -17,6 +17,9 @@ export interface DraftInfo {
   color: string | null
   size: string | null
   product_qty: number | null
+  /** SELESAI of a worker who started some of it: what they started and had not finished when it was
+   * scanned (`SlotStatus.byStart`), the most the − / + of Menunggu Konfirmasi allows. */
+  max_qty?: number | null
   process_label: string | null
   part: string | null
   /** For the scan list on the kiosk; missing in drafts saved before they existed. */

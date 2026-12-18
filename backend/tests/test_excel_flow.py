@@ -162,6 +162,30 @@ def test_selesai_without_mulai_is_accepted_with_a_note(client: TestClient, st: S
     assert progress(TWO) == {"KNIT": (0, 2)}
 
 
+def test_selesai_never_finishes_more_than_the_worker_started(
+    client: TestClient, st: Stations
+) -> None:
+    """MULAI 1 on Badan belakang, then SELESAI 3: refused, not counted as 1 timed + 2 NO_START."""
+    make_product(TWO, qty=3)
+    rajut = st["RAJUT"]
+    ok(scan(client, rajut, TWO, "MULAI", at=t(0), qty=1, card="RAJUT-BDN BLKNG"))
+    over = scan(client, rajut, TWO, "SELESAI", at=t(10), qty=3, card="RAJUT-BDN BLKNG")
+    assert over["result"] == "REJECTED"
+    assert over["reason_code"] == "OVER_STARTED"
+    assert over["reason"] == (
+        "Melebihi yang dimulai: 1 pcs di-MULAI belum selesai di KNIT Badan belakang"
+    )
+    # Another worker's MULAI does not count for this one; another part is its own lane.
+    ok(scan(client, rajut, TWO, "MULAI", at=t(11), qty=2, card="RAJUT-BDN BLKNG", badge="1002"))
+    again = scan(client, rajut, TWO, "SELESAI", at=t(12), qty=2, card="RAJUT-BDN BLKNG")
+    assert again["reason_code"] == "OVER_STARTED"
+    front = ok(scan(client, rajut, TWO, "SELESAI", at=t(13), qty=3, card="RAJUT-BDN DPN"))
+    assert codes(front) == ["NO_START"]
+    # What was started is finished; without a qty it is what is open.
+    done = ok(scan(client, rajut, TWO, "SELESAI", at=t(20), card="RAJUT-BDN BLKNG"))
+    assert (done["qty"], codes(done)) == (1, [])
+
+
 def test_no_note_when_a_mulai_or_a_typed_start_covers_it(client: TestClient, st: Stations) -> None:
     make_product(TWO, qty=2)
     rajut = st["RAJUT"]
