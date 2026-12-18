@@ -527,9 +527,16 @@ def _replay(session: Session, scan_id: Any) -> dict[str, Any] | None:
 
 
 def process_scan(
-    session: Session, station: Station, req: ScanRequest, *, source: str = "station"
+    session: Session,
+    station: Station,
+    req: ScanRequest,
+    *,
+    source: str = "station",
+    confirmed_by: str | None = None,
 ) -> dict[str, Any]:
-    """Validate and record one scan; returns the ScanResponse body. Commits."""
+    """Validate and record one scan; returns the ScanResponse body. Commits. `confirmed_by`: the
+    account logged in on the kiosk that sent it (the leader who pressed Konfirmasi, the warehouse
+    on /st5), kept in detail for Log transaksi."""
     barcode = req.barcode.strip().upper()
     at = req.scanned_at if req.scanned_at.tzinfo else req.scanned_at.replace(tzinfo=UTC)
     session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
@@ -694,6 +701,8 @@ def process_scan(
         detail={
             "response": response,
             **({"scanned_code": scanned_code} if scanned_code else {}),
+            # Who sent it: the account logged in on the kiosk (Log transaksi, "Oleh").
+            **({"confirmed_by": confirmed_by} if confirmed_by else {}),
             # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
             **({"so_number": req.so_number.strip()} if req.so_number else {}),
             # A job of another line: planned line, the line that did it, the leader's Ya.

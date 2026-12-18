@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ActionChip } from '../../components/ActionChip.tsx'
-import { ApiError, receiptApi, type Action, type ReceiptCorrected, type ReceiptCorrectionIn } from '../../lib/api.ts'
+import { ApiError, logApi, receiptApi, type Action, type ScanCorrectionIn, type ScanEditChoices } from '../../lib/api.ts'
 import { dayTime, num } from '../../lib/format.ts'
 import { newScanId } from '../../lib/stationStore.ts'
 
@@ -20,9 +20,13 @@ export interface EditableReceipt {
   max_qty?: number
 }
 
-type Kind = ReceiptCorrectionIn['kind']
+type Kind = ScanCorrectionIn['kind']
 
 const REASONS = ['Salah scan', 'Tag salah tempel', 'Qty salah', 'Ter-scan dua kali'] as const
+/** A production scan's own mistakes: the worker's ID card or the process card. */
+const PRODUCTION_REASONS = ['Salah ID card', 'Salah kartu proses'] as const
+
+const OTHER_NIK = '__other__'
 
 const kinds = (cancelHint: string): { kind: Kind; title: string; hint: string }[] => [
   { kind: 'CANCEL', title: 'Batalkan scan ini', hint: cancelHint },
@@ -30,30 +34,64 @@ const kinds = (cancelHint: string): { kind: Kind; title: string; hint: string }[
   { kind: 'BARCODE', title: 'Ganti barcode', hint: 'Barang ini sebenarnya milik barcode lain' },
 ]
 
+/** A production scan also gets the worker, the process card and MULAI / SELESAI fixed: its pieces are counted
+ * again with the right one (the worker's lots and reports follow). */
+const productionKinds = (action: Action | undefined): { kind: Kind; title: string; hint: string }[] => [
+  { kind: 'WORKER', title: 'Ganti pekerja', hint: 'Scan ini dikerjakan pekerja lain (salah ID card)' },
+  { kind: 'PROCESS', title: 'Ganti proses', hint: 'Kartu proses yang di-scan salah' },
+  {
+    kind: 'ACTION',
+    title: action ? `Ganti jadi ${action === 'MULAI' ? 'SELESAI' : 'MULAI'}` : 'Ganti MULAI/SELESAI',
+    hint: 'Kartu MULAI/SELESAI yang di-scan salah',
+  },
+]
+
+/** A Kirim ke ST5 (Transaksi): cancel it or lower its qty; more pieces are a new send. */
+const TRANSFER_KINDS: { kind: Kind; title: string; hint: string }[] = [
+  { kind: 'CANCEL', title: 'Batalkan pengiriman ini', hint: 'Semua qty kembali bisa dikirim dari Daftar Produksi' },
+  { kind: 'QTY', title: 'Kurangi qty', hint: 'Qty yang benar-benar dikirim; sisanya kembali bisa dikirim' },
+]
+
 /** Edit a saved receipt in case it was wrong: cancel it, change its qty, or move it to the right
- * barcode, always with a reason. Nothing is overwritten: the server records each edit as a new
+ * barcode (a production scan also its worker, process card or MULAI / SELESAI), always with a reason. Nothing is overwritten: the server records each edit as a new
  * event, and the lists show the receipt with its new qty and why. Daftar Produksi on /scan edits a
- * confirmed production scan with the same dialog (`production`). */
+ * confirmed production scan with the same dialog (`production`), and Transaksi a Kirim ke ST5
+(`transfer`: cancel or a lower qty only). */
 export default function ReceiptEditDialog({
   receipt,
   scannedCode = null,
+  scannedWorker = null,
+  scannedCard = null,
   production = false,
+  transfer = false,
   onClose,
   onDone,
 }: {
   receipt: EditableReceipt
   /** /st5 and /scan: a product code the scanner read while this is open (fills "Ganti barcode"). */
   scannedCode?: string | null
+  /** /scan: an ID card read while this is open (fills "Ganti pekerja"). */
+  scannedWorker?: string | null
+  /** /scan: a process card read while this is open (fills "Ganti proses"). */
+  scannedCard?: string | null
   /** A MULAI / SELESAI in Daftar Produksi instead of a receipt at ST5. */
   production?: boolean
+  /** A Kirim ke ST5 (Transaksi; `scan_id` is its transfer_id): cancel it or lower its qty. */
+  transfer?: boolean
   onClose: () => void
-  onDone: (result: ReceiptCorrected) => void
+  /** The pieces after the edit (0 = cancelled). */
+  onDone: (result: { qty: number }) => void
 }) {
   // One id per edit, so sending it again after a network error changes nothing twice.
   const correctionId = useRef(newScanId())
   const [kind, setKind] = useState<Kind>('CANCEL')
   const [qty, setQty] = useState(Math.max(1, receipt.qty - 1))
   const [barcode, setBarcode] = useState('')
+  const [worker, setWorker] = useState('')
+  // "NIK lain…": a worker outside the line's list, typed in.
+  const [typing, setTyping] = useState(false)
+  const [card, setCard] = useState('')
+  const [choices, setChoices] = useState<ScanEditChoices | null>(null)
   const [reason, setReason] = useState<string>(REASONS[0])
   const [other, setOther] = useState('')
   const [busy, setBusy] = useState(false)
@@ -69,6 +107,39 @@ export default function ReceiptEditDialog({
     }
   }
 
+  // An ID card or a process card scanned meanwhile (on /scan) picks that edit and fills it in.
+  const [seenWorker, setSeenWorker] = useState(scannedWorker)
+  if (scannedWorker !== seenWorker) {
+    setSeenWorker(scannedWorker)
+    if (scannedWorker && production) {
+      setKind('WORKER')
+      setTyping(false)
+      setWorker(scannedWorker)
+    }
+  }
+  const [seenCard, setSeenCard] = useState(scannedCard)
+  if (scannedCard !== seenCard) {
+    setSeenCard(scannedCard)
+    if (scannedCard && production) {
+      setKind('PROCESS')
+      setCard(scannedCard)
+    }
+  }
+
+  // The workers and process cards to pick from, once, when Ganti pekerja or Ganti proses is chosen.
+  const needsChoices = production && (kind === 'WORKER' || kind === 'PROCESS') && choices === null
+  useEffect(() => {
+    if (!needsChoices) return
+    let live = true
+    receiptApi
+      .editChoices(receipt.scan_id)
+      .then((data) => live && setChoices(data))
+      .catch(() => live && setChoices({ operators: [], cards: [] }))
+    return () => {
+      live = false
+    }
+  }, [needsChoices, receipt.scan_id])
+
   const close = useEffectEvent(() => onClose())
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -79,31 +150,57 @@ export default function ReceiptEditDialog({
   }, [])
 
   const finalReason = reason === 'Lainnya' ? other.trim() : reason
-  const most = receipt.max_qty ?? null
+  // A send only goes down: more pieces are a new send from Daftar Produksi.
+  const most = transfer ? receipt.qty - 1 : (receipt.max_qty ?? null)
   const problem =
     finalReason.length < 5
       ? 'Tulis alasan (minimal 5 huruf)'
       : kind === 'QTY' && (qty < 1 || qty === receipt.qty)
         ? `Qty baru harus beda dari ${receipt.qty}`
         : kind === 'QTY' && most !== null && qty > most
-          ? `Qty tidak boleh lebih dari qty scan (${most})`
+          ? transfer
+            ? `Qty baru harus lebih kecil dari ${receipt.qty}`
+            : `Qty tidak boleh lebih dari qty scan (${most})`
           : kind === 'BARCODE' && !barcode.trim()
             ? 'Isi atau scan barcode yang benar'
-            : null
+            : kind === 'WORKER' && !worker.trim()
+              ? 'Pilih atau isi NIK pekerja yang benar'
+              : kind === 'PROCESS' && !card
+                ? 'Pilih kartu proses yang benar'
+                : null
 
   async function save() {
     if (problem) return
     setBusy(true)
     setError(null)
     try {
-      const send = production ? receiptApi.correctScan : receiptApi.correct
-      const result = await send(receipt.scan_id, {
+      if (transfer) {
+        const result = await logApi.correctTransfer(receipt.scan_id, {
+          correction_id: correctionId.current,
+          kind: kind === 'QTY' ? 'QTY' : 'CANCEL',
+          qty: kind === 'QTY' ? qty : null,
+          reason: finalReason,
+        })
+        onDone(result)
+        return
+      }
+      const common = {
         correction_id: correctionId.current,
-        kind,
         qty: kind === 'QTY' ? qty : null,
         barcode: kind === 'BARCODE' ? barcode.trim() : null,
         reason: finalReason,
-      })
+      }
+      const result = production
+        ? await receiptApi.correctScan(receipt.scan_id, {
+            ...common,
+            kind,
+            operator_badge: kind === 'WORKER' ? worker.trim() : null,
+            process_card: kind === 'PROCESS' ? card : null,
+          })
+        : await receiptApi.correct(receipt.scan_id, {
+            ...common,
+            kind: kind === 'QTY' || kind === 'BARCODE' ? kind : 'CANCEL',
+          })
       onDone(result)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi')
@@ -127,11 +224,11 @@ export default function ReceiptEditDialog({
       >
         <header className="border-b border-line px-6 py-4">
           <h2 id="edit-title" className="font-display text-h2">
-            {production ? 'Edit produksi' : 'Edit penerimaan'}
+            {transfer ? 'Edit kirim ke ST5' : production ? 'Edit produksi' : 'Edit penerimaan'}
           </h2>
           <p className="mt-1 text-body-lg">
             {/* Daftar Produksi shows no barcode column, so the production edit names the job without it. */}
-            {!production && <span className="font-semibold tabular-nums">{receipt.barcode} </span>}
+            {!production && !transfer && <span className="font-semibold tabular-nums">{receipt.barcode} </span>}
             {receipt.product}
             {receipt.action && (
               <>
@@ -144,7 +241,7 @@ export default function ReceiptEditDialog({
             )}
           </p>
           <p className="text-body text-muted">
-            {num(receipt.qty)} pcs tersimpan, di-scan pada {dayTime(receipt.at)}
+            {num(receipt.qty)} pcs {transfer ? 'dikirim' : 'tersimpan, di-scan'} pada {dayTime(receipt.at)}
           </p>
         </header>
 
@@ -152,10 +249,11 @@ export default function ReceiptEditDialog({
           <fieldset className="grid gap-2">
             {/* A legend is not a grid item: its own margin gives the 12px Alasan gets from mb-1 + gap-2. */}
             <legend className="mb-3 text-body font-semibold">Aksi</legend>
-            {kinds(
-              production
-                ? 'Semua qty dari scan ini dikeluarkan dari produksi'
-                : 'Semua qty dari scan ini dikeluarkan dari penerimaan',
+            {(transfer
+              ? TRANSFER_KINDS
+              : production
+                ? [...kinds('Semua qty dari scan ini dikeluarkan dari produksi'), ...productionKinds(receipt.action)]
+                : kinds('Semua qty dari scan ini dikeluarkan dari penerimaan')
             ).map((k) => (
               <label
                 key={k.kind}
@@ -217,6 +315,64 @@ export default function ReceiptEditDialog({
                       <span className="text-body-sm text-muted">Bisa diketik, atau scan tag yang benar.</span>
                     </span>
                   )}
+                  {k.kind === 'WORKER' && kind === 'WORKER' && (
+                    <span className="mt-2 grid gap-1">
+                      <select
+                        aria-label="Pekerja yang benar"
+                        className={`${field} text-ink focus:border-blue focus:outline-none`}
+                        value={typing ? OTHER_NIK : worker}
+                        onChange={(e) => {
+                          const value = e.target.value
+                          setTyping(value === OTHER_NIK)
+                          setWorker(value === OTHER_NIK ? '' : value)
+                        }}
+                      >
+                        <option value="">{choices === null ? 'Memuat pekerja…' : 'Pilih pekerja'}</option>
+                        {choices?.operators.map((o) => (
+                          <option key={o.badge} value={o.badge}>
+                            {o.name} ({o.badge})
+                          </option>
+                        ))}
+                        {!typing && worker && choices && !choices.operators.some((o) => o.badge === worker) && (
+                          <option value={worker}>{worker}</option>
+                        )}
+                        <option value={OTHER_NIK}>NIK lain…</option>
+                      </select>
+                      {typing && (
+                        <input
+                          aria-label="NIK pekerja yang benar"
+                          inputMode="numeric"
+                          className={`${field} font-semibold tabular-nums`}
+                          placeholder="Ketik NIK pekerja"
+                          autoFocus
+                          value={worker}
+                          onChange={(e) => setWorker(e.target.value)}
+                        />
+                      )}
+                      <span className="text-body-sm text-muted">Pilih dari pekerja line ini, ketik NIK lain, atau scan ID card.</span>
+                    </span>
+                  )}
+                  {k.kind === 'PROCESS' && kind === 'PROCESS' && (
+                    <span className="mt-2 grid gap-1">
+                      <select
+                        aria-label="Kartu proses yang benar"
+                        className={`${field} text-ink focus:border-blue focus:outline-none`}
+                        value={card}
+                        onChange={(e) => setCard(e.target.value)}
+                      >
+                        <option value="">{choices === null ? 'Memuat kartu proses…' : 'Pilih kartu proses'}</option>
+                        {choices?.cards.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.label} ({c.code})
+                          </option>
+                        ))}
+                        {card && choices && !choices.cards.some((c) => c.code === card) && (
+                          <option value={card}>{card}</option>
+                        )}
+                      </select>
+                      <span className="text-body-sm text-muted">Pilih, atau scan kartu proses yang benar.</span>
+                    </span>
+                  )}
                 </span>
               </label>
             ))}
@@ -232,7 +388,7 @@ export default function ReceiptEditDialog({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             >
-              {[...REASONS, 'Lainnya'].map((r) => (
+              {[...REASONS, ...(production ? PRODUCTION_REASONS : []), 'Lainnya'].map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>

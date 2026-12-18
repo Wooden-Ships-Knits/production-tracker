@@ -25,6 +25,7 @@ const DashboardLaporanRedirect = lazy(() =>
 )
 const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
+const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
 function FirstScreen() {
@@ -136,6 +137,14 @@ export default function App() {
           element={
             <RequireRole screen="/hari-ini">
               <KanbanTodayPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/transaksi"
+          element={
+            <RequireRole screen="/transaksi">
+              <TransaksiPage />
             </RequireRole>
           }
         />

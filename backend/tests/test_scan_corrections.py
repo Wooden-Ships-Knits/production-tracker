@@ -315,3 +315,61 @@ def test_editing_a_repair_takes_no_pieces(client: TestClient, st: Stations) -> N
     assert progress(EIGHT, "KNIT") == (2, 0)
     over = correct(client, repair, kind="QTY", qty=9)
     assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+
+
+def test_worker_edit_moves_the_pieces_and_the_lot(client: TestClient, st: Stations) -> None:
+    make_operator("2002", "Operator Dua")
+    sid = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    login(client)
+    choices = client.get(f"/api/scans/{sid}/edit-choices")
+    assert choices.status_code == 200, choices.text
+    assert [o["badge"] for o in choices.json()["operators"]] == ["1001"]  # who scanned here
+    assert "KNITTING" in {c["code"] for c in choices.json()["cards"]}
+    assert "GUDANG" not in {c["code"] for c in choices.json()["cards"]}  # the last step
+
+    res = correct(client, sid, kind="WORKER", operator_badge="2002", reason="Salah ID card")
+    assert res.status_code == 200, res.text
+    assert res.json()["qty"] == 0
+    assert progress(EIGHT, "KNIT") == (5, 0)
+    with get_engine().connect() as conn:
+        owners = conn.execute(sa.text("SELECT operator_badge, open_qty FROM work_lots")).all()
+    assert [(o.operator_badge, o.open_qty) for o in owners] == [("2002", 5)]
+    moved = listed(client, st, res.json()["new_scan_id"])
+    assert (moved["operator_badge"], moved["qty"], moved["action"]) == ("2002", 5, "MULAI")
+    # The new worker's SELESAI closes their lot.
+    ok(scan(client, st["RAJUT"], EIGHT, "SELESAI", qty=5, at=t(30), badge="2002"))
+    assert lots(EIGHT) == [(5, 0)]
+
+    same = correct(client, res.json()["new_scan_id"], kind="WORKER", operator_badge="2002")
+    assert (same.status_code, same.json()["error"]["code"]) == (422, "same_worker")
+    unknown = correct(client, res.json()["new_scan_id"], kind="WORKER", operator_badge="9999")
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (422, "unknown_worker")
+
+
+def test_process_edit_counts_the_pieces_at_the_right_step(client: TestClient, st: Stations) -> None:
+    sid = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=4, at=t(0)))
+    login(client)
+    res = correct(client, sid, kind="PROCESS", process_card="LINKING", reason="Salah kartu")
+    assert res.status_code == 200, res.text
+    assert progress(EIGHT, "KNIT") == (0, 0)
+    assert progress(EIGHT, "LINKING") == (4, 0)
+    moved = listed(client, st, res.json()["new_scan_id"])
+    assert (moved["process_code"], moved["qty"]) == ("LINKING", 4)
+    same = correct(client, res.json()["new_scan_id"], kind="PROCESS", process_card="LINKING")
+    assert (same.status_code, same.json()["error"]["code"]) == (422, "same_process")
+    last = correct(client, res.json()["new_scan_id"], kind="PROCESS", process_card="GUDANG")
+    assert (last.status_code, last.json()["error"]["code"]) == (422, "not_in_route")
+    unknown = correct(client, res.json()["new_scan_id"], kind="PROCESS", process_card="NOPE")
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (422, "unknown_card")
+
+
+def test_action_edit_turns_mulai_into_selesai(client: TestClient, st: Stations) -> None:
+    ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=3, at=t(0)))
+    wrong = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=3, at=t(20)))
+    login(client)
+    res = correct(client, wrong, kind="ACTION", reason="Salah kartu MULAI")
+    assert res.status_code == 200, res.text
+    # The second MULAI was the SELESAI of the first: 3 started, 3 finished, the lot closed.
+    assert progress(EIGHT, "KNIT") == (3, 3)
+    assert lots(EIGHT) == [(3, 0)]
+    assert listed(client, st, res.json()["new_scan_id"])["action"] == "SELESAI"

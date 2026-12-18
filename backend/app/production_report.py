@@ -112,7 +112,7 @@ def production_report(
     # Kirim ke ST5: every piece the lines sent of these jobs, received or still on its way.
     totals["sent"] = int(
         session.scalar(
-            text("SELECT coalesce(sum(qty), 0) FROM st5_transfers WHERE barcode = ANY(:b)"),
+            text("SELECT coalesce(sum(qty), 0) FROM st5_sent WHERE barcode = ANY(:b)"),
             {"b": list(per_job)},
         )
         or 0
@@ -350,12 +350,12 @@ def _transfer_mismatch(
         text(
             "WITH c AS (SELECT barcode, true AS worked FROM scan_events"
             "  WHERE status = 'ACCEPTED' AND process_code <> :final"
-            "  UNION SELECT barcode, false FROM st5_transfers),"
+            "  UNION SELECT barcode, false FROM st5_sent WHERE qty > 0),"
             " cand AS (SELECT barcode, bool_or(worked) AS worked FROM c GROUP BY barcode)"
             " SELECT cand.barcode, cand.worked, r.last_received_at,"
-            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = cand.barcode), 0)"
+            " coalesce((SELECT sum(t.qty) FROM st5_sent t WHERE t.barcode = cand.barcode), 0)"
             "  AS sent,"
-            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = cand.barcode"
+            " coalesce((SELECT sum(t.qty) FROM st5_sent t WHERE t.barcode = cand.barcode"
             "   AND t.sent_at <= r.last_received_at), 0) AS sent_by_receipt"
             " FROM cand LEFT JOIN LATERAL ("
             "  SELECT max(e.scanned_at) AS last_received_at FROM scan_events e"

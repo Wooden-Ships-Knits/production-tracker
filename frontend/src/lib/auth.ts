@@ -14,6 +14,8 @@ export const SCREENS = [
   { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO, analisis, output, efisiensi, WIP, balance shipment', roles: ['admin'] },
   { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },
   { to: '/performa-worker', label: 'Performa worker', note: 'Waktu kerja dan proses tiap worker', roles: ['admin', 'warehouse'] },
+  // Every account, its own scope: admin every line and ST5, a leader their line, gudang ST5 (the user, 2026-12-18).
+  { to: '/transaksi', label: 'Transaksi', note: 'Semua scan dan kiriman ST5, edit dan log-nya', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/admin', label: 'Pengaturan', note: 'Alur proses, pengguna, produk, pengaturan', roles: ['admin'] },
 ] as const satisfies readonly { to: string; label: string; note: string; roles: readonly UserRole[] }[]
 

@@ -373,6 +373,142 @@ class ReceiptCorrectionIn(BaseModel):
     reason: str = Field(min_length=5, max_length=200)
 
 
+class ScanCorrectionIn(ReceiptCorrectionIn):
+    """An edit of a confirmed production scan (Daftar Produksi, Transaksi): a receipt's edits, and
+    the worker, the process card or MULAI / SELESAI scanned wrong. Every edit is a new event."""
+
+    kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"]  # type: ignore[assignment]
+    operator_badge: str | None = Field(
+        default=None, max_length=32, description="WORKER: the NIK of the worker who did it"
+    )
+    process_card: str | None = Field(
+        default=None, max_length=64, description="PROCESS: the right process card (its part too)"
+    )
+
+
+class ScanEditOperator(BaseModel):
+    badge: str
+    name: str
+
+
+class ScanEditCard(BaseModel):
+    code: str
+    label: str = Field(description="The process and part: 'KNIT · BADAN DEPAN'")
+
+
+class ScanEditChoices(BaseModel):
+    """What Ganti pekerja and Ganti proses offer for one scan: the workers of its line (others
+    can be typed) and the process cards of its job's route."""
+
+    operators: list[ScanEditOperator]
+    cards: list[ScanEditCard]
+
+
+class TransferCorrectionIn(BaseModel):
+    """An edit of a Kirim ke ST5 (Log transaksi): cancel it or lower its qty. Every edit is a new
+    row (st5_transfer_corrections), never an update."""
+
+    correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
+    kind: Literal["CANCEL", "QTY"]
+    qty: int | None = Field(default=None, ge=1, description="QTY: the send's right qty (lower)")
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class TransferCorrected(BaseModel):
+    transfer_id: uuid.UUID
+    qty: int = Field(description="The send's pieces after the edit (0 = cancelled)")
+
+
+LogKind = Literal["scan", "receipt", "transfer", "rejected"]
+
+
+class LogRow(BaseModel):
+    """One transaction of Log transaksi: a scan at a line, a receipt at ST5, a Kirim ke ST5 or a
+    scan the server refused."""
+
+    id: uuid.UUID = Field(description="scan_id, or transfer_id for a send")
+    kind: LogKind
+    at: datetime
+    place: str | None = Field(description="The line it happened at, or ST5")
+    station: str | None
+    job_line: str | None = Field(description="The job's kanban line")
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    process_label: str | None
+    part: str | None
+    action: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    qty: int = Field(description="Pieces after the edits (0 = cancelled)")
+    original_qty: int
+    status: Literal["ok", "cancelled", "replaced", "held", "discarded", "rejected"] = Field(
+        description="replaced: its pieces were counted again by an edit (another job, worker,"
+        " process card or MULAI / SELESAI) on the edit's own row"
+    )
+    reason: str | None = Field(description="Why it was refused or held")
+    note: str | None
+    by: str | None = Field(description="Who confirmed the scan, or sent it (Kirim ke ST5)")
+    edits: int = Field(description="How many times it was edited")
+    from_edit: bool = Field(description="Pieces an edit added (its own row, as in Daftar Produksi)")
+    can_edit: bool = Field(description="This account may edit it now")
+
+
+class LogTransactions(BaseModel):
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    place: str | None
+    places: list[str] = Field(description="The choices of the Tempat filter")
+    rows: list[LogRow]
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+LogEventKind = Literal[
+    "scan", "rejected", "transfer", "receipt", "held", "held_accepted", "held_discarded", "edit"
+]
+
+
+class LogEvent(BaseModel):
+    """One event of the log (audit trail, read only): a transaction made, held, decided or edited.
+    An edit is an event of its own with what it changed; no event is ever changed."""
+
+    id: str = Field(description="Unique per event: '<event>:<scan, transfer or correction id>'")
+    event: LogEventKind
+    at: datetime
+    target_kind: Literal["scan", "receipt", "transfer"]
+    target_id: uuid.UUID = Field(description="The transaction it belongs to (its timeline)")
+    place: str | None
+    station: str | None
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    job_line: str | None
+    process_label: str | None
+    part: str | None
+    action: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    actor: str | None = Field(description="The account that did it (confirmed, sent, edited)")
+    qty: int | None = Field(description="Pieces of the event (made, held, decided)")
+    before: int | None = Field(description="edit: pieces before")
+    after: int | None = Field(description="edit: pieces after")
+    edit_kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"] | None
+    to_barcode: str | None = Field(description="BARCODE edit: where the pieces went")
+    change_from: str | None = Field(description="WORKER / PROCESS / ACTION edit: the old value")
+    change_to: str | None = Field(description="WORKER / PROCESS / ACTION edit: the right value")
+    reason: str | None = Field(description="Why it was refused, held or edited")
+    edited: bool = Field(description="Its transaction was edited (the log offers its edit history)")
+
+
+class LogEvents(BaseModel):
+    rows: list[LogEvent]
+
+
 class ReceiptCorrected(BaseModel):
     scan_id: uuid.UUID
     qty: int = Field(description="The receipt's pieces after the edit")

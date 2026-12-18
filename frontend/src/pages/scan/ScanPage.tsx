@@ -347,6 +347,9 @@ function Kiosk({
   const [editing, setEditing] = useState<{
     receipt: EditableReceipt
     scanned: string | null
+    /** An ID card / a process card read meanwhile: Ganti pekerja / Ganti proses of a production scan. */
+    worker?: string | null
+    card?: string | null
     production?: boolean
   } | null>(null)
   // Produksi: a job the kanban planned for another line; the leader confirms before it is worked
@@ -1314,10 +1317,15 @@ function Kiosk({
   /** One handler for every code, from the HID scanner or a phone on /hp. */
   function handleScan(raw: string) {
     if (editing) {
-      // While a saved receipt is being edited, a product tag fills in "Ganti barcode".
+      // While a saved receipt is being edited, a product tag fills in "Ganti barcode"; on a production
+      // scan an ID card fills in "Ganti pekerja" and a process card "Ganti proses".
       const code = classifyScan(raw, cardMap)
       if (code.kind === 'product') {
         setEditing({ ...editing, scanned: code.barcode })
+      } else if (code.kind === 'operator' && editing.production) {
+        setEditing({ ...editing, worker: code.badge })
+      } else if (code.kind === 'card' && editing.production) {
+        setEditing({ ...editing, card: code.code })
       }
       return
     }
@@ -1812,6 +1820,8 @@ function Kiosk({
         <ReceiptEditDialog
           receipt={editing.receipt}
           scannedCode={editing.scanned}
+          scannedWorker={editing.worker ?? null}
+          scannedCard={editing.card ?? null}
           production={editing.production}
           onClose={() => {
             sheetHistory.close()

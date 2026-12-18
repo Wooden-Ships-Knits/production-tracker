@@ -43,6 +43,7 @@ TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "line_hr_manpower",
     "standard_minutes",
     "users",
+    "st5_transfer_corrections",
     "st5_transfers",
     "scan_corrections",
     "warehouse_events",

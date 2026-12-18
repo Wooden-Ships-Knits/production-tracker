@@ -681,7 +681,7 @@ LEFT JOIN LATERAL (
 ) b ON true
 LEFT JOIN LATERAL (
     SELECT sum(t.qty) AS sent_qty, max(t.sent_at) AS last_sent_at
-    FROM st5_transfers t WHERE t.barcode = p.barcode
+    FROM st5_sent t WHERE t.barcode = p.barcode AND t.qty > 0
 ) sent ON true
 """
 
@@ -803,16 +803,17 @@ def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
 
 
 def item_transfers(session: Session, barcode: str) -> list[dict[str, Any]]:
-    """Kirim ke ST5 of one job, oldest first: when, how many pieces, who sent them (the account's
-    name, else its username) and from which line."""
+    """Kirim ke ST5 of one job, oldest first: when, how many pieces (after the send's edits; a
+    cancelled send is left out), who sent them (the account's name, else its username) and from
+    which line."""
     rows = session.execute(
         text(
             "SELECT t.transfer_id, t.sent_at, t.qty, coalesce(u.name, t.sent_by) AS sent_by,"
             " l.code AS line_code"
-            " FROM st5_transfers t"
+            " FROM st5_sent t"
             " LEFT JOIN users u ON u.username = t.sent_by"
             " LEFT JOIN lines l ON l.id = t.line_id"
-            " WHERE t.barcode = :b ORDER BY t.sent_at, t.transfer_id"
+            " WHERE t.barcode = :b AND t.qty > 0 ORDER BY t.sent_at, t.transfer_id"
         ),
         {"b": barcode},
     )

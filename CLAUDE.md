@@ -83,6 +83,24 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   but the frontend no longer calls it. The read API gives each job's sends (the user, 2026-12-16, for the
   wholesale dashboard's Progress by barcode): `/api/v1/items` `sent_qty` / `last_sent_at`,
   `/api/v1/items/{barcode}` `transfers` (oldest first).
+- **Transaksi** (the user, 2026-12-18; `/transaksi`, `app/transaction_log.py`, `routers/log.py`, spec
+  `docs/superpowers/specs/2026-12-18-transaction-log-design.md`): two tabs; the server picks the scope from the login
+  (admin every line and ST5 with filter Tempat, a leader their line, gudang ST5), a period of at most 62 days.
+  **Data transaksi** (`GET /api/log/transactions`): every scan at the lines, Kirim ke ST5, receipt at ST5 (held /
+  discarded too) and refused scan as it is now (cancelled ones stay, qty awal → sekarang), with Edit on any date in
+  the existing dialogs (`ReceiptEditDialog` `transfer` for a send) and Riwayat (the transaction's timeline). **Log**
+  (`GET /api/log/events`, `?target=` = one transaction's timeline whatever the date): the audit trail, one event per
+  row (made, refused, sent, received, held, held decision, edited with before → after, who, why), **read only for
+  every account** (the user, 2026-12-18: "log jangan diedit"): an edit is a new event, never a change of one. Read
+  from the existing tables, nothing copied: an edit is the rows sharing its `correction_id` (`scan_corrections`,
+  added events with `detail.corrects`, `warehouse_events` UNRECEIVE, `st5_transfer_corrections`), before → after
+  replayed per transaction (a production scan keeps added pieces as their own row in Data transaksi, as in Daftar
+  Produksi; in the log they are the edit). Who confirmed a scan is `detail.confirmed_by` (the session's account
+  name at `POST /api/scans`, `scans.process_scan(confirmed_by=)`; none for older scans and device-only clients).
+  **A send can be edited**: cancel or a lower qty (`transfers.correct_transfer`, `POST /api/transfers/{id}/correct`,
+  line's leader or admin, migration `0028`); every reader of sent pieces reads the view `st5_sent` (qty after edits,
+  0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
+  sends were all cancelled is editable again.
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned
@@ -106,7 +124,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Editing a confirmed production scan** (`app/scan_corrections.py`, `POST /api/scans/{scan_id}/correct`,
   migration `0020`, `scan_corrections`, append-only; Edit in Daftar Produksi, the same
   `ReceiptEditDialog.tsx` with `production`): the line's leader or an admin, reason required,
-  CANCEL / QTY / BARCODE like a receipt. Pieces taken back are a `scan_corrections` row; the scan's
+  CANCEL / QTY / BARCODE like a receipt, and WORKER / PROCESS (a process card, its part with it) / ACTION
+  (MULAI <-> SELESAI) (the user, 2026-12-18; migration `0029`): like BARCODE, every piece is taken back and
+  counted again on the same job at the original time with that one value changed (`add_pieces`), so lots,
+  lanes and worker reports follow; the edited row reads `replaced` ("Diganti") in Transaksi.
+  `GET /api/scans/{id}/edit-choices` gives the line's workers (who scanned at its stations) and the route's
+  process cards; on /scan an ID card or a process card scanned while the dialog is open fills them in. Pieces taken back are a `scan_corrections` row; the scan's
   lane (its process and part in `part_progress`) gives them back and the step's process_progress is
   worked out again from the lanes, like a scan (`progress.take_from_lane`; at the route's last step
   process_progress itself; a repair gives back no pieces), and the worker's lots give them back: a

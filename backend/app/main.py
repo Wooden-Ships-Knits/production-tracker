@@ -28,6 +28,7 @@ from app.routers import (
     station,
     stream,
 )
+from app.routers import log as transaction_log
 
 log = logging.getLogger("app.request")
 
@@ -124,6 +125,8 @@ def create_app() -> FastAPI:
     app.include_router(scans.router)
     app.include_router(receipts.router)
     app.include_router(receipts.scans_router)
+    app.include_router(transaction_log.router)
+    app.include_router(transaction_log.transfers_router)
     app.include_router(stream.router)
     app.include_router(read_v1.router)
     app.include_router(auth.router)
