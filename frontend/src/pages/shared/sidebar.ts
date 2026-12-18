@@ -6,5 +6,6 @@ export const SidebarContext = createContext<{ collapsed: boolean }>({ collapsed:
 
 export const useSidebar = () => useContext(SidebarContext)
 
-/** Where the device keeps the user's choice (a station computer folds it once and keeps it so). */
+/** Where the device keeps the user's choice: 'wide' once opened; nothing = the rail, the default
+ * (the user, 2026-12-18). */
 export const SIDEBAR_KEY = 'pt.sidebar'

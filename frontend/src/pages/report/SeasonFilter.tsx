@@ -34,7 +34,7 @@ export default function SeasonFilter({
       <Popover.Root onOpenChange={(open) => open || setSearch('')}>
         <Popover.Trigger
           aria-labelledby="season-label season-value"
-          className={`flex min-w-32 items-center justify-between gap-3 rounded-lg border bg-paper px-3 py-2 text-left text-body hover:border-blue ${
+          className={`flex h-10 min-w-32 items-center justify-between gap-3 rounded-lg border bg-paper px-3 text-left text-body hover:border-blue ${
             value.length > 0 ? 'border-blue' : 'border-line'
           }`}
         >

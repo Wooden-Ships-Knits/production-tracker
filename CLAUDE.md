@@ -174,13 +174,19 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`shortSo` in `lib/format.ts`, like `so_key`: SO-260930-0073809 → 73809; full SO on hover and in Export),
   and style and colour are never broken over two lines (the user, 2026-12-18).
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
-  right of the scan box; the user, 2026-12-18: "like the one in the excel"): every line of Kapasitas line
+  a card above Daftar terima in the lists' look, closed until "Lihat laporan" and sliding open / shut (the user,
+  2026-12-18); "like the one in the excel"): every line of Kapasitas line
   (VERA … DEV, its order) with a Kapasitas and an Actual output column and Variance as a line, and under
   the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
   capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
   off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
   on every `scan` event of `/api/v1/stream` (session login).
+  From 1024px `/st5` is two columns as tall as the window (the user, 2026-12-18): the Produk box left (20%,
+  pinned under the title bar, its title level with the cards' titles; the product's photo after each scan until
+  "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`), the cards
+  right (80%): Output ST5 its own height, Daftar terima and Sudah disimpan hari ini half of the rest each (at
+  least 240px), their rows scrolling inside under a pinned header row.
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
   `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook
@@ -313,7 +319,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
   Pengaturan while one is open, and who is logged in at the bottom; clicking the name opens a menu with Keluar
   (Base UI Menu in a portal, `finalFocus` only after a keyboard close; the user, 2026-12-14; no user chip in page headers).
-  It is a 68px icon rail below `lg`, and when folded (kept on the device, `sidebar.ts` `SIDEBAR_KEY`); folding
+  It is a 68px icon rail below `lg`, and folded by default on a wider screen too (the user, 2026-12-18; opened
+  is kept on the device as `wide`, `sidebar.ts` `SIDEBAR_KEY`); folding
   animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); opening Pengaturan slides its admin pages open, the links
   one after another (`menu-item-in`), and leaving it folds them shut (the user, 2026-12-14); while it is
   a rail `AdminApp` shows the admin pages as a row of links. A click blurs the link or button, so a scanner's
@@ -450,7 +457,8 @@ the first key and looks like a person typing).
 says why. Screen text in Indonesian, sentence case. Look is the PropertyVue design system
 (tokens in `frontend/src/index.css`, old F27 names kept: `snow` page, `paper` card, `blue` the one
 action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Display / DM Sans / Fira
-Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section 15px, body 14px, secondary 13px), defined as
+Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
+2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
@@ -463,15 +471,18 @@ page with the `Pagination` bar under the rows (a list with a totals band has it 
 them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a reload; rules in
 `lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
 stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
-another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
-`shadow-sm`, `py-5`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
+another arrow or set `appearance` on one. Every box and button of a filter row is `h-10` (40px): `FilterSelect`, date boxes, preset buttons, Season;
+one sized by its padding came out 37px and lifted its neighbours' labels (the user, 2026-12-18). A row's title is a plain
+`span` in a `role="group"`, never fieldset + legend (a legend sits outside the grid gap). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
+`shadow-sm`, `pt-2 pb-[7px]`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the
 band, the intro opening the body, 15px between cards (also every card, number card and filter bar of
 Laporan produksi and Laporan gudang; the user, 2026-12-14); its tables edge to edge in `tableWrap` with a `panelThead`
 and no max width. A row of `Field`s aligns from the top (`items-start`, so a hint never lifts its box) and puts
 its button in `FieldAction`, level with the boxes. Every page part (title, tabs, filters, cards) starts on one left edge,
 `components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
-20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
+8px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14; 8px, not 20px, since 2026-12-18:
+the white title bar is 63px, 7px under the title row); tabs have no padding of their own.
 **Low-spec PCs** (the user, 2026-12-14): format dates and numbers with the cached formatters of
 `lib/intl.ts` (`dateFormat`, `numberFormat`, `idNumber`), never `toLocaleString` / `toLocaleDateString` per
 row (each call builds a formatter: seconds on a list of thousands); pass `useColumnFilters` the same array

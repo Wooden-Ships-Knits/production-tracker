@@ -409,6 +409,8 @@ function Kiosk({
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
   // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and the chart's numbers.
   const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
+  // /st5: the Output ST5 hari ini card is closed on every load until "Lihat laporan" (the user, 2026-12-18).
+  const [outputOpen, setOutputOpen] = useState(false)
   // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
   // list (outbox) and what comes from the server (receipts, output chart).
   const [outboxLoaded, setOutboxLoaded] = useState(false)
@@ -1586,42 +1588,64 @@ function Kiosk({
   // and variance; the receipts alone while Kapasitas line cannot be read.
   const chartRows = st5Rows(todayCapacity, todayOutput)
 
-  // /st5: today's output chart, next to the Produk box and as tall as it (stacked on narrow screens).
-  const outputAside = receiving ? (
-    <section
-      aria-labelledby="output-title"
-      className={`${panel} flex flex-1 flex-col`}
-    >
-      <header className={panelHeader}>
+  // /st5: today's output chart, a card of the list stack like Daftar terima and Sudah disimpan hari ini,
+  // closed until "Lihat laporan" (the user, 2026-12-18), so the scan box has the whole width.
+  const outputCard = receiving ? (
+    <section aria-labelledby="output-title" className={panel}>
+      <header className={`${panelHeader} transition-colors duration-300 ${outputOpen ? '' : 'border-b-transparent'}`}>
         <h2 id="output-title" className={panelTitle}>
           Output ST5 hari ini
         </h2>
-        <p className="flex items-center gap-2 text-body text-muted">
-          <span
-            className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
-            aria-hidden="true"
-          />
-          {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="flex items-center gap-2 text-body text-muted">
+            <span
+              className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
+              aria-hidden="true"
+            />
+            {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
+          </p>
+          <button
+            type="button"
+            aria-expanded={outputOpen}
+            aria-controls="output-body"
+            onClick={() => setOutputOpen((open) => !open)}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              className={`size-4 transition-transform ${outputOpen ? 'rotate-180' : ''}`}
+            >
+              <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {outputOpen ? 'Tutup laporan' : 'Lihat laporan'}
+          </button>
+        </div>
       </header>
-      <div className={`${panelBody} flex min-h-0 flex-1 flex-col gap-3`}>
-        <CapacityStrip day={todayCapacity} />
-        <LineOutputChart
-          rows={chartRows}
-          label="Output ST5 hari ini per line"
-          fill
-          loading={!serverLoaded}
-        />
+      {/* Opens and closes by sliding (grid rows 0fr ↔ 1fr, 300ms like the sidebar; the user, 2026-12-18).
+          Kept mounted so the chart has its width when it slides open; inert while closed. */}
+      <div
+        id="output-body"
+        inert={!outputOpen}
+        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${outputOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className={`${panelBody} grid gap-3`}>
+            <CapacityStrip day={todayCapacity} />
+            <LineOutputChart rows={chartRows} label="Output ST5 hari ini per line" height={340} loading={!serverLoaded} />
+          </div>
+        </div>
       </div>
     </section>
   ) : null
 
 
   return (
-    <div className="flex min-h-full flex-col bg-snow pb-20 text-ink">
+    // /st5 from 1024px fills the window exactly (Produk box and lists), so no room is kept under it.
+    <div className={`flex min-h-full flex-col bg-snow pb-20 text-ink ${receiving ? 'lg:pb-0' : ''}`}>
       {/* Pinned to the top of the window: the menu, the screen name and the user stay in view while
           the page scrolls down to Daftar Produksi. Above the page (z-30), under pop-ups and toasts. */}
-      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
         </div>
@@ -1672,7 +1696,6 @@ function Kiosk({
             onRescan={rescan}
             receiving={receiving}
             pendingPieces={pendingPieces}
-            aside={outputAside}
           >
             {/* Two tabs (the user, 2026-12-16). Produksi: Menunggu Konfirmasi, complete scans waiting for the
                 leader (qty, Edit, Hapus, Konfirmasi), and Daftar Produksi under it, what was confirmed today
@@ -1736,7 +1759,10 @@ function Kiosk({
                 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. "Dikirim dari line" is not
                 shown here (the user, 2026-12-11). */}
             {receiving && (
-              <div className="flex min-w-0 flex-col gap-[15px]">
+              // From 1024px the column fills the window: Output ST5 its own height, the two lists half of the
+              // rest each (at least 240px; the page scrolls when the chart is open on a short window).
+              <div className="flex min-w-0 flex-col gap-[15px] lg:flex-1">
+                {outputCard}
                 <RecentScans
                   rows={receivingRows}
                   saving={storing}

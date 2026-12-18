@@ -97,10 +97,9 @@ export default function TodayReceipts({
   // filtered receipt, one row each, like the OutputFinal sheet).
   const paged = usePagination(groups, key, 'barang')
   return (
-    <section
-      aria-labelledby="today-title"
-      className={panel}
-    >
+    // /st5 in two columns: the other half of the room under Output ST5 (see Daftar terima), the rows
+    // scrolling inside, the pager under them (the user, 2026-12-18).
+    <section aria-labelledby="today-title" className={`${panel} lg:flex lg:min-h-60 lg:flex-[1_1_0] lg:flex-col`}>
       <header className={panelHeader}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id="today-title" className={panelTitle}>
@@ -141,9 +140,9 @@ export default function TodayReceipts({
         <p className={`${panelBody} text-body-lg text-muted`}>Belum ada barang disimpan hari ini.</p>
       ) : (
         <>
-        <div ref={paged.top} className="scroll-mt-24 overflow-x-auto">
+        <div ref={paged.top} className="scroll-mt-24 overflow-x-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <table className="w-full min-w-4xl border-collapse text-body">
-            <thead className={panelThead}>
+            <thead className={`${panelThead} lg:sticky lg:top-0 lg:z-10`}>
               <tr>
                 <th className={th}>{column('date', 'Date')}</th>
                 <th className={th}>{column('time', 'Time')}</th>

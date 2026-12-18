@@ -19,7 +19,7 @@
   --text-display--line-height: 1.1;
   --text-display--font-weight: 700;
   --text-display--letter-spacing: -0.025em;
-  --text-h1: 1.5rem; /* 24px bold: the kiosk's headline, emphasised figures */
+  --text-h1: 1.25rem; /* 20px bold: the kiosk's headline, emphasised figures */
   --text-h1--line-height: 1.25;
   --text-h1--font-weight: 700;
   --text-h1--letter-spacing: -0.025em;
@@ -33,16 +33,16 @@
   --text-h4: 0.8125rem; /* 13px semibold: card title */
   --text-h4--line-height: 1.4;
   --text-h4--font-weight: 600;
-  --text-body-lg: 0.9375rem; /* 15px */
+  --text-body-lg: 0.875rem; /* 14px */
   --text-body-lg--line-height: 1.5;
-  --text-body: 0.875rem; /* 14px: body */
+  --text-body: 0.8125rem; /* 13px: body, as wholesale-dashboard's content */
   --text-body--line-height: 1.45;
-  --text-body-sm: 0.8125rem; /* 13px: secondary text, subtitles */
+  --text-body-sm: 0.75rem; /* 12px: secondary text, subtitles */
   --text-body-sm--line-height: 1.45;
-  --text-caption: 0.75rem; /* 12px medium: footnotes */
+  --text-caption: 0.6875rem; /* 11px medium: footnotes */
   --text-caption--line-height: 1.35;
   --text-caption--font-weight: 500;
-  --text-code: 0.8125rem; /* 13px */
+  --text-code: 0.75rem; /* 12px */
   --text-code--line-height: 1.5;
 
   --color-snow: #f9fafb;
@@ -87,7 +87,7 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: var(--text-body); /* 14px, as wholesale-dashboard */
+  font-size: var(--text-body); /* 13px, as wholesale-dashboard's content */
   line-height: var(--text-body--line-height);
   background: var(--color-snow);
   color: var(--color-ink);
