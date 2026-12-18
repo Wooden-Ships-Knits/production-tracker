@@ -184,6 +184,11 @@ DEFAULT_SETTINGS: dict[str, object] = {
     # Performa produksi (app/performance_report.py): capacity and the WIP estimate plan at 85%.
     # Read with this default until the admin saves it (no migration inserts it).
     "planning_efficiency": 0.85,
+    # Output per jam ST5 (app/st5_hourly.py): when the work day starts and its breaks ("HH:MM"),
+    # for Target saat ini and Proyeksi output only (worker time keeps no shift). Read with these
+    # defaults.
+    "work_start": "07:00",
+    "work_breaks": [["12:00", "13:00"]],
 }
 
 # The lines of the Kapasitas line sheet (migration 0024 inserts its own copy): code, short code,

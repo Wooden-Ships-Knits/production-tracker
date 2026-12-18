@@ -18,6 +18,8 @@ os.environ["ADMIN_PASSWORD"] = "test-admin"
 os.environ["SESSION_SECRET"] = "test-secret"
 # Tests that need the LISTEN/NOTIFY broker start it themselves.
 os.environ["ENABLE_BROKER"] = "false"
+# Never the real Google Sheet of Shipment hari ini (a .env value reaches the container).
+os.environ["SHIPMENT_SHEET_ID"] = ""
 
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

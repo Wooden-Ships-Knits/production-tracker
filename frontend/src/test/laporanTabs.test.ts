@@ -61,6 +61,7 @@ describe('Performa produksi on Laporan produksi', () => {
     expect(produksiTab('efisiensi')).toBe('efisiensi')
     expect(isPerformanceTab(produksiTab('wip'))).toBe(true)
     expect(isPerformanceTab(produksiTab('analisis'))).toBe(false)
+    expect(isPerformanceTab(produksiTab('per-jam'))).toBe(false)
   })
 
   it('keeps the filters between Realtime and Analisis, and opens a Performa tab on its own dates', () => {

@@ -1559,6 +1559,9 @@ export interface WipLine {
   bottleneck: string | null
   complete: boolean
   capacity_per_day: number | null
+  /** WIP of jobs the kanban (FINISHING, else DELIVER) finishes at the factory / at home. */
+  faf: number
+  fah: number
 }
 
 export interface WipEstimate {
@@ -1596,6 +1599,9 @@ export const readApi = {
     request<PerformanceReport>(`/api/v1/performance${query(params)}`),
   performanceTransfers: (params: Record<string, string | null>) =>
     request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
+  st5Hourly: (params: { date: string; line: string | null }) =>
+    request<St5Hourly>(`/api/v1/report/st5-hourly${query(params)}`),
+  shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
   performanceShipment: (params: Record<string, string | null>) =>
     request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
@@ -1850,6 +1856,97 @@ export interface ApiKeyOut {
   revoked_at: string | null
 }
 
+/** Output per jam ST5 (app/st5_hourly.py, spec 2026-12-18-st5-hourly-design.md). */
+export interface St5HourlyLine {
+  line: string
+  /** Kapasitas line's CAPACITY of the day (debt in). */
+  capacity: number | null
+  hours: number | null
+  effective_hours: number
+  target_now: number | null
+  received: number
+  projection: number | null
+  /** Kapasitas line's Total MP of the day; null while the line's row is not filled in. */
+  mp: number | null
+  /** MINUTE PRODUCE minutes / (MP x effective hours x 60), as the card. */
+  efficiency: number | null
+}
+
+/** Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py). */
+export interface ShipmentCounts {
+  target: number
+  /** Settled: ST5 log / AP complete, as the sheet counts. */
+  done: number
+  left: number
+}
+
+export interface ShipmentToday {
+  /** False: no SHIPMENT_SHEET_ID on the server, the table is not shown. */
+  configured: boolean
+  date: string
+  read_at: string | null
+  checked_at: string | null
+  /** Why the last read was not used; the rows are from the read before. */
+  error: string | null
+  priorities: { key: string; label: string }[]
+  bases: (ShipmentCounts & { key: 'actual' | 'target'; label: string })[]
+  /** `cells` follow `priorities`. */
+  lines: { line: string; cells: ShipmentCounts[]; total: ShipmentCounts }[]
+  total: { cells: ShipmentCounts[]; total: ShipmentCounts }
+  rows: (ShipmentCounts & {
+    line: string
+    priority: string
+    basis: 'actual' | 'target'
+    so: string
+    style: string
+    color: string
+    size: string
+    review: string
+  })[]
+}
+
+export interface St5HourlyHour {
+  hour: number
+  /** Receipts in the hour; null for an hour still to come. */
+  actual: number | null
+  running: boolean
+  gone: boolean
+  /** The same hour of the previous work day. */
+  previous: number | null
+  /** actual - previous, for a gone hour. */
+  change: number | null
+  /** Mean receipts of the hour over last week's work days where it was a work hour. */
+  average: number | null
+  average_days: number
+}
+
+export interface St5Hourly {
+  as_of: string
+  date: string
+  line: string | null
+  today: boolean
+  work_start: string
+  work_breaks: [string, string][]
+  effective_hours: number
+  in_break: boolean
+  target_day: number | null
+  target_now: number | null
+  received: number
+  received_capacity_lines: number
+  achievement: number | null
+  efficiency: number | null
+  projection: number | null
+  projection_ratio: number | null
+  lines: St5HourlyLine[]
+  no_capacity: { line: string; received: number }[]
+  last_receipt_at: string | null
+  previous_day: string | null
+  week_from: string
+  week_to: string
+  week_days: number
+  hours: St5HourlyHour[]
+}
+
 export interface Settings {
   sequence_mode: 'warn' | 'strict'
   debounce_seconds: number
@@ -1863,6 +1960,9 @@ export interface Settings {
   capacity_qty_mp_divisor: number
   capacity_qty_mp_factor: number
   planning_efficiency: number
+  /** Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini. */
+  work_start: string
+  work_breaks: [string, string][]
 }
 
 export interface ProductImportReport {

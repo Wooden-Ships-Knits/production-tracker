@@ -10,7 +10,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-10-change-feed-design.md` for the realtime change feed,
 `docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
 `docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has,
-`docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi.
+`docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
+`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -328,6 +329,25 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
+- **Output per jam ST5** (the user, 2026-12-18, after the infashion-v2 dashboard; tab `per-jam` of Laporan produksi
+  after Realtime, `?tab=per-jam&tanggal=&line=`, admin; `app/st5_hourly.py`, `GET /api/v1/report/st5-hourly`,
+  `pages/production/St5Hourly*.tsx`): cards Target hari ini (Σ Kapasitas line capacity), Target saat ini (capacity ×
+  effective hours ÷ the line's Working Hour), Diterima ST5 (`receipt_rows`, kanban line, net of corrections) with
+  Efisiensi produksi, Proyeksi output (receipts ÷ effective × hours), per line then summed; the hours (from `work_start`, at least to the 18.00 hour; the user, 2026-12-18) against the
+  previous work day and last Monday–Sunday's average. Effective hours count from the settings `work_start` /
+  `work_breaks` (Pengaturan › Jam kerja, read with their defaults 07:00 and 12:00–13:00, no migration) and stop at
+  the line's Working Hour: the one place with a work start (the user chose it, 2026-12-18); worker time still keeps
+  no shift. A work day = a day the line's Kapasitas line is filled in (`capacity_report.filled_hours`).
+  Under the chart (the user, 2026-12-18, the infashion-v2 dashboard's tables; `pages/production/ProductionToday.tsx`,
+  rules in `productionToday.ts`): **Progress produksi & estimasi WIP**, every line of Kapasitas line (`lines` of the
+  report, filled in or not: `mp`, `efficiency` per line) with actual / now / harian / gap and, today only, WIP & estimasi's
+  WIP now, FAF / FAH (that WIP split by the kanban cell FINISHING, else DELIVER: `performance_report._FINISHING_OF_JOB`)
+  and EST. WIP HABIS (`finish_date`); and **Shipment hari ini** (`app/shipment_feed.py`, `GET /api/v1/report/shipment-today`):
+  read from the factory's Google Sheet tab ST5 Live Feed (`SHIPMENT_SHEET_ID` in .env, shared by link, empty = no card;
+  CSV via gviz every `SHIPMENT_FEED_MINUTES` with the broker), Target / Selesai (the sheet's ST5 log / AP complete) /
+  Sisa per line x priority (1 Asap Sample … 5 Pre-container <season>) and per date basis (T = Actual Shipment, else
+  Target Complete). Kept in memory, nothing stored (one backend process); a read that does not add up or is not today's
+  keeps the last good one with its reason; a new read records `import` what=shipment_feed. Tests blank the id.
 - **Performa produksi** (the user, 2026-12-18; tabs of Laporan produksi, `/laporan-produksi?tab=output`, admin; it was
   its own screen `/performa-produksi`, which now redirects there, `performaProduksiLink`; `app/performance_report.py`,
   `/api/v1/performance`, `/performance/transfers`, `/performance/wip`, `/performance/shipment`;
@@ -341,7 +361,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   factory calendar: the estimate only skips Sundays.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
-  Realtime and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
+  Realtime, Output per jam and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
   2026-12-18; `PerformancePage`, `isPerformanceTab`; moving into or out of them clears `dari` / `sampai`,
   `produksiTabChange`), `/laporan-gudang` (`ReportPage`, admin and gudang) has
   Ringkasan, Rekap bulanan (one month at a time, filter Bulan `bulan=YYYY-MM`, its Kapasitas line card too; the

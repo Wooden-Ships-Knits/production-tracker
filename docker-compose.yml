@@ -33,6 +33,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SHIPMENT_SHEET_ID: ${SHIPMENT_SHEET_ID:-}
     depends_on:
       db:
         condition: service_healthy

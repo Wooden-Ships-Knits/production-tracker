@@ -405,6 +405,27 @@ def _filled(values: Inputs) -> bool:
     return bool(compute_line(values, Received(), Divisors(), debt=0)["filled"])
 
 
+def work_hours(values: Inputs) -> float | None:
+    """How long a line works on a day: its Working Hour, else the longest extra group's hours."""
+    hours = [
+        h
+        for h in (values.get("hours"), *(values.get(f"{p}_hours") for p, _ in EXTRA_GROUPS))
+        if h and h > 0
+    ]
+    return values.get("hours") or (max(hours) if hours else None)
+
+
+def filled_hours(session: Session, first: date, last: date) -> dict[tuple[date, str], float]:
+    """The work hours of every line and day of Kapasitas line filled in within [first, last] (a
+    work day of that line, Output per jam ST5)."""
+    out: dict[tuple[date, str], float] = {}
+    for key, row in _day_inputs(session, first, last).items():
+        values = _values(row)
+        if _filled(values) and (hours := work_hours(values)):
+            out[key] = hours
+    return out
+
+
 def capacity_days(
     session: Session, first: date, last: date
 ) -> tuple[

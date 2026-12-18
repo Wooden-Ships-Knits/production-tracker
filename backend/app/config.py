@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # The hourly delete of old untouched kanban jobs (app/kanban_prune.py). Off on a laptop that
     # uses the production database (docker-compose.prod-db.yml): only a deploy prunes production.
     enable_kanban_prune: bool = True
+    # Shipment hari ini (app/shipment_feed.py): the Google Sheet with the tab ST5 Live Feed, shared
+    # by link (the id in its address). Empty: no shipment table. Read with the broker.
+    shipment_sheet_id: str = ""
+    shipment_sheet_name: str = "ST5 Live Feed"
+    shipment_feed_minutes: int = 15
 
     @property
     def cors_origin_list(self) -> list[str]:
