@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   ApiError,
@@ -92,7 +92,10 @@ function Status({ state, children }: { state: { data: unknown; error: string | n
 
 type Column<T> = { header: string; numeric?: boolean; cell: (row: T) => ReactNode }
 
-/** A plain table edge to edge in a Card, a page at a time, with an optional totals row. */
+/** A plain table edge to edge in a Card, a page at a time, with an optional totals row. With `groupOf`,
+ * the first column (a line) is one cell for the rows of its group on a page, its name kept in view while
+ * they scroll (the user, 2026-12-18: Beban per section, each line's sections under it, line and section
+ * in their own columns, sections in one straight column). */
 function Table<T>({
   columns,
   rows,
@@ -100,6 +103,7 @@ function Table<T>({
   foot,
   empty = 'Tidak ada data untuk filter ini.',
   resetKey = '',
+  groupOf,
 }: {
   columns: Column<T>[]
   rows: T[]
@@ -107,14 +111,20 @@ function Table<T>({
   foot?: ReactNode[]
   empty?: string
   resetKey?: string
+  groupOf?: (row: T) => string
 }) {
   const paged = usePagination(rows, resetKey)
+  // The header row's height: where a group's sticky name stops under it.
+  const [headHeight, setHeadHeight] = useState(0)
+  const measureHead = useCallback((el: HTMLTableSectionElement | null) => {
+    if (el) setHeadHeight(el.offsetHeight)
+  }, [])
   if (rows.length === 0) return <p className={`${panelBody} text-muted`}>{empty}</p>
   return (
     <>
       <div ref={paged.top} className="max-h-[40rem] scroll-mt-24 overflow-auto">
         <table className="w-full border-collapse text-body-sm">
-          <thead className={`sticky top-0 z-10 ${panelThead}`}>
+          <thead ref={measureHead} className={`sticky top-0 z-10 ${panelThead}`}>
             <tr className="text-left text-muted">
               {columns.map((c) => (
                 <th key={c.header} className={`${cellX} py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : ''}`}>
@@ -124,18 +134,43 @@ function Table<T>({
             </tr>
           </thead>
           <tbody className={foot ? undefined : '[&>tr:last-child>td]:border-b-0'}>
-            {paged.rows.map((row) => (
-              <tr key={rowKey(row)} className="hover:bg-snow">
-                {columns.map((c, i) => (
-                  <td
-                    key={c.header}
-                    className={`border-b border-line ${cellX} py-2 ${c.numeric ? 'text-right tabular-nums whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''}`}
-                  >
-                    {c.cell(row)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {paged.rows.map((row, n) => {
+              // Grouped: the first column (the line) is one cell spanning its group's rows on the page, and
+              // the name inside it sticks under the header while those rows scroll by (the user,
+              // 2026-12-18: SELMA stays in view until its sections end).
+              const group = groupOf?.(row)
+              const before = n > 0 ? paged.rows[n - 1] : undefined
+              const first = group === undefined || before === undefined || groupOf?.(before) !== group
+              let span = 1
+              if (group !== undefined && first) {
+                while (n + span < paged.rows.length && groupOf?.(paged.rows[n + span] as T) === group) span += 1
+              }
+              return (
+                <tr key={rowKey(row)} className="hover:bg-snow">
+                  {columns.map((c, i) => {
+                    if (i === 0 && group !== undefined && !first) return null
+                    // In a row under a spanning cell this is the row's first cell, which the panel would push
+                    // 20px in: keep it at the column's own padding, in line with the rows above.
+                    const shifted = i === 1 && group !== undefined && !first
+                    return (
+                      <td
+                        key={c.header}
+                        rowSpan={i === 0 && group !== undefined ? span : undefined}
+                        className={`border-b border-line ${cellX} py-2 ${shifted ? 'pl-2.5!' : ''} ${c.numeric ? 'text-right tabular-nums whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold whitespace-nowrap' : ''} ${i === 0 && group !== undefined ? 'align-top' : ''}`}
+                      >
+                        {i === 0 && group !== undefined ? (
+                          <div className="sticky" style={{ top: headHeight }}>
+                            {c.cell(row)}
+                          </div>
+                        ) : (
+                          c.cell(row)
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
           </tbody>
           {foot && (
             <tfoot className="bg-snow">
@@ -528,7 +563,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
         { header: 'Job', value: (l) => l.jobs, kind: 'number' },
         { header: 'WIP (pcs)', value: (l) => l.wip, kind: 'number' },
         ...sections.map((s) => ({
-          header: `Di ${s.label}`,
+          header: s.label,
           value: (l: WipLine) => l.sections.find((x) => x.section === s.section)?.in_section ?? 0,
           kind: 'number' as const,
         })),
@@ -562,16 +597,12 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
   return (
     <div className="grid gap-[15px]">
       {!data.minutes_loaded && <MinutesMissing />}
-      <div className="grid gap-[15px] sm:grid-cols-2 lg:grid-cols-4">
+      {/* No "Perkiraan WIP selesai" card (the user, 2026-12-18): each line's estimate is in Estimasi WIP selesai. */}
+      <div className="grid gap-[15px] sm:grid-cols-3">
         <Kpi label="WIP pabrik" value={int(data.factory.wip)} unit="pcs" hint={`${int(data.factory.jobs)} job sudah mulai, belum diterima ST5`} />
         {sections.slice(0, 2).map((s) => (
           <Kpi key={s.section} label={`Sisa ${s.label}`} value={int(s.remaining)} unit="pcs" hint="WIP yang belum lewat section ini" />
         ))}
-        <Kpi
-          label="Perkiraan WIP selesai"
-          value={dayText(data.factory.finish_date)}
-          hint={`Line terlama · efisiensi planning ${pct(data.planning_efficiency)}`}
-        />
       </div>
       <Card
         title="WIP per line"
@@ -589,7 +620,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
             { header: 'Job', numeric: true, cell: (l) => int(l.jobs) },
             { header: 'WIP', numeric: true, cell: (l) => <strong>{int(l.wip)}</strong> },
             ...sections.map((s) => ({
-              header: `Di ${s.label}`,
+              header: s.label,
               numeric: true,
               cell: (l: WipLine) => int(l.sections.find((x) => x.section === s.section)?.in_section ?? 0),
             })),
@@ -608,7 +639,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
           ]}
         />
       </Card>
-      <Card title="Estimasi WIP selesai" note={withNote('beban ÷ (MP × efisiensi planning)', estimates.count)} aside={estimates.box}>
+      <Card title="Estimasi WIP selesai" note={withNote(estimates.count)} aside={estimates.box}>
         <Table<WipLine>
           columns={[
             { header: 'Line', cell: (l) => l.line },
@@ -647,7 +678,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
           lengkap&quot;: ada section dengan WIP tanpa menit standar atau MP.
         </p>
       </Card>
-      <Card title="Beban per section" note={withNote('line × section', loads.count)} aside={loads.box}>
+      <Card title="Beban per section" note={withNote(loads.count)} aside={loads.box}>
         <Table<Detail>
           columns={[
             { header: 'Line', cell: (d) => d.line },
@@ -662,6 +693,7 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
           ]}
           rows={loads.rows}
           rowKey={(d) => d.key}
+          groupOf={(d) => d.line}
           resetKey={loads.resetKey}
           empty={loads.searching ? noMatch : undefined}
         />
