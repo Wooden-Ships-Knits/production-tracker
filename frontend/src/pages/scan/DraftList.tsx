@@ -6,6 +6,7 @@ import type { TransferOut } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { dayTime, num, productTypeLabel, shortDate, shortSo } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
+import { draftMax } from '../../lib/draftCheck.ts'
 import {
   confirmation,
   leftToSend,
@@ -121,7 +122,7 @@ function Details({ parts }: { parts: string[] }) {
   ))
 }
 
-function rowOf(item: ScanItem, problem?: string): Row {
+function rowOf(item: ScanItem, drafts: ScanItem[], problem?: string): Row {
   const info = item.info
   const draft = item.state === 'draft'
   const lacks = missing(item)
@@ -130,7 +131,7 @@ function rowOf(item: ScanItem, problem?: string): Row {
     item,
     draft,
     qty: rowQty(item),
-    max: info?.max_qty ?? info?.product_qty ?? null,
+    max: item.state === 'draft' ? draftMax(item, drafts) : (info?.product_qty ?? null),
     // A draft Konfirmasi will not confirm: refused before it is sent.
     state: problem ? { kind: 'reject', text: 'Tidak bisa dikonfirmasi', reason: problem } : confirmation(item),
     time: dayTime(item.body.scanned_at),
@@ -490,7 +491,7 @@ export default function DraftList({
     () =>
       [...items]
         .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
-        .map((item) => rowOf(item, problems.get(item.id))),
+        .map((item) => rowOf(item, items, problems.get(item.id))),
     [items, problems],
   )
   const { rows, title, filtered, sorted, clear, key } = useColumnFilters(allRows, FILTERS)
