@@ -17,10 +17,12 @@ const AdminApp = lazy(() => import('./pages/admin/AdminApp.tsx'))
 const ReportPage = lazy(() => import('./pages/report/ReportPage.tsx'))
 const LaporanProduksiPage = lazy(() => import('./pages/report/LaporanPage.tsx'))
 const LaporanRedirect = lazy(() => import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.LaporanRedirect })))
+const PerformaProduksiRedirect = lazy(() =>
+  import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.PerformaProduksiRedirect })),
+)
 const DashboardLaporanRedirect = lazy(() =>
   import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.DashboardLaporanRedirect })),
 )
-const PerformancePage = lazy(() => import('./pages/performance/PerformancePage.tsx'))
 const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
 
@@ -114,14 +116,8 @@ export default function App() {
         />
         {/* Laporan Line joined the Kanban page's tab Kapasitas line (the user, 2026-12-14). */}
         <Route path="/kapasitas-line" element={<CapacityRedirect />} />
-        <Route
-          path="/performa-produksi"
-          element={
-            <RequireRole screen="/performa-produksi">
-              <PerformancePage />
-            </RequireRole>
-          }
-        />
+        {/* Performa produksi's tabs joined Laporan produksi (the user, 2026-12-18). */}
+        <Route path="/performa-produksi" element={<PerformaProduksiRedirect />} />
         <Route
           path="/performa-worker"
           element={

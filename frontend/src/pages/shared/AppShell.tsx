@@ -15,7 +15,7 @@ const GROUPS: { key: string; title?: string; paths: string[] }[] = [
   {
     key: 'reports',
     title: 'Laporan',
-    paths: ['/laporan-produksi', '/performa-produksi', '/laporan-gudang', '/performa-worker'],
+    paths: ['/laporan-produksi', '/laporan-gudang', '/performa-worker'],
   },
   { key: 'manage', title: 'Kelola', paths: ['/admin'] },
 ]
@@ -47,8 +47,6 @@ const ICONS: Record<string, ReactNode> = {
   '/hp': icon('M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2'),
   // Bars: the line's pieces per step.
   '/laporan-produksi': icon('M4 4v16h16M8 16v-5M12 16V8M16 16v-3'),
-  // A gauge: how the factory performs against its standard minutes.
-  '/performa-produksi': icon('M4 18a8 8 0 1 1 16 0M12 18l4-6M8 14h.01M12 10h.01'),
   // A box on a shelf: what came into the warehouse.
   '/laporan-gudang': icon('M3 21V9l9-6 9 6v12M7 21v-8h10v8M7 17h10'),
   // A person and a clock: who worked, and how long.

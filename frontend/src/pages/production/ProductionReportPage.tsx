@@ -21,7 +21,7 @@ import AnalysisView from './AnalysisView.tsx'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import PageTabs from '../../components/PageTabs.tsx'
-import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
+import { PRODUKSI_TABS, produksiTabChange, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
@@ -156,7 +156,7 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
 /** Laporan produksi (/laporan-produksi, its own menu entry since the user's 2026-12-14 ask; it was the
  * Dashboard laporan, then a group of one Laporan screen): Realtime, the kanban's target against the pieces at each step, per SO, and the problems,
  * live (spec 2026-12-10-production-report-design.md); and Analisis. */
-export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
+export default function ProductionReportPage({ view }: { view: 'realtime' | 'analisis' }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const productType = params.get('tipe') || 'SWEATER'
@@ -168,8 +168,8 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   const today = factoryToday()
   const { from: hariFrom, to: hariTo, all: allDays } = hariRange(params, today)
   const hariToday = !allDays && hariFrom === today && hariTo === today
-  // Realtime and Analisis keep the filters.
-  const selectTab = (next: ProduksiTab) => set({ tab: next })
+  // Realtime and Analisis keep the filters; a Performa produksi tab opens on its own dates.
+  const selectTab = (next: ProduksiTab) => set(produksiTabChange(view, next))
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)

@@ -23,6 +23,7 @@ import { useEventStream } from '../../lib/useEventStream.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { excelFileName, factoryToday, sheet, type ExcelColumn, type ExcelSheet } from '../../lib/excel.ts'
 import { Card, Kpi } from '../report/Card.tsx'
+import { PRODUKSI_TABS, produksiTabChange, type ProduksiTab } from '../report/laporanTabs.ts'
 import {
   BY_OPTIONS,
   PERFORMANCE_TABS,
@@ -34,7 +35,6 @@ import {
   int,
   monthRange,
   pct,
-  performanceTab,
   periodKind,
   periodLabel,
   shownHours,
@@ -681,11 +681,11 @@ function DateRange({ from, to, onChange }: { from: string; to: string; onChange:
   )
 }
 
-/** /performa-produksi: Performa produksi (the user, 2026-12-18): output, efficiency, hourly transfers, WIP
- * with its finish estimate and the shipment balance, for the factory, a line, a section, an operator. */
-export default function PerformancePage() {
+/** Performa produksi (the user, 2026-12-18): output, efficiency, hourly transfers, WIP with its finish
+ * estimate and the shipment balance, for the factory, a line, a section, an operator. Its tabs are tabs of
+ * Laporan produksi (/laporan-produksi?tab=output …; the user, 2026-12-18), next to Realtime and Analisis. */
+export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
   const [params, setParams] = useSearchParams()
-  const tab = performanceTab(params.get('tab'))
   const kind = periodKind(params.get('periode'))
   const by = byKind(params.get('per'))
   const line = params.get('line') ?? ''
@@ -761,7 +761,7 @@ export default function PerformancePage() {
     today,
   )
 
-  const selectTab = (next: PerformanceTab) => set({ tab: next === 'output' ? '' : next, dari: '', sampai: '' })
+  const selectTab = (next: ProduksiTab) => set(produksiTabChange(tab, next))
   // A new period kind opens on its own default range.
   const selectKind = (next: string) => set({ periode: next === 'day' ? '' : next, dari: '', sampai: '' })
 
@@ -771,7 +771,7 @@ export default function PerformancePage() {
       <header className={`sticky top-0 z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
-            <h1 className="font-display text-h2">Performa produksi</h1>
+            <h1 className="font-display text-h2">Laporan produksi</h1>
           </div>
           <p className="flex items-center gap-2 rounded-full bg-snow px-3 py-1 text-body-sm font-semibold">
             <span className={`size-2.5 rounded-full ${stream === 'live' ? 'bg-kale' : 'bg-sun'}`} aria-hidden="true" />
@@ -779,7 +779,7 @@ export default function PerformancePage() {
           </p>
         </div>
         <div className="-mb-5">
-          <PageTabs label="Performa produksi" tabs={PERFORMANCE_TABS} current={tab} onSelect={selectTab} />
+          <PageTabs label="Laporan produksi" tabs={PRODUKSI_TABS} current={tab} onSelect={selectTab} />
         </div>
       </header>
 

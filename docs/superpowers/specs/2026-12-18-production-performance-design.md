@@ -7,8 +7,10 @@ estimasi WIP selesai; (6) balance shipment pabrik dan per line. Rumus dari user 
 PRODUKSI – CONTOH IMA"), tampilan mengacu ke dashboard infashion.pages.dev (Analisa Factory, Trend
 Penerimaan ST5, Estimasi WIP Habis).
 
-Layar `/performa-produksi` (menu Laporan, admin), `app/performance_report.py`, API `/api/v1/performance…`,
-tab Output · Efisiensi · Transfer per jam · WIP & estimasi · Balance shipment. Tanpa migrasi: semua dibaca
+Tab di Laporan produksi (`/laporan-produksi?tab=output`, admin; permintaan user 2026-12-18, sebelumnya layar
+sendiri `/performa-produksi`, yang sekarang dialihkan ke sana), `app/performance_report.py`, API
+`/api/v1/performance…`, tab Output · Efisiensi · Transfer per jam · WIP & estimasi · Balance shipment, setelah
+Realtime dan Analisis. Tanpa migrasi: semua dibaca
 dari data yang sudah ada; `planning_efficiency` (0,85) ada di `DEFAULT_SETTINGS` dan Pengaturan.
 
 ## 1. Section

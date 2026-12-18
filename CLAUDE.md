@@ -286,7 +286,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
-- **Performa produksi** (the user, 2026-12-18; `/performa-produksi`, admin, Laporan group; `app/performance_report.py`,
+- **Performa produksi** (the user, 2026-12-18; tabs of Laporan produksi, `/laporan-produksi?tab=output`, admin; it was
+  its own screen `/performa-produksi`, which now redirects there, `performaProduksiLink`; `app/performance_report.py`,
   `/api/v1/performance`, `/performance/transfers`, `/performance/wip`, `/performance/shipment`;
   `pages/performance/`): tabs Output, Efisiensi, Transfer per jam, WIP & estimasi, Balance shipment, per factory /
   line / section / operator and day / week / month / year. Sections are Kapasitas line's MP groups (Rajut KNIT,
@@ -298,7 +299,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   factory calendar: the estimate only skips Sundays.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
-  Realtime and Analisis (the former Dashboard laporan), `/laporan-gudang` (`ReportPage`, admin and gudang) has
+  Realtime and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
+  2026-12-18; `PerformancePage`, `isPerformanceTab`; moving into or out of them clears `dari` / `sampai`,
+  `produksiTabChange`), `/laporan-gudang` (`ReportPage`, admin and gudang) has
   Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`components/PageTabs.tsx`, also Kanban's tabs and the admin pages' row of links
   while the sidebar is a rail: one tab style on every page; the user, 2026-12-16;
   `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
