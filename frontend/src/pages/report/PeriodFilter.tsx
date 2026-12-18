@@ -50,7 +50,7 @@ export default function PeriodFilter({
             type="button"
             aria-pressed={preset === n}
             onClick={() => onChange({ from: daysAgo(n - 1), to: '' })}
-            className={`rounded-lg border px-3 py-2 font-semibold ${
+            className={`h-10 rounded-lg border px-3 font-semibold ${
               preset === n ? 'border-blue bg-blue text-paper shadow-sm' : 'border-line bg-paper hover:border-blue'
             }`}
           >
@@ -63,7 +63,7 @@ export default function PeriodFilter({
         <input
           id="report-from"
           type="date"
-          className="rounded-lg border border-line bg-paper px-3 py-2"
+          className="h-10 rounded-lg border border-line bg-paper px-3"
           value={from}
           max={to}
           onChange={(e) => e.target.value && onChange({ from: e.target.value })}
@@ -75,7 +75,7 @@ export default function PeriodFilter({
         <input
           id="report-to"
           type="date"
-          className="rounded-lg border border-line bg-paper px-3 py-2"
+          className="h-10 rounded-lg border border-line bg-paper px-3"
           value={to}
           min={from}
           onChange={(e) => e.target.value && onChange({ to: e.target.value })}

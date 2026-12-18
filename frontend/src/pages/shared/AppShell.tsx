@@ -68,19 +68,20 @@ const MOTION = 'duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:tr
 /** Every screen with the sidebar on its left (the user, 2026-12-14, like the wholesale dashboard; it was a
  * drawer behind a menu button): the screens this user may open in groups, the admin pages under
  * Pengaturan while one is open, and who is logged in with Keluar at the bottom. It is an icon rail below
- * `lg`, and on a wider screen when folded (kept on the device), with an animation between the two.
+ * `lg`, and on a wider screen too unless opened (the rail by default, the user, 2026-12-18; an opened one
+ * is kept on the device), with an animation between the two.
  * Nobody logged in (login, a TV with a read key): the page alone. */
 export default function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const { pathname } = useLocation()
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === 'rail')
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== 'wide')
   if (!user || pathname === '/login') return children
 
   const fold = () => {
     const next = !collapsed
     setCollapsed(next)
-    if (next) localStorage.setItem(SIDEBAR_KEY, 'rail')
-    else localStorage.removeItem(SIDEBAR_KEY)
+    if (next) localStorage.removeItem(SIDEBAR_KEY)
+    else localStorage.setItem(SIDEBAR_KEY, 'wide')
   }
   const screens = screensFor(user)
   const groups = GROUPS.map((g) => ({ ...g, items: screens.filter((s) => g.paths.includes(s.to)) })).filter(

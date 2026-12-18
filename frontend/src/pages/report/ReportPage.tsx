@@ -197,7 +197,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
               Tanggal shipment
               <input
                 type="date"
-                className="rounded-lg border border-line bg-paper px-3 py-2 text-body font-normal text-ink"
+                className="h-10 rounded-lg border border-line bg-paper px-3 text-body font-normal text-ink"
                 value={shipDate}
                 onChange={(e) => e.target.value && set({ date: e.target.value })}
               />

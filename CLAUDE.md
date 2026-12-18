@@ -174,13 +174,19 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (`shortSo` in `lib/format.ts`, like `so_key`: SO-260930-0073809 → 73809; full SO on hover and in Export),
   and style and colour are never broken over two lines (the user, 2026-12-18).
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
-  right of the scan box; the user, 2026-12-18: "like the one in the excel"): every line of Kapasitas line
+  a card above Daftar terima in the lists' look, closed until "Lihat laporan" and sliding open / shut (the user,
+  2026-12-18); "like the one in the excel"): every line of Kapasitas line
   (VERA … DEV, its order) with a Kapasitas and an Actual output column and Variance as a line, and under
   the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
   capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
   off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
   on every `scan` event of `/api/v1/stream` (session login).
+  From 1024px `/st5` is two columns as tall as the window (the user, 2026-12-18): the Produk box left (20%,
+  pinned under the title bar, its title level with the cards' titles; the product's photo after each scan until
+  "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`), the cards
+  right (80%): Output ST5 its own height, Daftar terima and Sudah disimpan hari ini half of the rest each (at
+  least 240px), their rows scrolling inside under a pinned header row.
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
   `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook
@@ -313,7 +319,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
   Pengaturan while one is open, and who is logged in at the bottom; clicking the name opens a menu with Keluar
   (Base UI Menu in a portal, `finalFocus` only after a keyboard close; the user, 2026-12-14; no user chip in page headers).
-  It is a 68px icon rail below `lg`, and when folded (kept on the device, `sidebar.ts` `SIDEBAR_KEY`); folding
+  It is a 68px icon rail below `lg`, and folded by default on a wider screen too (the user, 2026-12-18; opened
+  is kept on the device as `wide`, `sidebar.ts` `SIDEBAR_KEY`); folding
   animates the width (300ms) and fades the words, every icon staying 24px in (the user, 2026-12-14); opening Pengaturan slides its admin pages open, the links
   one after another (`menu-item-in`), and leaving it folds them shut (the user, 2026-12-14); while it is
   a rail `AdminApp` shows the admin pages as a row of links. A click blurs the link or button, so a scanner's
@@ -464,7 +471,9 @@ page with the `Pagination` bar under the rows (a list with a totals band has it 
 them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a reload; rules in
 `lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
 stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
-another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
+another arrow or set `appearance` on one. Every box and button of a filter row is `h-10` (40px): `FilterSelect`, date boxes, preset buttons, Season;
+one sized by its padding came out 37px and lifted its neighbours' labels (the user, 2026-12-18). A row's title is a plain
+`span` in a `role="group"`, never fieldset + legend (a legend sits outside the grid gap). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
 `shadow-sm`, `pt-2 pb-[7px]`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the
 band, the intro opening the body, 15px between cards (also every card, number card and filter bar of

@@ -168,7 +168,7 @@ export default function KanbanTodayPage() {
         </div>
         {/* The tabs of Laporan produksi (the user, 2026-12-16). */}
         {user != null && (
-          <div className="-mb-5">
+          <div className="-mb-[7px]">
             <PageTabs
               label="Bagian kanban"
               tabs={kanbanTabs(canFillCapacity)}
