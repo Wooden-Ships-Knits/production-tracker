@@ -4,7 +4,7 @@ import ExportButton from '../../components/ExportButton.tsx'
 import { ActionChip } from '../../components/ActionChip.tsx'
 import type { TransferOut } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { dayTime, num, productTypeLabel, shortDate } from '../../lib/format.ts'
+import { dayTime, num, productTypeLabel, shortDate, shortSo } from '../../lib/format.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 import {
   confirmation,
@@ -98,14 +98,25 @@ interface Row {
   kind: string | null
   /** Proses as the card says it, part included: "KNIT Lengan" (RAJUT-LENGAN), "LINKING". */
   process: string
-  /** "Hanging swatch · KALE GREEN · S/M": what the table shows in columns of its own when wide. */
-  details: string
+  /** ["Hanging swatch", "KALE GREEN", "S/M"]: what the table shows in columns of its own when wide. */
+  details: string[]
   /** Menit/pcs and Total menit as shown ("–" when there is none yet), and why there is none. */
   perPiece: string
   totalMinutes: string
   noMinutes: string | null
 }
 
+
+/** "Sweater · KHAKI/BABY SURF · M/L", breaking only between the parts, so a colour is never split
+ * over two lines (the user, 2026-12-18). */
+function Details({ parts }: { parts: string[] }) {
+  return parts.map((part, i) => (
+    <span key={i}>
+      {i > 0 && ' · '}
+      <span className="whitespace-nowrap">{part}</span>
+    </span>
+  ))
+}
 
 function rowOf(item: ScanItem): Row {
   const info = item.info
@@ -119,10 +130,10 @@ function rowOf(item: ScanItem): Row {
     max: info?.product_qty ?? null,
     state: confirmation(item),
     time: dayTime(item.body.scanned_at),
-    so: soNumber(item) ?? (lacks.includes('so') ? <Lacking /> : '–'),
+    so: shortSo(soNumber(item)) ?? (lacks.includes('so') ? <Lacking /> : '–'),
     kind,
     process: processName(item),
-    details: [kind, info?.color, info?.size].filter(Boolean).join(' · '),
+    details: [kind, info?.color, info?.size].filter((part): part is string => Boolean(part)),
     ...minutesOf(item),
   }
 }
@@ -424,7 +435,7 @@ function lineText(item: ScanItem): string {
 const FILTERS: FilterColumn<Row>[] = [
   { key: 'tanggal', label: 'Tanggal', value: (r) => shortDate(r.item.body.scanned_at), sortBy: (r) => r.item.body.scanned_at },
   { key: 'jam', label: 'Jam', value: (r) => dayTime(r.item.body.scanned_at), sortBy: (r) => r.item.body.scanned_at },
-  { key: 'so', label: 'SO', value: (r) => soNumber(r.item) ?? '–' },
+  { key: 'so', label: 'SO', value: (r) => shortSo(soNumber(r.item)) ?? '–' },
   { key: 'jenis', label: 'Jenis', value: (r) => r.kind ?? '–' },
   { key: 'style', label: 'Style', value: (r) => r.item.info?.style ?? '–' },
   { key: 'warna', label: 'Warna', value: (r) => r.item.info?.color ?? '–' },
@@ -617,14 +628,21 @@ export default function DraftList({
                     <tr key={item.id} className={editingId === item.id ? 'bg-blue-soft' : undefined}>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{shortDate(item.body.scanned_at)}</td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{row.time}</td>
-                      <td className={`${td} whitespace-nowrap`}>{row.so}</td>
+                      <td className={`${td} whitespace-nowrap tabular-nums`} title={soNumber(item) ?? undefined}>
+                        {row.so}
+                      </td>
                       <td className={`${td} ${wide}`}>{row.kind ?? '–'}</td>
                       <td className={td}>
-                        <span className="font-semibold">{info?.style ?? '–'}</span>
-                        {row.details && <span className={`${compact} text-body-sm text-muted`}>{row.details}</span>}
+                        {/* Style and colour each on one line (the user, 2026-12-18): easier to read. */}
+                        <span className="font-semibold whitespace-nowrap">{info?.style ?? '–'}</span>
+                        {row.details.length > 0 && (
+                          <span className={`${compact} text-body-sm text-muted`}>
+                            <Details parts={row.details} />
+                          </span>
+                        )}
                         <SentToSt5 item={item} sent={sent} jobs={jobs} />
                       </td>
-                      <td className={`${td} ${wide}`}>{info?.color ?? '–'}</td>
+                      <td className={`${td} ${wide} whitespace-nowrap`}>{info?.color ?? '–'}</td>
                       <td className={`${td} ${wide}`}>{info?.size ?? '–'}</td>
                       <td className={td}>
                         <Qty row={row} onQty={onQty} />
@@ -686,7 +704,11 @@ export default function DraftList({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold break-words">{info?.style ?? item.body.barcode}</p>
-                      {row.details && <p className="text-body-sm text-muted">{row.details}</p>}
+                      {row.details.length > 0 && (
+                        <p className="text-body-sm text-muted">
+                          <Details parts={row.details} />
+                        </p>
+                      )}
                       <SentToSt5 item={item} sent={sent} jobs={jobs} />
                     </div>
                     <Qty row={row} onQty={onQty} />

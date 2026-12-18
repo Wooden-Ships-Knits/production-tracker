@@ -10,13 +10,23 @@ export const hhmm = (iso: string) =>
 export const shortDate = (iso: string) =>
   dateFormat({ day: 'numeric', month: 'numeric', year: '2-digit' }).format(new Date(iso))
 
-/** "16.40" today, "6 Des 16.40" on another day. */
+/** An SO as the lists show it: its number without the leading zeros, "SO-260930-0073809" → "73809"
+ * (the kanban's "SO (5 digits)"; the user, 2026-12-18), like so_key in app/shipment.py. Text without
+ * a number stays as it is. */
+export function shortSo(so: string | null | undefined): string | null {
+  const text = so?.trim()
+  if (!text) return null
+  const digits = /(\d+)\D*$/.exec(text)?.[1]?.replace(/^0+/, '')
+  return digits || text
+}
+
 /** "Sweater" / "Hanging swatch": what a product is, by its kanban type (as on the admin pages). */
 export function productTypeLabel(type: string | null | undefined): string | null {
   if (!type) return null
   return type === 'SWATCH' ? 'Hanging swatch' : type === 'SWEATER' ? 'Sweater' : type
 }
 
+/** "16.40" today, "6 Des 16.40" on another day. */
 export function dayTime(iso: string): string {
   const at = new Date(iso)
   if (at.toDateString() === new Date().toDateString()) return hhmm(iso)
