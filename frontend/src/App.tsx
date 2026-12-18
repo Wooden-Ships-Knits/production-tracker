@@ -20,6 +20,7 @@ const LaporanRedirect = lazy(() => import('./pages/report/LaporanPage.tsx').then
 const DashboardLaporanRedirect = lazy(() =>
   import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.DashboardLaporanRedirect })),
 )
+const PerformancePage = lazy(() => import('./pages/performance/PerformancePage.tsx'))
 const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
 
@@ -113,6 +114,14 @@ export default function App() {
         />
         {/* Laporan Line joined the Kanban page's tab Kapasitas line (the user, 2026-12-14). */}
         <Route path="/kapasitas-line" element={<CapacityRedirect />} />
+        <Route
+          path="/performa-produksi"
+          element={
+            <RequireRole screen="/performa-produksi">
+              <PerformancePage />
+            </RequireRole>
+          }
+        />
         <Route
           path="/performa-worker"
           element={

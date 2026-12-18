@@ -1301,7 +1301,146 @@ export interface AnalysisWorkers {
   }[]
 }
 
+// ---- Performa produksi (app/performance_report.py, schemas PerformanceReport …) ----------------
+
+export type PerfPeriodKind = 'day' | 'week' | 'month' | 'year'
+export type PerfBy = 'factory' | 'line' | 'section' | 'operator'
+
+export interface PerfPeriod {
+  key: string
+  from: string
+  to: string
+}
+
+export interface PerfCell {
+  /** Factory / line: good garments received at ST5; section: garment pieces finished at its main
+   * process; operator: their pieces (every part). */
+  pcs: number
+  earned_minutes: number
+  actual_minutes: number
+  /** earned / actual, a fraction; null without manpower, minutes or work. */
+  efficiency: number | null
+  no_minutes_qty: number
+  mp_days: number | null
+  person_hours: number | null
+  productivity: number | null
+  per_operator: number | null
+  days_without_mp: number | null
+}
+
+export interface PerfRow {
+  key: string
+  label: string
+  line: string | null
+  section: string | null
+  section_label: string | null
+  badge: string | null
+  cells: PerfCell[]
+  total: PerfCell
+}
+
+export interface PerformanceReport {
+  as_of: string
+  from: string
+  to: string
+  period: PerfPeriodKind
+  by: PerfBy
+  line: string | null
+  periods: PerfPeriod[]
+  rows: PerfRow[]
+  minutes_loaded: boolean
+  minute_columns: { column: string; section: string; section_label: string }[]
+  sections: { code: string; label: string; process: string }[]
+  planning_efficiency: number
+}
+
+export interface PerfHourRow {
+  key: string
+  label: string
+  sent: number[]
+  received: number[]
+  sent_total: number
+  received_total: number
+}
+
+export interface TransfersHourly {
+  as_of: string
+  from: string
+  to: string
+  line: string | null
+  days: number
+  rows: PerfHourRow[]
+  by_day: (Omit<PerfHourRow, 'key' | 'label'> & { date: string })[]
+  total: { sent: number; received: number }
+}
+
+export interface WipSection {
+  section: string
+  label: string
+  in_section: number
+  remaining: number
+  no_minutes_qty: number
+  avg_minutes?: number | null
+  workload_minutes: number | null
+  mp?: number | null
+  hours_needed?: number | null
+  capacity_per_day?: number | null
+}
+
+export interface WipLine {
+  line: string
+  jobs: number
+  wip: number
+  sections: WipSection[]
+  mp_day: string | null
+  hours_per_day: number | null
+  mp_total: number | null
+  hours_needed: number | null
+  workdays: number | null
+  finish_date: string | null
+  bottleneck: string | null
+  complete: boolean
+  capacity_per_day: number | null
+}
+
+export interface WipEstimate {
+  as_of: string
+  today: string
+  line: string | null
+  planning_efficiency: number
+  minutes_loaded: boolean
+  lines: WipLine[]
+  factory: { jobs: number; wip: number; sections: WipSection[]; finish_date: string | null }
+}
+
+export interface BalanceCounts {
+  orders: number
+  order_qty: number
+  received: number
+  balance: number
+  packed: number
+  overdue: number
+  over: number
+}
+
+export interface ShipmentBalance {
+  as_of: string
+  from: string
+  to: string
+  today: string
+  by_line: (BalanceCounts & { line: string })[]
+  by_date: (BalanceCounts & { date: string })[]
+  total: BalanceCounts
+}
+
 export const readApi = {
+  performance: (params: Record<string, string | null>) =>
+    request<PerformanceReport>(`/api/v1/performance${query(params)}`),
+  performanceTransfers: (params: Record<string, string | null>) =>
+    request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
+  performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
+  performanceShipment: (params: Record<string, string | null>) =>
+    request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
   collections: (params: Record<string, string | null>, apiKey?: string) =>
@@ -1565,6 +1704,7 @@ export interface Settings {
   /** Qty as per MP = MP x hours x 60 / this x the factor (212 and 0.9 in the sheet). */
   capacity_qty_mp_divisor: number
   capacity_qty_mp_factor: number
+  planning_efficiency: number
 }
 
 export interface ProductImportReport {

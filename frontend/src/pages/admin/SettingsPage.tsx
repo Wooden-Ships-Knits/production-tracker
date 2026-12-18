@@ -11,6 +11,8 @@ const DIVISORS = [
   ['capacity_rep_divisor', 'Menit per pcs sample rep/dev', 'CAPACITY SAMPLE REP/DEV (sheet: 230).'],
   ['capacity_qty_mp_divisor', 'Pembagi Qty as per MP', 'MP × jam × 60 ÷ angka ini (sheet: 212).'],
   ['capacity_qty_mp_factor', 'Faktor Qty as per MP', 'Dikali angka ini (sheet: 0,9).'],
+  // Performa produksi: capacity and the WIP estimate plan at this efficiency (the user, 2026-12-18: 85%).
+  ['planning_efficiency', 'Efisiensi planning', 'Kapasitas dan estimasi WIP selesai di Performa produksi (0,85 = 85%).'],
 ] as const
 type DivisorKey = (typeof DIVISORS)[number][0]
 const asText = (n: number) => String(n).replace('.', ',')

@@ -13,6 +13,7 @@ export const SCREENS = [
   // Two menu entries since the user's 2026-12-14 ask (one /laporan with grouped tabs before).
   { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO dan analisis', roles: ['admin'] },
   { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },
+  { to: '/performa-produksi', label: 'Performa produksi', note: 'Output, efisiensi, transfer per jam, WIP, balance shipment', roles: ['admin'] },
   { to: '/performa-worker', label: 'Performa worker', note: 'Waktu kerja dan proses tiap worker', roles: ['admin', 'warehouse'] },
   { to: '/admin', label: 'Pengaturan', note: 'Alur proses, pengguna, produk, pengaturan', roles: ['admin'] },
 ] as const satisfies readonly { to: string; label: string; note: string; roles: readonly UserRole[] }[]

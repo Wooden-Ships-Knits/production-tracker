@@ -181,6 +181,9 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "capacity_rep_divisor": 230,
     "capacity_qty_mp_divisor": 212,
     "capacity_qty_mp_factor": 0.9,
+    # Performa produksi (app/performance_report.py): capacity and the WIP estimate plan at 85%.
+    # Read with this default until the admin saves it (no migration inserts it).
+    "planning_efficiency": 0.85,
 }
 
 # The lines of the Kapasitas line sheet (migration 0024 inserts its own copy): code, short code,

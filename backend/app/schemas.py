@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Action = Literal["MULAI", "SELESAI"]
 
@@ -981,6 +981,8 @@ class SettingsOut(BaseModel):
     capacity_rep_divisor: float
     capacity_qty_mp_divisor: float
     capacity_qty_mp_factor: float
+    # Performa produksi: the planning efficiency of capacity and the WIP estimate (85%).
+    planning_efficiency: float
 
 
 class SettingsPatch(BaseModel):
@@ -992,6 +994,7 @@ class SettingsPatch(BaseModel):
     capacity_rep_divisor: float | None = Field(default=None, gt=0, le=10000)
     capacity_qty_mp_divisor: float | None = Field(default=None, gt=0, le=10000)
     capacity_qty_mp_factor: float | None = Field(default=None, gt=0, le=10)
+    planning_efficiency: float | None = Field(default=None, gt=0, le=1)
 
 
 class ProductImportReport(BaseModel):
@@ -1881,3 +1884,185 @@ class MinutesImportReport(BaseModel):
 
 class MinutesAdminStatus(MinutesStatus):
     products: MinutesMatch
+
+
+# ---- Performa produksi (app/performance_report.py) ------------------------------------------
+
+_ALIASED = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class PerfPeriod(BaseModel):
+    key: dt.date = Field(description="First day of the day, week (Monday), month or year")
+    from_: dt.date = Field(alias="from", description="First day of the period inside the range")
+    to: dt.date
+
+    model_config = _ALIASED
+
+
+class PerfCell(BaseModel):
+    pcs: int = Field(
+        description="Factory / line: good garments received at ST5; section: garment pieces "
+        "finished at its main process; operator: their pieces (every part)"
+    )
+    earned_minutes: float = Field(description="Pieces x standard minutes (MINUTE PRODUCE)")
+    actual_minutes: float = Field(
+        description="Line / section: MP x hours x 60 (Kapasitas line); operator: work lots"
+    )
+    efficiency: float | None = Field(description="earned / actual (a fraction)")
+    no_minutes_qty: int = Field(description="Pieces without standard minutes, not earned")
+    mp_days: float | None = Field(description="Sum of MP over the days filled in")
+    person_hours: float | None
+    productivity: float | None = Field(description="Good pieces per person-hour")
+    per_operator: float | None = Field(description="Good pieces per operator per day")
+    days_without_mp: int | None = Field(description="Days worked without Kapasitas line")
+
+
+class PerfRow(BaseModel):
+    key: str
+    label: str
+    line: str | None
+    section: str | None
+    section_label: str | None
+    badge: str | None
+    cells: list[PerfCell]
+    total: PerfCell
+
+
+class PerfMinuteColumn(BaseModel):
+    column: str
+    section: str
+    section_label: str
+
+
+class PerfSection(BaseModel):
+    code: str
+    label: str
+    process: str
+
+
+class PerformanceReport(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    period: Literal["day", "week", "month", "year"]
+    by: Literal["factory", "line", "section", "operator"]
+    line: str | None
+    periods: list[PerfPeriod]
+    rows: list[PerfRow]
+    minutes_loaded: bool = Field(description="MINUTE PRODUCE has been imported")
+    minute_columns: list[PerfMinuteColumn]
+    sections: list[PerfSection]
+    planning_efficiency: float
+
+    model_config = _ALIASED
+
+
+class PerfHourRow(BaseModel):
+    key: str
+    label: str
+    sent: list[int] = Field(description="Kirim ke ST5 per hour 0-23 (the sending line)")
+    received: list[int] = Field(description="ST5 receipts per hour (the job's kanban line)")
+    sent_total: int
+    received_total: int
+
+
+class PerfHourDay(BaseModel):
+    date: dt.date
+    sent: list[int]
+    received: list[int]
+    sent_total: int
+    received_total: int
+
+
+class PerfHourTotal(BaseModel):
+    sent: int
+    received: int
+
+
+class TransfersHourly(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    line: str | None
+    days: int
+    rows: list[PerfHourRow]
+    by_day: list[PerfHourDay]
+    total: PerfHourTotal
+
+    model_config = _ALIASED
+
+
+class WipSection(BaseModel):
+    section: str
+    label: str
+    in_section: int = Field(description="Pieces started and not finished at its main process")
+    remaining: int = Field(description="WIP pieces not past the section yet")
+    no_minutes_qty: int
+    avg_minutes: float | None = None
+    workload_minutes: float | None
+    mp: float | None = None
+    hours_needed: float | None = None
+    capacity_per_day: float | None = None
+
+
+class WipLine(BaseModel):
+    line: str
+    jobs: int
+    wip: int
+    sections: list[WipSection]
+    mp_day: dt.date | None = Field(description="The Kapasitas line day the MP comes from")
+    hours_per_day: float | None
+    mp_total: float | None
+    hours_needed: float | None = Field(description="Effective hours of the slowest section")
+    workdays: float | None
+    finish_date: dt.date | None
+    bottleneck: str | None
+    complete: bool = Field(description="Every section with WIP has minutes and MP")
+    capacity_per_day: float | None = Field(description="Pieces per day of the slowest section")
+
+
+class WipFactory(BaseModel):
+    jobs: int
+    wip: int
+    sections: list[WipSection]
+    finish_date: dt.date | None
+
+
+class WipEstimate(BaseModel):
+    as_of: datetime
+    today: dt.date
+    line: str | None
+    planning_efficiency: float
+    minutes_loaded: bool
+    lines: list[WipLine]
+    factory: WipFactory
+
+
+class BalanceCounts(BaseModel):
+    orders: int
+    order_qty: int
+    received: int = Field(description="Received at the last step, at most the order qty")
+    balance: int = Field(description="Order qty not received yet")
+    packed: int
+    overdue: int = Field(description="Balance of shipment dates before today")
+    over: int = Field(description="Received above the order qty")
+
+
+class BalanceLine(BalanceCounts):
+    line: str
+
+
+class BalanceDate(BalanceCounts):
+    date: dt.date
+
+
+class ShipmentBalance(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    today: dt.date
+    by_line: list[BalanceLine]
+    by_date: list[BalanceDate]
+    total: BalanceCounts
+
+    model_config = _ALIASED

@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app import capacity_report, changes
+from app import capacity_report, changes, performance_report
 from app.analysis_report import (
     MAX_DAYS,
     filter_choices,
@@ -44,13 +44,17 @@ from app.schemas import (
     OutputDaily,
     OutputHourly,
     OutputMonthly,
+    PerformanceReport,
     ProductionReport,
     ReceiptLog,
     RecentScans,
     Report,
+    ShipmentBalance,
     ShipmentBoard,
     StageSummary,
     StationList,
+    TransfersHourly,
+    WipEstimate,
     WipSummary,
     WorkerLog,
     WorkerOutput,
@@ -693,3 +697,77 @@ def analysis_workers(
     day_from, day_to = _analysis_period(from_, to)
     filters = _analysis_filters(product_type, line, season, account)
     return workers_report(session, filters, day_from, day_to)
+
+
+# ---- Performa produksi (app/performance_report.py) ------------------------------------------
+
+
+def _performance_period(
+    from_: date | None, to: date | None, period: str = "day"
+) -> tuple[date, date]:
+    """The range of a Performa produksi view: by default the last 14 days; a day per column at
+    most 92 days, a week, month or year per column at most three years."""
+    day_to = to or today_local()
+    day_from = from_ or day_to - timedelta(days=13)
+    if day_from > day_to:
+        raise ApiError(422, "bad_range", "Tanggal akhir sebelum tanggal awal")
+    longest = performance_report.MAX_DAY_COLUMNS if period == "day" else performance_report.MAX_DAYS
+    if (day_to - day_from).days >= longest:
+        raise ApiError(422, "bad_range", f"Periode paling panjang {longest} hari")
+    return day_from, day_to
+
+
+@router.get("/performance", response_model=PerformanceReport)
+def performance(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    period: str = Query(default="day", pattern="^(day|week|month|year)$"),
+    by: str = Query(default="line", pattern="^(factory|line|section|operator)$"),
+    line: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Output, efficiency and productivity per factory, line, section or operator and per day,
+    week, month or year of the range (the user's formulas, 2026-12-18)."""
+    day_from, day_to = _performance_period(from_, to, period)
+    return performance_report.performance(session, day_from, day_to, period, by, line or None)
+
+
+@router.get("/performance/transfers", response_model=TransfersHourly)
+def performance_transfers(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    line: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Kirim ke ST5 and ST5 receipts per line and hour of the factory day (default today)."""
+    today = today_local()
+    day_from, day_to = _performance_period(from_ or to or today, to or from_ or today)
+    return performance_report.transfers_hourly(session, day_from, day_to, line or None)
+
+
+@router.get("/performance/wip", response_model=WipEstimate)
+def performance_wip(
+    line: str | None = None, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """WIP now per line and section, its workload in standard minutes, the time to finish it with
+    the line's latest manpower at the planning efficiency, and the capacity per section."""
+    return performance_report.wip_estimate(session, line or None)
+
+
+@router.get("/performance/shipment", response_model=ShipmentBalance)
+def performance_shipment(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Balance of the orders shipping in the range (default this month), per line and date."""
+    today = today_local()
+    day_from = from_ or today.replace(day=1)
+    day_to = to or (day_from.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    if day_to < day_from:
+        raise ApiError(422, "bad_range", "Tanggal akhir sebelum tanggal awal")
+    if (day_to - day_from).days >= performance_report.MAX_DAYS:
+        raise ApiError(
+            422, "bad_range", f"Periode paling panjang {performance_report.MAX_DAYS} hari"
+        )
+    return performance_report.shipment_balance(session, day_from, day_to)

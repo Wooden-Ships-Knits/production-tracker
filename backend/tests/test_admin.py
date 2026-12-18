@@ -194,6 +194,7 @@ def test_settings(admin: TestClient) -> None:
         "capacity_rep_divisor": 230,
         "capacity_qty_mp_divisor": 212,
         "capacity_qty_mp_factor": 0.9,
+        "planning_efficiency": 0.85,
     }
     res = admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF)
     assert res.json()["sequence_mode"] == "strict"

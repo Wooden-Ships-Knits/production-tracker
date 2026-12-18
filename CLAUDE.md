@@ -9,7 +9,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-09-st5-flag-design.md` for ST5 piece counting and held receipts,
 `docs/superpowers/specs/2026-12-10-change-feed-design.md` for the realtime change feed,
 `docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
-`docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has.
+`docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has,
+`docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -285,6 +286,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
+- **Performa produksi** (the user, 2026-12-18; `/performa-produksi`, admin, Laporan group; `app/performance_report.py`,
+  `/api/v1/performance`, `/performance/transfers`, `/performance/wip`, `/performance/shipment`;
+  `pages/performance/`): tabs Output, Efisiensi, Transfer per jam, WIP & estimasi, Balance shipment, per factory /
+  line / section / operator and day / week / month / year. Sections are Kapasitas line's MP groups (Rajut KNIT,
+  Linking, Finishing FIN, QC), each output = garment pieces at its main process on the scanning station's line;
+  standard minutes per section from MINUTE PRODUCE's "... Minute" columns (`section_of_column`). The user's
+  formulas: efficiency = earned standard minutes / actual minutes (MP x hours x 60 on Kapasitas line days; an
+  operator's own work lots), summed never averaged; productivity = ST5 good garments / person-hours; capacity and
+  the WIP finish estimate at `planning_efficiency` (setting, 0.85, no migration: read with its default). No
+  factory calendar: the estimate only skips Sundays.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
   Realtime and Analisis (the former Dashboard laporan), `/laporan-gudang` (`ReportPage`, admin and gudang) has
