@@ -450,7 +450,8 @@ the first key and looks like a person typing).
 says why. Screen text in Indonesian, sentence case. Look is the PropertyVue design system
 (tokens in `frontend/src/index.css`, old F27 names kept: `snow` page, `paper` card, `blue` the one
 action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Display / DM Sans / Fira
-Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section 15px, body 14px, secondary 13px), defined as
+Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
+2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
 `index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
@@ -464,14 +465,15 @@ them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a 
 `lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
 stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
 another arrow or set `appearance` on one. Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
-`shadow-sm`, `py-5`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
+`shadow-sm`, `pt-2 pb-[7px]`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the
 band, the intro opening the body, 15px between cards (also every card, number card and filter bar of
 Laporan produksi and Laporan gudang; the user, 2026-12-14); its tables edge to edge in `tableWrap` with a `panelThead`
 and no max width. A row of `Field`s aligns from the top (`items-start`, so a hint never lifts its box) and puts
 its button in `FieldAction`, level with the boxes. Every page part (title, tabs, filters, cards) starts on one left edge,
 `components/page.ts` `pageX`, 24px on every width: the sidebar logo's inset (the user, 2026-12-14), and every title sits
-20px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14); tabs have no padding of their own.
+8px down in a 48px row (`titleRow`), level with the logo (the user, 2026-12-14; 8px, not 20px, since 2026-12-18:
+the white title bar is 63px, 7px under the title row); tabs have no padding of their own.
 **Low-spec PCs** (the user, 2026-12-14): format dates and numbers with the cached formatters of
 `lib/intl.ts` (`dateFormat`, `numberFormat`, `idNumber`), never `toLocaleString` / `toLocaleDateString` per
 row (each call builds a formatter: seconds on a list of thousands); pass `useColumnFilters` the same array

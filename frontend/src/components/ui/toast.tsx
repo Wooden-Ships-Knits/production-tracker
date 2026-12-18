@@ -69,7 +69,7 @@ export function Toaster() {
   return (
     <Toast.Provider toastManager={manager} limit={4}>
       <Toast.Portal>
-        <Toast.Viewport className="fixed top-4 right-4 bottom-auto z-[60] w-[calc(100vw-2rem)] sm:top-[5.5rem] sm:right-8 sm:w-[26rem]">
+        <Toast.Viewport className="fixed top-4 right-4 bottom-auto z-[60] w-[calc(100vw-2rem)] sm:top-[63px] sm:right-8 sm:w-[26rem]">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>

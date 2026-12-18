@@ -85,15 +85,26 @@ const NEED_LABEL: Record<Exclude<Need, null>, string> = {
 /** What an empty box is waiting for, in its middle: a barcode glyph and "Scan …". The box to scan
  * now has a blue glyph and dark text; a box that comes later says which box has
  * to be scanned first ("Dapat di scan setelah Karyawan di-scan"). */
-function ScanPrompt({ text, need, wanted }: { text: string; need: Need; wanted: Need }) {
+function ScanPrompt({
+  text,
+  need,
+  wanted,
+  compact = false,
+}: {
+  text: string
+  need: Need
+  wanted: Need
+  /** /scan: a smaller glyph and less room, so the lists under the boxes get the height. */
+  compact?: boolean
+}) {
   const active = need === wanted
   const waitingFor = !active && need ? NEED_LABEL[need] : null
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-6">
+    <div className={`flex flex-1 flex-col items-center justify-center ${compact ? 'gap-2 py-1' : 'gap-3 py-6'}`}>
       <svg
         viewBox="0 0 64 40"
         aria-hidden="true"
-        className={`h-10 w-16 ${active ? 'text-blue' : 'text-line-strong'}`}
+        className={`${compact ? 'h-7 w-11' : 'h-10 w-16'} ${active ? 'text-blue' : 'text-line-strong'}`}
         fill="currentColor"
       >
         <rect x="2" y="2" width="3" height="36" />
@@ -109,7 +120,7 @@ function ScanPrompt({ text, need, wanted }: { text: string; need: Need; wanted: 
         <rect x="54" y="2" width="4" height="36" />
         <rect x="61" y="2" width="1.5" height="36" />
       </svg>
-      <p className={`text-body-lg ${active ? 'font-semibold text-ink' : 'text-muted'}`}>{text}</p>
+      <p className={`${compact ? 'text-body' : 'text-body-lg'} ${active ? 'font-semibold text-ink' : 'text-muted'}`}>{text}</p>
       {waitingFor && (
         <p className="flex items-center gap-1.5 rounded-sm bg-subtle px-3 py-1 text-body-sm font-medium text-muted">
           <svg
@@ -197,18 +208,20 @@ function ProductPhoto({ url }: { url: string | null | undefined }) {
 function Scanned({
   icon,
   media,
+  compact = false,
   children,
 }: {
   icon: keyof typeof ICON_PATHS
   media?: ReactNode
+  compact?: boolean
   children: ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center gap-3">
-      {media ?? <span className="grid size-14 place-items-center rounded-full bg-blue-soft text-blue" aria-hidden="true">
+    <div className={`flex flex-col items-center ${compact ? 'gap-2' : 'gap-3'}`}>
+      {media ?? <span className={`grid place-items-center rounded-full bg-blue-soft text-blue ${compact ? 'size-10' : 'size-14'}`} aria-hidden="true">
         <svg
           viewBox="0 0 24 24"
-          className="size-7"
+          className={compact ? 'size-5' : 'size-7'}
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
@@ -254,6 +267,7 @@ function Field({
   onRescan,
   problem = null,
   note = null,
+  compact = false,
   className = '',
   children,
 }: {
@@ -266,18 +280,21 @@ function Field({
   problem?: string | null
   /** Something to know about a scan that can go in (a SELESAI no MULAI covers). */
   note?: string | null
+  /** /scan: a smaller title and padding, so Menunggu Konfirmasi and Daftar Produksi get the height. */
+  compact?: boolean
   className?: string
   children: ReactNode
 }) {
   const active = need === wanted
   const frame = active ? 'border-blue shadow-[inset_0_0_0_2px_var(--color-blue),var(--shadow-md)]' : 'border-line shadow-md'
   return (
-    <div className={`flex flex-col items-center gap-1 rounded-xl border bg-paper px-5 py-4 text-center ${className} ${frame}`}>
+    <div className={`flex flex-col items-center gap-1 rounded-xl border bg-paper px-5 text-center ${compact ? 'py-3' : 'py-4'} ${className} ${frame}`}>
       {/* Box titles use the headline's font and size ("Siapa yang bekerja di stasiun ini?": H1). */}
-      <p className={`font-display text-h1 ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
-      <div className="flex w-full min-w-0 flex-1 flex-col justify-center">{children}</div>
+      <p className={`font-display ${compact ? 'text-h3' : 'text-h1'} ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
+      {/* On /scan 5px more between the title and the icon under it (9px, not 4px; the user, 2026-12-18). */}
+      <div className={`flex w-full min-w-0 flex-1 flex-col justify-center ${compact ? 'mt-[5px]' : ''}`}>{children}</div>
       {onRescan && (
-        <div className="mt-auto grid w-full gap-2 pt-3">
+        <div className={`mt-auto grid w-full gap-2 ${compact ? 'pt-2' : 'pt-3'}`}>
           {problem && (
             <p className="text-body font-semibold text-red">
               <span aria-hidden="true">! </span>
@@ -358,14 +375,17 @@ export default function SlotPanel(props: SlotPanelProps) {
   // The process the worker is on (from the process card), for the sentences in Proses and Aksi.
   const processName = status.process?.label ?? slot.card?.process_name ?? null
   const processText = processName ? `proses ${processName}${slot.card?.part ? ` (${slot.card.part.toLowerCase()})` : ''}` : 'proses ini'
+  const actionText = `${capitalize(processText)} ${slot.action === 'SELESAI' ? 'sudah selesai dikerjakan' : 'akan segera dikerjakan'}`
   return (
     <section aria-label="Scan" className="flex flex-1 flex-col gap-4">
       {/* No headline on screen: the boxes say what to scan next and a problem shows in the Produk box.
-          Screen readers still hear each step. The scan list (children) is 32px under the boxes
-          and the /st5 lists 32px apart, so the md shadow (about 30px deep) fades out before the next card. The boxes are in scan order with arrows between them; in a
-          row (1280px and up) they take about half of the height under the header (50dvh - 7rem -
-          5px) and grow when the content needs it. Stacked on narrow screens, each box as tall as
-          its content. */}
+          Screen readers still hear each step. The scan list (children) is 32px under the boxes (on /scan
+          27px, the tabs Produksi / Dikirim ke ST5; the user, 2026-12-18)
+          and the /st5 lists 32px apart, so the md shadow (about 30px deep) fades out before the next card. The boxes are in scan order with arrows between them. On /st5, in a
+          row (1024px and up) they take about half of the height under the header (50dvh - 7rem -
+          5px) and grow when the content needs it. On /scan they are compact and only as tall as
+          their content (the user, 2026-12-18: Menunggu Konfirmasi and Daftar Produksi get the
+          height). Stacked on narrow screens, each box as tall as its content. */}
       <div className="flex flex-col">
         {banner}
         <p aria-live="polite" className="sr-only">
@@ -376,7 +396,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           className={
             receiving
               ? 'flex flex-col gap-5 lg:min-h-[max(18rem,calc(50dvh_-_7rem_-_5px))] lg:flex-row lg:gap-8'
-              : 'flex flex-col gap-[11px] xl:min-h-[max(12rem,calc(50dvh_-_7rem_-_5px))] xl:flex-row xl:gap-[15px]'
+              : 'flex flex-col gap-[11px] xl:flex-row xl:gap-[15px]'
           }
         >
           {/* /st5 needs no ID card: the product is scanned straight away. */}
@@ -384,17 +404,18 @@ export default function SlotPanel(props: SlotPanelProps) {
             <>
           <Field
             className="min-h-28 min-w-0 flex-1"
+            compact
             label="Karyawan"
             need={status.need}
             wanted="operator"
             onRescan={operator ? onRescanOperator : undefined}
           >
             {operator ? (
-              <Scanned icon="operator">
+              <Scanned icon="operator" compact>
                 <p className="font-display text-h2">{operator.name}</p>
               </Scanned>
             ) : (
-              <ScanPrompt text="Scan barcode karyawan untuk mulai" need={status.need} wanted="operator" />
+              <ScanPrompt text="Scan barcode karyawan untuk mulai" need={status.need} wanted="operator" compact />
             )}
           </Field>
           <FlowArrow />
@@ -406,6 +427,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             <>
           <Field
             className="min-h-28 min-w-0 flex-1"
+            compact
             label="Proses"
             need={status.need}
             wanted="card"
@@ -414,40 +436,46 @@ export default function SlotPanel(props: SlotPanelProps) {
             problem={slot.card && status.need === 'card' ? status.problem : null}
           >
             {slot.card ? (
-              <Scanned icon="process">
+              <Scanned icon="process" compact>
                 <p className="text-body-lg">
                   <strong className="block font-display text-h2">
                     {status.process?.label ?? slot.card.process_name}
                   </strong>
                   {slot.card.part && <span className="block font-semibold">{slot.card.part}</span>}
-                  <span className="mt-1 block text-body text-muted">Saat ini akan mengerjakan {processText}</span>
-                  <span className="block text-body-sm text-muted">kartu {slot.card.code}</span>
+                  {/* Description on one line, cut with "…" when it does not fit; the whole text on hover
+                      (the user, 2026-12-18). */}
+                  <span
+                    className="mt-1 block truncate text-body text-muted"
+                    title={`Saat ini akan mengerjakan ${processText}, kartu ${slot.card.code}`}
+                  >
+                    Saat ini akan mengerjakan {processText}, kartu {slot.card.code}
+                  </span>
                 </p>
               </Scanned>
             ) : (
-              <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" />
+              <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" compact />
             )}
           </Field>
           <FlowArrow />
 
           <Field
             className="min-h-28 min-w-0 flex-1"
+            compact
             label="Aksi"
             need={status.need}
             wanted="action"
             onRescan={slot.action ? () => onRescan('action') : undefined}
           >
             {slot.action ? (
-              <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'}>
+              <Scanned icon={slot.action === 'SELESAI' ? 'finish' : 'start'} compact>
                 <p className="font-display text-h2">{slot.action}</p>
-                <p className="mt-1 text-body text-muted">
-                  {slot.action === 'SELESAI'
-                    ? `${capitalize(processText)} sudah selesai dikerjakan`
-                    : `${capitalize(processText)} akan segera dikerjakan`}
+                {/* One line, like the Proses box's. */}
+                <p className="mt-1 truncate text-body text-muted" title={actionText}>
+                  {actionText}
                 </p>
               </Scanned>
             ) : (
-              <ScanPrompt text={`Scan ${actionCode}`} need={status.need} wanted="action" />
+              <ScanPrompt text={`Scan ${actionCode}`} need={status.need} wanted="action" compact />
             )}
           </Field>
           <FlowArrow />
@@ -456,6 +484,7 @@ export default function SlotPanel(props: SlotPanelProps) {
 
           <Field
             className="min-h-28 min-w-0 flex-1"
+            compact={!receiving}
             label="Produk"
             // /st5: the product box always waits for the next tag; it shows the last one scanned.
             // Scan ulang there only empties the box: the tag stays in Baru di-scan (Hapus removes it).
@@ -468,10 +497,11 @@ export default function SlotPanel(props: SlotPanelProps) {
             note={!receiving && slot.barcode ? status.note : null}
           >
             {!slot.barcode ? (
-              <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" />
+              <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" compact={!receiving} />
             ) : (
               <Scanned
                 icon="product"
+                compact={!receiving}
                 // /st5: the product's photo in place of the icon, once the barcode is a known product.
                 media={
                   receiving && product ? (
@@ -509,7 +539,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           </Field>
           {aside}
         </div>
-        <div className="mt-8 flex min-w-0 flex-col gap-8 empty:hidden">
+        <div className={`${receiving ? 'mt-8' : 'mt-[27px]'} flex min-w-0 flex-col gap-8 empty:hidden`}>
           {children}
         </div>
       </div>

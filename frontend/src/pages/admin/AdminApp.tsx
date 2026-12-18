@@ -40,7 +40,7 @@ export default function AdminApp() {
           </NavLink>
         ))}
       </nav>
-      <main className={`min-w-0 flex-1 pt-5 pb-8 ${pageX}`}>
+      <main className={`min-w-0 flex-1 pt-2 pb-8 ${pageX}`}>
         <Routes>
           <Route index element={<Navigate to="/admin/alur" replace />} />
           <Route path="alur" element={<RoutesPage />} />

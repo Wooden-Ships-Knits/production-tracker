@@ -154,7 +154,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-5 text-ink shadow-sm ${pageX}`}
+        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
       >
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{screenTitle}</h1>

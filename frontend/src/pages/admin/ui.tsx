@@ -10,8 +10,9 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
           content passes under it); the intro scrolls away with the page. Neither is printed (the
           card pages print only the cards). Keep PageHeader a direct child of the page: a sticky
           element only stays pinned inside its own parent. */}
-      {/* The title bar of /scan and /st5 (the user, 2026-12-14): white with a soft shadow, 20px above and below. */}
-      <header className={`sticky top-0 z-20 -mt-5 border-b border-line bg-paper py-5 shadow-sm print:hidden ${pageBleed} ${pageX}`}>
+      {/* The title bar of /scan and /st5 (the user, 2026-12-14): white with a soft shadow, 8px above and 7px below
+          (the user, 2026-12-18: 63px tall; it had 20px above and below). */}
+      <header className={`sticky top-0 z-20 -mt-2 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm print:hidden ${pageBleed} ${pageX}`}>
         <div className={titleRow}>
           <h1 className="font-display text-h2">{title}</h1>
         </div>

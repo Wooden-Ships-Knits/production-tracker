@@ -168,7 +168,7 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
   const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
   return (
     <main className={`flex min-h-full flex-col gap-6 bg-snow py-6 text-ink ${pageX}`}>
-      <header className={`sticky top-0 z-30 -mt-6 flex items-start gap-3 border-b border-line bg-snow pt-5 pb-3 ${pageBleed} ${pageX}`}>
+      <header className={`sticky top-0 z-30 -mt-6 flex items-start gap-3 border-b border-line bg-snow pt-2 pb-3 ${pageBleed} ${pageX}`}>
         <div>
           <div className={titleRow}>
             <h1 className="font-display text-h2">Scanner HP</h1>
@@ -313,7 +313,7 @@ function Scanner({
 
   return (
     <div className="flex min-h-full flex-col bg-snow text-ink">
-      <header className={`sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-snow pt-5 pb-3 ${pageX}`}>
+      <header className={`sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-snow pt-2 pb-3 ${pageX}`}>
         <div className="min-w-0">
           <div className={titleRow}>
             <h1 className="font-display text-h2">Scanner HP</h1>
