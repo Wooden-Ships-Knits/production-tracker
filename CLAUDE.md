@@ -153,7 +153,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
   order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft; Hapus and Buang ask first,
   `RemoveSheet.tsx`, and scans wait while it is open). "Sudah
-  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`).
+  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`); a product
+  received more than once (same SO, style, colour, size, account, line; no SO: same barcode) is one row with
+  the pieces added up and its latest time, and Detail opens each receipt with its time, qty and Edit
+  (`receiptGroups.ts`; the user, 2026-12-18; filters and sort work on the receipts, Export stays one row each). There and in /scan Produksi
+  (Menunggu Konfirmasi, Daftar Produksi) the SO column shows the SO's number without leading zeros
+  (`shortSo` in `lib/format.ts`, like `so_key`: SO-260930-0073809 → 73809; full SO on hover and in Export),
+  and style and colour are never broken over two lines (the user, 2026-12-18).
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
   right of the scan box): per line, SY and WH0 side by side
   (Sample / Swatch only when the data has them), from
