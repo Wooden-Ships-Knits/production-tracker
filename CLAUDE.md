@@ -302,7 +302,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Realtime and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
   2026-12-18; `PerformancePage`, `isPerformanceTab`; moving into or out of them clears `dari` / `sampai`,
   `produksiTabChange`), `/laporan-gudang` (`ReportPage`, admin and gudang) has
-  Ringkasan, Rekap bulanan, Log scan ST5, Sisa shipment; tabs underlined under the title (`components/PageTabs.tsx`, also Kanban's tabs and the admin pages' row of links
+  Ringkasan, Rekap bulanan (one month at a time, filter Bulan `bulan=YYYY-MM`, its Kapasitas line card too; the
+  user, 2026-12-18; `monthFilter.ts`), Log scan ST5, Sisa shipment; tabs underlined under the title (`components/PageTabs.tsx`, also Kanban's tabs and the admin pages' row of links
   while the sidebar is a rail: one tab style on every page; the user, 2026-12-16;
   `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
   a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to the Kanban tab Kapasitas line,
