@@ -40,7 +40,7 @@ import {
   type SlotPart,
   type SlotStatus,
 } from '../../lib/slot.ts'
-import { editMaxQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
+import { editMaxQty, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import {
   localDay,
@@ -420,6 +420,8 @@ function Kiosk({
   const [serverLoaded, setServerLoaded] = useState(false)
   const outbox = useRef<Outbox | null>(null)
   const lastProduct = useRef<{ code: string; at: number } | null>(null)
+  // /st5: tags go into the list one after another, so each one's qty sees the tags before it.
+  const receiveChain = useRef<Promise<void>>(Promise.resolve())
   // The worker whose last scan was finished (added to the list): the kiosk asks for the ID card
   // again, but they are still at work, so no LOGOUT is sent unless someone else or PULANG follows.
   const finished = useRef<{ badge: string; name: string; day: string } | null>(null)
@@ -1013,7 +1015,7 @@ function Kiosk({
     setSlot(emptySlot())
   }
 
-  async function lookUp(barcode: string) {
+  async function lookUp(barcode: string): Promise<Lookup> {
     setLookups((m) => (m.get(barcode) === 'loading' ? m : new Map(m).set(barcode, 'loading')))
     let lookup: Lookup
     try {
@@ -1046,6 +1048,7 @@ function Kiosk({
         })
       }
     }
+    return lookup
   }
 
   /** The leader's answer on a job of another line: Ya keeps the product, Batal clears it. */
@@ -1062,8 +1065,10 @@ function Kiosk({
     showToast({ tone: 'info', text: 'Produk tidak dikerjakan', detail: `Produk line ${ask.planned} dibatalkan dari scan ini` })
   }
 
-  /** /st5: one tag is one piece. It goes into "Baru di-scan" (a draft on this device) with its
-   * problem, if any; "Simpan" sends the list once every problem is solved. */
+  /** /st5: a tag scan takes what the job has left on the kanban (receiveQty: 5 pcs → 5; 2 received →
+   * 3; the user, 2026-12-18). It goes into "Daftar terima" (a draft on this device) with its problem,
+   * if any; "Simpan" sends the list once every problem is solved. A job received before is counted
+   * straight away (repeat_ok), not held for Terima. */
   async function receiveTag(barcode: string) {
     const box = outbox.current
     if (!box) return
@@ -1081,21 +1086,29 @@ function Kiosk({
       action: 'SELESAI',
       card: receivingCard,
     })
-    void lookUp(barcode)
-    await box.add(
-      scanItem({
-        scan_id: newScanId(),
-        barcode,
-        station_id: station.id,
-        action: 'SELESAI',
-        qty: 1,
-        process_card: receivingCard?.code || null,
-        process_code: receivingCard?.process_code ?? station.process?.code ?? null,
-        scanned_at: at,
-        operator_badge: null,
-      }),
-      { draft: true },
-    )
+    const looked = lookUp(barcode)
+    const add = async () => {
+      const lookup = await looked
+      const qty = receiveQty(lookup.state === 'found' ? lookup.data : null, barcode, await box.drafts())
+      await box.add(
+        scanItem({
+          scan_id: newScanId(),
+          barcode,
+          station_id: station.id,
+          action: 'SELESAI',
+          qty,
+          repeat_ok: true,
+          process_card: receivingCard?.code || null,
+          process_code: receivingCard?.process_code ?? station.process?.code ?? null,
+          scanned_at: at,
+          operator_badge: null,
+        }),
+        { draft: true },
+      )
+    }
+    const next = receiveChain.current.then(add, add)
+    receiveChain.current = next.catch(() => undefined)
+    await next
   }
 
   /** /st5 "Simpan": send every tag in the list at once. Held or refused ones come back to the list. */

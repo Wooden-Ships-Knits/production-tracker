@@ -127,6 +127,15 @@ describe('slotStatus', () => {
     }
   })
 
+  it('the qty is the Data Barang qty, less what was confirmed (5 pcs, 2 done → 3)', () => {
+    const data = lookup([step('KNIT', 1), step('LINKING', 2, 2, 2), ...SWEATER.slice(2)], [], 5)
+    const fresh = lookup(SWEATER, [], 5)
+    for (const action of ['MULAI', 'SELESAI'] as const) {
+      expect(slotStatus(slot({ action, card: LINKING_CARD }, fresh), SHARED, '1001', []).qty).toBe(5)
+      expect(slotStatus(slot({ action, card: LINKING_CARD }, data), SHARED, '1001', []).qty).toBe(3)
+    }
+  })
+
   it('MULAI takes what is left at the process (minus drafts not yet confirmed)', () => {
     const data = lookup([step('KNIT', 1, 6, 6), ...SWEATER.slice(1)])
     const s = slotStatus(slot({ action: 'MULAI', card: FRONT_CARD }, data), RAJUT, '1001', [])

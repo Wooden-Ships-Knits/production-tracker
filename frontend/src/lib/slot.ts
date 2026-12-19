@@ -52,8 +52,8 @@ export interface SlotStatus {
   ready: boolean
 }
 
-/** The warehouse (a station that only records SELESAI, ST5): every piece carries the kanban barcode
- * on its tag, so one scan is one piece and the same barcode scanned again adds a piece. */
+/** The warehouse (a station that only records SELESAI, ST5): no ID card, and its tag scans become
+ * drafts with what the job has left (`receiveQty` in lib/receiving.ts), not through this slot. */
 export function countsPieces(station: StationConfig): boolean {
   return station.default_action === 'SELESAI'
 }
