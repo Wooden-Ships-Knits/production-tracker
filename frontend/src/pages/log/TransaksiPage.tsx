@@ -12,6 +12,7 @@ import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import EventList from './EventList.tsx'
 import { KIND_LABEL, productText } from './logText.ts'
+import ItemDetailSheet, { type DetailSubject } from './ItemDetailSheet.tsx'
 import TimelineSheet, { type TimelineSubject } from './TimelineSheet.tsx'
 import TransactionList from './TransactionList.tsx'
 
@@ -65,6 +66,7 @@ export default function TransaksiPage() {
   const [problem, setProblem] = useState<string | null>(null)
   const [editing, setEditing] = useState<LogRow | null>(null)
   const [timeline, setTimeline] = useState<TimelineSubject | null>(null)
+  const [detail, setDetail] = useState<DetailSubject | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const set = (changes: Record<string, string>) => {
@@ -172,6 +174,7 @@ export default function TransaksiPage() {
             loading={loading}
             onEdit={setEditing}
             onHistory={(row) => setTimeline(rowSubject(row))}
+            onDetail={(row) => setDetail(row)}
           />
         ) : (
           <EventList rows={events} period={period} loading={loading} onOpen={(e) => setTimeline(eventSubject(e))} />
@@ -188,6 +191,7 @@ export default function TransaksiPage() {
         />
       )}
       {timeline && <TimelineSheet subject={timeline} onClose={() => setTimeline(null)} />}
+      {detail && <ItemDetailSheet subject={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }

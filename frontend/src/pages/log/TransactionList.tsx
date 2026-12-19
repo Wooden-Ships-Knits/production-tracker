@@ -16,9 +16,10 @@ const td = `${cellX} py-2 whitespace-nowrap`
 const button =
   'h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft'
 
-// Edit and Riwayat edit stay in view at the right edge while the wide table scrolls sideways, each
-// in its own column of a fixed width, so a button is always in the same place.
-const editCol = 'sticky right-40 w-24 min-w-24 shadow-[-1px_0_0_var(--color-line)]'
+// Detail, Edit and Riwayat edit stay in view at the right edge while the wide table scrolls sideways,
+// each in its own column of a fixed width, so a button is always in the same place.
+const detailCol = 'sticky right-64 w-24 min-w-24 shadow-[-1px_0_0_var(--color-line)]'
+const editCol = 'sticky right-40 w-24 min-w-24'
 const historyCol = 'sticky right-0 w-40 min-w-40 max-w-40'
 const none = <span className="inline-flex h-9 items-center px-2 text-muted">–</span>
 const date = (iso: string) => dateFormat({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
@@ -97,7 +98,8 @@ const logSheet = (rows: LogRow[]) =>
   )
 
 /** Tab Data transaksi of Transaksi: every transaction of the period as it is now (cancelled, refused and
- * held ones too), newest first, with its column filters; column Edit where this account may edit it, and
+ * held ones too), newest first, with its column filters; column Detail opens the job (its processes,
+ * sends to ST5 and scans; the user, 2026-12-19), column Edit where this account may edit it, and
  * column Riwayat edit (✎ Diedit N×, only once edited) opens its timeline from the read-only log. */
 export default function TransactionList({
   rows: all,
@@ -105,6 +107,7 @@ export default function TransactionList({
   loading,
   onEdit,
   onHistory,
+  onDetail,
 }: {
   rows: LogRow[]
   /** For the file name: "2026-12-18" or "2026-12-01 2026-12-18". */
@@ -112,6 +115,7 @@ export default function TransactionList({
   loading: boolean
   onEdit: (row: LogRow) => void
   onHistory: (row: LogRow) => void
+  onDetail: (row: LogRow) => void
 }) {
   const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(all, COLUMNS)
   const paged = usePagination(rows, `${period}|${key}`, 'transaksi')
@@ -165,6 +169,7 @@ export default function TransactionList({
                   <th className={`${th} text-right`}>{column('original', 'Qty awal')}</th>
                   <th className={th}>{column('status', 'Status')}</th>
                   <th className={th}>{column('note', 'Keterangan')}</th>
+                  <th className={`${th} ${detailCol} bg-snow`}>Detail</th>
                   <th className={`${th} ${editCol} bg-snow`}>Edit</th>
                   <th className={`${th} ${historyCol} bg-snow`}>{column('edited', 'Riwayat edit')}</th>
                 </tr>
@@ -172,7 +177,7 @@ export default function TransactionList({
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={18} className={`${cellX} py-4 text-body text-muted`}>
+                    <td colSpan={19} className={`${cellX} py-4 text-body text-muted`}>
                       Tidak ada transaksi yang cocok dengan filter.
                     </td>
                   </tr>
@@ -208,6 +213,11 @@ export default function TransactionList({
                       <span className="block max-w-64 truncate" title={r.reason ?? r.note ?? ''}>
                         {r.reason ?? r.note ?? '–'}
                       </span>
+                    </td>
+                    <td className={`${td} ${detailCol} bg-paper`}>
+                      <button type="button" className={button} onClick={() => onDetail(r)}>
+                        Detail
+                      </button>
                     </td>
                     <td className={`${td} ${editCol} bg-paper`}>
                       {r.can_edit ? (

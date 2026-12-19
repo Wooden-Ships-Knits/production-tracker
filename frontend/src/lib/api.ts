@@ -832,6 +832,27 @@ export interface ItemList {
   rows: ItemRow[]
 }
 
+/** One Kirim ke ST5 of a job (after its edits; a cancelled send is left out). */
+export interface ItemTransfer {
+  transfer_id: string
+  sent_at: string
+  qty: number
+  /** The account that sent it: its name, else its username. */
+  sent_by: string
+  line_code: string | null
+}
+
+/** One job with its route's progress and every scan of it (GET /api/v1/items/{barcode}). */
+export interface ItemDetail {
+  item: ItemRow
+  steps: StepProgress[]
+  open_lots: OpenLot[]
+  /** Every scan, accepted, refused and held, oldest first. */
+  events: FeedItem[]
+  /** Kirim ke ST5, oldest first. */
+  transfers: ItemTransfer[]
+}
+
 export interface ReportGroup {
   key: string
   kanban_qty: number
@@ -1619,6 +1640,7 @@ export const readApi = {
     request<StageSummary>(`/api/v1/summary/stages${query(params)}`, { apiKey }),
   items: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
+  item: (barcode: string) => request<ItemDetail>(`/api/v1/items/${encodeURIComponent(barcode)}`),
   analysisOptions: (apiKey?: string) => request<AnalysisOptions>('/api/v1/analysis/options', { apiKey }),
   analysisOutput: (params: Record<string, string | null>, apiKey?: string) =>
     request<AnalysisOutput>(`/api/v1/analysis/output${query(params)}`, { apiKey }),
