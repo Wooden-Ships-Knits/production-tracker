@@ -20,6 +20,8 @@ interface SlotPanelProps {
   children?: ReactNode
   /** The warehouse screen (/st5): only the Produk box; no ID card, process card or MULAI/SELESAI. */
   receiving?: boolean
+  /** /st5: under both columns, the whole width (Sudah disimpan hari ini; the user, 2026-12-19). */
+  below?: ReactNode
   /** /st5: pieces of the product on screen waiting in "Baru di-scan" (not saved yet). */
   pendingPieces?: number
 }
@@ -374,6 +376,7 @@ export default function SlotPanel(props: SlotPanelProps) {
     onRescan,
     children,
     receiving = false,
+    below,
     pendingPieces = 0,
   } = props
   const title = headline(slot, status, receiving)
@@ -407,16 +410,18 @@ export default function SlotPanel(props: SlotPanelProps) {
           compact and only as tall as their content (the user, 2026-12-18: Menunggu Konfirmasi and
           Daftar Produksi get the height); /st5's one Produk box is as tall as /scan's boxes (the user,
           2026-12-18). Stacked on narrow screens, each box as tall as its content. */}
-      {/* /st5: two columns from 1024px (the user, 2026-12-18): the Produk box on the left (20%), pinned under
-          the title bar while the lists scroll, and the cards (Output ST5, Daftar terima, Sudah disimpan) on the
-          right (80%). Kecilkan slides the left column to a 64px strip: only its width animates; the box keeps
-          its width (20% of this row, `cqw`), clipped and faded, so nothing in it lays out again on every frame
-          (the user, 2026-12-18: a grid change was choppy). */}
-      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-[15px]' : 'flex flex-col'}>
+      {/* /st5 from 1024px fills the window under the title bar (64px bar with its line + 24px above + 24px
+          below): two columns on top, the Produk box on the left (20%) and Output ST5 with Daftar terima on the
+          right (80%), and under them Sudah disimpan hari ini the whole width (`below`); the top row and that
+          list half of the height each (the user, 2026-12-19). Kecilkan slides the left column to a 64px strip:
+          only its width animates; the box keeps its width (20% of this row, `cqw`), clipped and faded, so
+          nothing in it lays out again on every frame (the user, 2026-12-18: a grid change was choppy). */}
+      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_112px)] lg:gap-[15px]' : 'contents'}>
+      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[15px]' : 'flex flex-col'}>
         <div
           className={
             receiving
-              ? `relative flex min-w-0 flex-col lg:sticky lg:top-[88px] lg:shrink-0 lg:overflow-clip lg:[overflow-clip-margin:16px] lg:transition-[width] lg:duration-300 lg:ease-out ${
+              ? `relative flex min-w-0 flex-col lg:shrink-0 lg:overflow-clip lg:[overflow-clip-margin:16px] lg:transition-[width] lg:duration-300 lg:ease-out ${
                   small ? 'lg:w-16' : 'lg:w-[calc((100cqw_-_15px)/5)]'
                 }`
               : 'contents'
@@ -455,7 +460,7 @@ export default function SlotPanel(props: SlotPanelProps) {
         <div
           className={
             receiving
-              ? 'flex flex-col'
+              ? 'flex flex-1 flex-col'
               : 'flex flex-col gap-[11px] xl:flex-row xl:gap-[15px]'
           }
         >
@@ -543,11 +548,10 @@ export default function SlotPanel(props: SlotPanelProps) {
           )}
 
           <Field
-            // /st5: the compact box of /scan; in two columns (1024px and up) as tall as the window under the
-            // title bar, 24px from its bottom (64px bar with its line + 24px above + 24px below; the user, 2026-12-18).
+            // /st5: the compact box of /scan; in two columns (1024px and up) as tall as the top row.
             className={
               receiving
-                ? `min-h-[150px] min-w-0 flex-1 lg:min-h-[calc(100dvh_-_112px)] lg:w-[calc((100cqw_-_15px)/5)] lg:flex-none lg:transition-[opacity,visibility] lg:duration-300 ${
+                ? `min-h-[150px] min-w-0 flex-1 lg:min-h-60 lg:w-[calc((100cqw_-_15px)/5)] lg:transition-[opacity,visibility] lg:duration-300 ${
                     small ? 'lg:invisible lg:opacity-0' : ''
                   }`
                 : 'min-h-28 min-w-0 flex-1'
@@ -662,12 +666,12 @@ export default function SlotPanel(props: SlotPanelProps) {
           </Field>
         </div>
         </div>
-        {/* /st5: the right column, as tall as the Produk box at least (the user, 2026-12-18). */}
-        <div
-          className={`${receiving ? 'lg:min-h-[calc(100dvh_-_112px)] lg:flex-1' : 'mt-[27px]'} flex min-w-0 flex-col gap-8 empty:hidden`}
-        >
+        {/* /st5: the right column, as tall as the Produk box. */}
+        <div className={`${receiving ? 'lg:flex-1' : 'mt-[27px]'} flex min-w-0 flex-col gap-8 empty:hidden`}>
           {children}
         </div>
+      </div>
+      {receiving && below}
       </div>
     </section>
   )

@@ -182,11 +182,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
   off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
   on every `scan` event of `/api/v1/stream` (session login).
-  From 1024px `/st5` is two columns as tall as the window (the user, 2026-12-18): the Produk box left (20%,
-  pinned under the title bar, its title level with the cards' titles; the product's photo after each scan until
-  "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`), the cards
-  right (80%): Output ST5 its own height, Daftar terima and Sudah disimpan hari ini half of the rest each (at
-  least 240px), their rows scrolling inside under a pinned header row.
+  From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
+  box left (20%, its title level with the cards' titles; the product's photo after each scan until
+  "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
+  (80%) Output ST5 its own height with Daftar terima the rest, and under that row Sudah disimpan hari ini the
+  whole width (`SlotPanel` `below`); the row and that list half of the height each (at least 240px), their
+  rows scrolling inside under a pinned header row.
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
   `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook

@@ -1696,6 +1696,29 @@ function Kiosk({
             onRescan={rescan}
             receiving={receiving}
             pendingPieces={pendingPieces}
+            below={
+              receiving ? (
+                <TodayReceipts
+                  items={savedReceipts}
+                  loading={!serverLoaded}
+                  highlight={decideBarcodes}
+                  onEdit={(r) => {
+                    sheetHistory.open()
+                    setEditing({
+                      scanned: null,
+                      receipt: {
+                        scan_id: r.scan_id,
+                        barcode: r.barcode,
+                        qty: r.qty,
+                        max_qty: editMaxQty(r.qty, r.original_qty),
+                        at: r.scanned_at,
+                        product: [r.style, r.color, r.size].filter(Boolean).join(' '),
+                      },
+                    })
+                  }}
+                />
+              ) : null
+            }
           >
             {/* Two tabs (the user, 2026-12-16). Produksi: Menunggu Konfirmasi, complete scans waiting for the
                 leader (qty, Edit, Hapus, Konfirmasi), and Daftar Produksi under it, what was confirmed today
@@ -1759,8 +1782,9 @@ function Kiosk({
                 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. "Dikirim dari line" is not
                 shown here (the user, 2026-12-11). */}
             {receiving && (
-              // From 1024px the column fills the window: Output ST5 its own height, the two lists half of the
-              // rest each (at least 240px; the page scrolls when the chart is open on a short window).
+              // From 1024px the right column of the top row: Output ST5 its own height, Daftar terima the rest
+              // (at least 240px; the page scrolls when the chart is open on a short window). Sudah disimpan hari
+              // ini is under both columns (`below`).
               <div className="flex min-w-0 flex-col gap-[15px] lg:flex-1">
                 {outputCard}
                 <RecentScans
@@ -1770,25 +1794,6 @@ function Kiosk({
                   onDiscard={askDiscard}
                   onQty={(row, qty) => void outbox.current?.updateDraft(row.id, { qty })}
                   onSave={() => void saveReceiving()}
-                />
-                <TodayReceipts
-                  items={savedReceipts}
-                  loading={!serverLoaded}
-                  highlight={decideBarcodes}
-                  onEdit={(r) => {
-                    sheetHistory.open()
-                    setEditing({
-                      scanned: null,
-                      receipt: {
-                        scan_id: r.scan_id,
-                        barcode: r.barcode,
-                        qty: r.qty,
-                        max_qty: editMaxQty(r.qty, r.original_qty),
-                        at: r.scanned_at,
-                        product: [r.style, r.color, r.size].filter(Boolean).join(' '),
-                      },
-                    })
-                  }}
                 />
               </div>
             )}
