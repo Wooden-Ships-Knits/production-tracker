@@ -377,3 +377,20 @@ def test_worker_and_process_edits_say_what_changed(client: TestClient, st: Stati
         ("PROCESS", "KNIT", "LINKING", 2, 0),
         ("WORKER", "Operator Satu", "Operator Dua", 2, 0),
     ]
+
+
+def test_a_row_carries_the_kanban_account_stock_and_line(client: TestClient, st: Stations) -> None:
+    """Data transaksi has the columns of /st5 Sudah disimpan hari ini too (the user, 2026-12-19)."""
+    make_product("1000000012", qty=2, account="WH0", line=None, kanban_line="ASTIN - RUPI")
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET note = 'PRE PRODUCE' WHERE barcode = '1000000012'")
+        )
+    receipt = scan(client, st["ST5"], "1000000012", "SELESAI", at=t(1), badge=None, qty=1)
+    assert receipt["result"] == "OK", receipt
+    login(client)
+
+    row = next(r for r in log(client)["rows"] if r["id"] == receipt["scan_id"])
+    assert row["account"] == "WH0"
+    assert row["stock"] == "PRE PRODUCE"
+    assert row["job_line"] == "ASTIN - RUPI"

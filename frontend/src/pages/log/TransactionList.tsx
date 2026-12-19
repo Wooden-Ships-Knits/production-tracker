@@ -5,7 +5,7 @@ import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '..
 import { usePagination } from '../../components/usePagination.tsx'
 import type { Action, LogRow } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { hhmm, num } from '../../lib/format.ts'
+import { hhmm, num, shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
@@ -42,27 +42,33 @@ const STATUS_GLYPH: Record<LogRow['status'], string> = {
   rejected: '✕',
 }
 
+// The columns of /st5 "Sudah disimpan hari ini" first, in its order and words (the user, 2026-12-19:
+// "samakan kolomnya"), then the ones only a transaction has (Jenis, Tempat, Stasiun, Proses, …).
 const COLUMNS: FilterColumn<LogRow>[] = [
-  { key: 'date', label: 'Tanggal', value: (r) => date(r.at), sortBy: (r) => r.at },
+  { key: 'date', label: 'Date', value: (r) => date(r.at), sortBy: (r) => r.at },
+  { key: 'time', label: 'Time', value: (r) => hhmm(r.at), sortBy: (r) => r.at },
+  { key: 'so', label: 'SO', value: (r) => shortSo(r.so_number) ?? '–' },
+  { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
+  { key: 'color', label: 'Color', value: (r) => r.color ?? '–' },
+  { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
+  { key: 'qty', label: 'Qty', value: (r) => String(r.qty), sortBy: (r) => String(r.qty).padStart(8, '0') },
+  { key: 'account', label: 'Account', value: (r) => r.account ?? '–' },
+  { key: 'line', label: 'Line', value: (r) => r.job_line ?? '–' },
+  { key: 'stock', label: 'Stock?', value: (r) => r.stock || '–' },
+  { key: 'status', label: 'Status', value: statusText },
   { key: 'kind', label: 'Jenis', value: (r) => KIND_LABEL[r.kind] },
   { key: 'place', label: 'Tempat', value: placeText },
   { key: 'station', label: 'Stasiun', value: (r) => r.station ?? '–' },
-  { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
-  { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
-  { key: 'color', label: 'Warna', value: (r) => r.color ?? '–' },
-  { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
   { key: 'process', label: 'Proses', value: processText },
   { key: 'action', label: 'Aksi', value: (r) => r.action ?? '–' },
   { key: 'worker', label: 'Pekerja', value: workerText },
   { key: 'by', label: 'Oleh', value: (r) => r.by ?? '–' },
-  { key: 'qty', label: 'Qty', value: (r) => String(r.qty), sortBy: (r) => String(r.qty).padStart(8, '0') },
   {
     key: 'original',
     label: 'Qty awal',
     value: (r) => String(r.original_qty),
     sortBy: (r) => String(r.original_qty).padStart(8, '0'),
   },
-  { key: 'status', label: 'Status', value: statusText },
   { key: 'note', label: 'Keterangan', value: (r) => r.reason ?? r.note ?? '–' },
   { key: 'edited', label: 'Riwayat edit', value: (r) => (r.edits > 0 ? 'Diedit' : 'Tidak') },
 ]
@@ -72,22 +78,24 @@ const logSheet = (rows: LogRow[]) =>
     'Data transaksi',
     [
       { header: 'Waktu', value: (r) => r.at, kind: 'datetime' },
+      { header: 'SO', value: (r) => r.so_number },
+      { header: 'Style', value: (r) => r.style },
+      { header: 'Color', value: (r) => r.color },
+      { header: 'Size', value: (r) => r.size },
+      { header: 'Qty', value: (r) => r.qty, kind: 'number' },
+      { header: 'Account', value: (r) => r.account ?? null },
+      { header: 'Line', value: (r) => r.job_line },
+      { header: 'Stock?', value: (r) => r.stock ?? null },
+      { header: 'Status', value: statusText },
       { header: 'Jenis', value: (r) => KIND_LABEL[r.kind] },
       { header: 'Tempat', value: (r) => r.place },
       { header: 'Stasiun', value: (r) => r.station },
-      { header: 'Line job', value: (r) => r.job_line },
       { header: 'Barcode', value: (r) => r.barcode },
-      { header: 'SO', value: (r) => r.so_number },
-      { header: 'Style', value: (r) => r.style },
-      { header: 'Warna', value: (r) => r.color },
-      { header: 'Size', value: (r) => r.size },
       { header: 'Proses', value: (r) => (r.process_label ? processText(r) : null) },
       { header: 'Aksi', value: (r) => r.action },
       { header: 'NIK', value: (r) => r.operator_badge },
       { header: 'Pekerja', value: (r) => r.operator_name },
-      { header: 'Qty', value: (r) => r.qty, kind: 'number' },
       { header: 'Qty awal', value: (r) => r.original_qty, kind: 'number' },
-      { header: 'Status', value: statusText },
       { header: 'Alasan', value: (r) => r.reason },
       { header: 'Catatan', value: (r) => r.note },
       { header: 'Oleh', value: (r) => r.by },
@@ -153,21 +161,25 @@ export default function TransactionList({
             <table className="w-full border-collapse text-body">
               <thead className={panelThead}>
                 <tr>
-                  <th className={th}>{column('date', 'Waktu')}</th>
+                  <th className={th}>{column('date', 'Date')}</th>
+                  <th className={th}>{column('time', 'Time')}</th>
+                  <th className={th}>{column('so', 'SO')}</th>
+                  <th className={th}>{column('style', 'Style')}</th>
+                  <th className={th}>{column('color', 'Color')}</th>
+                  <th className={th}>{column('size', 'Size')}</th>
+                  <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
+                  <th className={th}>{column('account', 'Account')}</th>
+                  <th className={th}>{column('line', 'Line')}</th>
+                  <th className={th}>{column('stock', 'Stock?')}</th>
+                  <th className={th}>{column('status', 'Status')}</th>
                   <th className={th}>{column('kind', 'Jenis')}</th>
                   <th className={th}>{column('place', 'Tempat')}</th>
                   <th className={th}>{column('station', 'Stasiun')}</th>
-                  <th className={th}>{column('so', 'SO')}</th>
-                  <th className={th}>{column('style', 'Style')}</th>
-                  <th className={th}>{column('color', 'Warna')}</th>
-                  <th className={th}>{column('size', 'Size')}</th>
                   <th className={th}>{column('process', 'Proses')}</th>
                   <th className={th}>{column('action', 'Aksi')}</th>
                   <th className={th}>{column('worker', 'Pekerja')}</th>
                   <th className={th}>{column('by', 'Oleh')}</th>
-                  <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
                   <th className={`${th} text-right`}>{column('original', 'Qty awal')}</th>
-                  <th className={th}>{column('status', 'Status')}</th>
                   <th className={th}>{column('note', 'Keterangan')}</th>
                   <th className={`${th} ${detailCol} bg-snow`}>Detail</th>
                   <th className={`${th} ${editCol} bg-snow`}>Edit</th>
@@ -177,38 +189,42 @@ export default function TransactionList({
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={19} className={`${cellX} py-4 text-body text-muted`}>
+                    <td colSpan={23} className={`${cellX} py-4 text-body text-muted`}>
                       Tidak ada transaksi yang cocok dengan filter.
                     </td>
                   </tr>
                 )}
                 {paged.rows.map((r) => (
                   <tr key={`${r.kind}-${r.id}`} className={`border-t border-line ${r.status === 'ok' ? '' : 'text-muted'}`}>
-                    <td className={`${td} tabular-nums`}>
-                      {date(r.at)} {hhmm(r.at)}
+                    <td className={`${td} tabular-nums`}>{date(r.at)}</td>
+                    <td className={`${td} tabular-nums`}>{hhmm(r.at)}</td>
+                    <td className={td} title={r.so_number ?? undefined}>
+                      {shortSo(r.so_number) ?? '–'}
                     </td>
-                    <td className={`${td} font-semibold`}>{KIND_LABEL[r.kind]}</td>
-                    <td className={td}>{placeText(r)}</td>
-                    <td className={td}>{r.station ?? '–'}</td>
-                    <td className={td}>{r.so_number ?? '–'}</td>
                     <td className={td}>{r.style ?? '–'}</td>
                     <td className={td}>{r.color ?? '–'}</td>
                     <td className={td}>{r.size ?? '–'}</td>
-                    <td className={td}>{processText(r)}</td>
-                    <td className={td}>{isAction(r.action) ? <ActionChip action={r.action} /> : '–'}</td>
-                    <td className={td}>{workerText(r)}</td>
-                    <td className={td}>{r.by ?? '–'}</td>
                     <td className={`${td} text-right tabular-nums`}>
                       <span className={`font-semibold ${r.status === 'cancelled' ? 'line-through' : ''}`}>
                         {num(r.status === 'cancelled' ? r.original_qty : r.qty)}
                       </span>
                     </td>
-                    <td className={`${td} text-right tabular-nums`}>{num(r.original_qty)}</td>
+                    <td className={td}>{r.account ?? '–'}</td>
+                    <td className={td}>{r.job_line ?? '–'}</td>
+                    <td className={td}>{r.stock || '–'}</td>
                     <td className={td}>
                       <span className={`font-semibold ${STATUS_TONE[r.status]}`}>
                         {STATUS_GLYPH[r.status]} {statusText(r)}
                       </span>
                     </td>
+                    <td className={`${td} font-semibold`}>{KIND_LABEL[r.kind]}</td>
+                    <td className={td}>{placeText(r)}</td>
+                    <td className={td}>{r.station ?? '–'}</td>
+                    <td className={td}>{processText(r)}</td>
+                    <td className={td}>{isAction(r.action) ? <ActionChip action={r.action} /> : '–'}</td>
+                    <td className={td}>{workerText(r)}</td>
+                    <td className={td}>{r.by ?? '–'}</td>
+                    <td className={`${td} text-right tabular-nums`}>{num(r.original_qty)}</td>
                     <td className={td}>
                       <span className="block max-w-64 truncate" title={r.reason ?? r.note ?? ''}>
                         {r.reason ?? r.note ?? '–'}

@@ -436,12 +436,16 @@ class LogRow(BaseModel):
     at: datetime
     place: str | None = Field(description="The line it happened at, or ST5")
     station: str | None
-    job_line: str | None = Field(description="The job's kanban line")
+    job_line: str | None = Field(
+        description="The job's kanban line (its LINE text when no line here has that code)"
+    )
     barcode: str
     so_number: str | None
     style: str | None
     color: str | None
     size: str | None
+    account: str | None = Field(default=None, description="The kanban ACCOUNT (SY, WH0, …)")
+    stock: str | None = Field(default=None, description="The kanban STOCK? column (products.note)")
     process_label: str | None
     part: str | None
     action: str | None

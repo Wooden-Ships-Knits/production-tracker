@@ -359,13 +359,17 @@ export interface LogRow {
   /** The line it happened at, or ST5. */
   place: string | null
   station: string | null
-  /** The job's kanban line. */
+  /** The job's kanban line (its LINE text when no line here has that code). */
   job_line: string | null
   barcode: string
   so_number: string | null
   style: string | null
   color: string | null
   size: string | null
+  /** The kanban ACCOUNT (SY, WH0, …). */
+  account?: string | null
+  /** The kanban STOCK? column. */
+  stock?: string | null
   process_label: string | null
   part: string | null
   action: string | null

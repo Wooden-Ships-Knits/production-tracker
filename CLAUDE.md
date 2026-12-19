@@ -94,7 +94,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   discarded too) and refused scan as it is now (cancelled ones stay, qty awal → sekarang), with Edit on any date in
   the existing dialogs (`ReceiptEditDialog` `transfer` for a send), Riwayat (the transaction's timeline) and Detail
   (the user, 2026-12-19, like the wholesale dashboard's pop-up: the job's steps with first start, last finish and workers,
-  its Kirim ke ST5 and every scan, from `GET /api/v1/items/{barcode}`; `log/ItemDetailSheet.tsx`). **Log**
+  its Kirim ke ST5 and every scan, from `GET /api/v1/items/{barcode}`; `log/ItemDetailSheet.tsx`). Its columns start
+  with /st5 Sudah disimpan hari ini's (Date … Stock?, Status; the row gives `account`, `stock` and `job_line` = the
+  kanban LINE text when no line has that code; the user, 2026-12-19), then the transaction's own (Jenis … Keterangan). **Log**
   (`GET /api/log/events`, `?target=` = one transaction's timeline whatever the date): the audit trail, one event per
   row (made, refused, sent, received, held, held decision, edited with before → after, who, why), **read only for
   every account** (the user, 2026-12-18: "log jangan diedit"): an edit is a new event, never a change of one. Read

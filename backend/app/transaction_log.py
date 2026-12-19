@@ -133,7 +133,8 @@ edit_count AS (SELECT target, count(DISTINCT cid) AS n FROM edit_parts GROUP BY 
 # The job and the scan's process and worker; `e` a scan, `p` its product.
 _JOB_COLUMNS = """
 coalesce(nullif(trim(e.detail ->> 'so_number'), ''), p.so_number) AS so_number,
-p.style, p.color, p.size, pl.code AS job_line,
+p.style, p.color, p.size, p.account, p.note AS stock,
+coalesce(pl.code, nullif(btrim(p.kanban_line), '')) AS job_line,
 e.process_code, coalesce(rs.label, pr.name) AS process_label, e.part, e.action,
 e.operator_badge, coalesce(o.nickname, o.name) AS operator_name
 """
@@ -251,6 +252,8 @@ def _job(r: Any) -> dict[str, Any]:
         "style": r.style,
         "color": r.color,
         "size": r.size,
+        "account": r.account,
+        "stock": r.stock,
         "job_line": r.job_line,
         "process_label": r.process_label,
         "part": r.part,
