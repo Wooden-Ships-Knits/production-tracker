@@ -1,11 +1,14 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ActionChip } from '../../components/ActionChip.tsx'
 import { cellX, panelThead } from '../../components/panel.ts'
-import { ApiError, readApi, type ItemDetail } from '../../lib/api.ts'
-import { dayTime, num, processPartLabel, productTypeLabel } from '../../lib/format.ts'
-import { scanOutcome, stepRows } from './itemDetail.ts'
+import { ApiError, logApi, type JobDetail, type LogRow } from '../../lib/api.ts'
+import { dayTime, num, productTypeLabel } from '../../lib/format.ts'
+import EditedQty from './EditedQty.tsx'
+import { rowSubject, stepRows } from './itemDetail.ts'
+import { KIND_LABEL, processText, statusText, workerText } from './logText.ts'
+import TimelineSheet, { type TimelineSubject } from './TimelineSheet.tsx'
 
-/** The job a Detail is of: a row of Data transaksi. */
+/** The job a Detail is of: a row of Data transaksi or of Status Barang. */
 export interface DetailSubject {
   barcode: string
   style: string | null
@@ -17,22 +20,51 @@ const th = `${cellX} py-2 text-left text-caption font-semibold uppercase trackin
 const td = `${cellX} py-2 whitespace-nowrap`
 const right = 'text-right tabular-nums'
 const at = (iso: string | null) => (iso ? dayTime(iso) : '–')
+const isAction = (a: string | null): a is 'MULAI' | 'SELESAI' => a === 'MULAI' || a === 'SELESAI'
+
+const STATUS_TONE: Record<LogRow['status'], string> = {
+  ok: 'text-kale-ink',
+  cancelled: 'text-muted',
+  replaced: 'text-muted',
+  held: 'text-sun-ink',
+  discarded: 'text-muted',
+  rejected: 'text-red',
+}
+const STATUS_GLYPH: Record<LogRow['status'], string> = {
+  ok: '✓',
+  cancelled: '–',
+  replaced: '↪',
+  held: '!',
+  discarded: '–',
+  rejected: '✕',
+}
 
 function Heading({ children }: { children: string }) {
   return <h3 className="mt-6 mb-2 font-display text-h4">{children}</h3>
 }
 
-/** Detail of a transaction's job (the user, 2026-12-19, as the wholesale dashboard's pop-up): what it
- * is, per process of its route how many pieces started, finished and passed it and when, who worked
- * on it, what the line sent to ST5 and every scan, newest first. Read only. */
+function Status({ row }: { row: LogRow }) {
+  return (
+    <span className={`font-semibold ${STATUS_TONE[row.status]}`}>
+      {STATUS_GLYPH[row.status]} {statusText(row)}
+    </span>
+  )
+}
+
+/** Detail of a job (the user, 2026-12-19, like the wholesale dashboard's pop-up), opened from Data
+ * transaksi and from Status Barang: what it is, per step of its route how many pieces started,
+ * finished and passed it, when and by whom, what the line sent to ST5 and every scan and receipt.
+ * The job and its steps are every account's; the transactions only those of the account's scope.
+ * Read only: an edited transaction is marked ✎ and opens its timeline; edits stay in Data transaksi. */
 export default function ItemDetailSheet({ subject, onClose }: { subject: DetailSubject; onClose: () => void }) {
-  const [detail, setDetail] = useState<ItemDetail | null>(null)
+  const [detail, setDetail] = useState<JobDetail | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [timeline, setTimeline] = useState<TimelineSubject | null>(null)
 
   useEffect(() => {
     let live = true
-    readApi
-      .item(subject.barcode)
+    logApi
+      .job(subject.barcode)
       .then((data) => live && setDetail(data))
       .catch((e: unknown) => live && setProblem(e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi'))
     return () => {
@@ -40,18 +72,23 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
     }
   }, [subject.barcode])
 
-  const close = useEffectEvent(() => onClose())
+  // Esc closes the timeline on top first, then this.
+  const onEscape = useEffectEvent(() => {
+    if (!timeline) onClose()
+  })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close()
+      if (e.key === 'Escape') onEscape()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
-  const steps = useMemo(() => (detail ? stepRows(detail.steps, detail.events) : []), [detail])
-  const scans = useMemo(() => (detail ? [...detail.events].reverse() : []), [detail])
-  const sends = useMemo(() => (detail ? [...detail.transfers].reverse() : []), [detail])
+  const transactions = useMemo(() => detail?.transactions ?? [], [detail])
+  const steps = useMemo(() => (detail ? stepRows(detail.steps, transactions) : []), [detail, transactions])
+  const sends = useMemo(() => transactions.filter((t) => t.kind === 'transfer'), [transactions])
+  const scans = useMemo(() => transactions.filter((t) => t.kind !== 'transfer'), [transactions])
+  const history = (row: LogRow) => setTimeline(rowSubject(row))
   const item = detail?.item
   const style = item?.style ?? subject.style
   const sub = [item?.color ?? subject.color, item?.size ?? subject.size].filter(Boolean).join(' · ')
@@ -145,7 +182,7 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
 
               <Heading>Dikirim ke ST5, terbaru di atas</Heading>
               {sends.length === 0 ? (
-                <p className="text-body text-muted">Line belum mengirim job ini ke ST5.</p>
+                <p className="text-body text-muted">Tidak ada kiriman ke ST5 yang bisa kamu lihat.</p>
               ) : (
                 <div className="overflow-x-auto rounded-lg border border-line">
                   <table className="w-full border-collapse text-body">
@@ -155,15 +192,21 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
                         <th className={`${th} text-right`}>Qty</th>
                         <th className={th}>Oleh</th>
                         <th className={th}>Line</th>
+                        <th className={th}>Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {sends.map((t) => (
-                        <tr key={t.transfer_id} className="border-t border-line">
-                          <td className={`${td} tabular-nums`}>{dayTime(t.sent_at)}</td>
-                          <td className={`${td} ${right}`}>{num(t.qty)}</td>
-                          <td className={td}>{t.sent_by}</td>
-                          <td className={td}>{t.line_code ?? '–'}</td>
+                        <tr key={t.id} className={`border-t border-line ${t.status === 'ok' ? '' : 'text-muted'}`}>
+                          <td className={`${td} tabular-nums`}>{dayTime(t.at)}</td>
+                          <td className={`${td} ${right}`}>
+                            <EditedQty row={t} onHistory={history} />
+                          </td>
+                          <td className={td}>{t.by ?? '–'}</td>
+                          <td className={td}>{t.place ?? '–'}</td>
+                          <td className={td}>
+                            <Status row={t} />
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -171,15 +214,16 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
                 </div>
               )}
 
-              <Heading>Scan, terbaru di atas</Heading>
+              <Heading>Scan dan terima ST5, terbaru di atas</Heading>
               {scans.length === 0 ? (
-                <p className="text-body text-muted">Belum pernah di-scan.</p>
+                <p className="text-body text-muted">Tidak ada scan yang bisa kamu lihat.</p>
               ) : (
                 <div className="overflow-x-auto rounded-lg border border-line">
                   <table className="w-full border-collapse text-body">
                     <thead className={panelThead}>
                       <tr>
                         <th className={th}>Waktu</th>
+                        <th className={th}>Jenis</th>
                         <th className={th}>Proses</th>
                         <th className={th}>Aksi</th>
                         <th className={`${th} text-right`}>Qty</th>
@@ -189,23 +233,21 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
                       </tr>
                     </thead>
                     <tbody>
-                      {scans.map((e) => (
-                        <tr key={e.scan_id} className={`border-t border-line ${e.status === 'ACCEPTED' ? '' : 'text-muted'}`}>
-                          <td className={`${td} tabular-nums`}>{dayTime(e.scanned_at)}</td>
-                          <td className={td}>{e.process_label ? processPartLabel(e.process_label, e.part) : '–'}</td>
-                          <td className={td}>
-                            <ActionChip action={e.action} />
+                      {scans.map((t) => (
+                        <tr key={t.id} className={`border-t border-line ${t.status === 'ok' ? '' : 'text-muted'}`}>
+                          <td className={`${td} tabular-nums`}>{dayTime(t.at)}</td>
+                          <td className={td}>{KIND_LABEL[t.kind]}</td>
+                          <td className={td}>{processText(t)}</td>
+                          <td className={td}>{isAction(t.action) ? <ActionChip action={t.action} /> : '–'}</td>
+                          <td className={`${td} ${right}`}>
+                            <EditedQty row={t} onHistory={history} />
                           </td>
-                          <td className={`${td} ${right}`}>{e.qty == null ? '–' : num(e.qty)}</td>
-                          <td className={td}>{e.station_name ?? '–'}</td>
-                          <td className={td}>{e.operator_name ?? '–'}</td>
-                          <td className={`${cellX} py-2`}>
-                            <span
-                              className={`font-semibold ${
-                                e.status === 'ACCEPTED' ? 'text-kale-ink' : e.status === 'FLAGGED' ? 'text-sun-ink' : 'text-red'
-                              }`}
-                            >
-                              {e.status === 'ACCEPTED' ? '✓' : e.status === 'FLAGGED' ? '!' : '✕'} {scanOutcome(e)}
+                          <td className={td}>{t.station ?? '–'}</td>
+                          <td className={td}>{workerText(t)}</td>
+                          <td className={td}>
+                            <span className="block max-w-72 truncate" title={t.reason ?? t.note ?? undefined}>
+                              <Status row={t} />
+                              {(t.reason ?? t.note) && <span className="font-normal text-muted"> · {t.reason ?? t.note}</span>}
                             </span>
                           </td>
                         </tr>
@@ -217,13 +259,16 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
             </>
           )}
         </div>
-        <footer className="flex items-center justify-between gap-3 border-t border-line bg-snow px-6 py-4">
-          <p className="text-body-sm text-muted">Qty scan adalah qty saat di-scan; editnya ada di Riwayat edit.</p>
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-snow px-6 py-4">
+          <p className="text-body-sm text-muted">
+            Hanya-baca. ✎ = sudah diedit, klik untuk riwayatnya. Edit lewat Transaksi › Data transaksi.
+          </p>
           <button type="button" onClick={onClose} className="h-12 rounded-lg px-5 text-body-lg font-semibold hover:bg-subtle">
             Tutup
           </button>
         </footer>
       </div>
+      {timeline && <TimelineSheet subject={timeline} onClose={() => setTimeline(null)} />}
     </div>
   )
 }

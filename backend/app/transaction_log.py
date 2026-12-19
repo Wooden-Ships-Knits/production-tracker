@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.deps import ENV_ADMIN, SessionUser
 from app.errors import ApiError
 from app.models import Line
-from app.summary import NET_SCAN_QTY, RECEIPT_EDITS_CTE, local_day_bounds
+from app.summary import NET_SCAN_QTY, RECEIPT_EDITS_CTE, item_detail, local_day_bounds
 
 # The warehouse as a place of the log (its stations receive every line's goods).
 ST5 = "ST5"
@@ -146,10 +146,12 @@ LEFT JOIN route_steps rs ON rs.product_type = p.product_type AND rs.process_code
 LEFT JOIN operators o ON o.id = e.operator_id
 """
 
-# In the period asked, or the one transaction asked (`target`, whatever its date).
+# In the period asked, the one transaction asked (`target`) or every one of a job (`barcode`),
+# whatever their date.
 _IN_PERIOD = (
-    "((CAST(:target AS uuid) IS NULL AND {at} >= :start AND {at} < :end)"
-    " OR {id} = CAST(:target AS uuid))"
+    "((CAST(:target AS uuid) IS NULL AND CAST(:barcode AS text) IS NULL"
+    " AND {at} >= :start AND {at} < :end)"
+    " OR {id} = CAST(:target AS uuid) OR {barcode} = CAST(:barcode AS text))"
 )
 
 _SCANS_SQL = (
@@ -184,7 +186,7 @@ LEFT JOIN edit_count ec ON ec.target = e.scan_id
 LEFT JOIN sent sn ON sn.scan_id = e.scan_id
 LEFT JOIN scan_flag_resolutions fr ON fr.scan_id = e.scan_id
 WHERE """
-    + _IN_PERIOD.format(at="e.scanned_at", id="e.scan_id")
+    + _IN_PERIOD.format(at="e.scanned_at", id="e.scan_id", barcode="e.barcode")
     + """
   AND """
     + _STATION_SCOPE
@@ -213,7 +215,7 @@ LEFT JOIN lines l ON l.id = t.line_id
     + _JOB_JOINS
     + """
 WHERE """
-    + _IN_PERIOD.format(at="t.sent_at", id="t.transfer_id")
+    + _IN_PERIOD.format(at="t.sent_at", id="t.transfer_id", barcode="t.barcode")
     + " AND "
     + _TRANSFER_SCOPE
 )
@@ -255,6 +257,7 @@ def _job(r: Any) -> dict[str, Any]:
         "account": r.account,
         "stock": r.stock,
         "job_line": r.job_line,
+        "process_code": r.process_code,
         "process_label": r.process_label,
         "part": r.part,
         "action": r.action,
@@ -348,9 +351,11 @@ def _rows(
     scope: Scope,
     bounds: tuple[datetime, datetime] | None,
     target: uuid.UUID | None = None,
+    barcode: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The transactions of the scope in the period (`bounds`), or the one asked (`target`)."""
-    params = _params(scope, bounds, target)
+    """The transactions of the scope in the period (`bounds`), the one asked (`target`) or every
+    one of a job (`barcode`)."""
+    params = {**_params(scope, bounds, target), "barcode": barcode}
     rows = [_scan_row(r, user) for r in session.execute(text(_SCANS_SQL), params)]
     if scope.lines:
         rows += [_transfer_row(r, user) for r in session.execute(text(_TRANSFERS_SQL), params)]
@@ -386,6 +391,19 @@ def transactions(
         "places": places(session, user),
         "rows": rows,
     }
+
+
+def job(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
+    """Detail of one job (the user, 2026-12-19): what it is and how far each step of its route
+    is, as Status Barang shows to every account, and its transactions of the account's scope
+    (whatever their date, newest first), as Data transaksi shows them: with their pieces now and
+    first, their edits and their state, so the edited ones lead to their timeline."""
+    detail = item_detail(session, barcode.strip().upper())
+    if detail is None:
+        raise ApiError(404, "item_not_found", "Barcode tidak terdaftar")
+    scope = scope_of(session, user, None)
+    rows = _rows(session, user, scope, None, barcode=detail["item"]["barcode"])
+    return {"item": detail["item"], "steps": detail["steps"], "transactions": rows}
 
 
 # ---- edits -----------------------------------------------------------------------------------

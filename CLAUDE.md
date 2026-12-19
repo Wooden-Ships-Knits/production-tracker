@@ -93,8 +93,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   **Data transaksi** (`GET /api/log/transactions`): every scan at the lines, Kirim ke ST5, receipt at ST5 (held /
   discarded too) and refused scan as it is now (cancelled ones stay, qty awal → sekarang), with Edit on any date in
   the existing dialogs (`ReceiptEditDialog` `transfer` for a send), Riwayat (the transaction's timeline) and Detail
-  (the user, 2026-12-19, like the wholesale dashboard's pop-up: the job's steps with first start, last finish and workers,
-  its Kirim ke ST5 and every scan, from `GET /api/v1/items/{barcode}`; `log/ItemDetailSheet.tsx`). Its columns start
+  (the user, 2026-12-19, like the wholesale dashboard's pop-up; also on Kanban › Status Barang: the job and its steps as
+  every account sees them, with first start, last finish and workers, and its transactions of the account's scope whatever
+  their date, `GET /api/log/job/{barcode}`, `transaction_log.job`; read only, `log/ItemDetailSheet.tsx`). An edited
+  transaction's qty is marked ✎ and opens its Riwayat (`EditedQty.tsx`, in Data transaksi and Detail); the Log has quick
+  filters Diedit / Dibatalkan (a Batalkan edit) / Ditolak / Ditahan (`isQuick` in `logText.ts`), to review by exception. Its columns start
   with /st5 Sudah disimpan hari ini's (Date … Stock?, Status; the row gives `account`, `stock` and `job_line` = the
   kanban LINE text when no line has that code; the user, 2026-12-19), then the transaction's own (Jenis … Keterangan). **Log**
   (`GET /api/log/events`, `?target=` = one transaction's timeline whatever the date): the audit trail, one event per

@@ -107,3 +107,32 @@ export function eventChange(
 export function productText(row: Pick<LogRow, 'style' | 'color' | 'size'>): string {
   return [row.style, row.color, row.size].filter(Boolean).join(' ') || '–'
 }
+
+/** The quick filters of the Log (the user, 2026-12-19, to review by exception): '' every event. */
+export type LogQuick = '' | 'edited' | 'cancelled' | 'rejected' | 'held'
+
+export const LOG_QUICK: { value: LogQuick; label: string }[] = [
+  { value: '', label: 'Semua' },
+  { value: 'edited', label: 'Diedit' },
+  { value: 'cancelled', label: 'Dibatalkan' },
+  { value: 'rejected', label: 'Ditolak' },
+  { value: 'held', label: 'Ditahan' },
+]
+
+/** An event is of a quick filter: an edit; an edit that cancelled the transaction (Batalkan, not a
+ * move to another job, worker, process or action); a refused scan; a receipt held at ST5 or the
+ * decision on it. */
+export function isQuick(e: Pick<LogEvent, 'event' | 'edit_kind'>, quick: LogQuick): boolean {
+  switch (quick) {
+    case '':
+      return true
+    case 'edited':
+      return e.event === 'edit'
+    case 'cancelled':
+      return e.event === 'edit' && e.edit_kind === 'CANCEL'
+    case 'rejected':
+      return e.event === 'rejected'
+    case 'held':
+      return e.event === 'held' || e.event === 'held_accepted' || e.event === 'held_discarded'
+  }
+}

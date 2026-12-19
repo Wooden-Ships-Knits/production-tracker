@@ -9,6 +9,7 @@ import { hhmm, num, shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
+import EditedQty from './EditedQty.tsx'
 import { KIND_LABEL, placeText, processText, statusText, workerText } from './logText.ts'
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
@@ -205,9 +206,7 @@ export default function TransactionList({
                     <td className={td}>{r.color ?? '–'}</td>
                     <td className={td}>{r.size ?? '–'}</td>
                     <td className={`${td} text-right tabular-nums`}>
-                      <span className={`font-semibold ${r.status === 'cancelled' ? 'line-through' : ''}`}>
-                        {num(r.status === 'cancelled' ? r.original_qty : r.qty)}
-                      </span>
+                      <EditedQty row={r} onHistory={onHistory} />
                     </td>
                     <td className={td}>{r.account ?? '–'}</td>
                     <td className={td}>{r.job_line ?? '–'}</td>

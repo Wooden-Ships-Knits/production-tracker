@@ -13,6 +13,7 @@ import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDi
 import EventList from './EventList.tsx'
 import { KIND_LABEL, productText } from './logText.ts'
 import ItemDetailSheet, { type DetailSubject } from './ItemDetailSheet.tsx'
+import { rowSubject } from './itemDetail.ts'
 import TimelineSheet, { type TimelineSubject } from './TimelineSheet.tsx'
 import TransactionList from './TransactionList.tsx'
 
@@ -34,13 +35,6 @@ function editable(row: LogRow): EditableReceipt {
     max_qty: row.kind === 'receipt' ? editMaxQty(row.qty, row.original_qty) : undefined,
   }
 }
-
-/** Data transaksi's row as the subject of its timeline. */
-const rowSubject = (row: LogRow): TimelineSubject => ({
-  ...row,
-  summary:
-    row.qty === row.original_qty ? `${row.qty} pcs` : `awal ${row.original_qty} pcs, sekarang ${row.qty} pcs`,
-})
 
 /** A log event's transaction as the subject of its timeline. */
 const eventSubject = (e: LogEvent): TimelineSubject => ({ ...e, id: e.target_id, kind: e.target_kind })

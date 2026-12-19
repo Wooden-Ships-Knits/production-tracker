@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { FeedItem, StepProgress } from '../lib/api.ts'
-import { scanOutcome, stepRows } from '../pages/log/itemDetail.ts'
+import type { LogEvent, LogRow, StepProgress } from '../lib/api.ts'
+import { editedTitle, stepRows } from '../pages/log/itemDetail.ts'
+import { isQuick } from '../pages/log/logText.ts'
 
 const step = (process_code: string, started_qty: number, finished_qty: number): StepProgress => ({
   process_code,
@@ -13,27 +14,31 @@ const step = (process_code: string, started_qty: number, finished_qty: number): 
   done_qty: finished_qty,
 })
 
-const scan = (over: Partial<FeedItem>): FeedItem =>
+const row = (over: Partial<LogRow>): LogRow =>
   ({
-    scan_id: Math.random().toString(),
-    status: 'ACCEPTED',
-    reason: null,
+    id: Math.random().toString(),
+    kind: 'scan',
+    status: 'ok',
     action: 'MULAI',
     process_code: 'KNIT',
     operator_name: 'Ani',
-    scanned_at: '2026-12-18T01:00:00Z',
+    at: '2026-12-18T01:00:00Z',
+    qty: 1,
+    original_qty: 1,
+    edits: 0,
     ...over,
-  }) as FeedItem
+  }) as LogRow
 
 describe('stepRows', () => {
-  it('gives each step its first start, last finish and workers from accepted scans', () => {
+  it('gives each step its first start, last finish and workers from the transactions that count', () => {
     const [knit, link] = stepRows(
       [step('KNIT', 5, 3), step('LINK', 0, 0)],
       [
-        scan({ action: 'SELESAI', scanned_at: '2026-12-18T05:00:00Z', operator_name: 'Budi' }),
-        scan({ scanned_at: '2026-12-18T02:00:00Z' }),
-        scan({ scanned_at: '2026-12-18T01:00:00Z', operator_name: 'Budi' }),
-        scan({ action: 'SELESAI', scanned_at: '2026-12-18T09:00:00Z', status: 'REJECTED', operator_name: 'Cici' }),
+        row({ action: 'SELESAI', at: '2026-12-18T05:00:00Z', operator_name: 'Budi' }),
+        row({ at: '2026-12-18T02:00:00Z' }),
+        row({ at: '2026-12-18T01:00:00Z', operator_name: 'Budi' }),
+        row({ action: 'SELESAI', at: '2026-12-18T09:00:00Z', kind: 'rejected', status: 'rejected', operator_name: 'Cici' }),
+        row({ action: 'SELESAI', at: '2026-12-18T08:00:00Z', status: 'cancelled', operator_name: 'Dedi' }),
       ],
     )
     expect(knit).toMatchObject({
@@ -46,10 +51,23 @@ describe('stepRows', () => {
   })
 })
 
-describe('scanOutcome', () => {
-  it('says what happened to a scan and why', () => {
-    expect(scanOutcome({ status: 'ACCEPTED', reason: null })).toBe('Diterima')
-    expect(scanOutcome({ status: 'REJECTED', reason: 'Melebihi qty' })).toBe('Ditolak: Melebihi qty')
-    expect(scanOutcome({ status: 'FLAGGED', reason: null })).toBe('Ditahan')
+describe('editedTitle', () => {
+  it('says the pieces first and now, and how often it was edited', () => {
+    expect(editedTitle({ qty: 2, original_qty: 3, edits: 1 })).toBe('Awal 3 pcs, sekarang 2 pcs, diedit 1×. Lihat riwayat')
+    expect(editedTitle({ qty: 3, original_qty: 3, edits: 2 })).toBe('3 pcs, diedit 2×. Lihat riwayat')
+  })
+})
+
+describe('isQuick', () => {
+  const e = (event: LogEvent['event'], edit_kind: LogEvent['edit_kind'] = null) => ({ event, edit_kind })
+  it('picks the events a quick filter of the Log reviews', () => {
+    expect(isQuick(e('edit', 'QTY'), 'edited')).toBe(true)
+    expect(isQuick(e('edit', 'QTY'), 'cancelled')).toBe(false)
+    expect(isQuick(e('edit', 'ACTION'), 'cancelled')).toBe(false)
+    expect(isQuick(e('edit', 'CANCEL'), 'cancelled')).toBe(true)
+    expect(isQuick(e('rejected'), 'rejected')).toBe(true)
+    expect(isQuick(e('held_discarded'), 'held')).toBe(true)
+    expect(isQuick(e('scan'), 'held')).toBe(false)
+    expect(isQuick(e('scan'), '')).toBe(true)
   })
 })

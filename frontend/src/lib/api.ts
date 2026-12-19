@@ -370,6 +370,7 @@ export interface LogRow {
   account?: string | null
   /** The kanban STOCK? column. */
   stock?: string | null
+  process_code?: string | null
   process_label: string | null
   part: string | null
   action: string | null
@@ -467,7 +468,16 @@ export interface TransferCorrected {
   qty: number
 }
 
+/** Detail of a job (GET /api/log/job/{barcode}): the job and its route's progress, as every account
+ * sees them, and its transactions of the account's scope, newest first. */
+export interface JobDetail {
+  item: ItemRow
+  steps: StepProgress[]
+  transactions: LogRow[]
+}
+
 export const logApi = {
+  job: (barcode: string) => request<JobDetail>(`/api/log/job/${encodeURIComponent(barcode)}`),
   transactions: (dayFrom: string, dayTo: string, place: string | null) =>
     request<LogTransactions>(`/api/log/transactions${query({ day_from: dayFrom, day_to: dayTo, place })}`),
   /** The log: every event in the period, or every event of one transaction (`target`), newest first. */
@@ -834,27 +844,6 @@ export interface ItemList {
   as_of: string
   total: number
   rows: ItemRow[]
-}
-
-/** One Kirim ke ST5 of a job (after its edits; a cancelled send is left out). */
-export interface ItemTransfer {
-  transfer_id: string
-  sent_at: string
-  qty: number
-  /** The account that sent it: its name, else its username. */
-  sent_by: string
-  line_code: string | null
-}
-
-/** One job with its route's progress and every scan of it (GET /api/v1/items/{barcode}). */
-export interface ItemDetail {
-  item: ItemRow
-  steps: StepProgress[]
-  open_lots: OpenLot[]
-  /** Every scan, accepted, refused and held, oldest first. */
-  events: FeedItem[]
-  /** Kirim ke ST5, oldest first. */
-  transfers: ItemTransfer[]
 }
 
 export interface ReportGroup {
@@ -1644,7 +1633,6 @@ export const readApi = {
     request<StageSummary>(`/api/v1/summary/stages${query(params)}`, { apiKey }),
   items: (params: Record<string, string | number | null>, apiKey?: string) =>
     request<ItemList>(`/api/v1/items${query(params)}`, { apiKey }),
-  item: (barcode: string) => request<ItemDetail>(`/api/v1/items/${encodeURIComponent(barcode)}`),
   analysisOptions: (apiKey?: string) => request<AnalysisOptions>('/api/v1/analysis/options', { apiKey }),
   analysisOutput: (params: Record<string, string | null>, apiKey?: string) =>
     request<AnalysisOutput>(`/api/v1/analysis/output${query(params)}`, { apiKey }),
