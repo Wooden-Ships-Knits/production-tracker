@@ -436,12 +436,17 @@ class LogRow(BaseModel):
     at: datetime
     place: str | None = Field(description="The line it happened at, or ST5")
     station: str | None
-    job_line: str | None = Field(description="The job's kanban line")
+    job_line: str | None = Field(
+        description="The job's kanban line (its LINE text when no line here has that code)"
+    )
     barcode: str
     so_number: str | None
     style: str | None
     color: str | None
     size: str | None
+    account: str | None = Field(default=None, description="The kanban ACCOUNT (SY, WH0, …)")
+    stock: str | None = Field(default=None, description="The kanban STOCK? column (products.note)")
+    process_code: str | None = None
     process_label: str | None
     part: str | None
     action: str | None
@@ -794,6 +799,15 @@ class ItemDetail(BaseModel):
     open_lots: list[OpenLot]
     events: list[FeedItem]
     transfers: list[ItemTransfer] = Field(description="Kirim ke ST5 of the job, oldest first")
+
+
+class JobDetail(BaseModel):
+    """Detail of a job for Transaksi and Status Barang: the job and its route's progress (as every
+    account sees them) and its transactions of the account's scope, newest first."""
+
+    item: ItemRow
+    steps: list[StepProgress]
+    transactions: list[LogRow]
 
 
 class WipProcess(BaseModel):
