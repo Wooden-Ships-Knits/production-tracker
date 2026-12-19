@@ -252,6 +252,56 @@ rm deploy_key deploy_key.pub
 Server lokal di LAN pabrik juga bisa: `BIND_ADDR=0.0.0.0` di `.env`. Halaman scan butuh HTTPS untuk
 service worker dan wake lock; di LAN pakai sertifikat (mis. mkcert) yang dipasang di tiap perangkat.
 
+## Staging di reports-vm
+
+**Push ke `dev` = deploy ke staging**, salinan terpisah di VM yang sama untuk mencoba perubahan (dan
+migrasinya) pada data produksi sebelum masuk `main`: https://production-dev.34-101-92-203.sslip.io (dan
+production-dev.pt-infashion.com setelah DNS-nya ada). CI sama seperti `main`; job `deploy-staging` menjalankan
+`deploy/update.sh` di `~/production-tracker-dev`, yang `.env`-nya berisi `DEPLOY_ENV=staging`: ikut branch
+`dev`, project compose sendiri `production-tracker-dev` (`docker-compose.staging.yml`: container, network dan
+volume database sendiri, image `:deployed-staging`), tanpa backup malam dan tanpa `pg_dump` sebelum deploy.
+Produksi dan staging tidak pernah deploy bersamaan (satu lock `~/.production-tracker-deploy.lock`).
+
+- **Data**: `sh deploy/staging-refresh-db.sh` di `~/production-tracker-dev` mengganti database staging dengan
+  salinan produksi (`pg_dump` dari container db produksi, hanya dibaca), lalu backend memigrasikannya ke commit
+  staging. Semua yang dibuat di staging sejak refresh terakhir hilang. Akun, password dan API key ikut tersalin:
+  login staging sama dengan produksi (kecuali `admin`, yang memakai `ADMIN_PASSWORD` staging).
+- **Coba branch fitur**: `git push -f origin feat/xyz:dev`. Migrasi yang sudah jalan di staging tidak dibalik:
+  kalau branch berikutnya tidak punya migrasi itu, refresh dulu databasenya.
+- **Stack lokal di database staging**: `docker-compose.staging-db.yml` di `COMPOSE_FILE` `.env` Mac (ganti
+  `docker-compose.prod-db.yml`) dan `STAGING_POSTGRES_PASSWORD` = `POSTGRES_PASSWORD` staging, lalu `make up`:
+  tunnel SSH ke port 5463 VM (psql di 127.0.0.1:15463), tanpa migrasi (staging bermigrasi lewat deploy `dev`).
+- Dropbox, sinkron kanban dan Google Sheet mati di staging selama `.env`-nya tidak berisi link / key; isi
+  kalau perlu (semuanya hanya membaca dari luar, menulis ke database staging saja).
+
+Sekali di VM (`ai_automation`):
+
+```bash
+git clone https://github.com/Wooden-Ships-Knits/production-tracker.git ~/production-tracker-dev
+cd ~/production-tracker-dev && cp .env.example .env && chmod 600 .env
+# isi: DEPLOY_ENV=staging, COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.staging.yml,
+# FRONTEND_PORT=8240, BACKEND_PORT=8041, DB_PORT=5463 (8230/8040/5462 milik produksi),
+# ADMIN_PASSWORD, SESSION_SECRET, POSTGRES_PASSWORD baru (bukan milik produksi), COOKIE_SECURE=true
+sh deploy/staging-refresh-db.sh       # database = salinan produksi (app jalan setelah deploy pertama)
+
+sudo cp deploy/host-nginx-staging.conf /etc/nginx/sites-available/production-tracker-dev
+sudo ln -s /etc/nginx/sites-available/production-tracker-dev /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d production-dev.34-101-92-203.sslip.io
+```
+
+Key untuk job `deploy-staging` (sekali, di komputer admin), hanya bisa menjalankan `update.sh` staging:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C github-actions-production-tracker-staging -f staging_key
+echo "restrict,command=\"sh /home/ai_automation/production-tracker-dev/deploy/update.sh\" $(cat staging_key.pub)" |
+  ssh reports-vm 'cat >> ~/.ssh/authorized_keys'
+gh secret set STAGING_DEPLOY_SSH_KEY < staging_key
+rm staging_key staging_key.pub
+```
+
+Lalu buat branch `dev` (`git push origin main:dev`): CI-nya membangun image dan men-deploy staging.
+
 ## Tes
 
 ```bash

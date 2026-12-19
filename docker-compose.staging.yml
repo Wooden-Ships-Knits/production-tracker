@@ -1,0 +1,16 @@
+# reports-vm only, the staging (dev) stack in ~/production-tracker-dev, after docker-compose.prod.yml.
+# deploy/update.sh adds this file when .env has DEPLOY_ENV=staging (README.md, "Staging di reports-vm").
+# Its own compose project (containers, network and database volume production-tracker-dev_*) and its own
+# image tag, so the production stack in ~/production-tracker never sees it. No nightly backup: its data is
+# a copy of production (deploy/staging-refresh-db.sh), thrown away at every refresh.
+name: production-tracker-dev
+
+services:
+  backend:
+    image: ghcr.io/wooden-ships-knits/production-tracker-backend:deployed-staging
+
+  frontend:
+    image: ghcr.io/wooden-ships-knits/production-tracker-frontend:deployed-staging
+
+  backup:
+    scale: 0
