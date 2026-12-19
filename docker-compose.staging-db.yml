@@ -1,0 +1,51 @@
+# Mac only, never on reports-vm: the local stack on the STAGING database (README.md, "Staging di reports-vm"),
+# through an SSH tunnel, like docker-compose.prod-db.yml does for production. Turn it on by adding this file to
+# COMPOSE_FILE in .env (instead of docker-compose.prod-db.yml), then `make up`, and set in .env:
+#   STAGING_POSTGRES_PASSWORD=   POSTGRES_PASSWORD in reports-vm:~/production-tracker-dev/.env
+#   STAGING_SSH_KEY=             optional, default ~/.ssh/gcp_reports_vm
+#   STAGING_DB_REMOTE_PORT=      optional, staging's DB_PORT on the VM (default 5463)
+# The Mac also gets the tunnel at 127.0.0.1:15463 (psql -h 127.0.0.1 -p 15463 -U tracker tracker).
+#
+# Writes land in staging, never production. The backend does NOT run `alembic upgrade head` here: staging
+# migrates through its own deploy (push to dev), and a migration only this laptop has would make the next
+# staging deploy fail to start. Code that needs one: push it to dev first. Staging's own backend already
+# syncs the kanban and photos and prunes old jobs, so this one doesn't.
+# `make dev` and `make test` pass their own -f files, so they keep the local database.
+services:
+  db-tunnel:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache openssh-client postgresql-client
+    image: production-tracker-db-tunnel:local
+    volumes:
+      - ${STAGING_SSH_KEY:-${HOME}/.ssh/gcp_reports_vm}:/run/ssh-key:ro
+    command:
+      - sh
+      - -c
+      - >
+        cp /run/ssh-key /tmp/key && chmod 600 /tmp/key &&
+        exec ssh -i /tmp/key -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/known_hosts
+        -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes
+        -N -L 0.0.0.0:5432:127.0.0.1:${STAGING_DB_REMOTE_PORT:-5463} ${STAGING_SSH_TARGET:-ai_automation@34.101.92.203}
+    ports:
+      - "127.0.0.1:${STAGING_DB_LOCAL_PORT:-15463}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-t", "3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  backend:
+    environment:
+      ENABLE_KANBAN_PRUNE: "false"
+      ENABLE_KANBAN_SYNC: "false"
+      ENABLE_PHOTO_SYNC: "false"
+      DATABASE_URL: postgresql+psycopg://${STAGING_POSTGRES_USER:-tracker}:${STAGING_POSTGRES_PASSWORD:?set STAGING_POSTGRES_PASSWORD in .env}@db-tunnel:5432/${STAGING_POSTGRES_DB:-tracker}
+    command: ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]
+    depends_on:
+      db-tunnel:
+        condition: service_healthy

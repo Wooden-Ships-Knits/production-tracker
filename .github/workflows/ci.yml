@@ -1,18 +1,19 @@
 # CI/CD. Every push and pull request: backend and frontend checks (what `make lint` and `make test` run).
 # A push to main that passes them builds the two images and pushes them to GHCR, tagged with the commit;
 # the deploy job then has reports-vm pull and start them (deploy/update.sh over SSH). A red main stays
-# undeployed.
+# undeployed. A push to dev does the same for the staging stack (deploy-staging job, ~/production-tracker-dev
+# on the same VM, README.md "Staging di reports-vm").
 name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A newer push to a PR replaces the older run; on main every commit finishes (each one can deploy).
+  # A newer push to a PR replaces the older run; on main and dev every commit finishes (each one can deploy).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -70,7 +71,7 @@ jobs:
 
   images:
     needs: [backend, frontend]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -94,10 +95,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/wooden-ships-knits/production-tracker-${{ matrix.name }}
-          # the full commit hash is what deploy/update.sh pulls; main follows the latest build
+          # the full commit hash is what deploy/update.sh pulls; main / dev follow their latest build
           tags: |
             type=sha,format=long,prefix=
-            type=raw,value=main
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.name }}
@@ -110,6 +112,7 @@ jobs:
 
   deploy:
     needs: images
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: {}
@@ -132,6 +135,35 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/known_hosts"
           # The VM runs deploy/update.sh whatever is sent here; the commit tells it which images are ready.
+          ssh -n -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o ConnectTimeout=30 -o ServerAliveInterval=30 \
+            ai_automation@production.pt-infashion.com "$GITHUB_SHA"
+
+  # Staging: the same, from dev, to ~/production-tracker-dev (DEPLOY_ENV=staging). Its own key, which can
+  # run only that checkout's update.sh.
+  deploy-staging:
+    needs: images
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {}
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - name: Deploy staging on reports-vm
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
+          HOST_KEY: production.pt-infashion.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHlJjmUR0xfSAmisRhBg2FA3Hfvg3vJRAVY28/jwYgkx
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "::error::Secret STAGING_DEPLOY_SSH_KEY is not set (README.md, Staging di reports-vm)"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/known_hosts"
           ssh -n -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
             -o ConnectTimeout=30 -o ServerAliveInterval=30 \

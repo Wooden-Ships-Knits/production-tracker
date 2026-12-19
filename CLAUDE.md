@@ -543,6 +543,10 @@ make phone / make certs     # phone on USB (adb reverse) / local HTTPS cert for 
 (`.github/workflows/ci.yml`) runs `make lint`'s and `make test`'s checks and, on main, pushes the images to
 GHCR; its `deploy` job then runs `deploy/update.sh` on the VM over SSH (`docker-compose.prod.yml`, secret
 `DEPLOY_SSH_KEY`, no cron), which deploys that commit after a `pg_dump`. Migrations run on the live database on start. README.md, "Deploy ke reports-vm".
+**A push to `dev` deploys to staging** (production-dev.34-101-92-203.sslip.io, `~/production-tracker-dev` on the
+same VM, `.env` `DEPLOY_ENV=staging`: its own compose project `docker-compose.staging.yml`, images
+`:deployed-staging`, job `deploy-staging`, secret `STAGING_DEPLOY_SSH_KEY`); its database is a copy of production
+made by `deploy/staging-refresh-db.sh`. README.md, "Staging di reports-vm".
 
 Browser checks: Playwright from `../to-do-list/frontend/node_modules/playwright-core` drives a real
 Chromium; simulate a scanner by dispatching keydown events synchronously (Playwright's `type()` delays
