@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { dayTime, num } from '../../lib/format.ts'
 import type { Problem } from '../../lib/receiving.ts'
 import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
@@ -111,13 +111,39 @@ function rowMark(row: ReceivingRow): string {
   return ''
 }
 
+/** A click on a tick box leaves no focus behind: keys aimed at an input are not read as a scan
+ * (useScanner), so a focused box would swallow the next tag. */
+const release = (e: { currentTarget: HTMLElement }) => e.currentTarget.blur()
+
+/** The header's tick box: ticked when every row is, a dash when some are. */
+function SelectAll({ all, some, onChange }: { all: boolean; some: boolean; onChange: () => void }) {
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = some && !all
+  }, [all, some])
+  return (
+    <input
+      ref={box}
+      type="checkbox"
+      className="size-5 cursor-pointer accent-blue align-middle"
+      aria-label="Pilih semua baris"
+      checked={all}
+      onChange={onChange}
+      onClick={release}
+    />
+  )
+}
+
 /** /st5: the tags just scanned, newest first, with "Simpan" for all of them. A tag with a problem
- * is solved in its row (Terima / Buang, or Hapus); Simpan opens only when nothing is left to solve. */
+ * is solved in its row (Terima / Buang, or Hapus); Simpan opens only when nothing is left to solve.
+ * Rows can be ticked (one by one or all in the header) and taken out together with "Hapus (N)"
+ * (the user, 2026-12-19). */
 export default function RecentScans({
   rows,
   saving,
   onAccept,
   onDiscard,
+  onDiscardMany,
   onQty,
   onSave,
 }: {
@@ -125,10 +151,24 @@ export default function RecentScans({
   saving: boolean
   onAccept: Act
   onDiscard: Act
+  /** Hapus on the ticked rows (asked first by the page). */
+  onDiscardMany: (rows: ReceivingRow[]) => void
   onQty: (row: ReceivingRow, qty: number) => void
   onSave: () => void
 }) {
   const [busy, setBusy] = useState<string | null>(null)
+  // Ticked rows by id; a row that left the list simply drops out of `chosen`.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set())
+  const chosen = rows.filter((r) => ticked.has(r.id))
+  const allTicked = rows.length > 0 && chosen.length === rows.length
+  const tick = (id: string) =>
+    setTicked((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const tickAll = () => setTicked(allTicked ? new Set() : new Set(rows.map((r) => r.id)))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const toSave = rows.filter((r) => r.kind === 'draft')
   const blocking = rows.filter((r) => r.kind !== 'draft' || r.problem).length
@@ -148,6 +188,9 @@ export default function RecentScans({
 
   const primary =
     'h-10 whitespace-nowrap rounded-lg bg-blue px-4 text-body font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50'
+  // Hapus on the ticked rows: Simpan's size, the row buttons' red outline.
+  const danger =
+    'h-10 whitespace-nowrap rounded-lg border border-line bg-paper px-4 text-body font-semibold text-red shadow-sm enabled:hover:border-red enabled:hover:bg-red-soft disabled:cursor-not-allowed disabled:opacity-50'
   // The small row buttons of the other lists (Edit in Sudah disimpan hari ini).
   const rowPrimary =
     'h-9 rounded-lg bg-blue px-3 text-body-sm font-semibold text-paper shadow-sm enabled:hover:bg-blue-hover disabled:cursor-not-allowed disabled:opacity-50'
@@ -168,6 +211,19 @@ export default function RecentScans({
           <p className="text-body-lg">
             <strong className="tabular-nums">{num(pieces)} pcs</strong>
           </p>
+          {chosen.length > 0 && (
+            <button
+              type="button"
+              className={danger}
+              disabled={busy !== null || saving}
+              onClick={(e) => {
+                release(e)
+                onDiscardMany(chosen)
+              }}
+            >
+              Hapus ({num(chosen.length)})
+            </button>
+          )}
           <button
             type="button"
             className={primary}
@@ -192,6 +248,9 @@ export default function RecentScans({
             <table className="w-full min-w-4xl border-collapse text-body">
               <thead className={`${panelThead} lg:sticky lg:top-0 lg:z-10`}>
                 <tr>
+                  <th className={`${th} w-10 pr-0`}>
+                    <SelectAll all={allTicked} some={chosen.length > 0} onChange={tickAll} />
+                  </th>
                   <th className={th}>
                     <span className="sr-only">Foto</span>
                   </th>
@@ -225,6 +284,16 @@ export default function RecentScans({
                     row.problem?.kind === 'over'
                   return (
                     <tr key={row.id} className={`border-t border-line ${rowMark(row)}`}>
+                      <td className={`${td} w-10 pr-0`}>
+                        <input
+                          type="checkbox"
+                          className="size-5 cursor-pointer accent-blue align-middle"
+                          aria-label={`Pilih ${p?.style ?? row.barcode}`}
+                          checked={ticked.has(row.id)}
+                          onChange={() => tick(row.id)}
+                          onClick={release}
+                        />
+                      </td>
                       <td className={`${td} w-14 py-1`}>
                         <Thumb key={p?.photo ?? ''} url={p?.photo} />
                       </td>

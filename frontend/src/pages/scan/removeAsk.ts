@@ -33,6 +33,26 @@ export function receivingAsk(row: ReceivingRow): RemoveAsk {
   }
 }
 
+/** /st5 Daftar terima: Hapus on the rows ticked (the user, 2026-12-19: "hapus all, pakai select row").
+ * Each row leaves as its own button would take it: a draft is removed, a held tag discarded, a refused
+ * one closed; the note says when held tags are among them. */
+export function receivingManyAsk(rows: ReceivingRow[]): RemoveAsk {
+  const held = rows.filter((r) => r.kind === 'held').length
+  const pieces = rows.filter((r) => r.kind !== 'rejected').reduce((sum, r) => sum + r.qty, 0)
+  return {
+    title: `Hapus ${rows.length} baris dari Daftar terima?`,
+    product: `${rows.length} baris dipilih`,
+    so: null,
+    qty: pieces,
+    detail: null,
+    note:
+      held > 0
+        ? `${held} tag yang ditahan ikut dibuang: barangnya tidak dihitung sebagai diterima. Tag yang belum disimpan bisa di-scan lagi kalau ternyata perlu.`
+        : 'Tag ini belum disimpan. Kalau ternyata perlu, scan tag-nya lagi.',
+    verb: 'hapus',
+  }
+}
+
 /** /scan Menunggu Konfirmasi: Hapus on a draft (the user, 2026-12-12). */
 export function draftAsk(item: ScanItem): RemoveAsk {
   const info = item.info

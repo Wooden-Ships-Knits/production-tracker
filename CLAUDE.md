@@ -193,7 +193,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the drafts are listed under the scan ("Daftar terima", its own outbox database) and "Simpan" sends
   them, enabled only when `lib/receiving.ts` finds no problem left (unknown barcode, over the job or
   order, or a repeat not yet decided: Terima sets `repeat_ok`, Buang removes the draft; Hapus and Buang ask first,
-  `RemoveSheet.tsx`, and scans wait while it is open). "Sudah
+  `RemoveSheet.tsx`, and scans wait while it is open). Rows can be ticked (a box per row, one in the header for all)
+  and taken out together with "Hapus (N)" left of Simpan, asked first (`receivingManyAsk`; the user, 2026-12-19); each
+  leaves as its own button would take it, and a tick box gives its focus back, so the next scan is read. "Sudah
   disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`); a product
   received more than once (same SO, style, colour, size, account, line; no SO: same barcode) is one row with
   the pieces added up and its latest time, and Detail opens each receipt with its time, qty and Edit

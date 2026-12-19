@@ -62,7 +62,7 @@ import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
 import RemoveSheet from './RemoveSheet.tsx'
-import { draftAsk, receivingAsk } from './removeAsk.ts'
+import { draftAsk, receivingAsk, receivingManyAsk } from './removeAsk.ts'
 import SendSheet from './SendSheet.tsx'
 import SentList from './SentList.tsx'
 import SentDetailSheet from './SentDetailSheet.tsx'
@@ -373,6 +373,8 @@ function Kiosk({
   )
   // /scan Hapus in Menunggu Konfirmasi waits for "Ya" in RemoveSheet.
   const [removingDraft, setRemovingDraft] = useState<ScanItem | null>(null)
+  // /st5 Hapus (N) on the rows ticked in Daftar terima waits for "Ya" in RemoveSheet.
+  const [removingMany, setRemovingMany] = useState<ReceivingRow[] | null>(null)
   const otherLineOk = useRef(new Set<string>())
   // Kirim ke ST5: what the line sent today (scan_id -> when), and the rows in the pop-up.
   const [sentToSt5, setSentToSt5] = useState<ReadonlyMap<string, TransferOut>>(() => new Map())
@@ -393,6 +395,7 @@ function Kiosk({
     setSentDetail(null)
     // Back on Hapus / Buang keeps the tag or the draft.
     setRemovingDraft(null)
+    setRemovingMany(null)
     if (removing) {
       removing.answer(null)
       setRemoving(null)
@@ -1162,6 +1165,22 @@ function Kiosk({
     return resolveFlag({ scan_id: row.id, barcode: row.barcode, qty: row.qty }, 'DISCARD')
   }
 
+  /** /st5 Hapus (N): every ticked row leaves as its own button would take it (drafts removed, held
+   * tags discarded, refused notes closed), one after another; one toast says how it went. */
+  async function discardMany(rows: ReceivingRow[]) {
+    const errors: string[] = []
+    for (const row of rows) {
+      const error = await discardRow(row)
+      if (error) errors.push(error)
+    }
+    const done = rows.length - errors.length
+    showToast(
+      errors.length
+        ? { tone: 'error', text: `${done} dari ${rows.length} baris dihapus`, detail: errors[0] }
+        : { tone: 'info', text: `${rows.length} baris dihapus dari Daftar terima` },
+    )
+  }
+
   /** /st5 Hapus / Buang: asked first (RemoveSheet); Tutup on a refused tag only closes a note. */
   function askDiscard(row: ReceivingRow): Promise<string | null> {
     if (row.kind === 'rejected') return discardRow(row)
@@ -1406,7 +1425,7 @@ function Kiosk({
       }
       return
     }
-    if (asking || completing || otherLineAsk || removing || removingDraft) {
+    if (asking || completing || otherLineAsk || removing || removingDraft || removingMany) {
       showToast({ tone: 'warn', text: 'Tutup layar konfirmasi dulu sebelum scan' })
       return
     }
@@ -1527,7 +1546,9 @@ function Kiosk({
         product: productOf(d.body.barcode, d),
         kind: 'draft',
         problem: check?.problem ?? null,
-        confirmed: d.body.repeat_ok === true,
+        // Every /st5 tag carries repeat_ok (counted at once): the note only where the job really was
+        // received before or is earlier in this list.
+        confirmed: d.body.repeat_ok === true && ((check?.received ?? 0) > 0 || (check?.earlier ?? 0) > 0),
         reason: null,
         kanban: known && typeof known !== 'string' ? known.product.barcode : null,
         received: check?.received ?? null,
@@ -1822,6 +1843,10 @@ function Kiosk({
                   saving={storing}
                   onAccept={acceptRow}
                   onDiscard={askDiscard}
+                  onDiscardMany={(rows) => {
+                    sheetHistory.open()
+                    setRemovingMany(rows)
+                  }}
                   onQty={(row, qty) => void outbox.current?.updateDraft(row.id, { qty })}
                   onSave={() => void saveReceiving()}
                 />
@@ -1882,6 +1907,20 @@ function Kiosk({
             sheetHistory.close()
             setRemoving(null)
             removing.answer(null)
+          }}
+        />
+      )}
+      {removingMany && (
+        <RemoveSheet
+          ask={receivingManyAsk(removingMany)}
+          onConfirm={() => {
+            sheetHistory.close()
+            setRemovingMany(null)
+            void discardMany(removingMany)
+          }}
+          onClose={() => {
+            sheetHistory.close()
+            setRemovingMany(null)
           }}
         />
       )}
