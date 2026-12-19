@@ -81,10 +81,11 @@ export const int = (n: number | null | undefined) => (n === null || n === undefi
 export const wholePcs = (n: number | null | undefined) => (n === null || n === undefined ? '–' : whole.format(Math.floor(n)))
 
 /** The hours a transfer table shows: every hour with a piece in any row, filled in between, and at
- * least 07–17 (the working day) so an empty day still has its columns. */
+ * least 07–18 (the working day, up to 18.00 like the dashboard's board; the user, 2026-12-18) so an empty day
+ * still has its columns. */
 export function shownHours(rows: Pick<PerfHourRow, 'sent' | 'received'>[]): number[] {
   let first = 7
-  let last = 17
+  let last = 18
   for (const r of rows)
     for (let h = 0; h < 24; h++)
       if ((r.sent[h] ?? 0) !== 0 || (r.received[h] ?? 0) !== 0) {

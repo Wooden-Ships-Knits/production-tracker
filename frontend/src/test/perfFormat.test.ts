@@ -28,7 +28,7 @@ describe('Performa produksi', () => {
   })
 
   it('shows the working day and every hour with pieces', () => {
-    expect(shownHours([])).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+    expect(shownHours([])).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
     const late = { sent: zero(), received: zero() }
     late.received[20] = 3
     expect(shownHours([late]).at(-1)).toBe(20)
