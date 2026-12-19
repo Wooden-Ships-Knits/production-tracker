@@ -12,6 +12,7 @@ import { useColumnFilters } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { daysAgo, monthsAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
+import DropboxSync from './DropboxSync.tsx'
 import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import PageTabs from '../../components/PageTabs.tsx'
@@ -65,6 +66,7 @@ const EMPTY_JOBS: KanbanJob[] = []
 const STATE_TINT: Record<KanbanState, string> = {
   not_started: 'bg-subtle text-muted',
   in_progress: 'bg-sun-soft text-sun-ink',
+  at_qc: 'bg-sun-soft text-sun-ink',
   line_done: 'bg-blue-soft text-blue',
   received: 'bg-kale-soft text-kale-ink',
 }
@@ -257,6 +259,9 @@ export default function KanbanTodayPage() {
             {problem}
           </p>
         )}
+
+        {/* The kanban from Dropbox by itself (admin; the user, 2026-12-18). */}
+        {tab === 'barang' && user?.role === 'admin' && <DropboxSync tick={tick} onSynced={() => void load()} />}
 
         {tab === 'kapasitas' ? (
           <CapacityInput

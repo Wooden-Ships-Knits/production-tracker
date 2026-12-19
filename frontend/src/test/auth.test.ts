@@ -29,6 +29,7 @@ describe('who opens which screen', () => {
       '/dashboard',
       '/laporan-gudang',
       '/performa-worker',
+      '/transaksi',
     ])
     expect(firstScreen(warehouse)).toBe('/st5')
   })

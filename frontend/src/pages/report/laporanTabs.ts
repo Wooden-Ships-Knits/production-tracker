@@ -2,10 +2,16 @@
 // /laporan with grouped tabs before, and Dashboard laporan and Laporan gudang before that).
 import { capacityLink } from './capacityLink.ts'
 import { performaWorkerLink } from './performaWorkerLink.ts'
+import { PERFORMANCE_TABS, type PerformanceTab } from '../performance/perfFormat.ts'
 
+/** Realtime, Output per jam (ST5 receipts per hour against the target, the user, 2026-12-18) and
+ * Analisis, then Performa produksi's tabs, which joined Laporan produksi (the user, 2026-12-18; it was
+ * its own screen, /performa-produksi). */
 export const PRODUKSI_TABS = [
   { key: 'realtime', label: 'Realtime' },
+  { key: 'per-jam', label: 'Output per jam' },
   { key: 'analisis', label: 'Analisis' },
+  ...PERFORMANCE_TABS,
 ] as const
 export const GUDANG_TABS = [
   { key: 'ringkasan', label: 'Ringkasan' },
@@ -23,6 +29,18 @@ export const isProduksiTab = (tab: string | null): tab is ProduksiTab =>
 
 /** The tab of /laporan-produksi a link asks for, Realtime when it asks for none or another. */
 export const produksiTab = (tab: string | null): ProduksiTab => (isProduksiTab(tab) ? tab : 'realtime')
+
+/** A Performa produksi tab (Output … Balance shipment), drawn by PerformancePage. */
+export const isPerformanceTab = (tab: ProduksiTab): tab is PerformanceTab =>
+  tab !== 'realtime' && tab !== 'analisis' && tab !== 'per-jam'
+
+/** The link's changes for another tab of Laporan produksi. Realtime and Analisis keep every filter; a
+ * Performa produksi tab opens on its own default dates (`dari` / `sampai` mean another range there), and
+ * so do Realtime and Analisis when coming from one. */
+export function produksiTabChange(current: ProduksiTab, next: ProduksiTab): Record<string, string> {
+  if (!isPerformanceTab(current) && !isPerformanceTab(next)) return { tab: next }
+  return { tab: next, dari: '', sampai: '' }
+}
 
 /** The link with its filters and `tab` on another screen. */
 function withParams(path: string, params: URLSearchParams, tab: string | null): string {
@@ -42,6 +60,14 @@ export function laporanRedirect(params: URLSearchParams, admin: boolean): string
   if (tab === 'output') return performaWorkerLink(params)
   if (isProduksiTab(tab) || (tab === null && admin)) return withParams('/laporan-produksi', params, tab)
   return withParams('/laporan-gudang', params, tab)
+}
+
+/** /laporan-produksi for an old /performa-produksi link (its own screen until 2026-12-18): the same tab
+ * (Output when none) with the link's filters. */
+export function performaProduksiLink(params: URLSearchParams): string {
+  const tab = params.get('tab')
+  const known = isProduksiTab(tab) && isPerformanceTab(tab)
+  return withParams('/laporan-produksi', params, known ? tab : 'output')
 }
 
 /** /laporan-produksi for an old /dashboard-laporan link: Realtime or Analisis with the link's filters; its

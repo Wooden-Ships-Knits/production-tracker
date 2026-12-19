@@ -15,7 +15,7 @@ const GROUPS: { key: string; title?: string; paths: string[] }[] = [
   {
     key: 'reports',
     title: 'Laporan',
-    paths: ['/laporan-produksi', '/laporan-gudang', '/performa-worker'],
+    paths: ['/laporan-produksi', '/laporan-gudang', '/performa-worker', '/transaksi'],
   },
   { key: 'manage', title: 'Kelola', paths: ['/admin'] },
 ]
@@ -53,6 +53,8 @@ const ICONS: Record<string, ReactNode> = {
   '/performa-worker': icon(
     'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 9-5.2M17 14v3l2 1M22 17a5 5 0 1 1-10 0 5 5 0 0 1 10 0z',
   ),
+  // A list with a pencil: every transaction, and the edits made to them.
+  '/transaksi': icon('M8 6h12M8 12h7M8 18h4M4 6h.01M4 12h.01M4 18h.01M17.5 15.5l2 2-4.5 4.5H13v-2z'),
   '/admin': icon('M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4'),
 }
 

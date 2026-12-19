@@ -3,7 +3,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, Form, UploadFile
 from sqlalchemy.orm import Session
 
-from app import capacity_report, kanban_import
+from app import capacity_report, dropbox_source, kanban_import, kanban_sync
+from app.config import get_settings
 from app.db import get_session
 from app.deps import SessionUser, admin_required
 from app.errors import ApiError
@@ -11,9 +12,11 @@ from app.importer import import_initial_status, import_products_file, import_so_
 from app.schemas import (
     ImportReport,
     InitialStatusReport,
+    KanbanDropboxStatus,
     KanbanImportIn,
     KanbanPasteIn,
     KanbanPreview,
+    KanbanSync,
     MinutesAdminStatus,
     MinutesImportReport,
     ProductImportReport,
@@ -73,6 +76,39 @@ def kanban_preview_text(
     """Upload Kanban, step 1 from cells copied in Excel (sheet MASTER DATA) and pasted: with the
     title row, or in MASTER DATA's column order. Nothing is written."""
     return kanban_import.preview_text(session, body.text)
+
+
+@router.get("/kanban/dropbox", response_model=KanbanDropboxStatus)
+def kanban_dropbox(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Whether the workbook can be read from Dropbox (KANBAN_DROPBOX_LINK is set) and the latest
+    sync runs. The link itself is never returned: it is the access."""
+    return {
+        "configured": dropbox_source.configured(),
+        "auto": kanban_sync.enabled(),
+        "every_minutes": get_settings().kanban_sync_minutes,
+        **kanban_sync.latest(session),
+    }
+
+
+@router.post("/kanban/dropbox/sync", response_model=KanbanSync)
+def kanban_dropbox_sync(
+    user: SessionUser = Depends(admin_required), session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Sinkron sekarang: the sync's run at once, also when the workbook did not change."""
+    if not dropbox_source.configured():
+        dropbox_source.fetch()  # raises dropbox_not_set
+    run = kanban_sync.sync(session, trigger="manual", actor=user.username, force=True)
+    if run is None:
+        raise ApiError(409, "sync_running", "Sinkron Dropbox sedang berjalan, tunggu sebentar")
+    return run
+
+
+@router.post("/kanban/preview-dropbox", response_model=KanbanPreview)
+def kanban_preview_dropbox(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Upload Kanban, step 1 from Dropbox (the user, 2026-12-18, like sticker-generator): the
+    workbook behind KANBAN_DROPBOX_LINK is downloaded and read like a chosen file. Nothing is
+    written."""
+    return kanban_import.preview(session, dropbox_source.fetch())
 
 
 @router.post("/kanban", response_model=ProductImportReport)

@@ -20,6 +20,7 @@ from app.clock import now_utc
 from app.importer import _header, _split_family, kanban_day
 from app.routing import load_route
 from app.summary import HAS_PROGRESS, _cum_cte, no_progress
+from app.transfers import send_step
 
 # Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 # columns in its order and with its titles (TT is hidden there), nothing added.
@@ -132,8 +133,18 @@ def _working(
     return working
 
 
-# The state of one job, in the order a line works through it.
-NOT_STARTED, IN_PROGRESS, AT_SEND, RECEIVED = "not_started", "in_progress", "line_done", "received"
+# The state of one job, in the order a line works through it. AT_QC: a piece reached QC, not every
+# piece finished there; AT_SEND: every piece finished the step the line sends to ST5 after (QC on a
+# sweater, ATT. HEADER on a swatch; transfers.send_step, the lines never scan QC FINAL), the user,
+# 2026-12-18: "udah masuk ke proses QC statusnya selesai".
+NOT_STARTED, IN_PROGRESS, AT_QC, AT_SEND, RECEIVED = (
+    "not_started",
+    "in_progress",
+    "at_qc",
+    "line_done",
+    "received",
+)
+QC = "QC"
 
 
 def kanban_today(
@@ -216,11 +227,14 @@ def kanban_today(
             if r.st or r.fi or r.reached:
                 current = {"process_code": s.process_code, "label": s.label, "done": int(r.done)}
                 break
-        send = steps[-2] if len(steps) > 1 else final
+        send = send_step(route) or final
+        qc = at.get(QC)
         if received >= job.qty:
             state = RECEIVED
         elif int(at[send.process_code].done) >= job.qty:
             state = AT_SEND
+        elif qc is not None and int(qc.reached) > 0 and int(qc.done) < job.qty:
+            state = AT_QC
         elif current is not None:
             state = IN_PROGRESS
         else:

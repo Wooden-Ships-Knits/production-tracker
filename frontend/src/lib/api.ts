@@ -179,8 +179,12 @@ export interface ProductBrief {
   steps: StepProgress[]
   /** The order (SO + style + color + size) of this job, when it is in the shipment plan. */
   order?: OrderBrief | null
-  /** Product photo, when there is one (nothing fills it yet: the kiosk shows "no image"). */
+  /** Product photo, when there is one: the shoot's picture in Dropbox (app/product_photos.py). */
   image_url?: string | null
+  /** The same photo, small (lists). */
+  image_thumb_url?: string | null
+  /** color: a photo of this colour; style: of the style in another colour. */
+  image_match?: 'color' | 'style' | null
   /** Pieces the line sent to ST5 (Kirim ke ST5 in Daftar Produksi). */
   sent_to_st5?: number
   /** The line the kanban planned this job for (its LINE), also a line without stations (IMA). */
@@ -305,6 +309,24 @@ export interface ReceiptCorrectionIn {
   reason: string
 }
 
+/** An edit of a confirmed production scan (Daftar Produksi, Transaksi): a receipt's edits, and the worker, the
+ * process card or MULAI / SELESAI scanned wrong. */
+export interface ScanCorrectionIn extends Omit<ReceiptCorrectionIn, 'kind'> {
+  kind: ReceiptCorrectionIn['kind'] | 'WORKER' | 'PROCESS' | 'ACTION'
+  /** WORKER: the NIK of the worker who did it. */
+  operator_badge?: string | null
+  /** PROCESS: the right process card (its part too). */
+  process_card?: string | null
+}
+
+/** What Ganti pekerja and Ganti proses offer for one scan. */
+export interface ScanEditChoices {
+  /** The workers of the scan's line; any other active NIK can be typed. */
+  operators: { badge: string; name: string }[]
+  /** The process cards of the job's route ("KNIT · BADAN DEPAN"). */
+  cards: { code: string; label: string }[]
+}
+
 export interface ReceiptCorrected {
   scan_id: string
   qty: number
@@ -314,9 +336,149 @@ export interface ReceiptCorrected {
 export const receiptApi = {
   correct: (scanId: string, body: ReceiptCorrectionIn) =>
     request<ReceiptCorrected>(`/api/receipts/${scanId}/correct`, { method: 'POST', body }),
-  /** A confirmed production scan in Daftar Produksi (the line's leader or an admin). Same edits. */
-  correctScan: (scanId: string, body: ReceiptCorrectionIn) =>
+  /** A confirmed production scan in Daftar Produksi or Transaksi (the line's leader or an admin): a receipt's
+   * edits, and the worker, the process card or MULAI / SELESAI. */
+  correctScan: (scanId: string, body: ScanCorrectionIn) =>
     request<ReceiptCorrected>(`/api/scans/${scanId}/correct`, { method: 'POST', body }),
+  /** The workers and process cards Ganti pekerja and Ganti proses offer for that scan. */
+  editChoices: (scanId: string) => request<ScanEditChoices>(`/api/scans/${scanId}/edit-choices`),
+}
+
+// ---- Transaksi (spec 2026-12-18-transaction-log-design.md) ------------------------------
+
+export type LogKind = 'scan' | 'receipt' | 'transfer' | 'rejected'
+/** `replaced`: an edit counted its pieces again on its own row (another job, worker, process card, MULAI / SELESAI). */
+export type LogStatus = 'ok' | 'cancelled' | 'replaced' | 'held' | 'discarded' | 'rejected'
+
+/** One transaction: a scan at a line, a receipt at ST5, a Kirim ke ST5 or a scan the server refused. */
+export interface LogRow {
+  /** scan_id, or transfer_id for a send. */
+  id: string
+  kind: LogKind
+  at: string
+  /** The line it happened at, or ST5. */
+  place: string | null
+  station: string | null
+  /** The job's kanban line. */
+  job_line: string | null
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  process_label: string | null
+  part: string | null
+  action: string | null
+  operator_badge: string | null
+  operator_name: string | null
+  /** Pieces after the edits (0 = cancelled). */
+  qty: number
+  original_qty: number
+  status: LogStatus
+  /** Why it was refused or held. */
+  reason: string | null
+  note: string | null
+  /** Who confirmed the scan, or sent it (Kirim ke ST5). */
+  by: string | null
+  /** How many times it was edited. */
+  edits: number
+  /** Pieces an edit added (their own row, as in Daftar Produksi). */
+  from_edit: boolean
+  /** This account may edit it now. */
+  can_edit: boolean
+}
+
+export interface LogTransactions {
+  from: string
+  to: string
+  place: string | null
+  /** The choices of the Tempat filter (admin: every line and ST5). */
+  places: string[]
+  rows: LogRow[]
+}
+
+export type LogEventKind =
+  | 'scan'
+  | 'rejected'
+  | 'transfer'
+  | 'receipt'
+  | 'held'
+  | 'held_accepted'
+  | 'held_discarded'
+  | 'edit'
+
+export type EditKind = 'CANCEL' | 'QTY' | 'BARCODE' | 'WORKER' | 'PROCESS' | 'ACTION'
+
+/** One event of the log (read only): a transaction made, held, decided or edited. */
+export interface LogEvent {
+  id: string
+  event: LogEventKind
+  at: string
+  target_kind: Exclude<LogKind, 'rejected'>
+  /** The transaction it belongs to (its timeline). */
+  target_id: string
+  place: string | null
+  station: string | null
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  job_line: string | null
+  process_label: string | null
+  part: string | null
+  action: string | null
+  operator_badge: string | null
+  operator_name: string | null
+  /** The account that did it (confirmed, sent, edited). */
+  actor: string | null
+  /** Pieces of the event (made, held, decided). */
+  qty: number | null
+  /** edit: pieces before and after. */
+  before: number | null
+  after: number | null
+  edit_kind: EditKind | null
+  /** BARCODE edit: where the pieces went. */
+  to_barcode: string | null
+  /** WORKER / PROCESS / ACTION edit: the old and the right value. */
+  change_from: string | null
+  change_to: string | null
+  /** Why it was refused, held or edited. */
+  reason: string | null
+  /** Its transaction was edited: the log offers its edit history. */
+  edited: boolean
+}
+
+export interface TransferCorrectionIn {
+  correction_id: string
+  kind: 'CANCEL' | 'QTY'
+  /** QTY: the send's right qty (lower). */
+  qty: number | null
+  reason: string
+}
+
+export interface TransferCorrected {
+  transfer_id: string
+  /** The send's pieces after the edit (0 = cancelled). */
+  qty: number
+}
+
+export const logApi = {
+  transactions: (dayFrom: string, dayTo: string, place: string | null) =>
+    request<LogTransactions>(`/api/log/transactions${query({ day_from: dayFrom, day_to: dayTo, place })}`),
+  /** The log: every event in the period, or every event of one transaction (`target`), newest first. */
+  events: (params: { dayFrom?: string; dayTo?: string; place?: string | null; target?: string }) =>
+    request<{ rows: LogEvent[] }>(
+      `/api/log/events${query({
+        day_from: params.dayFrom,
+        day_to: params.dayTo,
+        place: params.place,
+        target: params.target,
+      })}`,
+    ),
+  /** Cancel a Kirim ke ST5 or lower its qty (the line's leader or an admin). */
+  correctTransfer: (transferId: string, body: TransferCorrectionIn) =>
+    request<TransferCorrected>(`/api/transfers/${transferId}/correct`, { method: 'POST', body }),
 }
 
 /** An earlier receipt of the barcode at its last step, shown next to a flag. */
@@ -1219,6 +1381,8 @@ export interface ProductionReport {
   accounts: string[]
   lines: string[]
   seasons: string[]
+  /** The Operator filter's choices: workers who scanned a job of this product type, by name. */
+  operators: { badge: string; name: string }[]
   /** sent: pieces of Kirim ke ST5, received or still on their way. */
   totals: { target: number; not_started: number; in_line: number; sent: number; received: number; problems: number }
   stages: ProductionStage[]
@@ -1301,7 +1465,152 @@ export interface AnalysisWorkers {
   }[]
 }
 
+// ---- Performa produksi (app/performance_report.py, schemas PerformanceReport …) ----------------
+
+export type PerfPeriodKind = 'day' | 'week' | 'month' | 'year'
+export type PerfBy = 'factory' | 'line' | 'section' | 'operator'
+
+export interface PerfPeriod {
+  key: string
+  from: string
+  to: string
+}
+
+export interface PerfCell {
+  /** Factory / line: good garments received at ST5; section: garment pieces finished at its main
+   * process; operator: their pieces (every part). */
+  pcs: number
+  earned_minutes: number
+  actual_minutes: number
+  /** earned / actual, a fraction; null without manpower, minutes or work. */
+  efficiency: number | null
+  no_minutes_qty: number
+  mp_days: number | null
+  person_hours: number | null
+  productivity: number | null
+  per_operator: number | null
+  days_without_mp: number | null
+}
+
+export interface PerfRow {
+  key: string
+  label: string
+  line: string | null
+  section: string | null
+  section_label: string | null
+  badge: string | null
+  cells: PerfCell[]
+  total: PerfCell
+}
+
+export interface PerformanceReport {
+  as_of: string
+  from: string
+  to: string
+  period: PerfPeriodKind
+  by: PerfBy
+  line: string | null
+  periods: PerfPeriod[]
+  rows: PerfRow[]
+  minutes_loaded: boolean
+  minute_columns: { column: string; section: string; section_label: string }[]
+  sections: { code: string; label: string; process: string }[]
+  planning_efficiency: number
+}
+
+export interface PerfHourRow {
+  key: string
+  label: string
+  sent: number[]
+  received: number[]
+  sent_total: number
+  received_total: number
+}
+
+export interface TransfersHourly {
+  as_of: string
+  from: string
+  to: string
+  line: string | null
+  days: number
+  rows: PerfHourRow[]
+  by_day: (Omit<PerfHourRow, 'key' | 'label'> & { date: string })[]
+  total: { sent: number; received: number }
+}
+
+export interface WipSection {
+  section: string
+  label: string
+  in_section: number
+  remaining: number
+  no_minutes_qty: number
+  avg_minutes?: number | null
+  workload_minutes: number | null
+  mp?: number | null
+  hours_needed?: number | null
+  capacity_per_day?: number | null
+}
+
+export interface WipLine {
+  line: string
+  jobs: number
+  wip: number
+  sections: WipSection[]
+  mp_day: string | null
+  hours_per_day: number | null
+  mp_total: number | null
+  hours_needed: number | null
+  workdays: number | null
+  finish_date: string | null
+  bottleneck: string | null
+  complete: boolean
+  capacity_per_day: number | null
+  /** WIP of jobs the kanban (FINISHING, else DELIVER) finishes at the factory / at home. */
+  faf: number
+  fah: number
+}
+
+export interface WipEstimate {
+  as_of: string
+  today: string
+  line: string | null
+  planning_efficiency: number
+  minutes_loaded: boolean
+  lines: WipLine[]
+  factory: { jobs: number; wip: number; sections: WipSection[]; finish_date: string | null }
+}
+
+export interface BalanceCounts {
+  orders: number
+  order_qty: number
+  received: number
+  balance: number
+  packed: number
+  overdue: number
+  over: number
+}
+
+export interface ShipmentBalance {
+  as_of: string
+  from: string
+  to: string
+  today: string
+  by_line: (BalanceCounts & { line: string })[]
+  by_date: (BalanceCounts & { date: string })[]
+  total: BalanceCounts
+}
+
 export const readApi = {
+  performance: (params: Record<string, string | null>) =>
+    request<PerformanceReport>(`/api/v1/performance${query(params)}`),
+  performanceTransfers: (params: Record<string, string | null>) =>
+    request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
+  st5Hourly: (params: { date: string; line: string | null }) =>
+    request<St5Hourly>(`/api/v1/report/st5-hourly${query(params)}`),
+  shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
+  performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
+  performanceShipment: (params: Record<string, string | null>) =>
+    request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
   collections: (params: Record<string, string | null>, apiKey?: string) =>
@@ -1369,7 +1678,7 @@ export type UserRole = 'admin' | 'leader' | 'warehouse'
 
 /** Who is logged in on this browser. A leader has a line; an admin sees every line. */
 /** Kanban hari ini (GET /api/v1/report/kanban-today, app/kanban_today.py). */
-export type KanbanState = 'not_started' | 'in_progress' | 'line_done' | 'received'
+export type KanbanState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
 
 export interface KanbanJob {
   barcode: string
@@ -1553,6 +1862,97 @@ export interface ApiKeyOut {
   revoked_at: string | null
 }
 
+/** Output per jam ST5 (app/st5_hourly.py, spec 2026-12-18-st5-hourly-design.md). */
+export interface St5HourlyLine {
+  line: string
+  /** Kapasitas line's CAPACITY of the day (debt in). */
+  capacity: number | null
+  hours: number | null
+  effective_hours: number
+  target_now: number | null
+  received: number
+  projection: number | null
+  /** Kapasitas line's Total MP of the day; null while the line's row is not filled in. */
+  mp: number | null
+  /** MINUTE PRODUCE minutes / (MP x effective hours x 60), as the card. */
+  efficiency: number | null
+}
+
+/** Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py). */
+export interface ShipmentCounts {
+  target: number
+  /** Settled: ST5 log / AP complete, as the sheet counts. */
+  done: number
+  left: number
+}
+
+export interface ShipmentToday {
+  /** False: no SHIPMENT_SHEET_ID on the server, the table is not shown. */
+  configured: boolean
+  date: string
+  read_at: string | null
+  checked_at: string | null
+  /** Why the last read was not used; the rows are from the read before. */
+  error: string | null
+  priorities: { key: string; label: string }[]
+  bases: (ShipmentCounts & { key: 'actual' | 'target'; label: string })[]
+  /** `cells` follow `priorities`. */
+  lines: { line: string; cells: ShipmentCounts[]; total: ShipmentCounts }[]
+  total: { cells: ShipmentCounts[]; total: ShipmentCounts }
+  rows: (ShipmentCounts & {
+    line: string
+    priority: string
+    basis: 'actual' | 'target'
+    so: string
+    style: string
+    color: string
+    size: string
+    review: string
+  })[]
+}
+
+export interface St5HourlyHour {
+  hour: number
+  /** Receipts in the hour; null for an hour still to come. */
+  actual: number | null
+  running: boolean
+  gone: boolean
+  /** The same hour of the previous work day. */
+  previous: number | null
+  /** actual - previous, for a gone hour. */
+  change: number | null
+  /** Mean receipts of the hour over last week's work days where it was a work hour. */
+  average: number | null
+  average_days: number
+}
+
+export interface St5Hourly {
+  as_of: string
+  date: string
+  line: string | null
+  today: boolean
+  work_start: string
+  work_breaks: [string, string][]
+  effective_hours: number
+  in_break: boolean
+  target_day: number | null
+  target_now: number | null
+  received: number
+  received_capacity_lines: number
+  achievement: number | null
+  efficiency: number | null
+  projection: number | null
+  projection_ratio: number | null
+  lines: St5HourlyLine[]
+  no_capacity: { line: string; received: number }[]
+  last_receipt_at: string | null
+  previous_day: string | null
+  week_from: string
+  week_to: string
+  week_days: number
+  hours: St5HourlyHour[]
+}
+
 export interface Settings {
   sequence_mode: 'warn' | 'strict'
   debounce_seconds: number
@@ -1565,6 +1965,10 @@ export interface Settings {
   /** Qty as per MP = MP x hours x 60 / this x the factor (212 and 0.9 in the sheet). */
   capacity_qty_mp_divisor: number
   capacity_qty_mp_factor: number
+  planning_efficiency: number
+  /** Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini. */
+  work_start: string
+  work_breaks: [string, string][]
 }
 
 export interface ProductImportReport {
@@ -1619,6 +2023,51 @@ export interface KanbanPreview {
   source: 'file' | 'paste'
   sheet: string
   rows: KanbanPreviewRow[]
+}
+
+export interface KanbanSyncSkipped {
+  /** The Excel row of MASTER DATA. */
+  row: number
+  barcode: string | null
+  target_date: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  line: string | null
+  /** The job is already in the system (it was left as it is). */
+  exists: boolean
+  reasons: string[]
+}
+
+/** One run of the Dropbox kanban sync (app/kanban_sync.py). */
+export interface KanbanSync {
+  id: number
+  started_at: string
+  finished_at: string
+  trigger: 'auto' | 'manual'
+  actor: string | null
+  ok: boolean
+  /** The workbook was the one last imported: nothing imported. */
+  unchanged: boolean
+  /** Jobs due from this day on were imported. */
+  day_from: string | null
+  inserted: number
+  updated: number
+  skipped: KanbanSyncSkipped[]
+  error: string | null
+}
+
+export interface KanbanDropboxStatus {
+  /** KANBAN_DROPBOX_LINK is set: Ambil dari Dropbox is shown. */
+  configured: boolean
+  /** The backend syncs the kanban from Dropbox by itself. */
+  auto: boolean
+  every_minutes: number
+  /** The latest run, unchanged ones included. */
+  last: KanbanSync | null
+  /** The latest run that read a new workbook (imported, or failed reading it). */
+  last_import: KanbanSync | null
 }
 
 export interface KanbanImportRow extends KanbanRowBase {
@@ -1707,6 +2156,13 @@ export const adminApi = {
   /** The same from cells copied in Excel and pasted (with or without the title row). */
   kanbanPreviewText: (text: string) =>
     request<KanbanPreview>('/api/admin/import/kanban/preview-text', { method: 'POST', body: { text } }),
+  /** Whether the kanban workbook can be read from Dropbox (KANBAN_DROPBOX_LINK is set). */
+  kanbanDropbox: () => request<KanbanDropboxStatus>('/api/admin/import/kanban/dropbox'),
+  /** Sinkron sekarang: the Dropbox sync at once, also when the workbook did not change. */
+  kanbanDropboxSync: () => request<KanbanSync>('/api/admin/import/kanban/dropbox/sync', { method: 'POST' }),
+  /** The same from the workbook in Dropbox (read like a chosen file). */
+  kanbanPreviewDropbox: () =>
+    request<KanbanPreview>('/api/admin/import/kanban/preview-dropbox', { method: 'POST' }),
   /** Upload Kanban, step 2: the rows confirmed in the pop-up, as sent (all or nothing). */
   importKanban: (rows: KanbanImportRow[]) =>
     request<ProductImportReport>('/api/admin/import/kanban', { method: 'POST', body: { rows } }),

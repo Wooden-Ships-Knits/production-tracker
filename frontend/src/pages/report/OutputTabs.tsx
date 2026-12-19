@@ -3,7 +3,6 @@
 // date still needs (SOP "Monitoring Ship per day"), and Performa worker of a line (work time, process,
 // pieces and Riwayat kerja from the line's own scans, WorkerOutput.tsx).
 import {
-  Fragment,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -177,25 +176,24 @@ const lineFilter = (line: string) => (line ? `line ${line}` : null)
 const factoryIso = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString()
 
 type LineCounts = OutputCounts & { line: string }
-type MonthCounts = LineCounts & { bulan: string }
 
-function monthlySheets(data: OutputMonthly): ExcelSheet[] {
-  const rows: MonthCounts[] = [
-    ...data.by_month.flatMap((m) => [
-      ...data.rows.filter((r) => r.month === m.month).map((r) => ({ ...r, bulan: monthName(r.month) })),
-      { ...m, bulan: monthName(m.month), line: 'Total' },
-    ]),
-    { ...data.total, bulan: String(data.year), line: 'Total' },
-  ]
+const NO_COUNTS: OutputCounts = { sy: 0, wh0: 0, sample: 0, swatch: 0, total: 0 }
+
+/** The chosen month of a year's recap: its lines and its total (zero when nothing came in). */
+function monthOf(data: OutputMonthly, month: string) {
+  return {
+    rows: data.rows.filter((r) => r.month === month),
+    total: data.by_month.find((m) => m.month === month) ?? NO_COUNTS,
+  }
+}
+
+function monthlySheets(data: OutputMonthly, month: string, line: string): ExcelSheet[] {
+  const { rows, total } = monthOf(data, month)
   return [
-    sheet<MonthCounts>(
-      `Rekap bulanan ${data.year}`,
-      [
-        { header: 'Bulan', value: (r) => r.bulan },
-        { header: 'Line', value: (r) => lineName(r.line) },
-        ...countColumns<MonthCounts>(),
-      ],
-      rows,
+    sheet<LineCounts>(
+      `Rekap ${monthName(month)}`,
+      [{ header: 'Line', value: (r) => lineName(r.line) }, ...countColumns<LineCounts>()],
+      line ? rows : [...rows, { ...total, line: 'Total' }],
     ),
   ]
 }
@@ -367,22 +365,26 @@ export function WorkerPerformanceTab({ from, to, line, apiKey, tick, onAuth, onL
   )
 }
 
-/** Sheet Monhtly without manpower: per month, one row per line and the month's total. */
+/** Sheet Monhtly without manpower, one month at a time (the user, 2026-12-18: a Bulan filter instead of
+ * every month of the year under each other): one row per line and the month's total. The API still sends
+ * the whole year; the chosen month is taken from it. */
 export function OutputMonthlyTab({
-  year,
+  month,
   line,
   apiKey,
   tick,
   onAuth,
   onLines,
 }: {
-  year: number
+  /** YYYY-MM */
+  month: string
   line: string
   apiKey?: string
   tick: number
   onAuth: () => void
   onLines: (lines: string[]) => void
 }) {
+  const year = Number(month.slice(0, 4))
   const { data, loading, problem } = useReport<OutputMonthly>(
     () => readApi.outputMonthly({ year, line: line || null }, apiKey),
     `${year}|${line}|${apiKey ?? ''}`,
@@ -390,25 +392,31 @@ export function OutputMonthlyTab({
     onAuth,
     (d) => onLines(d.rows.map((r) => r.line)),
   )
+  const chosen = data ? monthOf(data, month) : null
+  const name = monthName(month)
   return (
     <section aria-label="Rekap bulanan" className="grid gap-[15px]">
-      <State loading={loading} problem={problem} empty={!data || data.rows.length === 0}>
-        {data && (
+      <State
+        loading={loading}
+        problem={problem}
+        empty={!chosen || chosen.rows.length === 0}
+        emptyText={`Belum ada barang diterima di ${name}.`}
+      >
+        {data && chosen && (
           <div className="grid gap-[15px]">
-            <OutputKpis total={data.total} hint={`Tahun ${data.year}`} />
+            <OutputKpis total={chosen.total} hint={name} />
             <Card
-              title={`Rekap bulanan ${data.year}`}
+              title={`Rekap ${name}`}
               aside={
                 <ExportButton
-                  fileName={reportFile(['Rekap bulanan', lineFilter(line), String(data.year)])}
-                  sheets={() => monthlySheets(data)}
+                  fileName={reportFile(['Rekap bulanan', lineFilter(line), month])}
+                  sheets={() => monthlySheets(data, month, line)}
                 />
               }
             >
-              <Table label="Rekap bulanan per line">
+              <Table label={`Rekap ${name} per line`}>
                 <thead className={panelThead}>
                   <tr>
-                    <th className={th}>Bulan</th>
                     <th className={th}>Line</th>
                     {COLS.map((c) => (
                       <th key={c.key} className={thNum}>
@@ -418,33 +426,18 @@ export function OutputMonthlyTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.by_month.map((m) => {
-                    const rows = data.rows.filter((r) => r.month === m.month)
-                    return (
-                      <Fragment key={m.month}>
-                        {rows.map((r, i) => (
-                          <tr key={r.line} className="border-t border-line">
-                            <td className={`${td} whitespace-nowrap text-muted`}>
-                              {i === 0 ? monthName(m.month) : ''}
-                            </td>
-                            <td className={`${td} font-semibold`}>{lineName(r.line)}</td>
-                            <CountCells row={r} />
-                          </tr>
-                        ))}
-                        <tr className="border-t border-line bg-snow">
-                          <td className={td} />
-                          <td className={`${td} font-semibold`}>Total {monthName(m.month)}</td>
-                          <CountCells row={m} strong />
-                        </tr>
-                      </Fragment>
-                    )
-                  })}
-                  <tr className="border-t-2 border-line-strong bg-subtle">
-                    <td className={`${td} font-semibold`} colSpan={2}>
-                      Total {data.year}
-                    </td>
-                    <CountCells row={data.total} strong />
-                  </tr>
+                  {chosen.rows.map((r) => (
+                    <tr key={r.line} className="border-t border-line">
+                      <td className={`${td} font-semibold`}>{lineName(r.line)}</td>
+                      <CountCells row={r} />
+                    </tr>
+                  ))}
+                  {!line && (
+                    <tr className="border-t-2 border-line-strong bg-subtle">
+                      <td className={`${td} font-semibold`}>Total</td>
+                      <CountCells row={chosen.total} strong />
+                    </tr>
+                  )}
                 </tbody>
               </Table>
             </Card>
@@ -452,7 +445,7 @@ export function OutputMonthlyTab({
           </div>
         )}
       </State>
-      <CapacityMonthlyCard year={year} line={line} apiKey={apiKey} tick={tick} onAuth={onAuth} />
+      <CapacityMonthlyCard month={month} line={line} apiKey={apiKey} tick={tick} onAuth={onAuth} />
     </section>
   )
 }
@@ -461,12 +454,13 @@ const decimal = (n: number | null) => (n === null ? '–' : numberFormat({ maxim
 
 type CapacityMonthRow = CapacityMonthly['rows'][number]
 
-function capacitySheets(data: CapacityMonthly): ExcelSheet[] {
+function capacitySheets(data: CapacityMonthly, month: string, line: string): ExcelSheet[] {
+  const rows = data.rows.filter((r) => r.month === month && (!line || r.line === line))
+  const total = data.by_month.find((m) => m.month === month)
   return [
     sheet<CapacityMonthRow>(
-      `Kapasitas ${data.year}`,
+      `Kapasitas ${monthName(month)}`,
       [
-        { header: 'Bulan', value: (r) => monthName(r.month) },
         { header: 'Line', value: (r) => r.line },
         { header: 'Hari diisi', value: (r) => r.days, kind: 'number' },
         { header: 'Actual', value: (r) => r.actual, kind: 'number' },
@@ -474,9 +468,7 @@ function capacitySheets(data: CapacityMonthly): ExcelSheet[] {
         { header: 'Kapasitas', value: (r) => r.capacity, kind: 'number' },
         { header: 'Variance', value: (r) => r.variance, kind: 'number' },
       ],
-      [...data.rows, ...data.by_month.map((m) => ({ ...m, line: 'Total' }))].sort((a, b) =>
-        a.month === b.month ? Number(a.line === 'Total') - Number(b.line === 'Total') : a.month.localeCompare(b.month),
-      ),
+      !line && total ? [...rows, { ...total, line: 'Total' }] : rows,
     ),
   ]
 }
@@ -485,41 +477,48 @@ function capacitySheets(data: CapacityMonthly): ExcelSheet[] {
  * filled in (without debt: the debt only moves a shortfall to the next day) and the variance over
  * those days. */
 function CapacityMonthlyCard({
-  year,
+  month,
   line,
   apiKey,
   tick,
   onAuth,
 }: {
-  year: number
+  month: string
   line: string
   apiKey?: string
   tick: number
   onAuth: () => void
 }) {
+  const year = Number(month.slice(0, 4))
   const { data, loading, problem } = useReport<CapacityMonthly>(
     () => readApi.capacityMonthly(year, apiKey),
     `${year}|${apiKey ?? ''}`,
     tick,
     onAuth,
   )
-  const rows = (data?.rows ?? []).filter((r) => !line || r.line === line)
+  const rows = (data?.rows ?? []).filter((r) => r.month === month && (!line || r.line === line))
+  const m = data?.by_month.find((x) => x.month === month)
+  const name = monthName(month)
   return (
     <State
       loading={loading}
       problem={problem}
       empty={!data || rows.length === 0}
-      emptyText="Belum ada kapasitas line tahun ini (isi manpower di halaman Kanban)."
+      emptyText={`Belum ada kapasitas line di ${name} (isi manpower di halaman Kanban).`}
     >
       {data && (
         <Card
-          title={`Kapasitas line ${data.year}`}
-          aside={<ExportButton fileName={reportFile(['Kapasitas line', String(data.year)])} sheets={() => capacitySheets(data)} />}
+          title={`Kapasitas line ${name}`}
+          aside={
+            <ExportButton
+              fileName={reportFile(['Kapasitas line', lineFilter(line), month])}
+              sheets={() => capacitySheets(data, month, line)}
+            />
+          }
         >
-          <Table label="Kapasitas per line per bulan">
+          <Table label={`Kapasitas per line ${name}`}>
             <thead className={panelThead}>
               <tr>
-                <th className={th}>Bulan</th>
                 <th className={th}>Line</th>
                 <th className={thNum}>Hari diisi</th>
                 <th className={thNum}>Actual</th>
@@ -528,38 +527,26 @@ function CapacityMonthlyCard({
               </tr>
             </thead>
             <tbody>
-              {data.by_month.map((m) => {
-                const inMonth = rows.filter((r) => r.month === m.month)
-                if (!inMonth.length) return null
-                return (
-                  <Fragment key={m.month}>
-                    {inMonth.map((r, i) => (
-                      <tr key={r.line} className="border-t border-line">
-                        <td className={`${td} whitespace-nowrap text-muted`}>{i === 0 ? monthName(m.month) : ''}</td>
-                        <td className={`${td} font-semibold`}>{r.line}</td>
-                        <td className={tdNum}>{num(r.days)}</td>
-                        <td className={tdNum}>{decimal(r.actual)}</td>
-                        <td className={tdNum}>{r.days ? decimal(r.capacity) : <span className="text-muted">belum diisi</span>}</td>
-                        <td className={`${tdNum} font-semibold`}>
-                          {r.variance === null ? '–' : `${r.variance > 0 ? '+' : ''}${decimal(r.variance)}`}
-                        </td>
-                      </tr>
-                    ))}
-                    {!line && (
-                      <tr className="border-t border-line bg-snow font-semibold">
-                        <td className={td} />
-                        <td className={td}>Total {monthName(m.month)}</td>
-                        <td className={tdNum}>{num(m.days)}</td>
-                        <td className={tdNum}>{decimal(m.actual)}</td>
-                        <td className={tdNum}>{decimal(m.capacity)}</td>
-                        <td className={tdNum}>
-                          {m.variance === null ? '–' : `${m.variance > 0 ? '+' : ''}${decimal(m.variance)}`}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                )
-              })}
+              {rows.map((r) => (
+                <tr key={r.line} className="border-t border-line">
+                  <td className={`${td} font-semibold`}>{r.line}</td>
+                  <td className={tdNum}>{num(r.days)}</td>
+                  <td className={tdNum}>{decimal(r.actual)}</td>
+                  <td className={tdNum}>{r.days ? decimal(r.capacity) : <span className="text-muted">belum diisi</span>}</td>
+                  <td className={`${tdNum} font-semibold`}>
+                    {r.variance === null ? '–' : `${r.variance > 0 ? '+' : ''}${decimal(r.variance)}`}
+                  </td>
+                </tr>
+              ))}
+              {!line && m && (
+                <tr className="border-t-2 border-line-strong bg-subtle font-semibold">
+                  <td className={td}>Total</td>
+                  <td className={tdNum}>{num(m.days)}</td>
+                  <td className={tdNum}>{decimal(m.actual)}</td>
+                  <td className={tdNum}>{decimal(m.capacity)}</td>
+                  <td className={tdNum}>{m.variance === null ? '–' : `${m.variance > 0 ? '+' : ''}${decimal(m.variance)}`}</td>
+                </tr>
+              )}
             </tbody>
           </Table>
           <p className={`${panelBody} border-t border-line text-body-sm text-muted`}>

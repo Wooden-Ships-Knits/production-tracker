@@ -11,6 +11,7 @@ import { Kpi } from './Card.tsx'
 import { panel } from '../../components/panel.ts'
 import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab, WorkerPerformanceTab } from './OutputTabs.tsx'
 import PeriodFilter, { daysAgo } from './PeriodFilter.tsx'
+import { chosenMonth, monthLabel, monthOptions } from './monthFilter.ts'
 import { performaWorkerLink } from './performaWorkerLink.ts'
 import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
@@ -44,8 +45,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const screenTitle = workers ? 'Performa worker' : 'Laporan gudang'
   // A tab keeps the period and line.
   const selectTab = (next: GudangTab) => set({ tab: next })
-  const thisYear = Number(daysAgo(0).slice(0, 4))
-  const year = Number(params.get('year')) || thisYear
+  // Rekap bulanan's month (`bulan=YYYY-MM`; an older link's `year` opens that year's last month).
+  const month = chosenMonth(params.get('bulan'), params.get('year'), daysAgo(0))
   // `date`: the shipment date of Sisa shipment.
   const shipDate = params.get('date') || daysAgo(0)
   // Moves on every new scan, so the open tab reloads.
@@ -183,13 +184,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
         >
           {tab === 'bulanan' && (
             <FilterSelect
-              label="Tahun"
-              value={String(year)}
-              onChange={(v) => set({ year: v })}
-              options={[0, 1, 2].map((n) => {
-                const y = String(thisYear - n)
-                return { value: y, label: y }
-              })}
+              label="Bulan"
+              value={month}
+              onChange={(v) => set({ bulan: v, year: '' })}
+              options={monthOptions(daysAgo(0)).map((m) => ({ value: m, label: monthLabel(m) }))}
             />
           )}
           {tab === 'sisa' && (
@@ -235,7 +233,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
         </div>
 
         {tab === 'workers' && <WorkerPerformanceTab {...periodProps} />}
-        {tab === 'bulanan' && <OutputMonthlyTab year={year} {...periodProps} />}
+        {tab === 'bulanan' && <OutputMonthlyTab month={month} {...periodProps} />}
         {tab === 'log' && <ReceiptLogTab {...periodProps} />}
         {tab === 'sisa' && <RemainingShipmentTab date={shipDate} apiKey={apiKey} tick={tick} onAuth={askForKey} />}
 

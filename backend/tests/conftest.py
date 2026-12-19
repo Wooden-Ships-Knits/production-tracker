@@ -18,6 +18,11 @@ os.environ["ADMIN_PASSWORD"] = "test-admin"
 os.environ["SESSION_SECRET"] = "test-secret"
 # Tests that need the LISTEN/NOTIFY broker start it themselves.
 os.environ["ENABLE_BROKER"] = "false"
+# Never the real Dropbox from a test (the .env of a laptop may hold the link): tests set their own.
+os.environ["KANBAN_DROPBOX_LINK"] = ""
+os.environ["DROPBOX_APP_KEY"] = ""
+# Never the real Google Sheet of Shipment hari ini (a .env value reaches the container).
+os.environ["SHIPMENT_SHEET_ID"] = ""
 
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -39,10 +44,14 @@ from tests.factories import (  # noqa: E402
 # comes from migration 0002 and is reset instead of truncated.
 TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "change_events",
+    "kanban_syncs",
+    "photo_folders",
+    "product_photos",
     "line_capacity_days",
     "line_hr_manpower",
     "standard_minutes",
     "users",
+    "st5_transfer_corrections",
     "st5_transfers",
     "scan_corrections",
     "warehouse_events",

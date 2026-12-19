@@ -21,7 +21,7 @@ import AnalysisView from './AnalysisView.tsx'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import PageTabs from '../../components/PageTabs.tsx'
-import { PRODUKSI_TABS, type ProduksiTab } from '../report/laporanTabs.ts'
+import { PRODUKSI_TABS, produksiTabChange, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
@@ -73,6 +73,19 @@ const withAll = (values: string[] | undefined) => [
   { value: '', label: 'Semua' },
   ...(values ?? []).map((v) => ({ value: v, label: v })),
 ]
+
+type Operator = ProductionReport['operators'][number]
+
+/** The Operator filter's choices by name, with the NIK only where two share a name; one chosen that
+ * is not among them (another product type's worker) stays, by NIK. */
+function operatorOptions(operators: Operator[] | undefined, chosen: string) {
+  const list = operators ?? []
+  const names = new Map<string, number>()
+  for (const o of list) names.set(o.name, (names.get(o.name) ?? 0) + 1)
+  const options = list.map((o) => ({ value: o.badge, label: (names.get(o.name) ?? 0) > 1 ? `${o.name} (${o.badge})` : o.name }))
+  if (chosen && !list.some((o) => o.badge === chosen)) options.push({ value: chosen, label: chosen })
+  return [{ value: '', label: 'Semua' }, ...options]
+}
 
 /** The Realtime view as one workbook, for the filters on screen: the headline figures, the steps,
  * the SOs, the problems. `sos` are the Per SO rows on screen, after the column filters; the other
@@ -156,20 +169,22 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
 /** Laporan produksi (/laporan-produksi, its own menu entry since the user's 2026-12-14 ask; it was the
  * Dashboard laporan, then a group of one Laporan screen): Realtime, the kanban's target against the pieces at each step, per SO, and the problems,
  * live (spec 2026-12-10-production-report-design.md); and Analisis. */
-export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
+export default function ProductionReportPage({ view }: { view: 'realtime' | 'analisis' }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const productType = params.get('tipe') || 'SWEATER'
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const account = params.get('account') ?? ''
+  // Operator (the user, 2026-12-18): only the jobs that worker scanned, by NIK.
+  const operator = params.get('operator') ?? ''
   // HARI range (spec 2026-12-15-production-report-hari-filter-design.md): not Analisis' dari / sampai,
   // which are scan days. Today by default (the user, 2026-12-15); `hari=semua` = every job.
   const today = factoryToday()
   const { from: hariFrom, to: hariTo, all: allDays } = hariRange(params, today)
   const hariToday = !allDays && hariFrom === today && hariTo === today
-  // Realtime and Analisis keep the filters.
-  const selectTab = (next: ProduksiTab) => set({ tab: next })
+  // Realtime and Analisis keep the filters; a Performa produksi tab opens on its own dates.
+  const selectTab = (next: ProduksiTab) => set(produksiTabChange(view, next))
   // Moves on every change of the stream while Analisis is open, so its panel reloads.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
@@ -185,7 +200,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
   )
   const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, COLUMNS)
   // Every row of the filters is loaded (Export takes them all); the table draws a page.
-  const paged = usePagination(rows, `${key}|${productType}|${line}|${season}|${account}|${query}`)
+  const paged = usePagination(rows, `${key}|${productType}|${line}|${season}|${account}|${operator}|${query}`)
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -204,6 +219,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
           line: line || null,
           season: season || null,
           account: account || null,
+          operator: operator || null,
           target_from: hariFrom || null,
           target_to: hariTo || null,
         },
@@ -221,7 +237,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
     if (view !== 'realtime') return
     const first = setTimeout(() => loadNow(), 0)
     return () => clearTimeout(first)
-  }, [productType, line, season, account, hariFrom, hariTo, apiKey, view])
+  }, [productType, line, season, account, operator, hariFrom, hariTo, apiKey, view])
 
   // Every scan, receipt, correction or import at the factory: load again a second later.
   function scheduleLoad() {
@@ -282,6 +298,12 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
           <FilterSelect label="Line" value={line} options={withAll(data?.lines)} onChange={(v) => set({ line: v })} />
           <FilterSelect label="Season" value={season} options={withAll(data?.seasons)} onChange={(v) => set({ season: v })} />
           <FilterSelect label="Account (kanban)" value={account} options={withAll(data?.accounts)} onChange={(v) => set({ account: v })} />
+          <FilterSelect
+            label="Operator"
+            value={operator}
+            options={operatorOptions(data?.operators, operator)}
+            onChange={(v) => set({ operator: v })}
+          />
           {/* A group with a plain title like PeriodFilter's, so it sits level with the selects' labels. */}
           <div role="group" aria-labelledby="realtime-hari" className="grid gap-1">
             <span id="realtime-hari" className="text-body-sm font-semibold text-muted">
@@ -386,6 +408,7 @@ export default function ProductionReportPage({ view }: { view: ProduksiTab }) {
                       line && `Line ${line}`,
                       season && `Season ${season}`,
                       account && `Account ${account}`,
+                      operator && `Operator ${data?.operators.find((o) => o.badge === operator)?.name ?? operator}`,
                       hariText(hariFrom, hariTo),
                       searchWords(query).length ? `cari ${searchWords(query).join(' ')}` : null,
                     ],

@@ -6,6 +6,11 @@
   ACCEPTED event (source 'admin', detail.corrects) under the same limits as a scan.
 - BARCODE: the pieces belonged to another job: taken back here, counted on the right barcode at
   the time of the original scan, same worker, process and MULAI/SELESAI.
+- WORKER / PROCESS / ACTION (the user, 2026-12-18): another worker's ID card, another process card
+  (its part with it) or MULAI <-> SELESAI was the right one: like BARCODE, every piece is taken
+  back and counted again on the same job at the original time with that one value changed, so the
+  lots, lanes and worker reports follow (a MULAI opens the right worker's lot, a SELESAI closes
+  theirs).
 
 Pieces go where a scan puts them (spec 2026-12-11-excel-flow §1): below the route's last step the
 scan's lane (its process and part, part_progress) and from the lanes the step's process_progress,
@@ -25,19 +30,21 @@ from sqlalchemy.orm import Session
 
 from app.deps import SessionUser, check_line_access
 from app.errors import ApiError
+from app.master_data import is_repair_card, normalize_card
 from app.models import (
+    Operator,
+    ProcessCard,
     ProcessProgress,
     Product,
     ScanCorrection,
     ScanEvent,
-    St5Transfer,
     Station,
     WorkLot,
 )
 from app.progress import lane_of, take_from_lane
 from app.routing import Step, load_route
 from app.scans import Rejected, add_pieces, record_scan
-from app.schemas import ReceiptCorrectionIn
+from app.schemas import ScanCorrectionIn
 from app.shipment import find_product
 
 
@@ -48,6 +55,15 @@ def net_qty(session: Session, event: ScanEvent) -> int:
         {"s": event.scan_id},
     )
     return int(event.qty or 0) - int(taken or 0)
+
+
+def sent_of_scan(session: Session, scan_id: uuid.UUID) -> int:
+    """Pieces of the scan sent to ST5, after the sends' edits: a scan whose sends were all
+    cancelled (Log transaksi) can be edited again."""
+    value = session.scalar(
+        text("SELECT coalesce(sum(qty), 0) FROM st5_sent WHERE scan_id = :s"), {"s": scan_id}
+    )
+    return int(value or 0)
 
 
 def _line_scan(session: Session, scan_id: uuid.UUID) -> tuple[ScanEvent, Product, Station, Step]:
@@ -176,7 +192,7 @@ def _take_back(session: Session, event: ScanEvent, step: Step, final: bool, qty:
 
 
 def correct_scan(
-    session: Session, user: SessionUser, scan_id: uuid.UUID, body: ReceiptCorrectionIn
+    session: Session, user: SessionUser, scan_id: uuid.UUID, body: ScanCorrectionIn
 ) -> dict[str, Any]:
     """Apply one edit to a confirmed production scan, all or nothing. Repeating the same
     correction_id changes nothing. Commits."""
@@ -191,7 +207,7 @@ def correct_scan(
         return {"scan_id": scan_id, "qty": net_qty(session, event), "new_scan_id": None}
     if "RESUMED" in (event.warnings or []):
         raise ApiError(409, "resumed", "MULAI lanjutan dari hari sebelumnya tidak bisa diedit")
-    if session.scalar(select(St5Transfer).where(St5Transfer.scan_id == scan_id)) is not None:
+    if sent_of_scan(session, scan_id) > 0:
         raise ApiError(409, "already_sent", "Scan ini sudah dikirim ke ST5, tidak bisa diedit")
     session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": event.barcode})
     before = net_qty(session, event)
@@ -214,19 +230,28 @@ def correct_scan(
         )
         session.flush()
 
-    def add(target: Product, target_step: Step, qty: int) -> ScanEvent:
+    def add(
+        target: Product,
+        target_step: Step,
+        qty: int,
+        *,
+        action: str | None = None,
+        badge: str | None = None,
+        part: str | None = None,
+        card_repair: bool | None = None,
+    ) -> ScanEvent:
         return add_pieces(
             session,
             station=station,
             product=target,
             step=target_step,
-            action=event.action,
+            action=action or event.action,
             qty=qty,
             at=event.scanned_at,
             confirmed_at=event.confirmed_at,
-            operator_badge=event.operator_badge,
-            part=event.part,
-            repair=repair,
+            operator_badge=badge or event.operator_badge,
+            part=event.part if card_repair is None else part,
+            repair=repair if card_repair is None else card_repair,
             detail={
                 "corrects": str(scan_id),
                 "correction_id": str(body.correction_id),
@@ -251,6 +276,50 @@ def correct_scan(
             else:
                 new_event = add(product, step, body.qty - before)
             after = body.qty
+        elif body.kind == "WORKER":
+            badge = (body.operator_badge or "").strip()
+            worker = (
+                session.scalar(
+                    select(Operator).where(Operator.badge_code == badge, Operator.active.is_(True))
+                )
+                if badge
+                else None
+            )
+            if worker is None:
+                raise ApiError(422, "unknown_worker", "NIK pekerja tidak terdaftar")
+            if badge == event.operator_badge:
+                raise ApiError(422, "same_worker", "Pekerja baru sama dengan yang tersimpan")
+            take_back(before)
+            new_event = add(product, step, before, badge=badge)
+            after = 0
+        elif body.kind == "PROCESS":
+            card = _card(session, body.process_card, product.product_type)
+            target_step = route.step_for(card.process_code) if route else None
+            if target_step is None or (route is not None and target_step.seq == route.final_seq):
+                raise ApiError(
+                    422,
+                    "not_in_route",
+                    f"Kartu {card.code} tidak ada di alur {product.product_type}",
+                )
+            if card.process_code == event.process_code and lane_of(card.part) == lane_of(
+                event.part
+            ):
+                raise ApiError(422, "same_process", "Proses baru sama dengan yang tersimpan")
+            take_back(before)
+            new_event = add(
+                product,
+                target_step,
+                before,
+                part=card.part,
+                card_repair=is_repair_card(card.code),
+            )
+            after = 0
+        elif body.kind == "ACTION":
+            take_back(before)
+            new_event = add(
+                product, step, before, action="SELESAI" if event.action == "MULAI" else "MULAI"
+            )
+            after = 0
         else:  # BARCODE
             code = (body.barcode or "").strip().upper()
             target, sharing = find_product(session, code) if code else (None, 0)
@@ -290,4 +359,57 @@ def correct_scan(
         "scan_id": scan_id,
         "qty": after,
         "new_scan_id": new_event.scan_id if new_event else None,
+    }
+
+
+def _card(session: Session, code: str | None, product_type: str) -> ProcessCard:
+    """The process card a PROCESS edit names, checked the way a scan checks it."""
+    card = session.get(ProcessCard, normalize_card(code or "")) if code else None
+    if card is None:
+        raise ApiError(422, "unknown_card", "Kartu proses tidak terdaftar")
+    if card.product_type and card.product_type != product_type:
+        raise ApiError(
+            422, "card_wrong_type", f"Kartu {card.code} hanya untuk {card.product_type.lower()}"
+        )
+    return card
+
+
+def edit_choices(session: Session, user: SessionUser, scan_id: uuid.UUID) -> dict[str, Any]:
+    """What Ganti pekerja and Ganti proses offer for one scan: the active workers of the scan's
+    line (any other active NIK can be typed), and the process cards of its job's route below the
+    last step (cards for another product type left out)."""
+    _, product, station, _ = _line_scan(session, scan_id)
+    assert station.line_id is not None
+    check_line_access(user, station.line_id)
+    # The workers of the line: whoever scanned at its stations (operators carry no line of their
+    # own in practice), or whose line it is.
+    scanned_here = (
+        select(ScanEvent.operator_badge)
+        .join(Station, Station.id == ScanEvent.station_id)
+        .where(Station.line_id == station.line_id, ScanEvent.operator_badge.is_not(None))
+    )
+    workers = session.scalars(
+        select(Operator)
+        .where(
+            Operator.active.is_(True),
+            (Operator.line_id == station.line_id) | Operator.badge_code.in_(scanned_here),
+        )
+        .order_by(func.coalesce(Operator.nickname, Operator.name))
+    ).all()
+    route = load_route(session, product.product_type)
+    steps = {s.process_code: s for s in route.steps if s.seq != route.final_seq} if route else {}
+    cards = session.scalars(select(ProcessCard).order_by(ProcessCard.code)).all()
+    return {
+        "operators": [{"badge": w.badge_code, "name": w.nickname or w.name} for w in workers],
+        "cards": [
+            {
+                "code": c.code,
+                "label": f"{steps[c.process_code].label} · {c.part}"
+                if c.part
+                else steps[c.process_code].label,
+            }
+            for c in cards
+            if c.process_code in steps
+            and (c.product_type is None or c.product_type == product.product_type)
+        ],
     }
