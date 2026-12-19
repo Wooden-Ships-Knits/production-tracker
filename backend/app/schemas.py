@@ -592,6 +592,17 @@ class OperatorEventIn(BaseModel):
     kind: Literal["LOGIN", "LOGOUT"]
     operator_badge: str = Field(min_length=1, max_length=32)
     at: datetime
+    reason: Literal["PULANG"] | None = Field(
+        default=None,
+        description="PULANG: a LOGOUT from the PULANG card (the worker's day ends), not another"
+        " worker's ID card",
+    )
+
+    @model_validator(mode="after")
+    def _pulang_is_a_logout(self) -> "OperatorEventIn":
+        if self.reason is not None and self.kind != "LOGOUT":
+            raise ValueError("reason PULANG only with kind LOGOUT")
+        return self
 
 
 class OperatorEventOut(BaseModel):
@@ -1985,15 +1996,37 @@ class CapacityComputed(BaseModel):
     qty_as_per_mp: float | None
 
 
+CapacityScannedField = Literal["mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "hours"]
+
+
+class CapacityScannedMp(BaseModel):
+    """Workers counted from the scans: each once a day, in the column of their first scan."""
+
+    mp_rajut: int
+    mp_linking: int
+    mp_finishing: int
+    mp_qc_leader: int
+
+
 class CapacityRow(CapacityComputed):
     line: str
     short_code: str | None
     filled: bool = Field(description="Some group has manpower and hours")
-    inputs: CapacityInputs
+    inputs: CapacityInputs = Field(
+        description="The cells as the sheet reads them: typed, else (manpower) the scans' count"
+    )
     debt_source: Literal["auto", "manual"] | None = Field(
         description="auto: the variance of debt_from; manual: typed; null: no earlier report"
     )
     debt_from: dt.date | None
+    scanned_mp: CapacityScannedMp
+    scanned_hours: float | None = Field(
+        description="The average Jam kerja of the workers counted from the scans: first scan to"
+        " PULANG (else their last scan), breaks left out"
+    )
+    scanned_fields: list[CapacityScannedField] = Field(
+        description="Manpower and hours cells shown from the scans (nothing typed over them)"
+    )
     updated_at: datetime | None
     updated_by: str | None
 

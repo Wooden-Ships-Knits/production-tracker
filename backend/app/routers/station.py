@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session
 
+from app import changes
 from app.clock import now_utc
 from app.db import get_session
 from app.deps import (
@@ -278,9 +279,13 @@ def operator_event(
                 operator_id=operator.id if operator else None,
                 station_id=station.id,
                 kind=body.kind,
+                reason=body.reason,
                 at=body.at,
             )
         )
+        if body.reason == "PULANG" and station.default_action is None and station.line_id:
+            # Kapasitas line's Jam kerja ends at PULANG: its page reloads on this change.
+            changes.record(session, "master", what="pulang", line_id=station.line_id)
         notify_station(session, station.id)
         session.commit()
     return {

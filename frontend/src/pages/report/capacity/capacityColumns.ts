@@ -3,7 +3,12 @@
 // SAMPLE REP/DEV are tables of their own beside it, as in the sheet (EXTRA_TABLES; the user, 2026-12-14).
 // Typed cells (light blue in the sheet) have `input`; the rest is read-only: from the ST5 receipts
 // or worked out by the server (app/capacity_report.py).
-import type { CapacityComputed, CapacityInputKey, CapacityInputs, CapacityRow } from '../../../lib/api.ts'
+import type {
+  CapacityComputed,
+  CapacityInputKey,
+  CapacityInputs,
+  CapacityRow,
+} from '../../../lib/api.ts'
 import type { CellRules } from './sheetGrid.ts'
 import { dateFormat, idNumber, numberFormat } from '../../../lib/intl.ts'
 
@@ -87,12 +92,10 @@ export const longDate = (iso: string) =>
 export const oneDigit = (n: number | null) =>
   n === null ? '–' : numberFormat({ maximumFractionDigits: 1 }).format(n)
 
-/** Where a line's debt comes from: the previous report's variance, or typed over it. In a narrow column
- * it breaks once, before the day (no-break spaces). */
+/** Under the debt: only "diubah manual" when typed over. The automatic one (the previous report's variance)
+ * has no label (the user, 2026-12-19: "hilangkan juga label dari variance 18 Des"). */
 export function debtNote(row: MenuRow): string | null {
-  if (row.debt_source === 'manual') return 'diubah manual'
-  if (row.debt_source === 'auto' && row.debt_from) return `dari\u00a0variance ${shortDay(row.debt_from).replace(' ', '\u00a0')}`
-  return null
+  return row.debt_source === 'manual' ? 'diubah manual' : null
 }
 
 /** "–" where a line has no capacity yet (no manpower and hours). */

@@ -793,12 +793,14 @@ function Kiosk({
     setOperatorState(value)
   }
 
-  function queueOperatorEvent(kind: 'LOGIN' | 'LOGOUT', badge: string, at: string): string {
+  /** `pulang`: the LOGOUT of the PULANG card, where the worker's Jam kerja ends (Kapasitas line), not another
+   * worker's ID card. */
+  function queueOperatorEvent(kind: 'LOGIN' | 'LOGOUT', badge: string, at: string, pulang = false): string {
     const eventId = newScanId()
     const box = outbox.current
     if (box) {
       void box
-        .add(operatorItem({ event_id: eventId, kind, operator_badge: badge, at }))
+        .add(operatorItem({ event_id: eventId, kind, operator_badge: badge, at, ...(pulang ? { reason: 'PULANG' } : {}) }))
         .then(() => box.flush({ force: true }))
     }
     return eventId
@@ -1284,13 +1286,13 @@ function Kiosk({
       const previous = finished.current
       finished.current = null
       if (!previous) return
-      queueOperatorEvent('LOGOUT', previous.badge, serverNowIso())
+      queueOperatorEvent('LOGOUT', previous.badge, serverNowIso(), true)
       setOvernight(null)
       showToast({ tone: 'info', text: `${previous.name} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` })
       return
     }
     await settleSlot()
-    queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
+    queueOperatorEvent('LOGOUT', operator.badge, serverNowIso(), true)
     const who = operator.nickname ?? operator.name ?? `ID Karyawan ${operator.badge}`
     setOperator(null)
     setSlot(emptySlot())

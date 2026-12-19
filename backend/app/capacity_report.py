@@ -15,6 +15,9 @@ The formulas are the sheet's (Menu row 8, VERA):
     VARIANCE = ACTUAL - CAPACITY;  %EFICIENT = TOTAL MINUTES / (TOTAL MP x hours x 60)
     DEBT     = the previous report's VARIANCE without its own debt (sheet Monhtly, which the
                Menu reads with VLOOKUP), so yesterday's shortfall raises today's capacity.
+Manpower per process and hours also come from the scans (the user, 2026-12-19, `scanned_mp`): a
+worker counts once a factory date, on the line and in the column of their first scan that day, for
+the hours from that scan to PULANG (else their last scan) without breaks; a cell typed in wins.
 The divisors are per line (SELMA / SRI / ASTIN /190 and /180, DEV /212 and x0.8 in the workbook):
 `capacity_lines`, NULL = the settings capacity_divisor / capacity_rep_divisor.
 """
@@ -39,7 +42,7 @@ from app.deps import get_setting
 from app.errors import ApiError
 from app.output_report import category, receipt_rows
 from app.shipment import norm_text
-from app.summary import EMPTY_GROUP, local_day_bounds
+from app.summary import EMPTY_GROUP, NET_SCAN_QTY, local_day_bounds
 
 # Every input of a line on a day (a blue cell of Menu), in the sheet's order.
 INPUT_FIELDS: tuple[str, ...] = (
@@ -63,6 +66,8 @@ INPUT_FIELDS: tuple[str, ...] = (
     "qc_sample_dev",  # QC SAMPLES: QC SAMPLE DEV (AL20)
 )
 MP_FIELDS = ("mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader")
+# The cells the scans fill in when nothing is typed (the user, 2026-12-19; `scanned_mp`).
+SCANNED_FIELDS = (*MP_FIELDS, "hours")
 # The extra groups: prefix of their inputs, Divisors field.
 EXTRA_GROUPS = (
     ("nft", "not_full_time"),
@@ -325,7 +330,151 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
     return {**line, "divisors": used.__dict__}
 
 
-def _day_inputs(session: Session, first: date, last: date) -> dict[tuple[date, str], Any]:
+# ---- manpower from the scans ------------------------------------------------------------------
+# The user, 2026-12-19: the first scan of a worker's day (worker, process card, MULAI/SELESAI,
+# product) fills in Kapasitas line hari ini by itself, and a later scan with another process card
+# never changes it. So each worker counts once a factory date, on the line of the station and in the
+# manpower column of the process of their first accepted scan at a line station that day (a scan an
+# edit took every piece back from does not count; the edit's new scan does). Worked out from
+# scan_events when read, nothing stored: a late offline scan or an edit of the worker moves it.
+# Jam kerja too (the user, 2026-12-19): a worker's day runs from their first scan (ID card or
+# product) to PULANG, else to their last scan, with the breaks (setting work_breaks) left out; the
+# line's hours are the average of its workers, so MP x hours is the person-hours worked.
+
+# Processes outside the line's manpower: PPIC's header steps and the warehouse.
+_NO_MP_PROCESSES = ("ST5", "HDR_CREATE", "HDR_PRINT", "HDR_RECEIVED")
+_MP_OF_PROCESS = {
+    "KNIT": "mp_rajut",
+    "LINKING": "mp_linking",
+    "QC": "mp_qc_leader",
+    "QC_FINAL": "mp_qc_leader",
+}
+
+
+def mp_field_of(process_code: str) -> str | None:
+    """The manpower column of a process: KNIT Rajut, LINKING Linking, QC and QC FINAL QC + leader,
+    none for ST5 and the header steps, Finishing for the rest (FIN, EMBRO, STAMP, ATT. HEADER and a
+    process added later), as `performance_report.section_of_column` reads MINUTE PRODUCE."""
+    if process_code in _NO_MP_PROCESSES:
+        return None
+    return _MP_OF_PROCESS.get(process_code, "mp_finishing")
+
+
+_FIRST_SCANS_SQL = f"""
+SELECT DISTINCT ON (x.day, x.badge) x.day, x.badge, x.line, x.process_code
+FROM (
+  SELECT CAST(e.scanned_at AT TIME ZONE :tz AS date) AS day, e.operator_badge AS badge,
+         l.code AS line, e.process_code, e.scanned_at, e.received_at, e.scan_id
+  FROM scan_events e
+  JOIN stations s ON s.id = e.station_id
+  JOIN lines l ON l.id = s.line_id
+  WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL
+    AND coalesce(e.operator_badge, '') <> '' AND e.process_code IS NOT NULL
+    AND e.process_code <> ALL(:skip)
+    AND e.scanned_at >= :start AND e.scanned_at < :end
+    AND (e.qty IS NULL OR {NET_SCAN_QTY} > 0)
+) x
+ORDER BY x.day, x.badge, x.scanned_at, x.received_at, x.scan_id
+"""
+
+
+# Each worker's day at the line stations: the first and last thing they did (ID card = LOGIN, a
+# scan, the PULANG card). Other LOGOUTs (another worker's ID card at the same computer) are left
+# out: one can fall on the next morning for yesterday's worker.
+_WORKER_DAYS_SQL = f"""
+SELECT CAST(a.at AT TIME ZONE :tz AS date) AS day, a.badge, min(a.at) AS first_at,
+       max(a.at) AS last_at
+FROM (
+  SELECT e.operator_badge AS badge, e.scanned_at AS at
+  FROM scan_events e JOIN stations s ON s.id = e.station_id
+  WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL
+    AND coalesce(e.operator_badge, '') <> ''
+    AND e.scanned_at >= :start AND e.scanned_at < :end
+    AND (e.qty IS NULL OR {NET_SCAN_QTY} > 0)
+  UNION ALL
+  SELECT o.operator_badge, o.at
+  FROM operator_events o JOIN stations s ON s.id = o.station_id
+  WHERE s.default_action IS NULL AND (o.kind = 'LOGIN' OR o.reason = 'PULANG')
+    AND o.at >= :start AND o.at < :end
+) a
+GROUP BY 1, 2
+"""
+
+
+def _minute_of(text_: str) -> int:
+    """ "12:30" -> 750 (as st5_hourly.minute_of, which imports this module)."""
+    hours, minutes = text_.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def worked_hours(start: datetime, end: datetime, breaks: Iterable[Iterable[str]]) -> float:
+    """Hours from `start` to `end` (one factory date) without the breaks ("12:00", "13:00")."""
+    tz = app_tz()
+    local_start, local_end = start.astimezone(tz), end.astimezone(tz)
+    a = local_start.hour * 60 + local_start.minute + local_start.second / 60
+    b = local_end.hour * 60 + local_end.minute + local_end.second / 60
+    gone = sum(max(0.0, min(b, _minute_of(to)) - max(a, _minute_of(fr))) for fr, to in breaks)
+    return max(0.0, b - a - gone) / 60
+
+
+def scanned_mp(
+    session: Session, first: date, last: date
+) -> dict[tuple[date, str], dict[str, float]]:
+    """Per (factory date, line code) in [first, last]: the workers per manpower column, each
+    counted once a day where their first scan was, and `hours`, their average Jam kerja."""
+    start, _ = local_day_bounds(first)
+    _, end = local_day_bounds(last)
+    params = {"tz": app_tz().key, "start": start, "end": end}
+    rows = session.execute(text(_FIRST_SCANS_SQL), {**params, "skip": list(_NO_MP_PROCESSES)}).all()
+    spans = {
+        (r.day, r.badge): (r.first_at, r.last_at)
+        for r in session.execute(text(_WORKER_DAYS_SQL), params).all()
+    }
+    breaks = [tuple(b) for b in get_setting(session, "work_breaks") or []]
+    out: dict[tuple[date, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    hours: dict[tuple[date, str], list[float]] = defaultdict(list)
+    for r in rows:
+        if (field := mp_field_of(r.process_code)) is None:
+            continue
+        key = (r.day, r.line)
+        out[key][field] += 1
+        span = spans.get((r.day, r.badge))
+        hours[key].append(worked_hours(*span, breaks) if span else 0.0)
+    for key, worked in hours.items():
+        out[key]["hours"] = round(sum(worked) / len(worked), 2)
+    return {key: dict(counts) for key, counts in out.items()}
+
+
+@dataclass(frozen=True)
+class DayInput:
+    """A line's day of Kapasitas line: the cells typed in, and the manpower and hours from the
+    scans (`scanned_mp`)."""
+
+    typed: Mapping[str, float | None]
+    scanned: Mapping[str, float]
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+    @property
+    def values(self) -> dict[str, float | None]:
+        """What the sheet reads: a typed cell, else (manpower, hours) what the scans give."""
+        out = {f: self.typed.get(f) for f in INPUT_FIELDS}
+        for f, n in self.scanned.items():
+            if out.get(f) is None and n:
+                out[f] = float(n)
+        return out
+
+    @property
+    def scanned_fields(self) -> list[str]:
+        """The manpower and hours cells shown from the scans (nothing typed over them)."""
+        return [f for f in SCANNED_FIELDS if self.scanned.get(f) and self.typed.get(f) is None]
+
+
+NO_INPUT = DayInput(typed={}, scanned={})
+
+
+def day_inputs(session: Session, first: date, last: date) -> dict[tuple[date, str], DayInput]:
+    """Every (factory date, line code) in [first, last] with a cell typed in or a worker scanned."""
     rows = session.execute(
         text(
             "SELECT day, line_code, updated_at, updated_by, "
@@ -334,11 +483,19 @@ def _day_inputs(session: Session, first: date, last: date) -> dict[tuple[date, s
         ),
         {"a": first, "b": last},
     ).all()
-    return {(r.day, r.line_code): r for r in rows}
-
-
-def _values(row: Any) -> dict[str, float | None]:
-    return {f: _float(getattr(row, f)) for f in INPUT_FIELDS} if row is not None else {}
+    scanned = scanned_mp(session, first, last)
+    out = {
+        (r.day, r.line_code): DayInput(
+            typed={f: _float(getattr(r, f)) for f in INPUT_FIELDS},
+            scanned=scanned.get((r.day, r.line_code), {}),
+            updated_at=r.updated_at,
+            updated_by=r.updated_by,
+        )
+        for r in rows
+    }
+    for key, counts in scanned.items():
+        out.setdefault(key, DayInput(typed={}, scanned=counts))
+    return out
 
 
 def _minutes_of(session: Session, codes: set[str], styles: set[str]) -> dict[str, dict[str, float]]:
@@ -419,8 +576,8 @@ def filled_hours(session: Session, first: date, last: date) -> dict[tuple[date, 
     """The work hours of every line and day of Kapasitas line filled in within [first, last] (a
     work day of that line, Output per jam ST5)."""
     out: dict[tuple[date, str], float] = {}
-    for key, row in _day_inputs(session, first, last).items():
-        values = _values(row)
+    for key, found in day_inputs(session, first, last).items():
+        values = found.values
         if _filled(values) and (hours := work_hours(values)):
             out[key] = hours
     return out
@@ -434,10 +591,10 @@ def capacity_days(
     """Every line's row of Menu for every day in [first, last]: (lines, rows per day, receipts
     per day and line text, for the lines outside the sheet's list)."""
     lines = capacity_lines(session)
-    inputs = _day_inputs(session, first - timedelta(days=DEBT_LOOKBACK_DAYS), last)
+    inputs = day_inputs(session, first - timedelta(days=DEBT_LOOKBACK_DAYS), last)
     filled_days: dict[str, list[date]] = defaultdict(list)
-    for (day, code), row in sorted(inputs.items()):
-        if _filled(_values(row)):
+    for (day, code), found in sorted(inputs.items()):
+        if _filled(found.values):
             filled_days[code].append(day)
 
     def previous(code: str, day: date) -> date | None:
@@ -454,8 +611,8 @@ def capacity_days(
         rows = []
         for line in lines:
             code, divisors = line["code"], line["divisors"]
-            row = inputs.get((day, code))
-            values = _values(row)
+            row = inputs.get((day, code), NO_INPUT)
+            values = row.values
             source: str | None = None
             debt_from: date | None = None
             debt = 0.0
@@ -463,7 +620,7 @@ def capacity_days(
                 debt, source = _n(values["debt_override"]), "manual"
             elif (prev := previous(code, day)) is not None:
                 before = compute_line(
-                    _values(inputs[(prev, code)]),
+                    inputs[(prev, code)].values,
                     received.get((prev, code), Received()),
                     divisors,
                     debt=0,
@@ -479,8 +636,11 @@ def capacity_days(
                     **computed,
                     "debt_source": source,
                     "debt_from": debt_from,
-                    "updated_at": row.updated_at if row is not None else None,
-                    "updated_by": row.updated_by if row is not None else None,
+                    "scanned_mp": {f: int(row.scanned.get(f, 0)) for f in MP_FIELDS},
+                    "scanned_hours": row.scanned.get("hours"),
+                    "scanned_fields": row.scanned_fields,
+                    "updated_at": row.updated_at,
+                    "updated_by": row.updated_by,
                 }
             )
         out[day] = rows
@@ -551,7 +711,7 @@ def capacity_period(session: Session, first: date, last: date) -> list[dict[str,
         {"date": day, **row}
         for day, rows in days.items()
         for row in rows
-        if row["updated_at"] is not None or row["actual"] != 0
+        if row["updated_at"] is not None or row["actual"] != 0 or any(row["scanned_mp"].values())
     ]
 
 
@@ -647,26 +807,34 @@ def copy_previous(
     session: Session, day: date, actor: str, only: str | None = None
 ) -> list[dict[str, Any]]:
     """Salin dari hari sebelumnya: for every line with nothing of COPIED_FIELDS typed on `day`,
-    the manpower and hours of its last day before it (within DEBT_LOOKBACK_DAYS); `only` =
-    just that line. The caller commits. Returns [{line, from}] of the lines copied."""
-    inputs = _day_inputs(session, day - timedelta(days=DEBT_LOOKBACK_DAYS), day)
+    the manpower and hours typed on its last day before it (within DEBT_LOOKBACK_DAYS); `only` =
+    just that line. A line whose workers scan (that day or today) gets its manpower per process
+    and its hours from the scans, so those are not copied over them. The caller commits. Returns
+    [{line, from}] of the lines copied."""
+    inputs = day_inputs(session, day - timedelta(days=DEBT_LOOKBACK_DAYS), day)
     copied = []
     for line in capacity_lines(session):
         code = line["code"]
         if only is not None and code != only:
             continue
-        today = _values(inputs.get((day, code)))
-        if any(today.get(f) is not None for f in COPIED_FIELDS):
+        today = inputs.get((day, code), NO_INPUT)
+        if any(today.typed.get(f) is not None for f in COPIED_FIELDS):
             continue
         earlier = sorted(
             d
-            for (d, c), row in inputs.items()
-            if c == code and d < day and any(_values(row).get(f) is not None for f in COPIED_FIELDS)
+            for (d, c), found in inputs.items()
+            if c == code and d < day and any(found.typed.get(f) is not None for f in COPIED_FIELDS)
         )
         if not earlier:
             continue
-        source = _values(inputs[(earlier[-1], code)])
-        set_cells(session, day, code, {f: source.get(f) for f in COPIED_FIELDS}, actor)
+        source = inputs[(earlier[-1], code)]
+        scans = any(today.scanned.values()) or any(source.scanned.values())
+        cells = {
+            f: source.typed.get(f) for f in COPIED_FIELDS if not (scans and f in SCANNED_FIELDS)
+        }
+        if all(v is None for v in cells.values()):
+            continue
+        set_cells(session, day, code, cells, actor)
         copied.append({"line": code, "from": earlier[-1]})
     return copied
 

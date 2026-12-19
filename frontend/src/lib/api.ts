@@ -550,6 +550,9 @@ export interface OperatorEventIn {
   kind: 'LOGIN' | 'LOGOUT'
   operator_badge: string
   at: string
+  /** A LOGOUT from the PULANG card (the worker's day ends: Jam kerja of Kapasitas line), not another
+   * worker's ID card. */
+  reason?: 'PULANG'
 }
 
 export interface OperatorEventOut {
@@ -1081,14 +1084,26 @@ export interface CapacityComputed {
   qty_as_per_mp: number | null
 }
 
+export const CAPACITY_MP_KEYS = ['mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader'] as const
+export type CapacityMpKey = (typeof CAPACITY_MP_KEYS)[number]
+/** The cells the scans fill in while nothing is typed: manpower and Jam kerja. */
+export type CapacityScannedKey = CapacityMpKey | 'hours'
+
 export interface CapacityRow extends CapacityComputed {
   line: string
   short_code: string | null
   filled: boolean
+  /** As the sheet reads them: typed, else (manpower) the scans' count. */
   inputs: CapacityInputs
   /** auto: the variance of debt_from without its own debt; manual: typed; null: no earlier report. */
   debt_source: 'auto' | 'manual' | null
   debt_from: string | null
+  /** Workers from the scans (the user, 2026-12-19): each once a day, in the column of their first scan. */
+  scanned_mp: Record<CapacityMpKey, number>
+  /** The average Jam kerja of those workers: first scan to PULANG (else their last scan), breaks left out. */
+  scanned_hours: number | null
+  /** Manpower and hours cells shown from the scans (nothing typed over them). */
+  scanned_fields: CapacityScannedKey[]
   updated_at: string | null
   updated_by: string | null
 }

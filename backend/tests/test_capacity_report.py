@@ -2,13 +2,17 @@
 cells and the ST5 receipts, debt, Salin dari hari sebelumnya, Data HR, MINUTE PRODUCE import,
 Excel export, Rekap bulanan, and who may write what."""
 
+import math
+import uuid
 from io import BytesIO
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
+from app.db import get_engine
 from tests.factories import (
     CSRF,
     USER_PASSWORD,
@@ -413,3 +417,163 @@ def test_monthly(gudang: TestClient, received: None) -> None:
     assert rows["VERA"]["variance"] == pytest.approx(9 - VERA_CAPACITY)
     assert (rows["IMA"]["actual"], rows["IMA"]["capacity"]) == (4, None)
     assert "PARWATI - SRI" not in rows
+
+
+# ---- manpower from the scans (the user, 2026-12-19) -------------------------------------------
+
+ONE_DAY = 24 * 60
+MP_OF_SCANS = ("mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader")
+
+
+def mp(body: dict[str, Any], line: str) -> tuple[Any, ...]:
+    inputs = row(body, line)["inputs"]
+    return tuple(inputs[f] for f in MP_OF_SCANS)
+
+
+@pytest.fixture
+def workers(client: TestClient) -> dict[str, tuple[int, str]]:
+    """Three workers of PARWATI on DAY_A, each starting at another process, and their next day."""
+    for badge in ("1001", "1002", "1003"):
+        make_operator(badge, f"Operator {badge}")
+    make_product("500000010", qty=5, channel="SY")
+    st = pair_all()
+    # 1001 starts at Rajut, then works Linking: counted once, at Rajut.
+    scan(client, st["RAJUT"], "500000010", "MULAI", qty=5, at=t(0), badge="1001")
+    scan(client, st["RAJUT"], "500000010", "SELESAI", qty=5, at=t(10), badge="1001")
+    scan(client, st["LINKING"], "500000010", "MULAI", qty=3, at=t(20), badge="1001")
+    # 1002 starts at QC (QC + leader), 1003 at Linking and later Finishing.
+    scan(client, st["QC"], "500000010", "MULAI", qty=1, at=t(5), badge="1002")
+    scan(client, st["LINKING"], "500000010", "MULAI", qty=1, at=t(30), badge="1003")
+    scan(client, st["FINISHING"], "500000010", "MULAI", qty=1, at=t(40), badge="1003")
+    # The warehouse's receipts count nobody.
+    scan(client, st["ST5"], "500000010", "SELESAI", qty=1, at=t(50), badge=None)
+    # DAY_B: 1001 starts at Finishing; the day before does not count.
+    scan(client, st["FINISHING"], "500000010", "MULAI", qty=1, at=t(ONE_DAY), badge="1001")
+    return st
+
+
+def test_manpower_comes_from_each_workers_first_scan(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    body = sheet(gudang, DAY_A)
+    assert mp(body, "PARWATI") == (1, 1, None, 1)
+    parwati = row(body, "PARWATI")
+    assert parwati["scanned_mp"] == {
+        "mp_rajut": 1,
+        "mp_linking": 1,
+        "mp_finishing": 0,
+        "mp_qc_leader": 1,
+    }
+    assert parwati["scanned_fields"] == ["mp_rajut", "mp_linking", "mp_qc_leader", "hours"]
+    # Nobody scanned PULANG: each worker's day runs to their last scan (20, 0 and 10 minutes).
+    assert parwati["scanned_hours"] == 0.17 and parwati["inputs"]["hours"] == 0.17
+    assert parwati["total_mp"] == 3 and parwati["filled"]
+    assert mp(body, "VERA") == (None, None, None, None)
+    assert body["total"]["inputs"]["mp_rajut"] == 1
+    # Hours typed in win: the scans' manpower makes the capacity.
+    body = put_cells(gudang, DAY_A, "PARWATI", hours=7)
+    assert row(body, "PARWATI")["capacity"] == pytest.approx(3 * 7 * 60 / 212.5)
+    # The next day counts again, from that day's first scan.
+    assert mp(sheet(gudang, DAY_B), "PARWATI") == (None, None, 1, None)
+
+
+def test_typed_manpower_wins_and_emptied_shows_the_scans_again(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    body = put_cells(gudang, DAY_A, "PARWATI", mp_rajut=4, mp_finishing=2)
+    assert mp(body, "PARWATI") == (4, 1, 2, 1)
+    assert row(body, "PARWATI")["scanned_fields"] == ["mp_linking", "mp_qc_leader", "hours"]
+    body = put_cells(gudang, DAY_A, "PARWATI", mp_rajut=None)
+    assert mp(body, "PARWATI") == (1, 1, 2, 1)
+
+
+def test_a_scan_taken_back_does_not_count(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    with get_engine().connect() as conn:
+        qc = conn.scalar(sa.text("SELECT scan_id FROM scan_events WHERE operator_badge = '1002'"))
+    login(gudang)  # the admin edits the scan
+    res = gudang.post(
+        f"/api/scans/{qc}/correct",
+        json={"correction_id": str(uuid.uuid4()), "reason": "Salah scan", "kind": "CANCEL"},
+        headers=CSRF,
+    )
+    assert res.status_code == 200, res.text
+    assert mp(sheet(gudang, DAY_A), "PARWATI") == (1, 1, None, None)
+
+
+def test_copy_keeps_the_scans_manpower_and_hours(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    put_cells(gudang, DAY_A, "PARWATI", mp_rajut=10, mp_linking=3, hours=7, nft_mp=1, nft_hours=4)
+    res = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
+    assert res.status_code == 200, res.text
+    assert res.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
+    parwati = row(res.json()["day"], "PARWATI")
+    # Manpower and hours stay the scans' (DAY_B: one scan, so no hours yet); the rest is copied.
+    assert parwati["inputs"]["hours"] is None and parwati["inputs"]["nft_hours"] == 4
+    assert mp(res.json()["day"], "PARWATI") == (None, None, 1, None)
+
+
+def operator_event(
+    client: TestClient, station: tuple[int, str], kind: str, badge: str, at: Any, **more: Any
+) -> None:
+    sid, token = station
+    body = {
+        "event_id": str(uuid.uuid4()),
+        "kind": kind,
+        "operator_badge": badge,
+        "at": at.isoformat(),
+        **more,
+    }
+    res = client.post(
+        f"/api/stations/{sid}/operator-events",
+        json=body,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 200, res.text
+
+
+def test_hours_run_from_the_first_scan_to_pulang(client: TestClient) -> None:
+    """t(0) is 09:00. 1001: ID card 07:00, PULANG 15:00, the 12:00-13:00 break out = 7 h.
+    1002: no PULANG, first scan 08:00 and last 10:00 = 2 h. The line: their average, 4.5 h."""
+    for badge in ("1001", "1002"):
+        make_operator(badge, f"Operator {badge}")
+    make_product("500000020", qty=5, channel="SY")
+    st = pair_all()
+    operator_event(client, st["RAJUT"], "LOGIN", "1001", t(-120))
+    scan(client, st["RAJUT"], "500000020", "MULAI", qty=2, at=t(0), badge="1001")
+    # Another worker's ID card logs 1001 out at the computer: not their PULANG.
+    operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(5))
+    operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(360), reason="PULANG")
+    scan(client, st["LINKING"], "500000020", "MULAI", qty=1, at=t(-60), badge="1002")
+    scan(client, st["LINKING"], "500000020", "MULAI", qty=1, at=t(60), badge="1002")
+    # The next morning a computer logs yesterday's 1002 out: no day of theirs on DAY_B.
+    operator_event(client, st["LINKING"], "LOGOUT", "1002", t(ONE_DAY - 60))
+    parwati = row(sheet(client, DAY_A), "PARWATI")
+    assert parwati["scanned_hours"] == 4.5 and parwati["inputs"]["hours"] == 4.5
+    assert "hours" in parwati["scanned_fields"]
+    assert parwati["capacity"] == pytest.approx(math.ceil(2 * 4.5 * 60) / 212.5)
+    assert row(sheet(client, DAY_B), "PARWATI")["scanned_hours"] is None
+    assert any(c["keys"] == {"what": "pulang"} for c in changes("master"))
+    # Typed over, then emptied: the scans' hours again.
+    login(client)
+    assert row(put_cells(client, DAY_A, "PARWATI", hours=8), "PARWATI")["inputs"]["hours"] == 8
+    assert row(put_cells(client, DAY_A, "PARWATI", hours=None), "PARWATI")["inputs"]["hours"] == 4.5
+
+
+def test_pulang_only_on_a_logout(client: TestClient) -> None:
+    sid, token = pair_all()["RAJUT"]
+    body = {
+        "event_id": str(uuid.uuid4()),
+        "kind": "LOGIN",
+        "operator_badge": "1001",
+        "at": t(0).isoformat(),
+        "reason": "PULANG",
+    }
+    res = client.post(
+        f"/api/stations/{sid}/operator-events",
+        json=body,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 422

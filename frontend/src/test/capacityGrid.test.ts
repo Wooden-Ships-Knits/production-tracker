@@ -139,9 +139,15 @@ describe('the Menu columns', () => {
   })
 
   it('says where a debt comes from', () => {
-    expect(debtNote(row({ debt_source: 'auto', debt_from: '2026-12-11' }))).toBe('dari\u00a0variance 11\u00a0Des')
+    expect(debtNote(row({ debt_source: 'auto', debt_from: '2026-12-11' }))).toBeNull() // no label (the user, 2026-12-19)
     expect(debtNote(row({ debt_source: 'manual', debt: 3 }))).toBe('diubah manual')
     expect(debtNote(row({}))).toBeNull()
+  })
+
+  it('shows manpower and Jam kerja without a label, also from the scans (the user, 2026-12-19)', () => {
+    for (const key of ['mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader', 'hours']) {
+      expect(CAPACITY_COLUMNS.find((c) => c.key === key)!.note).toBeUndefined()
+    }
   })
 })
 

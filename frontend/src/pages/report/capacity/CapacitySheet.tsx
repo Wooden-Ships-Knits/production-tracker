@@ -139,6 +139,13 @@ export function CapacitySheet({
           {(!edit || ownLine) && 'Actual = service + SY + WH0 + sample + swatch + output sample rep. '}Debt =
           variance laporan terakhir line itu (tanpa debt-nya sendiri), kecuali diubah manual.
         </p>
+        <p>
+          Manpower Rajut, Linking, Finishing dan QC + leader terisi dari scan: setiap pekerja dihitung sekali sehari,
+          di line dan bagian scan pertamanya hari itu (scan berikutnya di proses lain tidak mengubahnya). Jam kerja
+          terisi dari scan juga: rata-rata pekerja itu, dari scan pertamanya (kartu ID atau produk) sampai scan
+          PULANG, atau sampai scan terakhirnya bila belum PULANG, dikurangi jam istirahat.
+          {edit && ' Angka yang diketik menggantikannya; kosongkan sel untuk kembali ke hasil scan.'}
+        </p>
         {!edit && total.no_minutes_qty > 0 && (
           <p className="font-semibold text-sun-ink">
             {num(total.no_minutes_qty)} pcs diterima tanpa menit standar (MINUTE PRODUCE): tidak masuk total menit
