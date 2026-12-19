@@ -43,8 +43,14 @@ refresh() {
   docker compose up -d --wait db
   docker compose exec -T db sh -c \
     'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-  docker compose exec -T db sh -c \
-    'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error' < "$dump"
+  # pg_restore runs with an empty search_path, and make_order_key (migration 0005) calls so_key / norm_text
+  # without their schema: restoring the generated columns of orders and products fails with "function
+  # so_key(text) does not exist". So the dump goes through psql as SQL, with search_path = public, in one
+  # transaction (all or nothing).
+  docker compose exec -T db sh -c 'set -o pipefail
+    pg_restore --no-owner --no-acl -f - |
+      sed "s/^SELECT pg_catalog.set_config(.search_path., .., false);\$/SET search_path = public, pg_catalog;/" |
+      psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dump"
 
   if docker image inspect ghcr.io/wooden-ships-knits/production-tracker-backend:deployed-staging > /dev/null 2>&1; then
     docker compose up -d --wait --wait-timeout 300
