@@ -229,6 +229,21 @@ def test_import_writes_the_rows_as_corrected(admin: TestClient) -> None:
     assert updated.kanban_cells == rows[0]["cells"]
 
 
+def test_a_line_alias_links_the_job_to_its_line(admin: TestClient) -> None:
+    """The kanban writes line RUPI as RUPIASIH (the user, 2026-12-19: "yang benar RUPI")."""
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("INSERT INTO lines (code, name) VALUES ('RUPI', 'Line Rupi')"))
+        rupi = conn.scalar(sa.text("SELECT id FROM lines WHERE code = 'RUPI'"))
+    rows = preview(admin, workbook([master_row(47428707121, "11 DES 2026", line=" rupiasih ")]))
+    assert [r["line"] for r in rows["rows"]] == ["RUPI"]  # the pop-up says RUPI already
+    res = confirm(admin, [as_sent(r) for r in rows["rows"]])
+    assert res.status_code == 200, res.text
+    assert res.json()["unknown_lines"] == {}
+    job = products()["47428707121"]
+    assert (job.line_id, job.kanban_line) == (rupi, "RUPI")
+    assert job.kanban_cells["LINE"] == "rupiasih"  # the cell as written
+
+
 def test_import_is_all_or_nothing(admin: TestClient) -> None:
     rows = preview(
         admin,
