@@ -206,7 +206,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
   a card above Daftar terima in the lists' look, closed until "Lihat laporan" and sliding open / shut (the user,
   2026-12-18); "like the one in the excel"): every line of Kapasitas line
-  (VERA … DEV, its order) with a Kapasitas and an Actual output column and Variance as a line, and under
+  (VERA … DEV, its order) with an Actual output column, Kapasitas as a line drawn on top of it (the user,
+  2026-12-19) and Variance as a line, and under
   the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
   capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
