@@ -1381,6 +1381,8 @@ export interface ProductionReport {
   accounts: string[]
   lines: string[]
   seasons: string[]
+  /** The Operator filter's choices: workers who scanned a job of this product type, by name. */
+  operators: { badge: string; name: string }[]
   /** sent: pieces of Kirim ke ST5, received or still on their way. */
   totals: { target: number; not_started: number; in_line: number; sent: number; received: number; problems: number }
   stages: ProductionStage[]

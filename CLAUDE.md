@@ -58,10 +58,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **ST5 holds repeat receipts**: SELESAI at a route's last step for a barcode already received
   there (or with an open flag) is stored `status = FLAGGED` and counts nothing until the ST5
   operator resolves it (`app/flags.py`, `scan_flag_resolutions`, append-only). ACCEPT appends a new
-  ACCEPTED event, so summaries only ever read ACCEPTED. The kiosk mirrors the rule in `lib/slot.ts`
-  and, at a `default_action = SELESAI` station, counts one piece per tag scan (`countsPieces`); a draft's
-  pieces can be changed with − / + in "Daftar terima", up to what the job and its order have left
-  (`receivingProblems` → `max`).
+  ACCEPTED event, so summaries only ever read ACCEPTED. The /st5 kiosk gives a tag scan what the job has
+  left on the kanban (`receiveQty` in `lib/receiving.ts`: Data Barang qty − received − the job's pieces
+  already in the list, capped by the order; 5 pcs → 5, 2 received → 3; the user, 2026-12-18) and sends
+  every tag with `repeat_ok`, so a job received before is counted at once, not held (a full job is
+  "Melebihi qty kanban" in the list); a draft's pieces can be changed with − / + in "Daftar terima", up
+  to what the job and its order have left (`receivingProblems` → `max`). Produksi's qty was already what
+  is left at the process (`remainingQty` in `lib/slot.ts`).
   A scan with `repeat_ok` (the operator already said "another piece") is counted with warning
   `REPEAT_CONFIRMED` instead of held. Receipts at the last step skip the debounce (every tag is a
   piece; a repeat is held or confirmed, not dropped).
@@ -420,6 +423,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `hari_sampai`, not Analisis' `dari` / `sampai`), read by `summary._where`, keeps only the jobs due in the
   range (none without HARI) for the cards, Per SO and the problems; empty = every job in the API, but the
   page opens on today (the user, 2026-12-15; `hariRange` in `production/format.ts`, `hari=semua` = every job).
+  An Operator filter (the user, 2026-12-18; `operator` = NIK, `summary._where`) keeps only the jobs that worker
+  scanned (an accepted scan whose net qty is still theirs, so not one an edit moved to another worker); its
+  choices are the workers who scanned a job of the product type (`operators`, by name).
   The card Kirim ke ST5 (between Di line and Diterima; the user, 2026-12-15) is `totals.sent`, every piece of
   `st5_transfers` of the jobs shown, received or still on its way. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a

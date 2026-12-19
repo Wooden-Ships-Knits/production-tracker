@@ -159,7 +159,7 @@ def production_report(
     }
 
 
-def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
+def _choices(session: Session, product_type: str) -> dict[str, Any]:
     def distinct(column: str) -> list[str]:
         return list(
             session.scalars(
@@ -176,7 +176,26 @@ def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
         "accounts": distinct("p.account"),
         "lines": distinct("l.code"),
         "seasons": [s for s in distinct("p.season") if is_season(s)],
+        "operators": _operators(session, product_type),
     }
+
+
+def _operators(session: Session, product_type: str) -> list[dict[str, str]]:
+    """The Operator filter's choices: every worker with an accepted scan on a job of this product
+    type (the warehouse scans without an ID card), by name."""
+    rows = session.execute(
+        text(
+            "SELECT e.operator_badge AS badge,"
+            " max(coalesce(o.nickname, o.name, e.operator_badge)) AS name"
+            " FROM scan_events e JOIN products p ON p.barcode = e.barcode"
+            " LEFT JOIN operators o ON o.badge_code = e.operator_badge"
+            " WHERE p.product_type = :t AND e.status = 'ACCEPTED' AND e.operator_badge <> ''"
+            " GROUP BY e.operator_badge"
+        ),
+        {"t": product_type},
+    ).all()
+    by_name = sorted(rows, key=lambda r: (r.name.casefold(), r.badge))  # Aan before ALEK
+    return [{"badge": r.badge, "name": r.name} for r in by_name]
 
 
 def _worked_lines(

@@ -399,11 +399,13 @@ def production(
     account: str | None = None,
     target_from: date | None = None,
     target_to: date | None = None,
+    operator: str | None = None,
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Dashboard laporan: the kanban's target against the pieces at each step of one product
     type's route, per SO, and the problems (held receipts, kanban qty unlike the order's).
-    `target_from` / `target_to`: only the jobs whose HARI falls in that range (either side open)."""
+    `target_from` / `target_to`: only the jobs whose HARI falls in that range (either side open).
+    `operator`: a worker's badge, only the jobs they scanned (an accepted scan still theirs)."""
     if target_from and target_to and target_from > target_to:
         raise ApiError(422, "bad_range", "target_from must not be after target_to")
     return production_report(
@@ -415,6 +417,7 @@ def production(
             account=account,
             target_from=target_from.isoformat() if target_from else None,
             target_to=target_to.isoformat() if target_to else None,
+            operator=operator or None,
         ),
     )
 

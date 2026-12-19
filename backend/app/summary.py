@@ -358,6 +358,15 @@ def _where(filters: Filters, extra: str = "") -> tuple[str, dict[str, Any]]:
         if filters.get(name):
             clauses.append(f"p.{column} {op} CAST(:{name} AS date)")
             params[name] = filters[name]
+    # Operator (Laporan produksi Realtime; the user, 2026-12-18): the jobs the worker scanned, an
+    # accepted scan whose pieces are still theirs (not a scan an edit moved to another worker).
+    if filters.get("operator"):
+        clauses.append(
+            "EXISTS (SELECT 1 FROM scan_events e WHERE e.barcode = p.barcode"
+            " AND e.operator_badge = :operator AND e.status = 'ACCEPTED'"
+            f" AND {NET_SCAN_QTY} > 0)"
+        )
+        params["operator"] = filters["operator"]
     if extra:
         clauses.append(extra)
     return " AND ".join(clauses) or "TRUE", params

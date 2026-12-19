@@ -1645,6 +1645,11 @@ class ProductionProblem(BaseModel):
     since: datetime | None
 
 
+class ProductionOperator(BaseModel):
+    badge: str
+    name: str = Field(description="The worker's nickname or name, the badge when unknown")
+
+
 class ProductionReport(BaseModel):
     as_of: datetime
     product_type: str
@@ -1652,6 +1657,9 @@ class ProductionReport(BaseModel):
     accounts: list[str]
     lines: list[str]
     seasons: list[str]
+    operators: list[ProductionOperator] = Field(
+        description="The Operator filter's choices: workers who scanned a job of this product type"
+    )
     totals: ProductionTotals
     stages: list[ProductionStage]
     sos: list[ProductionSo]
