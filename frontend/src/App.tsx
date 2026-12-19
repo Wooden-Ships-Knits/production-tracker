@@ -17,11 +17,15 @@ const AdminApp = lazy(() => import('./pages/admin/AdminApp.tsx'))
 const ReportPage = lazy(() => import('./pages/report/ReportPage.tsx'))
 const LaporanProduksiPage = lazy(() => import('./pages/report/LaporanPage.tsx'))
 const LaporanRedirect = lazy(() => import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.LaporanRedirect })))
+const PerformaProduksiRedirect = lazy(() =>
+  import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.PerformaProduksiRedirect })),
+)
 const DashboardLaporanRedirect = lazy(() =>
   import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.DashboardLaporanRedirect })),
 )
 const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
+const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
 function FirstScreen() {
@@ -113,6 +117,8 @@ export default function App() {
         />
         {/* Laporan Line joined the Kanban page's tab Kapasitas line (the user, 2026-12-14). */}
         <Route path="/kapasitas-line" element={<CapacityRedirect />} />
+        {/* Performa produksi's tabs joined Laporan produksi (the user, 2026-12-18). */}
+        <Route path="/performa-produksi" element={<PerformaProduksiRedirect />} />
         <Route
           path="/performa-worker"
           element={
@@ -131,6 +137,14 @@ export default function App() {
           element={
             <RequireRole screen="/hari-ini">
               <KanbanTodayPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/transaksi"
+          element={
+            <RequireRole screen="/transaksi">
+              <TransaksiPage />
             </RequireRole>
           }
         />

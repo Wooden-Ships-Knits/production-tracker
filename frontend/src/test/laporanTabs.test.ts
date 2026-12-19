@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { laporanLink, laporanRedirect, produksiTab } from '../pages/report/laporanTabs.ts'
+import {
+  isPerformanceTab,
+  laporanLink,
+  laporanRedirect,
+  performaProduksiLink,
+  produksiTab,
+  produksiTabChange,
+} from '../pages/report/laporanTabs.ts'
 
 // Laporan produksi and Laporan gudang are two menu entries (the user, 2026-12-14).
 describe('the Laporan produksi tabs', () => {
@@ -45,5 +52,29 @@ describe('old Dashboard laporan links', () => {
 
   it('send Output per line to Performa worker, as before', () => {
     expect(laporanLink(new URLSearchParams('view=output&line=PARWATI'))).toBe('/performa-worker?line=PARWATI')
+  })
+})
+
+// Performa produksi's tabs joined Laporan produksi (the user, 2026-12-18).
+describe('Performa produksi on Laporan produksi', () => {
+  it('opens its tabs from the link', () => {
+    expect(produksiTab('efisiensi')).toBe('efisiensi')
+    expect(isPerformanceTab(produksiTab('wip'))).toBe(true)
+    expect(isPerformanceTab(produksiTab('analisis'))).toBe(false)
+    expect(isPerformanceTab(produksiTab('per-jam'))).toBe(false)
+  })
+
+  it('keeps the filters between Realtime and Analisis, and opens a Performa tab on its own dates', () => {
+    expect(produksiTabChange('realtime', 'analisis')).toEqual({ tab: 'analisis' })
+    expect(produksiTabChange('analisis', 'efisiensi')).toEqual({ tab: 'efisiensi', dari: '', sampai: '' })
+    expect(produksiTabChange('output', 'transfer')).toEqual({ tab: 'transfer', dari: '', sampai: '' })
+    expect(produksiTabChange('wip', 'realtime')).toEqual({ tab: 'realtime', dari: '', sampai: '' })
+  })
+
+  it('sends an old /performa-produksi link to the same tab, Output by default', () => {
+    const go = (query: string) => performaProduksiLink(new URLSearchParams(query))
+    expect(go('')).toBe('/laporan-produksi?tab=output')
+    expect(go('tab=wip&line=PARWATI')).toBe('/laporan-produksi?tab=wip&line=PARWATI')
+    expect(go('tab=realtime&per=section')).toBe('/laporan-produksi?tab=output&per=section')
   })
 })

@@ -6,14 +6,16 @@ import type { FilterColumn } from '../scan/useColumnFilters.tsx'
 // Status Barang (the user, 2026-12-16): Data Barang's jobs, simpler: a few columns of the job and how far it
 // is, from confirmed scans (`KanbanJob.current` / `received` / `state`, app/kanban_today.py).
 
-/** A job's state in words, in the order a line works through it (status is never colour alone). */
+/** A job's state in words, in the order a line works through it (status is never colour alone). Di QC: a
+ * piece reached QC; Selesai QC: every piece finished it, ready for Kirim ke ST5 (the user, 2026-12-18). */
 export const STATE_LABEL: Record<KanbanState, string> = {
   not_started: 'Belum mulai',
   in_progress: 'Proses',
-  line_done: 'Selesai line',
+  at_qc: 'Di QC',
+  line_done: 'Selesai QC',
   received: 'Diterima ST5',
 }
-const STATE_ORDER: KanbanState[] = ['not_started', 'in_progress', 'line_done', 'received']
+const STATE_ORDER: KanbanState[] = ['not_started', 'in_progress', 'at_qc', 'line_done', 'received']
 
 /** An empty cell shows a dash, like every list; the filter's Kosong finds it. */
 export const EMPTY = '–'

@@ -368,3 +368,20 @@ class St5Transfer(Base):
     qty: Mapped[int] = mapped_column(Integer)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_by: Mapped[str] = mapped_column(Text)
+
+
+class St5TransferCorrection(Base):
+    """An edit of a Kirim ke ST5 (migration 0028): the pieces taken back from a send. Append-only;
+    the view st5_sent gives each send with its qty after these."""
+
+    __tablename__ = "st5_transfer_corrections"
+
+    correction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    transfer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("st5_transfers.transfer_id")
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

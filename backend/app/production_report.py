@@ -112,7 +112,7 @@ def production_report(
     # Kirim ke ST5: every piece the lines sent of these jobs, received or still on its way.
     totals["sent"] = int(
         session.scalar(
-            text("SELECT coalesce(sum(qty), 0) FROM st5_transfers WHERE barcode = ANY(:b)"),
+            text("SELECT coalesce(sum(qty), 0) FROM st5_sent WHERE barcode = ANY(:b)"),
             {"b": list(per_job)},
         )
         or 0
@@ -159,7 +159,7 @@ def production_report(
     }
 
 
-def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
+def _choices(session: Session, product_type: str) -> dict[str, Any]:
     def distinct(column: str) -> list[str]:
         return list(
             session.scalars(
@@ -176,7 +176,26 @@ def _choices(session: Session, product_type: str) -> dict[str, list[str]]:
         "accounts": distinct("p.account"),
         "lines": distinct("l.code"),
         "seasons": [s for s in distinct("p.season") if is_season(s)],
+        "operators": _operators(session, product_type),
     }
+
+
+def _operators(session: Session, product_type: str) -> list[dict[str, str]]:
+    """The Operator filter's choices: every worker with an accepted scan on a job of this product
+    type (the warehouse scans without an ID card), by name."""
+    rows = session.execute(
+        text(
+            "SELECT e.operator_badge AS badge,"
+            " max(coalesce(o.nickname, o.name, e.operator_badge)) AS name"
+            " FROM scan_events e JOIN products p ON p.barcode = e.barcode"
+            " LEFT JOIN operators o ON o.badge_code = e.operator_badge"
+            " WHERE p.product_type = :t AND e.status = 'ACCEPTED' AND e.operator_badge <> ''"
+            " GROUP BY e.operator_badge"
+        ),
+        {"t": product_type},
+    ).all()
+    by_name = sorted(rows, key=lambda r: (r.name.casefold(), r.badge))  # Aan before ALEK
+    return [{"badge": r.badge, "name": r.name} for r in by_name]
 
 
 def _worked_lines(
@@ -350,12 +369,12 @@ def _transfer_mismatch(
         text(
             "WITH c AS (SELECT barcode, true AS worked FROM scan_events"
             "  WHERE status = 'ACCEPTED' AND process_code <> :final"
-            "  UNION SELECT barcode, false FROM st5_transfers),"
+            "  UNION SELECT barcode, false FROM st5_sent WHERE qty > 0),"
             " cand AS (SELECT barcode, bool_or(worked) AS worked FROM c GROUP BY barcode)"
             " SELECT cand.barcode, cand.worked, r.last_received_at,"
-            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = cand.barcode), 0)"
+            " coalesce((SELECT sum(t.qty) FROM st5_sent t WHERE t.barcode = cand.barcode), 0)"
             "  AS sent,"
-            " coalesce((SELECT sum(t.qty) FROM st5_transfers t WHERE t.barcode = cand.barcode"
+            " coalesce((SELECT sum(t.qty) FROM st5_sent t WHERE t.barcode = cand.barcode"
             "   AND t.sent_at <= r.last_received_at), 0) AS sent_by_receipt"
             " FROM cand LEFT JOIN LATERAL ("
             "  SELECT max(e.scanned_at) AS last_received_at FROM scan_events e"

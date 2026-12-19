@@ -19,7 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes, style_parts
+from app import changes, product_photos, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -456,6 +456,8 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         step["parts"] = parts.get(step["process_code"], [])
     status, _ = status_text(steps, product.qty)
     line = session.get(Line, product.line_id) if product.line_id else None
+    # A photo typed on the product, else the shoot's in Dropbox (app/product_photos.py).
+    photo = None if product.image_url else product_photos.find(session, product)
     return ProductBrief(
         barcode=product.barcode,
         product_type=product.product_type,
@@ -471,7 +473,9 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         status_text=status,
         steps=steps,
         order=_order_brief(session, product),
-        image_url=product.image_url,
+        image_url=product.image_url or (photo["url"] if photo else None),
+        image_thumb_url=product.image_url or (photo["thumb_url"] if photo else None),
+        image_match=photo["match"] if photo else ("color" if product.image_url else None),
         sent_to_st5=sent_qty(session, product.barcode),
         planned_line=planned_line(session, product),
     )
@@ -531,9 +535,16 @@ def _replay(session: Session, scan_id: Any) -> dict[str, Any] | None:
 
 
 def process_scan(
-    session: Session, station: Station, req: ScanRequest, *, source: str = "station"
+    session: Session,
+    station: Station,
+    req: ScanRequest,
+    *,
+    source: str = "station",
+    confirmed_by: str | None = None,
 ) -> dict[str, Any]:
-    """Validate and record one scan; returns the ScanResponse body. Commits."""
+    """Validate and record one scan; returns the ScanResponse body. Commits. `confirmed_by`: the
+    account logged in on the kiosk that sent it (the leader who pressed Konfirmasi, the warehouse
+    on /st5), kept in detail for Log transaksi."""
     barcode = req.barcode.strip().upper()
     at = req.scanned_at if req.scanned_at.tzinfo else req.scanned_at.replace(tzinfo=UTC)
     session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
@@ -698,6 +709,8 @@ def process_scan(
         detail={
             "response": response,
             **({"scanned_code": scanned_code} if scanned_code else {}),
+            # Who sent it: the account logged in on the kiosk (Log transaksi, "Oleh").
+            **({"confirmed_by": confirmed_by} if confirmed_by else {}),
             # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
             **({"so_number": req.so_number.strip()} if req.so_number else {}),
             # A job of another line: planned line, the line that did it, the leader's Ya.

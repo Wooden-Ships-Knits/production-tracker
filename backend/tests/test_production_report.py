@@ -2,6 +2,7 @@
 against the pieces at each step, and the problems: only a mismatch after a scan (a receipt held at
 ST5) and kanban qty unlike the order's, never time alone (the user, 2026-12-11)."""
 
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -307,6 +308,45 @@ def test_filters(client: TestClient, line: None) -> None:
     ]  # fmt: skip
     res = client.get("/api/v1/report/production?product_type=HAT", headers=reader())
     assert (res.status_code, res.json()["error"]["code"]) == (422, "unknown_product_type")
+
+
+def test_operator_filter(client: TestClient) -> None:
+    """Realtime's Operator filter (the user, 2026-12-18): only the jobs the worker scanned; the
+    warehouse's receipts (no ID card) give no choice, and a scan moved away by an edit no longer
+    counts for its first worker."""
+    make_operator()
+    make_operator("1002", "Operator Dua")
+    make_product("PR-O0001", qty=4, so_number=SO_A, style="ONE CREW")
+    make_product("PR-O0002", qty=6, so_number=SO_A, style="TWO CREW")
+    make_product("PR-O0003", qty=8, so_number=SO_B, style="IDLE CREW")
+    st: Stations = pair_all()
+    scan(client, st["RAJUT"], "PR-O0001", "MULAI", qty=4)
+    moved = uuid.uuid4()
+    scan(client, st["RAJUT"], "PR-O0002", "MULAI", qty=2, scan_id=moved)
+    later = now_utc() + timedelta(minutes=5)  # not a double scan
+    scan(client, st["RAJUT"], "PR-O0002", "MULAI", qty=1, badge="1002", at=later)
+    scan(client, st["ST5"], "PR-O0003", "SELESAI", qty=1, badge=None)  # no ID card at ST5
+    body = report(client)
+    assert body["totals"]["target"] == 18
+    assert body["operators"] == [
+        {"badge": "1002", "name": "Operator Dua"},
+        {"badge": "1001", "name": "Operator Satu"},
+    ]
+    one = report(client, operator="1001")
+    assert one["totals"]["target"] == 10
+    assert sorted(so["style"] for so in one["sos"]) == ["ONE CREW", "TWO CREW"]
+    assert one["operators"] == body["operators"]  # the choices stay
+    assert report(client, operator="1002")["totals"]["target"] == 6
+    assert report(client, operator="9999")["totals"]["target"] == 0
+    with get_engine().begin() as conn:  # an edit took every piece of the first scan back
+        conn.execute(
+            sa.text(
+                "INSERT INTO scan_corrections (correction_id, scan_id, kind, qty, reason, actor)"
+                " VALUES (gen_random_uuid(), :s, 'CANCEL', 2, 'Salah ID card', 'admin')"
+            ),
+            {"s": moved},
+        )
+    assert report(client, operator="1001")["totals"]["target"] == 4
 
 
 def test_hari_filter(client: TestClient, line: None) -> None:

@@ -69,14 +69,15 @@ describe('Status Barang', () => {
 
   it('names every state in words', () => {
     expect(column('state').value(job({ state: 'received', received: 10 }))).toBe(STATE_LABEL.received)
-    expect(Object.values(STATE_LABEL)).toEqual(['Belum mulai', 'Proses', 'Selesai line', 'Diterima ST5'])
+    expect(Object.values(STATE_LABEL)).toEqual(['Belum mulai', 'Proses', 'Di QC', 'Selesai QC', 'Diterima ST5'])
   })
 
   it('sorts the status in the order a line works', () => {
     const by = column('state').sortBy!
-    const order = (['received', 'not_started', 'line_done', 'in_progress'] as const).map((s) => job({ state: s }))
-    expect(order.map(by).sort()).toEqual(['0', '1', '2', '3'])
-    expect(by(job({ state: 'line_done' }))).toBe('2')
+    const order = (['received', 'not_started', 'line_done', 'at_qc', 'in_progress'] as const).map((s) => job({ state: s }))
+    expect(order.map(by).sort()).toEqual(['0', '1', '2', '3', '4'])
+    expect(by(job({ state: 'at_qc' }))).toBe('2')
+    expect(by(job({ state: 'line_done' }))).toBe('3')
   })
 
   it('sorts progress by the share done, numbers as numbers', () => {

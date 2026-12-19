@@ -10,7 +10,10 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
+from app import dropbox_source
+from app.config import get_settings
 from app.db import get_engine
+from app.errors import ApiError
 from tests.factories import CSRF, changes, login, make_product
 
 MASTER_HEADERS = [
@@ -321,3 +324,55 @@ def test_a_paste_that_is_not_a_kanban_is_refused(admin: TestClient) -> None:
     assert (empty.status_code, empty.json()["error"]["code"]) == (422, "nothing_pasted")
     few = paste(admin, "47428707121\tJULIANNA\t2\r\n")
     assert (few.status_code, few.json()["error"]["code"]) == (422, "unknown_columns")
+
+
+# Ambil dari Dropbox (the user, 2026-12-18, like sticker-generator): the workbook behind
+# KANBAN_DROPBOX_LINK, read like a chosen file.
+LINK = "https://www.dropbox.com/scl/fi/abc123/KANBAN.xlsx?rlkey=secret&dl=0"
+
+
+def test_dropbox_link_is_the_download_form() -> None:
+    url = dropbox_source.download_link(f" {LINK} ")
+    assert url.startswith("https://www.dropbox.com/scl/fi/abc123/KANBAN.xlsx?")
+    assert "rlkey=secret" in url and "dl=1" in url and "dl=0" not in url
+    for bad, code in (("", "dropbox_not_set"), ("https://example.com/x", "dropbox_bad_link")):
+        with pytest.raises(ApiError) as caught:
+            dropbox_source.download_link(bad)
+        assert caught.value.code == code
+
+
+def test_preview_from_dropbox(admin: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    res = admin.get("/api/admin/import/kanban/dropbox")
+    assert res.json()["configured"] is False
+    res = admin.post("/api/admin/import/kanban/preview-dropbox", headers=CSRF)
+    assert (res.status_code, res.json()["error"]["code"]) == (422, "dropbox_not_set")
+
+    monkeypatch.setattr(get_settings(), "kanban_dropbox_link", LINK)
+    asked: list[str] = []
+
+    def answer(body: bytes) -> None:
+        def get(url: str, timeout: int) -> bytes:
+            asked.append(url)
+            return body
+
+        monkeypatch.setattr(dropbox_source, "_get", get)
+
+    answer(workbook([master_row(47428707121, "11 DES 2026")]))
+    assert admin.get("/api/admin/import/kanban/dropbox").json()["configured"] is True
+    res = admin.post("/api/admin/import/kanban/preview-dropbox", headers=CSRF)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["source"], body["sheet"]) == ("file", "MASTER DATA")
+    assert [r["barcode"] for r in body["rows"]] == ["47428707121"]
+    assert "dl=1" in asked[-1]
+    assert products() == {}
+    assert LINK not in res.text and "secret" not in res.text
+
+    # A revoked link answers 200 with a web page.
+    answer(b"<!DOCTYPE html><html>link revoked</html>")
+    res = admin.post("/api/admin/import/kanban/preview-dropbox", headers=CSRF)
+    assert (res.status_code, res.json()["error"]["code"]) == (502, "dropbox_not_shared")
+
+
+def test_only_an_admin_reads_dropbox(client: TestClient) -> None:
+    assert client.post("/api/admin/import/kanban/preview-dropbox", headers=CSRF).status_code == 401

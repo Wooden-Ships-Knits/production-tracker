@@ -13,16 +13,17 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import changes
 from app.clock import today_local
 from app.deps import SessionUser, check_line_access
 from app.errors import ApiError
-from app.models import Product, ScanEvent, St5Transfer, Station
+from app.models import Product, ScanEvent, St5Transfer, St5TransferCorrection, Station
 from app.reasons import warning
 from app.routing import Route, Step, load_route
+from app.schemas import TransferCorrectionIn
 from app.summary import local_day_bounds
 
 # The step a job is sent to ST5 after is the one before this (the user, 2026-12-16: "kalau dia udah
@@ -42,13 +43,14 @@ def send_step(route: Route) -> Step | None:
 
 # One row per send, with the job it sent: Daftar Produksi's list "Sudah dikirim ke ST5" shows them
 # (the user, 2026-12-16). The SO is the one typed on the scan (CompleteSheet), else the kanban's;
-# who sent it is the account's name, else its username.
+# who sent it is the account's name, else its username. The qty is after the send's edits (Log
+# transaksi, st5_sent; 0 = cancelled).
 _ROWS = (
     "SELECT t.transfer_id, t.scan_id, t.barcode, t.qty, t.sent_at,"
     " coalesce(u.name, t.sent_by) AS sent_by,"
     " coalesce(nullif(trim(e.detail->>'so_number'), ''), p.so_number) AS so_number,"
     " p.style, p.color, p.size, p.product_type"
-    " FROM st5_transfers t"
+    " FROM st5_sent t"
     " JOIN scan_events e ON e.scan_id = t.scan_id"
     " JOIN products p ON p.barcode = t.barcode"
     " LEFT JOIN users u ON u.username = t.sent_by"
@@ -109,14 +111,15 @@ def send_to_st5(
             raise ApiError(409, "cancelled", "Scan ini sudah dibatalkan")
         # The job's scan lock: two sends of the same scan at once cannot both take what is left.
         session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": event.barcode})
-        earlier = list(
-            session.scalars(
-                select(St5Transfer)
-                .where(St5Transfer.scan_id == scan_id)
-                .order_by(St5Transfer.sent_at)
-            )
-        )
-        left = qty - sum(t.qty for t in earlier)
+        # Every earlier send of the scan, with its qty after its edits (a cancelled one is 0).
+        earlier = session.execute(
+            text(
+                "SELECT transfer_id, qty FROM st5_sent WHERE scan_id = :s"
+                " ORDER BY sent_at, transfer_id"
+            ),
+            {"s": scan_id},
+        ).all()
+        left = qty - sum(int(t.qty) for t in earlier)
         if left <= 0:
             if asked is None and earlier:
                 out.append(earlier[-1].transfer_id)
@@ -155,18 +158,81 @@ def send_to_st5(
 
 def line_transfers_today(session: Session, line_id: int) -> list[dict[str, Any]]:
     """What the line sent to ST5 today, one row per send: Daftar Produksi marks those rows
-    "Dikirim ke ST5" and lists them under "Sudah dikirim ke ST5"."""
+    "Dikirim ke ST5" and lists them under "Sudah dikirim ke ST5". A cancelled send is left out,
+    so its rows are back in Daftar Produksi and can be sent again."""
     start, end = local_day_bounds(today_local())
     return _rows(
         session,
-        "t.line_id = :line AND t.sent_at >= :start AND t.sent_at < :end",
+        "t.line_id = :line AND t.sent_at >= :start AND t.sent_at < :end AND t.qty > 0",
         {"line": line_id, "start": start, "end": end},
     )
 
 
-def sent_qty(session: Session, barcode: str) -> int:
+def transfer_qty(session: Session, transfer_id: uuid.UUID) -> int:
+    """A send's pieces after its edits (0 = cancelled)."""
     value = session.scalar(
-        select(func.coalesce(func.sum(St5Transfer.qty), 0)).where(St5Transfer.barcode == barcode)
+        text("SELECT qty FROM st5_sent WHERE transfer_id = :t"), {"t": transfer_id}
+    )
+    return int(value or 0)
+
+
+def correct_transfer(
+    session: Session, user: SessionUser, transfer_id: uuid.UUID, body: TransferCorrectionIn
+) -> dict[str, Any]:
+    """Edit a Kirim ke ST5 from Log transaksi (spec 2026-12-18-transaction-log-design.md): cancel
+    it or lower its qty, with a reason; the line's leader or an admin. The pieces taken back are a
+    new st5_transfer_corrections row (append-only) and can be sent again. A higher qty is a new
+    send. Repeating the same correction_id changes nothing. Commits."""
+    transfer = session.get(St5Transfer, transfer_id)
+    if transfer is None or transfer.line_id is None:
+        raise ApiError(404, "transfer_not_found", "Pengiriman ini tidak ditemukan")
+    check_line_access(user, transfer.line_id)
+    if session.get(St5TransferCorrection, body.correction_id) is not None:
+        session.commit()
+        return {"transfer_id": transfer_id, "qty": transfer_qty(session, transfer_id)}
+    # The job's scan lock, as a send: an edit and a send of the same scan never cross.
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": transfer.barcode})
+    before = transfer_qty(session, transfer_id)
+    if before <= 0:
+        raise ApiError(409, "already_cancelled", "Pengiriman ini sudah dibatalkan")
+    if body.kind == "CANCEL":
+        after = 0
+    else:
+        if body.qty is None or body.qty >= before:
+            raise ApiError(
+                422,
+                "qty_not_lower",
+                f"Qty baru harus lebih kecil dari {before};"
+                " tambahan dikirim lagi dari Daftar Produksi",
+            )
+        after = body.qty
+    session.add(
+        St5TransferCorrection(
+            correction_id=body.correction_id,
+            transfer_id=transfer_id,
+            kind=body.kind,
+            qty=before - after,
+            reason=body.reason.strip(),
+            actor=user.name,
+        )
+    )
+    session.flush()
+    changes.record(
+        session,
+        "transfer",
+        line_id=transfer.line_id,
+        scan_id=transfer.scan_id,
+        barcode=transfer.barcode,
+        qty=after - before,
+    )
+    session.commit()
+    return {"transfer_id": transfer_id, "qty": after}
+
+
+def sent_qty(session: Session, barcode: str) -> int:
+    """Pieces of the job sent to ST5, after the sends' edits."""
+    value = session.scalar(
+        text("SELECT coalesce(sum(qty), 0) FROM st5_sent WHERE barcode = :b"), {"b": barcode}
     )
     return int(value or 0)
 
@@ -187,7 +253,7 @@ def incoming(session: Session) -> list[dict[str, Any]]:
         text(
             "WITH sent AS ("
             " SELECT barcode, sum(qty) AS sent, max(sent_at) AS last_sent_at"
-            " FROM st5_transfers GROUP BY barcode)"
+            " FROM st5_sent WHERE qty > 0 GROUP BY barcode)"
             " SELECT s.barcode, s.sent, s.last_sent_at, p.so_number, p.style, p.color, p.size,"
             " p.qty AS total, l.code AS line,"
             " coalesce((SELECT pp.finished_qty FROM process_progress pp"

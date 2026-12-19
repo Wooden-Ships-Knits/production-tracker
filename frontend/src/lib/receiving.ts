@@ -102,6 +102,22 @@ export function receivingProblems(
   return out
 }
 
+/** The qty of a new tag scan at /st5 (the user, 2026-12-18): what the job has left on the kanban (Data Barang qty −
+ * pieces received − pieces of the same job already in the list), no more than its order has left. A job with 5 pcs
+ * gets 5; with 2 received, the next scan gets 3. At least 1, so a full job shows "Melebihi qty kanban" in the list;
+ * 1 while the product is not known (offline, unknown barcode). */
+export function receiveQty(lookup: ProductLookup | null, barcode: string, drafts: ScanItem[]): number {
+  if (!lookup) return 1
+  const product = lookup.product
+  const received = product.steps.at(-1)?.finished_qty ?? 0
+  const listed = drafts
+    .filter((d) => d.body.barcode === barcode || d.body.barcode === product.barcode)
+    .reduce((sum, d) => sum + (d.body.qty ?? 1), 0)
+  const order = product.order
+  const orderLeft = order ? (order.closed ? 0 : order.remaining - listed) : Infinity
+  return Math.max(1, Math.min(product.qty - received - listed, orderLeft))
+}
+
 /** The most pieces an edit of a saved receipt may give it (Ubah qty): the pieces scanned, or its qty now when an edit
  * from before this rule took it higher, so it only goes down (the user, 2026-12-16: pieces not scanned are scanned as
  * tags, not added by an edit). Mirrors `corrections.most_qty` on the server. */

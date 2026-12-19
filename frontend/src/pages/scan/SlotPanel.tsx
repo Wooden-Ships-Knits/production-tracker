@@ -39,7 +39,7 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
     return {
       text: 'Scan tag barang yang diterima',
       tone: 'ask',
-      hint: 'Satu scan = 1 qty (ubah dengan − + di Daftar terima). Cek, lalu Simpan.',
+      hint: 'Qty terisi sisa qty data barang (ubah dengan − + di Daftar terima). Cek, lalu Simpan.',
     }
   }
   if (status.need === 'operator') {
@@ -169,18 +169,29 @@ const ICON_PATHS: Record<'operator' | 'product' | 'process' | 'start' | 'finish'
   ),
 }
 
-/** /st5, above the product's name (until "Sembunyikan gambar"): its photo, or a box saying there is none (also when the
- * picture fails to load). Keyed by the URL where it is used, so a new product tries again. */
-function ProductPhoto({ url }: { url: string | null | undefined }) {
-  const [failed, setFailed] = useState(false)
-  if (url && !failed) {
+/** /st5, above the product's name (until "Sembunyikan gambar"): its photo from the shoot's Dropbox, "Foto warna lain"
+ * when only the style was found (the user, 2026-12-18), or a box saying there is none (also when the picture fails to
+ * load). Keyed by the URL where it is used, so a new product tries again. */
+function ProductPhoto({ url, match }: { url: string | null | undefined; match?: 'color' | 'style' | null }) {
+  const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
+  if (url && state !== 'failed') {
     return (
-      <img
-        src={url}
-        alt="Foto produk"
-        onError={() => setFailed(true)}
-        className="size-40 rounded-lg border border-line bg-subtle object-contain"
-      />
+      <figure className="grid justify-items-center gap-1">
+        {/* A pulsing skeleton while the photo loads (the first fetch from Dropbox takes a few seconds). */}
+        <div className="relative size-40">
+          {state === 'loading' && (
+            <div className="absolute inset-0 animate-pulse rounded-lg bg-line" role="status" aria-label="Memuat foto" />
+          )}
+          <img
+            src={url}
+            alt="Foto produk"
+            onLoad={() => setState('shown')}
+            onError={() => setState('failed')}
+            className={`size-40 rounded-lg border border-line bg-subtle object-contain transition-opacity ${state === 'shown' ? 'opacity-100' : 'opacity-0'}`}
+          />
+        </div>
+        {match === 'style' && state === 'shown' && <figcaption className="text-body-sm text-sun-ink">Foto warna lain</figcaption>}
+      </figure>
     )
   }
   return (
@@ -586,7 +597,7 @@ export default function SlotPanel(props: SlotPanelProps) {
               // /st5: no icon; the product's photo, the name, then type, what ST5 has, colour / size and
               // "Sembunyikan gambar" / "Lihat gambar" (the user, 2026-12-18).
               <div className="grid justify-items-center gap-2">
-                {showPhoto && product && <ProductPhoto key={product.image_url ?? ''} url={product.image_url} />}
+                {showPhoto && product && <ProductPhoto key={product.image_url ?? ''} url={product.image_url} match={product.image_match} />}
                 {product?.style ? (
                   <p className="font-display text-h2">{product.style}</p>
                 ) : (

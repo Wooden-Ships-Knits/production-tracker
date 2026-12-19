@@ -3,9 +3,9 @@
 import datetime as dt
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Action = Literal["MULAI", "SELESAI"]
 
@@ -214,6 +214,11 @@ class ProductBrief(BaseModel):
     steps: list[StepProgress]
     order: OrderBrief | None = None
     image_url: str | None = Field(default=None, description="Product photo, when there is one")
+    image_thumb_url: str | None = Field(default=None, description="The same photo, small")
+    image_match: Literal["color", "style"] | None = Field(
+        default=None,
+        description="color: a photo of this colour; style: of the style in another colour",
+    )
     planned_line: str | None = Field(
         default=None,
         description="The line the kanban planned this job for (its LINE text if not known here)",
@@ -371,6 +376,142 @@ class ReceiptCorrectionIn(BaseModel):
         default=None, max_length=64, description="BARCODE: the job it really belongs to"
     )
     reason: str = Field(min_length=5, max_length=200)
+
+
+class ScanCorrectionIn(ReceiptCorrectionIn):
+    """An edit of a confirmed production scan (Daftar Produksi, Transaksi): a receipt's edits, and
+    the worker, the process card or MULAI / SELESAI scanned wrong. Every edit is a new event."""
+
+    kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"]  # type: ignore[assignment]
+    operator_badge: str | None = Field(
+        default=None, max_length=32, description="WORKER: the NIK of the worker who did it"
+    )
+    process_card: str | None = Field(
+        default=None, max_length=64, description="PROCESS: the right process card (its part too)"
+    )
+
+
+class ScanEditOperator(BaseModel):
+    badge: str
+    name: str
+
+
+class ScanEditCard(BaseModel):
+    code: str
+    label: str = Field(description="The process and part: 'KNIT · BADAN DEPAN'")
+
+
+class ScanEditChoices(BaseModel):
+    """What Ganti pekerja and Ganti proses offer for one scan: the workers of its line (others
+    can be typed) and the process cards of its job's route."""
+
+    operators: list[ScanEditOperator]
+    cards: list[ScanEditCard]
+
+
+class TransferCorrectionIn(BaseModel):
+    """An edit of a Kirim ke ST5 (Log transaksi): cancel it or lower its qty. Every edit is a new
+    row (st5_transfer_corrections), never an update."""
+
+    correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
+    kind: Literal["CANCEL", "QTY"]
+    qty: int | None = Field(default=None, ge=1, description="QTY: the send's right qty (lower)")
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class TransferCorrected(BaseModel):
+    transfer_id: uuid.UUID
+    qty: int = Field(description="The send's pieces after the edit (0 = cancelled)")
+
+
+LogKind = Literal["scan", "receipt", "transfer", "rejected"]
+
+
+class LogRow(BaseModel):
+    """One transaction of Log transaksi: a scan at a line, a receipt at ST5, a Kirim ke ST5 or a
+    scan the server refused."""
+
+    id: uuid.UUID = Field(description="scan_id, or transfer_id for a send")
+    kind: LogKind
+    at: datetime
+    place: str | None = Field(description="The line it happened at, or ST5")
+    station: str | None
+    job_line: str | None = Field(description="The job's kanban line")
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    process_label: str | None
+    part: str | None
+    action: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    qty: int = Field(description="Pieces after the edits (0 = cancelled)")
+    original_qty: int
+    status: Literal["ok", "cancelled", "replaced", "held", "discarded", "rejected"] = Field(
+        description="replaced: its pieces were counted again by an edit (another job, worker,"
+        " process card or MULAI / SELESAI) on the edit's own row"
+    )
+    reason: str | None = Field(description="Why it was refused or held")
+    note: str | None
+    by: str | None = Field(description="Who confirmed the scan, or sent it (Kirim ke ST5)")
+    edits: int = Field(description="How many times it was edited")
+    from_edit: bool = Field(description="Pieces an edit added (its own row, as in Daftar Produksi)")
+    can_edit: bool = Field(description="This account may edit it now")
+
+
+class LogTransactions(BaseModel):
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    place: str | None
+    places: list[str] = Field(description="The choices of the Tempat filter")
+    rows: list[LogRow]
+
+    model_config = {"populate_by_name": True, "serialize_by_alias": True}
+
+
+LogEventKind = Literal[
+    "scan", "rejected", "transfer", "receipt", "held", "held_accepted", "held_discarded", "edit"
+]
+
+
+class LogEvent(BaseModel):
+    """One event of the log (audit trail, read only): a transaction made, held, decided or edited.
+    An edit is an event of its own with what it changed; no event is ever changed."""
+
+    id: str = Field(description="Unique per event: '<event>:<scan, transfer or correction id>'")
+    event: LogEventKind
+    at: datetime
+    target_kind: Literal["scan", "receipt", "transfer"]
+    target_id: uuid.UUID = Field(description="The transaction it belongs to (its timeline)")
+    place: str | None
+    station: str | None
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    job_line: str | None
+    process_label: str | None
+    part: str | None
+    action: str | None
+    operator_badge: str | None
+    operator_name: str | None
+    actor: str | None = Field(description="The account that did it (confirmed, sent, edited)")
+    qty: int | None = Field(description="Pieces of the event (made, held, decided)")
+    before: int | None = Field(description="edit: pieces before")
+    after: int | None = Field(description="edit: pieces after")
+    edit_kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"] | None
+    to_barcode: str | None = Field(description="BARCODE edit: where the pieces went")
+    change_from: str | None = Field(description="WORKER / PROCESS / ACTION edit: the old value")
+    change_to: str | None = Field(description="WORKER / PROCESS / ACTION edit: the right value")
+    reason: str | None = Field(description="Why it was refused, held or edited")
+    edited: bool = Field(description="Its transaction was edited (the log offers its edit history)")
+
+
+class LogEvents(BaseModel):
+    rows: list[LogEvent]
 
 
 class ReceiptCorrected(BaseModel):
@@ -981,6 +1122,16 @@ class SettingsOut(BaseModel):
     capacity_rep_divisor: float
     capacity_qty_mp_divisor: float
     capacity_qty_mp_factor: float
+    # Performa produksi: the planning efficiency of capacity and the WIP estimate (85%).
+    planning_efficiency: float
+    # Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini.
+    work_start: str
+    work_breaks: list[tuple[str, str]]
+
+
+# A time of day as the factory writes it, "07:00".
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+TimeOfDay = Annotated[str, Field(pattern=_HHMM)]
 
 
 class SettingsPatch(BaseModel):
@@ -992,6 +1143,16 @@ class SettingsPatch(BaseModel):
     capacity_rep_divisor: float | None = Field(default=None, gt=0, le=10000)
     capacity_qty_mp_divisor: float | None = Field(default=None, gt=0, le=10000)
     capacity_qty_mp_factor: float | None = Field(default=None, gt=0, le=10)
+    planning_efficiency: float | None = Field(default=None, gt=0, le=1)
+    work_start: TimeOfDay | None = None
+    work_breaks: list[tuple[TimeOfDay, TimeOfDay]] | None = Field(default=None, max_length=6)
+
+    @model_validator(mode="after")
+    def _breaks_in_order(self) -> "SettingsPatch":
+        for start, end in self.work_breaks or []:
+            if start >= end:
+                raise ValueError(f"istirahat {start}-{end}: jam selesai harus setelah jam mulai")
+        return self
 
 
 class ProductImportReport(BaseModel):
@@ -1039,6 +1200,44 @@ class KanbanPreview(BaseModel):
     )
     sheet: str
     rows: list[KanbanPreviewRow]
+
+
+class KanbanSyncSkipped(BaseModel):
+    row: int = Field(description="The Excel row of MASTER DATA")
+    barcode: str | None
+    target_date: dt.date
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    line: str | None
+    exists: bool = Field(description="The job is already in the system (it was left as it is)")
+    reasons: list[str]
+
+
+class KanbanSync(BaseModel):
+    id: int
+    started_at: datetime
+    finished_at: datetime
+    trigger: Literal["auto", "manual"]
+    actor: str | None
+    ok: bool
+    unchanged: bool = Field(description="The workbook was the one last imported: nothing imported")
+    day_from: dt.date | None = Field(description="Jobs due from this day on were imported")
+    inserted: int
+    updated: int
+    skipped: list[KanbanSyncSkipped]
+    error: str | None
+
+
+class KanbanDropboxStatus(BaseModel):
+    configured: bool = Field(description="KANBAN_DROPBOX_LINK is set: Ambil dari Dropbox is shown")
+    auto: bool = Field(description="The backend syncs the kanban from Dropbox by itself")
+    every_minutes: int
+    last: KanbanSync | None = Field(description="The latest run, unchanged ones included")
+    last_import: KanbanSync | None = Field(
+        description="The latest run that read a new workbook (imported, or failed reading it)"
+    )
 
 
 class KanbanPasteIn(BaseModel):
@@ -1446,6 +1645,11 @@ class ProductionProblem(BaseModel):
     since: datetime | None
 
 
+class ProductionOperator(BaseModel):
+    badge: str
+    name: str = Field(description="The worker's nickname or name, the badge when unknown")
+
+
 class ProductionReport(BaseModel):
     as_of: datetime
     product_type: str
@@ -1453,6 +1657,9 @@ class ProductionReport(BaseModel):
     accounts: list[str]
     lines: list[str]
     seasons: list[str]
+    operators: list[ProductionOperator] = Field(
+        description="The Operator filter's choices: workers who scanned a job of this product type"
+    )
     totals: ProductionTotals
     stages: list[ProductionStage]
     sos: list[ProductionSo]
@@ -1495,7 +1702,7 @@ class KanbanJob(BaseModel):
         " every part touched at the furthest step, at least the furthest step (Status Barang)"
     )
     received: int = Field(description="Pieces done at the route's last step (ST5)")
-    state: Literal["not_started", "in_progress", "line_done", "received"]
+    state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
     sheet: dict[str, str | None] = Field(
         description="The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang)"
     )
@@ -1881,3 +2088,305 @@ class MinutesImportReport(BaseModel):
 
 class MinutesAdminStatus(MinutesStatus):
     products: MinutesMatch
+
+
+# ---- Performa produksi (app/performance_report.py) ------------------------------------------
+
+_ALIASED = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class PerfPeriod(BaseModel):
+    key: dt.date = Field(description="First day of the day, week (Monday), month or year")
+    from_: dt.date = Field(alias="from", description="First day of the period inside the range")
+    to: dt.date
+
+    model_config = _ALIASED
+
+
+class PerfCell(BaseModel):
+    pcs: int = Field(
+        description="Factory / line: good garments received at ST5; section: garment pieces "
+        "finished at its main process; operator: their pieces (every part)"
+    )
+    earned_minutes: float = Field(description="Pieces x standard minutes (MINUTE PRODUCE)")
+    actual_minutes: float = Field(
+        description="Line / section: MP x hours x 60 (Kapasitas line); operator: work lots"
+    )
+    efficiency: float | None = Field(description="earned / actual (a fraction)")
+    no_minutes_qty: int = Field(description="Pieces without standard minutes, not earned")
+    mp_days: float | None = Field(description="Sum of MP over the days filled in")
+    person_hours: float | None
+    productivity: float | None = Field(description="Good pieces per person-hour")
+    per_operator: float | None = Field(description="Good pieces per operator per day")
+    days_without_mp: int | None = Field(description="Days worked without Kapasitas line")
+
+
+class PerfRow(BaseModel):
+    key: str
+    label: str
+    line: str | None
+    section: str | None
+    section_label: str | None
+    badge: str | None
+    cells: list[PerfCell]
+    total: PerfCell
+
+
+class PerfMinuteColumn(BaseModel):
+    column: str
+    section: str
+    section_label: str
+
+
+class PerfSection(BaseModel):
+    code: str
+    label: str
+    process: str
+
+
+class PerformanceReport(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    period: Literal["day", "week", "month", "year"]
+    by: Literal["factory", "line", "section", "operator"]
+    line: str | None
+    periods: list[PerfPeriod]
+    rows: list[PerfRow]
+    minutes_loaded: bool = Field(description="MINUTE PRODUCE has been imported")
+    minute_columns: list[PerfMinuteColumn]
+    sections: list[PerfSection]
+    planning_efficiency: float
+
+    model_config = _ALIASED
+
+
+class PerfHourRow(BaseModel):
+    key: str
+    label: str
+    sent: list[int] = Field(description="Kirim ke ST5 per hour 0-23 (the sending line)")
+    received: list[int] = Field(description="ST5 receipts per hour (the job's kanban line)")
+    sent_total: int
+    received_total: int
+
+
+class PerfHourDay(BaseModel):
+    date: dt.date
+    sent: list[int]
+    received: list[int]
+    sent_total: int
+    received_total: int
+
+
+class PerfHourTotal(BaseModel):
+    sent: int
+    received: int
+
+
+class TransfersHourly(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    line: str | None
+    days: int
+    rows: list[PerfHourRow]
+    by_day: list[PerfHourDay]
+    total: PerfHourTotal
+
+    model_config = _ALIASED
+
+
+class St5HourlyLine(BaseModel):
+    line: str
+    capacity: float | None = Field(description="Kapasitas line's CAPACITY of the day (debt in)")
+    hours: float | None = Field(description="The line's work hours (Working Hour)")
+    effective_hours: float = Field(description="Hours worked so far: from work_start, no breaks")
+    target_now: float | None = Field(description="capacity x effective_hours / hours")
+    received: int
+    projection: float | None = Field(description="received / effective_hours x hours")
+    mp: float | None = Field(
+        description="Kapasitas line's Total MP of the day (null: not filled in)"
+    )
+    efficiency: float | None = Field(
+        description="MINUTE PRODUCE minutes / (MP x effective_hours x 60), as the card"
+    )
+
+
+class ShipmentCounts(BaseModel):
+    target: int = Field(description="Pieces to ship today")
+    done: int = Field(description="Settled: ST5 log / AP complete, as the sheet counts")
+    left: int = Field(description="Still to produce for today's shipment")
+
+
+class ShipmentPriority(BaseModel):
+    key: str = Field(description="ASAP-SAMPLE, SY, ASAP-WH0, PREPRODUCE, CONTAINER S27 ...")
+    label: str = Field(description="'1 · Asap Sample' ... '5 · Pre-container S27'")
+
+
+class ShipmentBasis(ShipmentCounts):
+    key: Literal["actual", "target"]
+    label: str
+
+
+class ShipmentTodayLine(BaseModel):
+    line: str
+    cells: list[ShipmentCounts] = Field(description="One per priority, in `priorities` order")
+    total: ShipmentCounts
+
+
+class ShipmentTodayTotal(BaseModel):
+    cells: list[ShipmentCounts]
+    total: ShipmentCounts
+
+
+class ShipmentTodayRow(ShipmentCounts):
+    line: str
+    priority: str
+    basis: Literal["actual", "target"]
+    so: str
+    style: str
+    color: str
+    size: str
+    review: str
+
+
+class ShipmentToday(BaseModel):
+    """Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py)."""
+
+    configured: bool = Field(description="False: no SHIPMENT_SHEET_ID, the table is not shown")
+    date: dt.date
+    read_at: datetime | None = Field(description="The last good read of the sheet")
+    checked_at: datetime | None
+    error: str | None = Field(description="Why the last read was not used; the rows are older")
+    priorities: list[ShipmentPriority]
+    bases: list[ShipmentBasis]
+    lines: list[ShipmentTodayLine]
+    total: ShipmentTodayTotal
+    rows: list[ShipmentTodayRow]
+
+
+class St5HourlyNoCapacity(BaseModel):
+    line: str
+    received: int
+
+
+class St5HourlyHour(BaseModel):
+    hour: int
+    actual: int | None = Field(description="Receipts in the hour; null for an hour still to come")
+    running: bool
+    gone: bool
+    previous: int | None = Field(description="The same hour of the previous work day")
+    change: int | None = Field(description="actual - previous, for a gone hour")
+    average: float | None = Field(
+        description="Mean receipts of the hour over last week's work days where it was a work hour"
+    )
+    average_days: int
+
+
+class St5Hourly(BaseModel):
+    """Output per jam ST5 (spec 2026-12-18-st5-hourly-design.md)."""
+
+    as_of: datetime
+    date: dt.date
+    line: str | None
+    today: bool
+    work_start: str
+    work_breaks: list[tuple[str, str]]
+    effective_hours: float
+    in_break: bool
+    target_day: float | None = Field(description="Sum of Kapasitas line's CAPACITY")
+    target_now: float | None
+    received: int = Field(description="ST5 receipts by the job's kanban line, net of corrections")
+    received_capacity_lines: int = Field(description="Receipts of the lines with a capacity")
+    achievement: float | None = Field(description="received_capacity_lines / target_now")
+    efficiency: float | None = Field(description="MINUTE PRODUCE minutes / (MP x effective x 60)")
+    projection: float | None
+    projection_ratio: float | None = Field(description="projection / target_day")
+    lines: list[St5HourlyLine]
+    no_capacity: list[St5HourlyNoCapacity]
+    last_receipt_at: datetime | None
+    previous_day: dt.date | None
+    week_from: dt.date
+    week_to: dt.date
+    week_days: int
+    hours: list[St5HourlyHour]
+
+
+class WipSection(BaseModel):
+    section: str
+    label: str
+    in_section: int = Field(description="Pieces started and not finished at its main process")
+    remaining: int = Field(description="WIP pieces not past the section yet")
+    no_minutes_qty: int
+    avg_minutes: float | None = None
+    workload_minutes: float | None
+    mp: float | None = None
+    hours_needed: float | None = None
+    capacity_per_day: float | None = None
+
+
+class WipLine(BaseModel):
+    line: str
+    jobs: int
+    wip: int
+    sections: list[WipSection]
+    mp_day: dt.date | None = Field(description="The Kapasitas line day the MP comes from")
+    hours_per_day: float | None
+    mp_total: float | None
+    hours_needed: float | None = Field(description="Effective hours of the slowest section")
+    workdays: float | None
+    finish_date: dt.date | None
+    bottleneck: str | None
+    complete: bool = Field(description="Every section with WIP has minutes and MP")
+    capacity_per_day: float | None = Field(description="Pieces per day of the slowest section")
+    faf: int = Field(
+        description="WIP of jobs the kanban finishes at the factory (FINISHING/DELIVER FAF)"
+    )
+    fah: int = Field(description="WIP of jobs the kanban finishes at home (FAH)")
+
+
+class WipFactory(BaseModel):
+    jobs: int
+    wip: int
+    sections: list[WipSection]
+    finish_date: dt.date | None
+
+
+class WipEstimate(BaseModel):
+    as_of: datetime
+    today: dt.date
+    line: str | None
+    planning_efficiency: float
+    minutes_loaded: bool
+    lines: list[WipLine]
+    factory: WipFactory
+
+
+class BalanceCounts(BaseModel):
+    orders: int
+    order_qty: int
+    received: int = Field(description="Received at the last step, at most the order qty")
+    balance: int = Field(description="Order qty not received yet")
+    packed: int
+    overdue: int = Field(description="Balance of shipment dates before today")
+    over: int = Field(description="Received above the order qty")
+
+
+class BalanceLine(BalanceCounts):
+    line: str
+
+
+class BalanceDate(BalanceCounts):
+    date: dt.date
+
+
+class ShipmentBalance(BaseModel):
+    as_of: datetime
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    today: dt.date
+    by_line: list[BalanceLine]
+    by_date: list[BalanceDate]
+    total: BalanceCounts
+
+    model_config = _ALIASED

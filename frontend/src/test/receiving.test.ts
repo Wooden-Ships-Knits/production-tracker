@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProductLookup, StepProgress } from '../lib/api.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
-import { editMaxQty, receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
+import { editMaxQty, receiveQty, receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
 
 function step(code: string, finished = 0): StepProgress {
   return {
@@ -145,5 +145,34 @@ describe('editMaxQty', () => {
 
   it('keeps a receipt an older edit raised above its scan where it is: it only goes down', () => {
     expect(editMaxQty(3, 1)).toBe(3)
+  })
+})
+
+describe('receiveQty (/st5: a tag scan takes what the job has left)', () => {
+  it('takes the whole kanban qty, then what is left after the pieces received', () => {
+    expect(receiveQty(lookup(0, 5), 'A', [])).toBe(5)
+    expect(receiveQty(lookup(2, 5), 'A', [])).toBe(3)
+  })
+
+  it('counts the pieces of the same job already in the list', () => {
+    expect(receiveQty(lookup(0, 5), 'A', [tag('A', { qty: 2 })])).toBe(3)
+    expect(receiveQty(lookup(0, 5), 'A', [tag('B', { qty: 2 })])).toBe(5)
+    // A UPC scanned for the job counts against its kanban barcode too.
+    expect(receiveQty(lookup(0, 5), 'UPC', [tag('A', { qty: 4 })])).toBe(1)
+  })
+
+  it('never more than the order has left; at least 1 so a full job shows its problem', () => {
+    const order = { so_number: '1', order_qty: 10, received: 8, remaining: 2, plan_date: null, closed: false }
+    expect(receiveQty(lookup(0, 5, order), 'A', [])).toBe(2)
+    expect(receiveQty(lookup(0, 5, { ...order, closed: true }), 'A', [])).toBe(1)
+    expect(receiveQty(lookup(5, 5), 'A', [])).toBe(1)
+    expect(receiveQty(null, 'A', [])).toBe(1)
+  })
+
+  it('a full job scanned again is over the kanban qty in the list, only removal helps', () => {
+    const first = tag('A', { qty: receiveQty(lookup(0, 4), 'A', []), repeat_ok: true })
+    const again = tag('A', { qty: receiveQty(lookup(0, 4), 'A', [first]), repeat_ok: true })
+    expect([first.body.qty, again.body.qty]).toEqual([4, 1])
+    expect(kinds([first, again], new Map([['A', lookup(0)]]))).toEqual([null, 'over'])
   })
 })

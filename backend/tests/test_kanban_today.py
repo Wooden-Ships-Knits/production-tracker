@@ -104,7 +104,8 @@ def test_states_follow_the_scans(client: TestClient, st: Stations) -> None:
     assert done["result"] == "OK", done
     received_at_st5("7000000007", 2)
     rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
-    assert rows["7000000006"]["state"] == "line_done"  # finished at QC FINAL, not received yet
+    # Finished at QC FINAL, so at QC too (a later step counts), not received yet.
+    assert rows["7000000006"]["state"] == "line_done"
     assert rows["7000000006"]["current"]["label"] == "QC FINAL"
     # The furthest step without lanes of its own still shows, with its pieces done.
     assert [(w["label"], w["part"], w["finished"]) for w in rows["7000000006"]["working"]] == [
@@ -113,6 +114,26 @@ def test_states_follow_the_scans(client: TestClient, st: Stations) -> None:
     received = rows["7000000007"]["working"]
     assert [(w["label"], w["finished"]) for w in received] == [("ST5", 2)]
     assert (rows["7000000007"]["state"], rows["7000000007"]["received"]) == ("received", 2)
+
+
+def test_qc_is_where_the_line_finishes(client: TestClient, st: Stations) -> None:
+    """Status Barang (the user, 2026-12-18): a job is "Di QC" once a piece reached QC, and done at
+    the line ("Selesai QC") when every piece finished QC, the step the line sends to
+    ST5 after (the lines never scan QC FINAL)."""
+    for barcode in ("7000000010", "7000000011", "7000000012", "7000000013"):
+        make_product(barcode, qty=2)
+        due(barcode, DAY)
+    scan(client, st["RAJUT"], "7000000010", "MULAI", at=t(0), qty=2)
+    scan(client, st["QC"], "7000000011", "MULAI", at=t(0), qty=1)
+    scan(client, st["QC"], "7000000012", "SELESAI", at=t(0), qty=1)
+    scan(client, st["QC"], "7000000013", "SELESAI", at=t(0), qty=2)
+    rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
+    assert {b: rows[b]["state"] for b in rows} == {
+        "7000000010": "in_progress",
+        "7000000011": "at_qc",
+        "7000000012": "at_qc",  # one of two pieces finished QC
+        "7000000013": "line_done",
+    }
 
 
 def test_working_lists_the_parts_worked_at_once(client: TestClient, st: Stations) -> None:

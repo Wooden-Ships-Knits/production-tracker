@@ -4,6 +4,7 @@ import { Field, Notice, PageHeader, Section } from './ui.tsx'
 import { btn, input } from './styles.ts'
 import { errorText, useLoad } from './helpers.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+import { breaksText, parseBreaks, timeOfDay } from './workTime.ts'
 
 // Kapasitas line's divisors, typed the Indonesian way ("212,5"); kept as text while typing.
 const DIVISORS = [
@@ -11,6 +12,8 @@ const DIVISORS = [
   ['capacity_rep_divisor', 'Menit per pcs sample rep/dev', 'CAPACITY SAMPLE REP/DEV (sheet: 230).'],
   ['capacity_qty_mp_divisor', 'Pembagi Qty as per MP', 'MP × jam × 60 ÷ angka ini (sheet: 212).'],
   ['capacity_qty_mp_factor', 'Faktor Qty as per MP', 'Dikali angka ini (sheet: 0,9).'],
+  // Performa produksi: capacity and the WIP estimate plan at this efficiency (the user, 2026-12-18: 85%).
+  ['planning_efficiency', 'Efisiensi planning', 'Kapasitas dan estimasi WIP selesai di Performa produksi (0,85 = 85%).'],
 ] as const
 type DivisorKey = (typeof DIVISORS)[number][0]
 const asText = (n: number) => String(n).replace('.', ',')
@@ -21,6 +24,8 @@ function SettingsForm({ initial }: { initial: Settings }) {
   const [divisors, setDivisors] = useState<Record<DivisorKey, string>>(
     () => Object.fromEntries(DIVISORS.map(([key]) => [key, asText(initial[key])])) as Record<DivisorKey, string>,
   )
+  const [start, setStart] = useState(initial.work_start)
+  const [breaks, setBreaks] = useState(() => breaksText(initial.work_breaks))
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const save = async () => {
     const parsed = Object.fromEntries(DIVISORS.map(([key]) => [key, asNumber(divisors[key])])) as Record<DivisorKey, number>
@@ -29,9 +34,21 @@ function SettingsForm({ initial }: { initial: Settings }) {
       setMessage({ tone: 'error', text: `${bad[1]} harus angka lebih dari 0` })
       return
     }
+    const workStart = timeOfDay(start)
+    if (!workStart) {
+      setMessage({ tone: 'error', text: 'Jam mulai kerja harus jam seperti 07:00' })
+      return
+    }
+    const workBreaks = parseBreaks(breaks)
+    if ('error' in workBreaks) {
+      setMessage({ tone: 'error', text: workBreaks.error })
+      return
+    }
     try {
-      const saved = await adminApi.saveSettings({ ...values, ...parsed })
+      const saved = await adminApi.saveSettings({ ...values, ...parsed, work_start: workStart, work_breaks: workBreaks.breaks })
       setValues(saved)
+      setStart(saved.work_start)
+      setBreaks(breaksText(saved.work_breaks))
       setDivisors(Object.fromEntries(DIVISORS.map(([key]) => [key, asText(saved[key])])) as Record<DivisorKey, string>)
       setMessage({ tone: 'ok', text: 'Pengaturan tersimpan' })
     } catch (e) {
@@ -112,7 +129,20 @@ function SettingsForm({ initial }: { initial: Settings }) {
           ))}
         </div>
       </Section>
-      {/* One button for the three cards above: the settings are saved together. */}
+      <Section
+        title="Jam kerja"
+        intro="Untuk Target saat ini dan Proyeksi output di Laporan produksi › Output per jam. Hari kerja tiap line selesai setelah jam kerjanya di Kapasitas line."
+      >
+        <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
+          <Field label="Jam mulai kerja" hint="Contoh 07:00.">
+            <input className={input} inputMode="numeric" value={start} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          <Field label="Istirahat" hint="Contoh 12:00-13:00, 18:00-18:30. Kosongkan bila tidak ada.">
+            <input className={input} value={breaks} onChange={(e) => setBreaks(e.target.value)} />
+          </Field>
+        </div>
+      </Section>
+      {/* One button for the cards above: the settings are saved together. */}
       <div className="grid max-w-2xl gap-4">
         <div>
           <button type="button" className={btn.primary} onClick={() => void save()}>

@@ -71,9 +71,8 @@ export default function ConfirmSheet({ count, pieces, onConfirm, onClose }: Conf
         <div id="confirm-text" className="grid gap-2 px-6 py-5 text-body-lg">
           {/* The pieces; the scans only stand in when no qty is known yet (offline, "sisa"). */}
           <p>
-            Masukkan{' '}
-            <strong className="tabular-nums">{pieces > 0 ? `${num(pieces)} pcs` : `${num(count)} scan`}</strong> ke
-            Daftar Produksi?
+            Konfirmasi{' '}
+            <strong className="tabular-nums">{pieces > 0 ? `${num(pieces)} pcs` : `${num(count)} scan`}</strong>?
           </p>
           <p className="text-body text-muted">Setelah dikonfirmasi, data produksi tidak bisa diubah dan dihapus.</p>
         </div>

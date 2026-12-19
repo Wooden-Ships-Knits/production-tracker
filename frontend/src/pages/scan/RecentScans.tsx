@@ -16,6 +16,8 @@ export interface ReceivingRow {
     size: string | null
     qty: number
     status: string | null
+    /** The product's photo, small (from Dropbox, app/product_photos.py). */
+    photo?: string | null
   } | null
   /** draft: not saved yet; held: saved but held by the server; rejected: refused by the server. */
   kind: 'draft' | 'held' | 'rejected'
@@ -49,7 +51,7 @@ const stepper =
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2`
 
-/** A tag is one piece; − qty + changes a draft's pieces before Simpan (the user, 2026-12-10), up to what its job and
+/** A tag scan takes what its job has left (receiveQty); − qty + changes a draft's pieces before Simpan (the user, 2026-12-10), up to what its job and
  * order have left. Held or refused tags show their qty only. */
 function Qty({ row, onQty }: { row: ReceivingRow; onQty: (row: ReceivingRow, qty: number) => void }) {
   if (row.kind !== 'draft') return <span className="font-semibold tabular-nums">{num(row.qty)}</span>
@@ -190,6 +192,9 @@ export default function RecentScans({
             <table className="w-full min-w-4xl border-collapse text-body">
               <thead className={`${panelThead} lg:sticky lg:top-0 lg:z-10`}>
                 <tr>
+                  <th className={th}>
+                    <span className="sr-only">Foto</span>
+                  </th>
                   <th className={th}>Time</th>
                   <th className={th}>SO</th>
                   <th className={th}>Style</th>
@@ -198,7 +203,7 @@ export default function RecentScans({
                   <th className={th}>Keterangan</th>
                   <th className={th}>Qty ke-</th>
                   <th className={`${th} text-right`}>Qty</th>
-                  <th className={th}>Aksi</th>
+                  <th className={`${th} text-right`}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -220,6 +225,9 @@ export default function RecentScans({
                     row.problem?.kind === 'over'
                   return (
                     <tr key={row.id} className={`border-t border-line ${rowMark(row)}`}>
+                      <td className={`${td} w-14 py-1`}>
+                        <Thumb key={p?.photo ?? ''} url={p?.photo} />
+                      </td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{dayTime(row.at)}</td>
                       <td className={`${td} whitespace-nowrap`}>{p?.so ?? '–'}</td>
                       <td className={td}>{p?.style ?? '–'}</td>
@@ -252,37 +260,30 @@ export default function RecentScans({
                       <td className={`${td} text-right`}>
                         <Qty row={row} onQty={onQty} />
                       </td>
+                      {/* One Aksi column (the user, 2026-12-18): the button that takes the row out (Buang,
+                          Hapus or Tutup) always last, at the table's edge and one width, so every row's line up;
+                          Terima left of it only on a row that waits for a decision. Nothing is reserved for
+                          Terima, so the column is only as wide as the rows on screen need. */}
                       <td className={td}>
-                        <div className="flex items-center gap-2">
+                        <div className="flex justify-end gap-2">
                           {decide ? (
-                            <>
-                              <button
-                                type="button"
-                                className={rowPrimary}
-                                disabled={busy !== null || saving}
-                                onClick={() => void run(row, onAccept)}
-                              >
-                                Terima
-                              </button>
-                              <button
-                                type="button"
-                                className={rowDanger}
-                                disabled={busy !== null || saving}
-                                onClick={() => void run(row, onDiscard)}
-                              >
-                                Buang
-                              </button>
-                            </>
-                          ) : (
                             <button
                               type="button"
-                              className={row.kind === 'rejected' ? rowPlain : rowDanger}
+                              className={`${rowPrimary} w-20`}
                               disabled={busy !== null || saving}
-                              onClick={() => void run(row, onDiscard)}
+                              onClick={() => void run(row, onAccept)}
                             >
-                              {row.kind === 'rejected' ? 'Tutup' : 'Hapus'}
+                              Terima
                             </button>
-                          )}
+                          ) : null}
+                          <button
+                            type="button"
+                            className={`${row.kind === 'rejected' ? rowPlain : rowDanger} w-20`}
+                            disabled={busy !== null || saving}
+                            onClick={() => void run(row, onDiscard)}
+                          >
+                            {decide ? 'Buang' : row.kind === 'rejected' ? 'Tutup' : 'Hapus'}
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -294,5 +295,29 @@ export default function RecentScans({
         </>
       )}
     </section>
+  )
+}
+
+/** The product's photo in a row (the user, 2026-12-18): a pulsing skeleton while it loads (the
+ * first fetch from Dropbox takes a few seconds), an empty frame when there is none. */
+function Thumb({ url }: { url: string | null | undefined }) {
+  const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
+  if (!url || state === 'failed') {
+    return <div className="size-11 rounded-md border border-dashed border-line bg-subtle" aria-hidden="true" />
+  }
+  return (
+    <div className="relative size-11">
+      {state === 'loading' && (
+        <div className="absolute inset-0 animate-pulse rounded-md bg-line" role="status" aria-label="Memuat foto" />
+      )}
+      <img
+        src={url}
+        alt="Foto produk"
+        loading="lazy"
+        onLoad={() => setState('shown')}
+        onError={() => setState('failed')}
+        className={`size-11 rounded-md border border-line bg-subtle object-cover transition-opacity ${state === 'shown' ? 'opacity-100' : 'opacity-0'}`}
+      />
+    </div>
   )
 }
