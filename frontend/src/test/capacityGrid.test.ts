@@ -13,6 +13,7 @@ import {
   fillColumns,
   groupsOf,
   MENU_GROUPS,
+  capacityLinesOf,
   ofLine,
 } from '../pages/report/capacity/capacityColumns.ts'
 import type { CapacityRow } from '../lib/api.ts'
@@ -161,5 +162,20 @@ describe('the rows a line leader fills in', () => {
 
   it('are all of them for an admin and the warehouse account', () => {
     expect(ofLine(rows, undefined)).toEqual(rows)
+  })
+
+  it('follow the kanban LINE texts like the server (the user, 2026-12-19)', () => {
+    const all = ['VERA', 'IMA', 'PARWATI', 'RINCE', 'RUPI', 'SELMA', 'SRI', 'ASTIN', 'DEV'].map((line) => ({ line }))
+    const of = (text: string) => ofLine(all, text).map((r) => r.line)
+    for (const text of ['ASTIN', 'ASTIN (1 LINE)', 'ASTIN (1LINE)', 'ASTIN1LINE', 'astin ']) expect(of(text)).toEqual(['ASTIN'])
+    expect(of('VERA(1LINE)')).toEqual(['VERA'])
+    expect(of('SELMA  (1LINE)')).toEqual(['SELMA'])
+    expect(of('ASTIN-RUPI')).toEqual(['RUPI', 'ASTIN']) // both rows, in the sheet's order
+    expect(capacityLinesOf('ASTIN - RUPI', ['ASTIN', 'RUPI'])).toEqual(['ASTIN', 'RUPI'])
+    expect(capacityLinesOf('IMA (1LINE) - SELMA', ['IMA', 'SELMA'])).toEqual(['IMA', 'SELMA'])
+    expect(of('RUPIASIH')).toEqual(['RUPI'])
+    expect(of('RUPIASIH - ASTIN')).toEqual(['RUPI', 'ASTIN'])
+    expect(of('PARWATI - STOCK')).toEqual(['PARWATI'])
+    for (const text of ['BALI', 'ST5', 'STOK ST5', 'ST5 - STOCK', 'VERA - BALI']) expect(of(text)).toEqual([])
   })
 })

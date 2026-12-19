@@ -24,8 +24,9 @@ The divisors are per line (SELMA / SRI / ASTIN /190 and /180, DEV /212 and x0.8 
 
 import json
 import math
+import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -37,7 +38,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import changes
-from app.clock import app_tz, now_utc
+from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
 from app.errors import ApiError
 from app.output_report import category, receipt_rows
@@ -114,14 +115,41 @@ class Divisors:
 
 @dataclass(frozen=True)
 class Received:
-    """A line's ST5 receipts of a day (net of corrections) and their standard minutes."""
+    """A line's ST5 receipts of a day (net of corrections) and their standard minutes. Pieces may
+    be halves: a tandem job's receipts are shared by its lines (`line_shares`)."""
 
-    sy: int = 0
-    wh0: int = 0
-    sample: int = 0
-    swatch: int = 0
+    sy: float = 0
+    wh0: float = 0
+    sample: float = 0
+    swatch: float = 0
     minutes: float = 0
-    no_minutes: int = 0  # pieces whose product has no standard minutes
+    no_minutes: float = 0  # pieces whose product has no standard minutes
+
+
+# ---- the kanban's LINE text -> lines of the sheet (the user, 2026-12-19) ------------------------
+# "ASTIN", "ASTIN (1 LINE)", "ASTIN (1LINE)", "ASTIN1LINE" are ASTIN; "ASTIN - RUPI" / "ASTIN-RUPI"
+# is ASTIN working in tandem with RUPI, so each of the two gets half of every piece; RUPIASIH is
+# RUPI; "PARWATI - STOCK" is PARWATI (STOCK is no line). A text with a part that is no line of the
+# sheet (BALI, ST5, STOK ST5, ST5 - STOCK) stays a line of its own outside the list, as before.
+_ONE_LINE = re.compile(r"\(?\s*1\s*LINE\s*\)?")
+_LINE_ALIASES = {"RUPIASIH": "RUPI"}
+_NOT_A_LINE = {"STOCK", "STOK"}
+
+
+def line_shares(line_text: str | None, codes: Collection[str]) -> list[tuple[str, float]]:
+    """The lines of the sheet a job's LINE text stands for, each with its share of the job's
+    pieces; [] when the text is not (only) lines of the sheet."""
+    lines: list[str] = []
+    for part in re.split(r"\s*-\s*", " ".join((line_text or "").upper().split())):
+        name = " ".join(_ONE_LINE.sub(" ", part).split())
+        name = _LINE_ALIASES.get(name, name)
+        if not name or name in _NOT_A_LINE:
+            continue
+        if name not in codes:
+            return []
+        if name not in lines:
+            lines.append(name)
+    return [(code, 1 / len(lines)) for code in lines]
 
 
 Inputs = Mapping[str, float | None]
@@ -340,6 +368,10 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # Jam kerja too (the user, 2026-12-19): a worker's day runs from their first scan (ID card or
 # product) to PULANG, else to their last scan, with the breaks (setting work_breaks) left out; the
 # line's hours are the average of its workers, so MP x hours is the person-hours worked.
+# Today only (the user, 2026-12-19: "setelah operator scan pulang rajut nya menjadi 0"), a worker
+# whose PULANG is their last activity no longer counts, in the manpower nor in the hours: the cell
+# shows the workers still at work (0 once they all went home). A day gone by counts every worker of
+# that day, so its capacity, the next day's debt and the monthly reports keep the day's work.
 
 # Processes outside the line's manpower: PPIC's header steps and the warehouse.
 _NO_MP_PROCESSES = ("ST5", "HDR_CREATE", "HDR_PRINT", "HDR_RECEIVED")
@@ -383,16 +415,17 @@ ORDER BY x.day, x.badge, x.scanned_at, x.received_at, x.scan_id
 # out: one can fall on the next morning for yesterday's worker.
 _WORKER_DAYS_SQL = f"""
 SELECT CAST(a.at AT TIME ZONE :tz AS date) AS day, a.badge, min(a.at) AS first_at,
-       max(a.at) AS last_at
+       max(a.at) AS last_at, max(a.at) FILTER (WHERE a.pulang) AS pulang_at,
+       max(a.at) FILTER (WHERE NOT a.pulang) AS worked_at
 FROM (
-  SELECT e.operator_badge AS badge, e.scanned_at AS at
+  SELECT e.operator_badge AS badge, e.scanned_at AS at, false AS pulang
   FROM scan_events e JOIN stations s ON s.id = e.station_id
   WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL
     AND coalesce(e.operator_badge, '') <> ''
     AND e.scanned_at >= :start AND e.scanned_at < :end
     AND (e.qty IS NULL OR {NET_SCAN_QTY} > 0)
   UNION ALL
-  SELECT o.operator_badge, o.at
+  SELECT o.operator_badge, o.at, o.reason IS NOT DISTINCT FROM 'PULANG'
   FROM operator_events o JOIN stations s ON s.id = o.station_id
   WHERE s.default_action IS NULL AND (o.kind = 'LOGIN' OR o.reason = 'PULANG')
     AND o.at >= :start AND o.at < :end
@@ -421,15 +454,19 @@ def scanned_mp(
     session: Session, first: date, last: date
 ) -> dict[tuple[date, str], dict[str, float]]:
     """Per (factory date, line code) in [first, last]: the workers per manpower column, each
-    counted once a day where their first scan was, and `hours`, their average Jam kerja."""
+    counted once a day where their first scan was, and `hours`, their average Jam kerja. Today
+    a worker gone home (PULANG after their last scan) is left out: their column stays, at 0."""
     start, _ = local_day_bounds(first)
     _, end = local_day_bounds(last)
     params = {"tz": app_tz().key, "start": start, "end": end}
     rows = session.execute(text(_FIRST_SCANS_SQL), {**params, "skip": list(_NO_MP_PROCESSES)}).all()
-    spans = {
-        (r.day, r.badge): (r.first_at, r.last_at)
-        for r in session.execute(text(_WORKER_DAYS_SQL), params).all()
-    }
+    spans = {}
+    gone = set()
+    for r in session.execute(text(_WORKER_DAYS_SQL), params).all():
+        spans[(r.day, r.badge)] = (r.first_at, r.last_at)
+        if r.pulang_at is not None and (r.worked_at is None or r.pulang_at >= r.worked_at):
+            gone.add((r.day, r.badge))
+    today = today_local()
     breaks = [tuple(b) for b in get_setting(session, "work_breaks") or []]
     out: dict[tuple[date, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
     hours: dict[tuple[date, str], list[float]] = defaultdict(list)
@@ -437,6 +474,9 @@ def scanned_mp(
         if (field := mp_field_of(r.process_code)) is None:
             continue
         key = (r.day, r.line)
+        if r.day == today and (r.day, r.badge) in gone:
+            out[key].setdefault(field, 0.0)  # the column shows 0, not empty, once all went home
+            continue
         out[key][field] += 1
         span = spans.get((r.day, r.badge))
         hours[key].append(worked_hours(*span, breaks) if span else 0.0)
@@ -457,11 +497,18 @@ class DayInput:
 
     @property
     def values(self) -> dict[str, float | None]:
-        """What the sheet reads: a typed cell, else (manpower, hours) what the scans give."""
+        """What the sheet reads: a typed cell, else (manpower, hours) the scans' value, else 0."""
         out = {f: self.typed.get(f) for f in INPUT_FIELDS}
         for f, n in self.scanned.items():
-            if out.get(f) is None and n:
+            # A manpower column counted 0 (today, every worker of it went home) shows 0; hours
+            # only when someone worked some.
+            if out.get(f) is None and (n or (f in MP_FIELDS and n == 0)):
                 out[f] = float(n)
+        # Nobody scanned and nothing typed: 0, not an empty cell (the user, 2026-12-19). A line
+        # with 0 manpower or hours stays "belum diisi" (no capacity), as an empty one was.
+        for f in SCANNED_FIELDS:
+            if out.get(f) is None:
+                out[f] = 0.0
         return out
 
     @property
@@ -525,8 +572,13 @@ def minutes_per_piece(found: dict[str, dict[str, float]], code: Any, style: Any)
     return found["style"].get(norm_text(style)) if style else None
 
 
+def capacity_codes(session: Session) -> set[str]:
+    return set(session.scalars(text("SELECT code FROM capacity_lines")))
+
+
 def _received(session: Session, first: date, last: date) -> dict[tuple[date, str], Received]:
-    """Receipts per factory date and line (kanban line text) in [first, last]."""
+    """Receipts per factory date and line in [first, last]: the lines of the sheet the job's
+    kanban line stands for (`line_shares`), else that text as it is (a line outside the list)."""
     start, _ = local_day_bounds(first)
     _, end = local_day_bounds(last)
     rows = receipt_rows(session, start, end, None)
@@ -535,24 +587,28 @@ def _received(session: Session, first: date, last: date) -> dict[tuple[date, str
         {norm_text(r.product_code) for r in rows if r.product_code},
         {norm_text(r.style) for r in rows if r.style},
     )
+    codes = capacity_codes(session)
     acc: dict[tuple[date, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for r in rows:
-        key = (r.at.astimezone(app_tz()).date(), str(r.line_code or EMPTY_GROUP))
-        qty = int(r.qty or 0)
-        acc[key][category(r.product_type, r.channel)] += qty
+        day = r.at.astimezone(app_tz()).date()
         minutes = minutes_per_piece(found, r.product_code, r.style)
-        if minutes is None:
-            acc[key]["no_minutes"] += qty
-        else:
-            acc[key]["minutes"] += minutes * qty
+        text_ = str(r.line_code or EMPTY_GROUP)
+        for line, share in line_shares(r.line_code, codes) or [(text_, 1.0)]:
+            key = (day, line)
+            qty = int(r.qty or 0) * share
+            acc[key][category(r.product_type, r.channel)] += qty
+            if minutes is None:
+                acc[key]["no_minutes"] += qty
+            else:
+                acc[key]["minutes"] += minutes * qty
     return {
         key: Received(
-            sy=int(v["sy"]),
-            wh0=int(v["wh0"]),
-            sample=int(v["sample"]),
-            swatch=int(v["swatch"]),
+            sy=v["sy"],
+            wh0=v["wh0"],
+            sample=v["sample"],
+            swatch=v["swatch"],
             minutes=v["minutes"],
-            no_minutes=int(v["no_minutes"]),
+            no_minutes=v["no_minutes"],
         )
         for key, v in acc.items()
     }
@@ -679,7 +735,12 @@ def capacity_day(session: Session, day: date) -> dict[str, Any]:
     others: dict[str, dict[str, int]] = {}
     for (d, line), got in sorted(received.items()):
         if d == day and line not in codes:
-            counts = {"sy": got.sy, "wh0": got.wh0, "sample": got.sample, "swatch": got.swatch}
+            counts = {
+                "sy": round(got.sy),
+                "wh0": round(got.wh0),
+                "sample": round(got.sample),
+                "swatch": round(got.swatch),
+            }
             others[line] = {**counts, "total": sum(counts.values())}
     return {
         "as_of": now_utc(),
@@ -828,7 +889,7 @@ def copy_previous(
         if not earlier:
             continue
         source = inputs[(earlier[-1], code)]
-        scans = any(today.scanned.values()) or any(source.scanned.values())
+        scans = bool(today.scanned) or bool(source.scanned)
         cells = {
             f: source.typed.get(f) for f in COPIED_FIELDS if not (scans and f in SCANNED_FIELDS)
         }

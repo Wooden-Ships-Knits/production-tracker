@@ -343,6 +343,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   nothing. Jam kerja too (the user, 2026-12-19): each of those workers' day runs from their first activity at a
   line station (LOGIN = ID card, or an accepted scan) to PULANG, else to their last scan, the setting
   `work_breaks` left out (`worked_hours`), and the line's hours are their average, so MP x hours = person-hours.
+  Today only (the user, 2026-12-19: Rajut 1 becomes 0 after PULANG), a worker whose PULANG is their last
+  activity counts in neither (their column shows 0); a day gone by counts every worker of it, so its capacity,
+  the next day's debt and the monthly reports keep the day's work (`today_local` in `scanned_mp`).
+  Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
+  such a line stays "belum diisi" (no capacity).
+  Receipts go to the lines of the sheet a job's kanban LINE text stands for (the user, 2026-12-19;
+  `capacity_report.line_shares`, also Output per jam ST5): "ASTIN (1 LINE)" / "(1LINE)" / "ASTIN1LINE" are
+  ASTIN, "ASTIN - RUPI" / "ASTIN-RUPI" is a tandem whose pieces are half each line's, RUPIASIH is RUPI,
+  "X - STOCK" is X; a text with any other part (BALI, ST5, STOK ST5) stays a line outside the list.
+  `products.line_id` still keeps these texts unlinked. The Kanban page's Line filter lists those texts as written, so
+  the tab Kapasitas line maps them the same way (`capacityLinesOf` / `ofLine` in `capacityColumns.ts`: ASTIN (1 LINE)
+  shows ASTIN, a tandem both lines with their totals added up; no note on either, the user, 2026-12-19).
   PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0032`, kiosk `endShift`): other LOGOUTs (another
   worker's ID card, possibly the next morning for yesterday's worker) are never read as the end of a day.
   A typed cell wins (`DayInput.values`, read by every reader of the sheet and Performa produksi), emptied it

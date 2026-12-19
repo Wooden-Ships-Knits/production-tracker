@@ -4,6 +4,7 @@ Excel export, Rekap bulanan, and who may write what."""
 
 import math
 import uuid
+from datetime import date
 from io import BytesIO
 from typing import Any
 
@@ -12,6 +13,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
+from app.capacity_report import line_shares
 from app.db import get_engine
 from tests.factories import (
     CSRF,
@@ -93,7 +95,7 @@ def row(body: dict[str, Any], line: str) -> dict[str, Any]:
 @pytest.fixture
 def received(client: TestClient) -> None:
     """ST5 receipts of DAY_A: VERA, IMA (lines without stations here, kanban LINE only), PARWATI
-    (a line here) and "PARWATI - SRI" (a kanban variant outside the sheet's list)."""
+    (a line here) and "BALI" (a kanban LINE text outside the sheet's list)."""
     make_operator("1001", "Operator Satu")
     vera: dict[str, Any] = {"line": None, "kanban_line": "VERA"}
     make_product("500000001", qty=3, channel="SY", product_code="K1", **vera)
@@ -104,7 +106,7 @@ def received(client: TestClient) -> None:
     make_product("500000004", "SWATCH", qty=1, channel="SY", style="SWATCH LAIN", **vera)
     make_product("500000005", qty=4, channel="Wholesale", line=None, kanban_line="IMA")
     make_product("500000006", qty=2, channel="SY")  # PARWATI, a line with stations here
-    make_product("500000007", qty=5, channel="SY", line=None, kanban_line="PARWATI - SRI")
+    make_product("500000007", qty=5, channel="SY", line=None, kanban_line="BALI")
     gudang_st5 = pair_all()["ST5"]
     for barcode, qty in (
         ("500000001", 3),
@@ -164,7 +166,7 @@ def test_day_sheet_from_cells_and_receipts(gudang: TestClient, received: None) -
     assert (ima["wh0"], ima["actual"], ima["filled"], ima["capacity"]) == (4, 4, False, None)
     assert row(body, "PARWATI")["sy"] == 2
     assert body["other_lines"] == [
-        {"line": "PARWATI - SRI", "sy": 5, "wh0": 0, "sample": 0, "swatch": 0, "total": 5}
+        {"line": "BALI", "sy": 5, "wh0": 0, "sample": 0, "swatch": 0, "total": 5}
     ]
     total = body["total"]
     assert total["actual"] == 9 + 4 + 2  # the lines of the sheet only
@@ -227,7 +229,7 @@ def test_a_leader_fills_in_only_their_own_line(client: TestClient) -> None:
     copied = client.post(f"{day}/copy-previous", headers=CSRF)
     assert copied.status_code == 200, copied.text
     assert copied.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
-    assert row(copied.json()["day"], "VERA")["inputs"]["mp_rajut"] is None
+    assert row(copied.json()["day"], "VERA")["inputs"]["mp_rajut"] == 0  # not typed: 0
     assert row(put_cells(client, DAY_B, "parwati", hours=6), "PARWATI")["inputs"]["hours"] == 6
     # Data HR stays with the warehouse account and the admin, the divisors with the admin.
     res = client.put(
@@ -307,9 +309,7 @@ def test_copy_from_the_previous_day(gudang: TestClient) -> None:
     }
     # The day's own numbers are not copied.
     assert (vera["service"], vera["debt_override"], vera["qc_sample_dev"]) == (None, None, None)
-    assert (
-        row(body, "IMA")["inputs"]["hours"] == 8 and row(body, "IMA")["inputs"]["mp_rajut"] is None
-    )
+    assert row(body, "IMA")["inputs"]["hours"] == 8 and row(body, "IMA")["inputs"]["mp_rajut"] == 0
     again = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
     assert again.json()["copied"] == []
 
@@ -416,7 +416,7 @@ def test_monthly(gudang: TestClient, received: None) -> None:
     assert rows["VERA"]["capacity"] == pytest.approx(VERA_CAPACITY)
     assert rows["VERA"]["variance"] == pytest.approx(9 - VERA_CAPACITY)
     assert (rows["IMA"]["actual"], rows["IMA"]["capacity"]) == (4, None)
-    assert "PARWATI - SRI" not in rows
+    assert "BALI" not in rows
 
 
 # ---- manpower from the scans (the user, 2026-12-19) -------------------------------------------
@@ -456,7 +456,7 @@ def test_manpower_comes_from_each_workers_first_scan(
     gudang: TestClient, workers: dict[str, tuple[int, str]]
 ) -> None:
     body = sheet(gudang, DAY_A)
-    assert mp(body, "PARWATI") == (1, 1, None, 1)
+    assert mp(body, "PARWATI") == (1, 1, 0, 1)
     parwati = row(body, "PARWATI")
     assert parwati["scanned_mp"] == {
         "mp_rajut": 1,
@@ -468,13 +468,13 @@ def test_manpower_comes_from_each_workers_first_scan(
     # Nobody scanned PULANG: each worker's day runs to their last scan (20, 0 and 10 minutes).
     assert parwati["scanned_hours"] == 0.17 and parwati["inputs"]["hours"] == 0.17
     assert parwati["total_mp"] == 3 and parwati["filled"]
-    assert mp(body, "VERA") == (None, None, None, None)
+    assert mp(body, "VERA") == (0, 0, 0, 0)
     assert body["total"]["inputs"]["mp_rajut"] == 1
     # Hours typed in win: the scans' manpower makes the capacity.
     body = put_cells(gudang, DAY_A, "PARWATI", hours=7)
     assert row(body, "PARWATI")["capacity"] == pytest.approx(3 * 7 * 60 / 212.5)
     # The next day counts again, from that day's first scan.
-    assert mp(sheet(gudang, DAY_B), "PARWATI") == (None, None, 1, None)
+    assert mp(sheet(gudang, DAY_B), "PARWATI") == (0, 0, 1, 0)
 
 
 def test_typed_manpower_wins_and_emptied_shows_the_scans_again(
@@ -499,7 +499,7 @@ def test_a_scan_taken_back_does_not_count(
         headers=CSRF,
     )
     assert res.status_code == 200, res.text
-    assert mp(sheet(gudang, DAY_A), "PARWATI") == (1, 1, None, None)
+    assert mp(sheet(gudang, DAY_A), "PARWATI") == (1, 1, 0, 0)
 
 
 def test_copy_keeps_the_scans_manpower_and_hours(
@@ -511,8 +511,8 @@ def test_copy_keeps_the_scans_manpower_and_hours(
     assert res.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
     parwati = row(res.json()["day"], "PARWATI")
     # Manpower and hours stay the scans' (DAY_B: one scan, so no hours yet); the rest is copied.
-    assert parwati["inputs"]["hours"] is None and parwati["inputs"]["nft_hours"] == 4
-    assert mp(res.json()["day"], "PARWATI") == (None, None, 1, None)
+    assert parwati["inputs"]["hours"] == 0 and parwati["inputs"]["nft_hours"] == 4
+    assert mp(res.json()["day"], "PARWATI") == (0, 0, 1, 0)
 
 
 def operator_event(
@@ -577,3 +577,98 @@ def test_pulang_only_on_a_logout(client: TestClient) -> None:
         headers={"Authorization": f"Bearer {token}"},
     )
     assert res.status_code == 422
+
+
+def test_today_a_worker_gone_home_no_longer_counts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user, 2026-12-19: Rajut 1 becomes 0 once that worker scans PULANG, today only; a day
+    gone by keeps every worker of it (its capacity, the next day's debt). t(0) is 09:00 on DAY_A."""
+    for badge in ("1001", "1002"):
+        make_operator(badge, f"Operator {badge}")
+    make_product("500000030", qty=5, channel="SY")
+    st = pair_all()
+    monkeypatch.setattr("app.capacity_report.today_local", lambda: date.fromisoformat(DAY_A))
+    scan(client, st["RAJUT"], "500000030", "MULAI", qty=1, at=t(0), badge="1001")
+    scan(client, st["LINKING"], "500000030", "MULAI", qty=1, at=t(0), badge="1002")
+    scan(client, st["RAJUT"], "500000030", "SELESAI", qty=1, at=t(60), badge="1001")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 0)
+    # 1001 goes home at 10:30: Rajut 0, the hours are 1002's alone (09:00 only: none yet).
+    operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(90), reason="PULANG")
+    parwati = row(sheet(client, DAY_A), "PARWATI")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 1, 0, 0)
+    assert parwati["total_mp"] == 1 and parwati["scanned_mp"]["mp_rajut"] == 0
+    # Another worker's ID card logging 1002 out is not PULANG: 1002 still counts.
+    operator_event(client, st["LINKING"], "LOGOUT", "1002", t(100))
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 1, 0, 0)
+    # 1001 comes back after PULANG and scans again: counted again.
+    scan(client, st["RAJUT"], "500000030", "MULAI", qty=1, at=t(120), badge="1001")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 0)
+    operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(180), reason="PULANG")
+    operator_event(client, st["LINKING"], "LOGOUT", "1002", t(180), reason="PULANG")
+    today = row(sheet(client, DAY_A), "PARWATI")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 0, 0, 0)
+    assert today["total_mp"] == 0 and not today["filled"]
+    # The next day DAY_A is a day gone by: both count, hours to PULANG (3 h each).
+    monkeypatch.setattr("app.capacity_report.today_local", lambda: date.fromisoformat(DAY_B))
+    gone_by = row(sheet(client, DAY_A), "PARWATI")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 0)
+    assert gone_by["inputs"]["hours"] == 3 and gone_by["filled"]
+
+
+def test_nothing_scanned_nor_typed_is_zero(gudang: TestClient) -> None:
+    """The user, 2026-12-19: manpower and Jam kerja are 0 by default, not empty; the line stays
+    "belum diisi" (no capacity) and the cells typed in still win."""
+    body = sheet(gudang, DAY_A)
+    vera = row(body, "VERA")
+    assert {f: vera["inputs"][f] for f in (*MP_OF_SCANS, "hours")} == dict.fromkeys(
+        (*MP_OF_SCANS, "hours"), 0
+    )
+    assert (vera["filled"], vera["capacity"], vera["total_mp"]) == (False, None, 0)
+    assert vera["inputs"]["service"] is None  # only manpower and hours default to 0
+    assert body["total"]["inputs"]["mp_rajut"] == 0
+    assert row(put_cells(gudang, DAY_A, "VERA", mp_rajut=3), "VERA")["inputs"]["mp_rajut"] == 3
+
+
+def test_line_texts_of_the_kanban() -> None:
+    """The user, 2026-12-19: (1 LINE) variants are the line, "A - B" is A in tandem with B (half
+    each), RUPIASIH is RUPI, STOCK is no line; anything else stays outside the list."""
+    codes = {"VERA", "IMA", "PARWATI", "RINCE", "RUPI", "SELMA", "SRI", "ASTIN", "DEV"}
+    one = [("ASTIN", 1.0)]
+    for text_ in ("ASTIN", "astin", "ASTIN (1 LINE)", "ASTIN (1LINE)", "ASTIN1LINE", " ASTIN  "):
+        assert line_shares(text_, codes) == one, text_
+    assert line_shares("VERA(1LINE)", codes) == [("VERA", 1.0)]
+    assert line_shares("SELMA  (1LINE)", codes) == [("SELMA", 1.0)]
+    half = [("ASTIN", 0.5), ("RUPI", 0.5)]
+    for text_ in ("ASTIN - RUPI", "ASTIN-RUPI", "ASTIN (1LINE) - RUPI", "ASTIN - RUPIASIH"):
+        assert line_shares(text_, codes) == half, text_
+    assert line_shares("RUPI - ASTIN", codes) == [("RUPI", 0.5), ("ASTIN", 0.5)]
+    assert line_shares("IMA (1LINE) - SELMA", codes) == [("IMA", 0.5), ("SELMA", 0.5)]
+    assert line_shares("RUPIASIH", codes) == [("RUPI", 1.0)]
+    assert line_shares("RUPIASIH (1LINE)", codes) == [("RUPI", 1.0)]
+    assert line_shares("PARWATI - STOCK", codes) == [("PARWATI", 1.0)]
+    assert line_shares("VERA - VERA", codes) == [("VERA", 1.0)]
+    for outside in ("BALI", "ST5", "STOK ST5", "ST5 - STOCK", "VERA - BALI", "", None):
+        assert line_shares(outside, codes) == [], outside
+
+
+def test_receipts_by_line_text(client: TestClient) -> None:
+    """ST5 receipts of DAY_A per line of the sheet: ASTIN (1LINE) 2 + half of ASTIN-RUPI 2 = 3,
+    RUPI = the other half 1 + RUPIASIH 1 = 2, PARWATI - STOCK 1 = PARWATI; BALI stays outside."""
+    for barcode, qty, kanban in (
+        ("500000041", 2, "ASTIN (1LINE)"),
+        ("500000042", 2, "ASTIN-RUPI"),
+        ("500000043", 1, "RUPIASIH"),
+        ("500000044", 1, "PARWATI - STOCK"),
+        ("500000045", 3, "BALI"),
+        ("500000046", 1, "VERA - SRI"),
+    ):
+        make_product(barcode, qty=qty, channel="SY", line=None, kanban_line=kanban)
+        scan(client, pair_all()["ST5"], barcode, "SELESAI", qty=qty, at=t(0), badge=None)
+    body = sheet(client, DAY_A)
+    actual = {r["line"]: r["actual"] for r in body["rows"]}
+    assert (actual["ASTIN"], actual["RUPI"], actual["PARWATI"]) == (3, 2, 1)
+    assert (actual["VERA"], actual["SRI"]) == (0.5, 0.5)  # a tandem's single piece, half each
+    assert row(body, "ASTIN")["sy"] == 3
+    assert body["total"]["actual"] == 7  # every piece once: tandems are not counted twice
+    assert [r["line"] for r in body["other_lines"]] == ["BALI"]

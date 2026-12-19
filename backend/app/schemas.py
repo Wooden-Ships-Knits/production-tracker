@@ -1972,12 +1972,13 @@ class CapacityLine(BaseModel):
 class CapacityComputed(BaseModel):
     """The automatic and computed columns of sheet Menu (pieces, minutes, capacity)."""
 
-    sy: int
-    wh0: int
-    sample: int
-    swatch: int
+    # Pieces may be halves: a tandem job's receipts ("ASTIN - RUPI") are shared by its lines.
+    sy: float
+    wh0: float
+    sample: float
+    swatch: float
     total_minutes: float = Field(description="Received pcs x standard minutes (MINUTE PRODUCE)")
-    no_minutes_qty: int = Field(description="Received pcs whose product has no standard minutes")
+    no_minutes_qty: float = Field(description="Received pcs whose product has no standard minutes")
     total_mp: float = Field(description="RAJUT + LINKING + FINSHING + QC+LEADER")
     avail_minutes: float | None
     efficiency: float | None = Field(description="TOTAL MINUTES / AVAIL MINUTE (a fraction)")
@@ -2235,7 +2236,7 @@ class St5HourlyLine(BaseModel):
     hours: float | None = Field(description="The line's work hours (Working Hour)")
     effective_hours: float = Field(description="Hours worked so far: from work_start, no breaks")
     target_now: float | None = Field(description="capacity x effective_hours / hours")
-    received: int
+    received: float
     projection: float | None = Field(description="received / effective_hours x hours")
     mp: float | None = Field(
         description="Kapasitas line's Total MP of the day (null: not filled in)"
@@ -2300,16 +2301,16 @@ class ShipmentToday(BaseModel):
 
 class St5HourlyNoCapacity(BaseModel):
     line: str
-    received: int
+    received: float
 
 
 class St5HourlyHour(BaseModel):
     hour: int
-    actual: int | None = Field(description="Receipts in the hour; null for an hour still to come")
+    actual: float | None = Field(description="Receipts in the hour; null for an hour still to come")
     running: bool
     gone: bool
-    previous: int | None = Field(description="The same hour of the previous work day")
-    change: int | None = Field(description="actual - previous, for a gone hour")
+    previous: float | None = Field(description="The same hour of the previous work day")
+    change: float | None = Field(description="actual - previous, for a gone hour")
     average: float | None = Field(
         description="Mean receipts of the hour over last week's work days where it was a work hour"
     )
@@ -2329,8 +2330,8 @@ class St5Hourly(BaseModel):
     in_break: bool
     target_day: float | None = Field(description="Sum of Kapasitas line's CAPACITY")
     target_now: float | None
-    received: int = Field(description="ST5 receipts by the job's kanban line, net of corrections")
-    received_capacity_lines: int = Field(description="Receipts of the lines with a capacity")
+    received: float = Field(description="ST5 receipts by the job's kanban line, net of corrections")
+    received_capacity_lines: float = Field(description="Receipts of the lines with a capacity")
     achievement: float | None = Field(description="received_capacity_lines / target_now")
     efficiency: float | None = Field(description="MINUTE PRODUCE minutes / (MP x effective x 60)")
     projection: float | None
