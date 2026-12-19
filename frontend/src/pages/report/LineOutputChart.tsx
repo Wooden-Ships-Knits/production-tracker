@@ -4,10 +4,11 @@ import { numberFormat } from '../../lib/intl.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { excelRound, lineName, valueAxis, type St5Row } from './st5Chart.ts'
 
-// The "ST 5" chart of the OutputFinal Excel (sheet Menu), as the warehouse knows it: per line a
-// Kapasitas column and an Actual output column, Variance as a line over them, and under the line
-// names the table of the three numbers (rounded like the sheet's labels). The table's row titles,
-// each with its colour, are the legend. Numbers from Kapasitas line, see st5Chart.ts.
+// The "ST 5" chart of the OutputFinal Excel (sheet Menu), as the warehouse knows it: per line an
+// Actual output column, Kapasitas as a line drawn over the columns (on top, so a column that reaches
+// it shows against it; the user, 2026-12-19) and Variance as a line too, and under the line names
+// the table of the three numbers (rounded like the sheet's labels). The table's row titles, each
+// with its colour, are the legend. Numbers from Kapasitas line, see st5Chart.ts.
 //
 // Colours follow the workbook (blue, yellow, green) in steps that hold up on white: the sheet's
 // #FFFF66 has 1.06:1 contrast there. Validated with the dataviz checks (CVD ΔE 8.3, normal 23.6);
@@ -24,8 +25,8 @@ const TOP = 22 // room for the labels above the highest column
 const CAT_H = 26 // the row of line names
 const ROW_H = 22 // a row of the table
 const BOTTOM = CAT_H + ROWS.length * ROW_H
-const MAX_BAR = 28
-const GAP = 2 // surface gap between a line's two columns
+const MAX_BAR = 36
+const CLOSE = 18 // px: a Kapasitas point and the column's top this close share one label spot
 
 const oneDecimal = (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n)
 const signed = (n: number) => `${n > 0 ? '+' : ''}${oneDecimal(n)}`
@@ -85,19 +86,25 @@ export default function LineOutputChart({
   const plotW = Math.max(0, width - LABEL_W)
   const plotH = Math.max(40, height - TOP - BOTTOM)
   const slot = rows.length ? plotW / rows.length : 0
-  const barW = Math.max(4, Math.min(MAX_BAR, (slot - 16) / 2 - GAP / 2))
+  const barW = Math.max(4, Math.min(MAX_BAR, slot * 0.45))
   const y = (v: number) => TOP + ((axis.hi - v) / (axis.hi - axis.lo)) * plotH
   const zero = y(0)
   const center = (i: number) => LABEL_W + i * slot + slot / 2
   const tableTop = TOP + plotH
   const shown = active !== null ? rows[active] : null
 
-  // Variance as a line through the lines that have one; a line without capacity breaks it.
-  const runs: { x: number; y: number }[][] = [[]]
-  rows.forEach((r, i) => {
-    if (r.variance === null) runs.push([])
-    else runs.at(-1)!.push({ x: center(i), y: y(r.variance) })
-  })
+  // Kapasitas and Variance as lines through the lines that have one; a line without capacity
+  // breaks both.
+  const runsOf = (key: 'capacity' | 'variance') => {
+    const runs: { x: number; y: number; i: number }[][] = [[]]
+    rows.forEach((r, i) => {
+      const value = r[key]
+      if (value === null) runs.push([])
+      else runs.at(-1)!.push({ x: center(i), y: y(value), i })
+    })
+    return runs
+  }
+  const lines = (['variance', 'capacity'] as const).map((key) => ({ key, runs: runsOf(key) }))
 
   return (
     <figure className={fill ? 'flex min-h-0 flex-1 flex-col' : 'grid'}>
@@ -133,48 +140,75 @@ export default function LineOutputChart({
               ))}
 
               {rows.map((row, i) => {
-                const x0 = center(i) - barW - GAP / 2
+                const x = center(i) - barW / 2
+                const value = row.actual
                 return (
                   <g key={row.line} opacity={active === null || active === i ? 1 : 0.55}>
-                    {(['capacity', 'actual'] as const).map((key, j) => {
-                      const value = row[key]
-                      if (value === null) return null
-                      const x = x0 + j * (barW + GAP)
-                      return (
-                        <g key={key}>
-                          {value !== 0 && <path d={column(x, zero, y(value), barW)} fill={SERIES[key].color} />}
-                          <text
-                            x={x + barW / 2}
-                            y={value >= 0 ? y(value) - 6 : y(value) + 14}
-                            textAnchor="middle"
-                            fontSize={12}
-                            fontWeight={700}
-                            fill="var(--color-ink)"
-                          >
-                            {num(excelRound(value))}
-                          </text>
-                        </g>
-                      )
-                    })}
+                    {value !== 0 && <path d={column(x, zero, y(value), barW)} fill={SERIES.actual.color} />}
                   </g>
                 )
               })}
 
-              {runs
-                .filter((run) => run.length > 1)
-                .map((run) => (
-                  <polyline
-                    key={`${run[0]!.x}`}
-                    points={run.map((p) => `${p.x},${p.y}`).join(' ')}
-                    fill="none"
-                    stroke={SERIES.variance.color}
-                    strokeWidth={2}
-                    strokeLinejoin="round"
-                  />
-                ))}
-              {runs.flat().map((p) => (
-                <circle key={p.x} cx={p.x} cy={p.y} r={4} fill={SERIES.variance.color} stroke="var(--color-paper)" strokeWidth={2} />
+              {/* Variance, then Kapasitas: the capacity line is on top of everything. */}
+              {lines.map(({ key, runs }) => (
+                <g key={key}>
+                  {runs
+                    .filter((run) => run.length > 1)
+                    .map((run) => (
+                      <polyline
+                        key={`${run[0]!.x}`}
+                        points={run.map((p) => `${p.x},${p.y}`).join(' ')}
+                        fill="none"
+                        stroke={SERIES[key].color}
+                        strokeWidth={2}
+                        strokeLinejoin="round"
+                      />
+                    ))}
+                  {runs.flat().map((p) => (
+                    <circle
+                      key={p.x}
+                      cx={p.x}
+                      cy={p.y}
+                      r={4}
+                      fill={SERIES[key].color}
+                      stroke="var(--color-paper)"
+                      strokeWidth={2}
+                      opacity={active === null || active === p.i ? 1 : 0.55}
+                    />
+                  ))}
+                </g>
               ))}
+
+              {/* The numbers of Kapasitas and Actual output, with a white halo so they read on a
+                  column or a line. Close together, the higher one sits above and the lower below. */}
+              <g fontSize={12} fontWeight={700} fill="var(--color-ink)" textAnchor="middle">
+                {rows.map((row, i) => {
+                  const actY = y(row.actual)
+                  const capY = row.capacity === null ? null : y(row.capacity)
+                  const close = capY !== null && Math.abs(capY - actY) < CLOSE
+                  const actualAbove = capY === null || !close || actY <= capY
+                  const actualLabelY = row.actual < 0 ? actY + 14 : actualAbove ? actY - 6 : actY + 16
+                  return (
+                    <g
+                      key={row.line}
+                      opacity={active === null || active === i ? 1 : 0.55}
+                      stroke="var(--color-paper)"
+                      strokeWidth={3}
+                      strokeLinejoin="round"
+                      paintOrder="stroke"
+                    >
+                      <text x={center(i)} y={actualLabelY}>
+                        {num(excelRound(row.actual))}
+                      </text>
+                      {capY !== null && row.capacity !== null && (
+                        <text x={center(i)} y={close && actualAbove ? capY + 18 : capY - 10} fill={SERIES.capacity.color}>
+                          {num(excelRound(row.capacity))}
+                        </text>
+                      )}
+                    </g>
+                  )
+                })}
+              </g>
 
               {/* The table under the chart: line names, then Kapasitas / Actual output / Variance. */}
               <g fontSize={12}>
@@ -217,7 +251,7 @@ export default function LineOutputChart({
                   const rowTop = tableTop + CAT_H + k * ROW_H
                   return (
                     <g key={key}>
-                      {key === 'variance' ? (
+                      {key !== 'actual' ? (
                         <line x1={4} x2={18} y1={rowTop + 11} y2={rowTop + 11} stroke={SERIES[key].color} strokeWidth={3} />
                       ) : (
                         <rect x={6} y={rowTop + 6} width={10} height={10} rx={2} fill={SERIES[key].color} />
