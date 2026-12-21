@@ -95,3 +95,38 @@ def test_a_leader_gets_404(client: TestClient, flag: None, method: str, path: st
 
 def test_status_is_enabled_for_an_admin_on_a_marked_database(demo: TestClient) -> None:
     assert demo.get("/api/demo/status").json() == {"enabled": True}
+
+
+def test_process_scan_marks_a_demo_scan(demo: TestClient) -> None:
+    import uuid
+
+    from app.clock import now_utc
+    from app.db import session_factory
+    from app.models import ScanEvent, Station
+    from app.scans import process_scan
+    from app.schemas import ScanRequest
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    with session_factory()() as session:
+        station = session.scalars(sa.select(Station).where(Station.name == "RAJUT")).one()
+        res = process_scan(
+            session,
+            station,
+            ScanRequest(
+                scan_id=uuid.uuid4(),
+                barcode=JOB,
+                station_id=station.id,
+                action="MULAI",
+                qty=2,
+                process_code="KNIT",
+                scanned_at=now_utc(),
+                confirmed_at=now_utc(),
+                operator_badge="1001",
+            ),
+            confirmed_by="Admin",
+            demo=True,
+        )
+        assert res["result"] == "OK", res
+        event = session.get(ScanEvent, res["scan_id"])
+        assert event is not None and event.detail["demo"] is True
