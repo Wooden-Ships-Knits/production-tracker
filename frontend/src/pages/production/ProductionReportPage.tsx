@@ -19,7 +19,10 @@ import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import ProblemList from './ProblemList.tsx'
-import St5HourlySection from './St5HourlySection.tsx'
+import St5HourlySection, { ProjectionCard } from './St5HourlySection.tsx'
+import { ReceivedCard, TargetCard } from './HeadlineCards.tsx'
+import useSt5Hourly from './useSt5Hourly.ts'
+import useCardChoice from './useCardChoice.ts'
 import { useAuth } from '../../lib/auth.ts'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
@@ -176,14 +179,6 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const { user } = useAuth()
-  // The Masalah card scrolls to the list of problems (the user, 2026-12-21).
-  const problemsRef = useRef<HTMLElement | null>(null)
-  const toProblems = () => {
-    const at = problemsRef.current
-    if (!at) return
-    at.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    at.focus({ preventScroll: true })
-  }
   const productType = params.get('tipe') || 'SWEATER'
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
@@ -202,6 +197,11 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   // Moves on every change of the stream, so Analisis and Realtime's Output per jam reload.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
+  // Output per jam (a session only: a TV on a read key cannot read it) feeds the Target card and its own
+  // cards and chart; which targets the card shows is kept on this device (the user, 2026-12-21).
+  const hourly = useSt5Hourly(outputDate, line, tick, !!user && view === 'realtime')
+  const targetChoice = useCardChoice('target')
+  const receivedChoice = useCardChoice('received')
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Cari in Per SO: SO, style, warna, ukuran, line or account (deferred: quick typing on a low-spec PC).
@@ -275,7 +275,19 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   const stages = data?.stages ?? []
   // One row per order (style + color + size): count the SOs themselves.
   const soCount = new Set(data?.sos.map((so) => so.so_number)).size
-
+  // Target and Diterima ST5 each show one number, picked from their title (the user, 2026-12-21).
+  const hourlyProps = {
+    hourly: hourly.data,
+    hourlyNote: hourly.error ? 'Tidak bisa dimuat' : 'Memuat…',
+    busy: hourly.busy,
+    kanbanOnly: !user,
+  }
+  const targetCard = totals && (
+    <TargetCard {...hourlyProps} choice={targetChoice.choice} onChoose={targetChoice.choose} kanban={totals.target} soCount={soCount} />
+  )
+  const receivedCard = totals && (
+    <ReceivedCard {...hourlyProps} choice={receivedChoice.choice} onChoose={receivedChoice.choose} received={totals.received} target={totals.target} />
+  )
   return (
     // Realtime scrolls inside this box under its title bar; Per SO is as tall as its page of rows (the user,
     // 2026-12-21: no scroll box of its own) and scrolls only sideways.
@@ -309,7 +321,15 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
         </main>
       ) : (
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] py-6 ${pageX}`}>
-        {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
+        {/* Masalah right under the title, as an alert (the user, 2026-12-21), then filter, cards and Per SO
+            15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
+        {data && (
+          <ProblemList
+            key={`${productType}|${line}|${season}|${account}|${operator}|${hariFrom}|${hariTo}`}
+            problems={data.problems}
+            detail={Boolean(user)}
+          />
+        )}
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {/* One type at a time (no "Semua"): each has its own route. */}
           <FilterSelect
@@ -391,32 +411,34 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
         {totals && (
-          <section aria-label="Angka utama" className="grid gap-[0.9375rem] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
-            <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
-            <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target`} />
-            {/* Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not. */}
-            <Kpi label="Kirim ke ST5" value={pcs(totals.sent)} unit="pcs" hint={`${pct(totals.sent, totals.target)}% dari target`} />
-            <Kpi
-              label={`Diterima ${stages.at(-1)?.label ?? 'ST5'}`}
-              value={pcs(totals.received)}
-              unit="pcs"
-              tone="kale"
-              hint={`${pct(totals.received, totals.target)}% dari target`}
-            />
-            <Kpi
-              label="Masalah"
-              value={pcs(totals.problems)}
-              tone={totals.problems ? 'sun' : 'ink'}
-              hint={totals.problems ? 'perlu diperhatikan · lihat ↓' : 'tidak ada'}
-              onClick={data?.problems.length ? toProblems : undefined}
-            />
+          <section aria-label="Angka utama" className="grid gap-[0.9375rem]">
+            {/* Target and Diterima ST5 show one number each, picked from their title (the user, 2026-12-21:
+                "just show 1 data, and user can choose"), with Output per jam's projection. A TV on a read key
+                has no Output per jam: both lead the row under it with the kanban's numbers, as before. */}
+            {user && (
+              <div className="grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-3">
+                {targetCard}
+                {receivedCard}
+                <div className="sm:col-span-2 xl:col-span-1">
+                  <ProjectionCard report={hourly} />
+                </div>
+              </div>
+            )}
+            <div className={`grid gap-[0.9375rem] sm:grid-cols-2 ${user ? 'lg:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-5'}`}>
+              {!user && targetCard}
+              <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target kanban`} />
+              <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target kanban`} />
+              {/* Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not. */}
+              <Kpi label="Kirim ke ST5" value={pcs(totals.sent)} unit="pcs" hint={`${pct(totals.sent, totals.target)}% dari target kanban`} />
+              {!user && receivedCard}
+              {/* No Masalah card (the user, 2026-12-21): the list of problems under Per SO says it. */}
+            </div>
           </section>
         )}
 
         {/* Output per jam (the user, 2026-12-21: one tab with Realtime). A session only: a TV on a read key
             cannot read its reports. */}
-        {user && <St5HourlySection date={outputDate} line={line} tick={tick} />}
+        {user && <St5HourlySection report={hourly} date={outputDate} line={line} />}
 
         {data && (
           <Card
@@ -525,14 +547,6 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               </>
             )}
           </Card>
-        )}
-        {data && data.problems.length > 0 && (
-          <ProblemList
-            ref={problemsRef}
-            problems={data.problems}
-            detail={Boolean(user)}
-            resetKey={`${productType}|${line}|${season}|${account}|${operator}|${hariFrom}|${hariTo}`}
-          />
         )}
       </main>
       )}

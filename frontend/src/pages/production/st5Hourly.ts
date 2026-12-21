@@ -1,7 +1,7 @@
 // Output per jam ST5 (app/st5_hourly.py, spec 2026-12-18-st5-hourly-design.md): the texts of its cards
 // and chart, kept apart from the drawing so they can be tested.
 import type { St5Hourly, St5HourlyHour } from '../../lib/api.ts'
-import { numberFormat } from '../../lib/intl.ts'
+import { dateFormat, numberFormat } from '../../lib/intl.ts'
 
 /** The chart's series, also the legend's swatches: receipts in blue, last week's average in brown. */
 export const SERIES_COLORS = { actual: '#3b6fe0', average: '#a8641c' } as const
@@ -9,6 +9,10 @@ export const SERIES_COLORS = { actual: '#3b6fe0', average: '#a8641c' } as const
 const whole = numberFormat({ maximumFractionDigits: 0 })
 const twoDecimals = numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const oneDecimal = numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+const dayMonth = dateFormat({ day: 'numeric', month: 'short', timeZone: 'UTC' })
+/** A factory date (YYYY-MM-DD) as the cards and chart say it, "20 Des". */
+export const dayText = (iso: string) => dayMonth.format(new Date(`${iso}T00:00:00Z`))
 
 /** Whole pieces ("1.234"); null as an em dash, as the cards show a missing number. */
 export const pcs = (n: number | null | undefined) => (n === null || n === undefined ? '—' : whole.format(Math.round(n)))
