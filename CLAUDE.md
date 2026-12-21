@@ -108,8 +108,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   replayed per transaction (a production scan keeps added pieces as their own row in Data transaksi, as in Daftar
   Produksi; in the log they are the edit). Who confirmed a scan is `detail.confirmed_by` (the session's account
   name at `POST /api/scans`, `scans.process_scan(confirmed_by=)`; none for older scans and device-only clients).
-  **A send can be edited**: cancel or a lower qty (`transfers.correct_transfer`, `POST /api/transfers/{id}/correct`,
-  line's leader or admin, migration `0028`); every reader of sent pieces reads the view `st5_sent` (qty after edits,
+  **A send can be edited** like a receipt at ST5 (the user, 2026-12-21: "samakan semua fitur edit dari penerimaan
+  st5"; `transfers.correct_transfer`, `POST /api/transfers/{id}/correct`, line's leader or admin, migrations `0028`,
+  `0033`): cancel; Ubah qty lower, or higher up to the pieces of its scan not sent yet (`unsent_qty`, row `max_qty`;
+  a negative `st5_transfer_corrections.qty`); Ganti barcode: every piece taken back and sent from the right job's
+  SELESAI at its send step at the same line not sent yet, oldest first, all or nothing, at the original send's time
+  (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's

@@ -391,6 +391,8 @@ export interface LogRow {
   from_edit: boolean
   /** This account may edit it now. */
   can_edit: boolean
+  /** A send: the most pieces Ubah qty may set (its qty + its scan's pieces not sent yet). */
+  max_qty?: number | null
 }
 
 export interface LogTransactions {
@@ -456,9 +458,11 @@ export interface LogEvent {
 
 export interface TransferCorrectionIn {
   correction_id: string
-  kind: 'CANCEL' | 'QTY'
-  /** QTY: the send's right qty (lower). */
+  kind: 'CANCEL' | 'QTY' | 'BARCODE'
+  /** QTY: the send's right qty, at most its qty + its scan's pieces not sent yet (`LogRow.max_qty`). */
   qty: number | null
+  /** BARCODE: the job (barcode or UPC) whose pieces were really sent. */
+  barcode: string | null
   reason: string
 }
 

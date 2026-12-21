@@ -410,12 +410,20 @@ class ScanEditChoices(BaseModel):
 
 
 class TransferCorrectionIn(BaseModel):
-    """An edit of a Kirim ke ST5 (Log transaksi): cancel it or lower its qty. Every edit is a new
-    row (st5_transfer_corrections), never an update."""
+    """An edit of a Kirim ke ST5 (Log transaksi), like a receipt's: cancel it, change its qty, or
+    move it to the job it really was. Every edit is a new row (st5_transfer_corrections), never an
+    update."""
 
     correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
-    kind: Literal["CANCEL", "QTY"]
-    qty: int | None = Field(default=None, ge=1, description="QTY: the send's right qty (lower)")
+    kind: Literal["CANCEL", "QTY", "BARCODE"]
+    qty: int | None = Field(
+        default=None,
+        ge=1,
+        description="QTY: the send's right qty, at most its qty + its scan's pieces not sent yet",
+    )
+    barcode: str | None = Field(
+        default=None, description="BARCODE: the job (barcode or UPC) whose pieces were sent"
+    )
     reason: str = Field(min_length=5, max_length=200)
 
 
@@ -464,6 +472,11 @@ class LogRow(BaseModel):
     edits: int = Field(description="How many times it was edited")
     from_edit: bool = Field(description="Pieces an edit added (its own row, as in Daftar Produksi)")
     can_edit: bool = Field(description="This account may edit it now")
+    max_qty: int | None = Field(
+        default=None,
+        description="A send: the most pieces Ubah qty may set (its qty + its scan's pieces not"
+        " sent yet)",
+    )
 
 
 class LogTransactions(BaseModel):

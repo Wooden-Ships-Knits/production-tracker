@@ -74,5 +74,6 @@ def correct(
     user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Cancel a Kirim ke ST5 or lower its qty, with a reason: the line's leader and admins."""
+    """Edit a Kirim ke ST5 like a receipt (cancel, qty, barcode), with a reason: the line's leader
+    and admins."""
     return correct_transfer(session, user, transfer_id, body)
