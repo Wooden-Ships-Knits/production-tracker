@@ -207,11 +207,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   a card above Daftar terima in the lists' look, closed until "Lihat laporan" and sliding open / shut (the user,
   2026-12-18); "like the one in the excel"): every line of Kapasitas line
   (VERA … DEV, its order) with an Actual output column, Kapasitas as a line drawn on top of it (the user,
-  2026-12-19) and Variance as a line, and under
-  the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
+  2026-12-19) and Variance as the gap between them (a dashed bracket beside the column up or down to
+  Kapasitas with its signed number, red short / green over; the user, 2026-12-19, a combo chart with gap
+  variance), and under the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
-  capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
-  off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
+  capacity or variance, "–"); the axis holds only the columns and Kapasitas; `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
   on every `scan` event of `/api/v1/stream` (session login).
   From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
   box left (20%, its title level with the cards' titles; the product's photo after each scan until
