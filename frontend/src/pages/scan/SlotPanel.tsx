@@ -174,22 +174,28 @@ const ICON_PATHS: Record<'operator' | 'product' | 'process' | 'start' | 'finish'
 /** /st5, above the product's name (until "Sembunyikan gambar"): its photo from the shoot's Dropbox, "Foto warna lain"
  * when only the style was found (the user, 2026-12-18), or a box saying there is none (also when the picture fails to
  * load). Keyed by the URL where it is used, so a new product tries again. */
+/** The photo fills the Produk box (the user, 2026-12-21: "perbesar lagi gambarnya mengikuti size divnya"): the
+ * box's width, square, below 1024px; from 1024px, where the box is as tall as the top row, the height the name
+ * and the facts under it leave. */
+const PHOTO_BOX = 'aspect-square w-full max-h-96 lg:aspect-auto lg:max-h-none lg:min-h-40 lg:flex-1'
+
 function ProductPhoto({ url, match }: { url: string | null | undefined; match?: 'color' | 'style' | null }) {
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
   if (url && state !== 'failed') {
     return (
-      <figure className="grid justify-items-center gap-1">
+      <figure className="flex min-h-0 w-full flex-1 flex-col items-center gap-1">
         {/* A pulsing skeleton while the photo loads (the first fetch from Dropbox takes a few seconds). */}
-        <div className="relative size-40">
+        <div className={`relative ${PHOTO_BOX}`}>
           {state === 'loading' && (
             <div className="absolute inset-0 animate-pulse rounded-lg bg-line" role="status" aria-label="Memuat foto" />
           )}
+          {/* White around the garment once it is shown, like the photo's own background (the user, 2026-12-21). */}
           <img
             src={url}
             alt="Foto produk"
             onLoad={() => setState('shown')}
             onError={() => setState('failed')}
-            className={`size-40 rounded-lg border border-line bg-subtle object-contain transition-opacity ${state === 'shown' ? 'opacity-100' : 'opacity-0'}`}
+            className={`absolute inset-0 size-full rounded-lg border border-line bg-paper object-contain transition-opacity ${state === 'shown' ? 'opacity-100' : 'opacity-0'}`}
           />
         </div>
         {match === 'style' && state === 'shown' && <figcaption className="text-body-sm text-sun-ink">Foto warna lain</figcaption>}
@@ -197,7 +203,7 @@ function ProductPhoto({ url, match }: { url: string | null | undefined; match?: 
     )
   }
   return (
-    <div className="grid size-40 content-center justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-subtle px-3">
+    <div className={`grid content-center justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-subtle px-3 ${PHOTO_BOX}`}>
       {/* image-off, lucide (ISC) */}
       <svg
         viewBox="0 0 24 24"
@@ -600,7 +606,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             ) : receiving ? (
               // /st5: no icon; the product's photo, the name, then type, what ST5 has, colour / size and
               // "Sembunyikan gambar" / "Lihat gambar" (the user, 2026-12-18).
-              <div className="grid justify-items-center gap-2">
+              <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2">
                 {showPhoto && product && <ProductPhoto key={product.image_url ?? ''} url={product.image_url} match={product.image_match} />}
                 {product?.style ? (
                   <p className="font-display text-h2">{product.style}</p>
