@@ -266,6 +266,10 @@ Produksi dan staging tidak pernah deploy bersamaan (satu lock `~/.production-tra
   salinan produksi (`pg_dump` dari container db produksi, hanya dibaca), lalu backend memigrasikannya ke commit
   staging. Semua yang dibuat di staging sejak refresh terakhir hilang. Akun, password dan API key ikut tersalin:
   login staging sama dengan produksi (kecuali `admin`, yang memakai `ADMIN_PASSWORD` staging).
+- **Bar demo** (ubah status job tanpa scan, admin saja): `DEMO_TOOLS=true` di `~/production-tracker-dev/.env`, lalu
+  `sh deploy/staging-refresh-db.sh` (menulis penanda database yang juga dibutuhkan bar ini). Produksi tidak punya
+  keduanya, jadi bar ini tidak pernah muncul di sana. Lokal: `make dev-demo` (database sendiri `tracker_demo`),
+  `make dev-demo-reset` untuk mulai dari awal, `make dev-bg` kembali ke database biasa.
 - **Coba branch fitur**: `git push -f origin feat/xyz:dev`. Migrasi yang sudah jalan di staging tidak dibalik:
   kalau branch berikutnya tidak punya migrasi itu, refresh dulu databasenya.
 - **Stack lokal di database staging**: `docker-compose.staging-db.yml` di `COMPOSE_FILE` `.env` Mac (ganti

@@ -116,6 +116,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
+- **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
+  `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
+  bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
+  (Reset job ini). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
+  never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
+  (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
+  → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
+  drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
+  through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
+  target is refused (`demo_backwards`), Reset is the way back. `make dev-demo` runs on `tracker_demo`, a copy of the
+  local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned
