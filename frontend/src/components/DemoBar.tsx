@@ -3,6 +3,7 @@ import { ApiError, demoApi, type DemoHit, type DemoJob } from '../lib/api.ts'
 import { classifyScan } from '../lib/classify.ts'
 import { changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
 import { createScanDetector } from '../lib/scanner.ts'
+import { kioskScans, runKiosk, useDemoKiosk } from '../lib/demoKiosk.ts'
 import { toast } from './ui/toast-manager.ts'
 
 function fail(e: unknown) {
@@ -14,20 +15,37 @@ const JOB_KEY = 'pt.demo.job' // the chosen job, kept through navigation and a r
 const field = 'h-9 rounded-lg border border-line bg-paper px-2 text-body'
 const stepper = 'size-7 rounded border border-line bg-paper text-body font-semibold hover:bg-subtle'
 
-function Num({ value, onChange, below }: { value: number; onChange: (n: number) => void; below: boolean }) {
+function Num({
+  value,
+  onChange,
+  below,
+  disabled = false,
+}: {
+  value: number
+  onChange: (n: number) => void
+  below: boolean
+  disabled?: boolean
+}) {
   return (
-    <span className="flex items-center gap-1">
-      <button type="button" className={stepper} aria-label="Kurangi" onClick={() => onChange(Math.max(0, value - 1))}>
+    <span className={`flex items-center gap-1 ${disabled ? 'opacity-40' : ''}`}>
+      <button
+        type="button"
+        disabled={disabled}
+        className={stepper}
+        aria-label="Kurangi"
+        onClick={() => onChange(Math.max(0, value - 1))}
+      >
         −
       </button>
       <input
         inputMode="numeric"
+        disabled={disabled}
         aria-invalid={below}
         className={`h-7 w-10 rounded border bg-paper text-center tabular-nums ${below ? 'border-red text-red' : 'border-line'}`}
         value={value}
         onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, '')) || 0)}
       />
-      <button type="button" className={stepper} aria-label="Tambah" onClick={() => onChange(value + 1)}>
+      <button type="button" disabled={disabled} className={stepper} aria-label="Tambah" onClick={() => onChange(value + 1)}>
         +
       </button>
     </span>
@@ -46,6 +64,12 @@ export default function DemoBar() {
   // Workers picked by scanning their ID card who never scanned at the job's line.
   const [scanned, setScanned] = useState<{ badge: string; name: string }[]>([])
   const timer = useRef<number | undefined>(undefined)
+  // On /scan or /st5 the bar scans into the kiosk by default (the user, 2026-12-21: Menunggu Konfirmasi must
+  // fill as with a scanner); "Langsung" writes the transactions at once, as on every other page.
+  const kiosk = useDemoKiosk()
+  const [direct, setDirect] = useState(false)
+  const [progress, setProgress] = useState<string | null>(null)
+  const viaKiosk = kiosk !== null && !direct
 
   const show = (j: DemoJob) => {
     setJob(j)
@@ -143,6 +167,27 @@ export default function DemoBar() {
     }
   }
 
+  async function scanIntoKiosk() {
+    if (!job || !plan || !kiosk) return
+    const { scans } = kioskScans(plan, job, kiosk.kind, worker || null)
+    setBusy(true)
+    setOpen(false)
+    try {
+      await runKiosk(kiosk, job.barcode, scans, (i) => setProgress(`Scan ${i + 1}/${scans.length}: ${scans[i]?.label}`))
+      setPlan(planOf(job))
+      toast.add({
+        title: `${scans.length} scan masuk ${kiosk.kind === 'receiving' ? 'Daftar terima' : 'Menunggu Konfirmasi'}`,
+        description: kiosk.kind === 'receiving' ? 'Tekan Simpan di kiosk' : 'Tekan Konfirmasi di kiosk',
+        type: 'success',
+      })
+    } catch (e) {
+      toast.add({ title: 'Demo berhenti', description: e instanceof Error ? e.message : String(e), type: 'error' })
+    } finally {
+      setBusy(false)
+      setProgress(null)
+    }
+  }
+
   async function reset() {
     if (!job || !window.confirm('Batalkan semua transaksi demo job ini?')) return
     setBusy(true)
@@ -158,10 +203,30 @@ export default function DemoBar() {
     }
   }
 
-  const problems = job && plan ? problemsOf(plan, job) : []
   const workers = job ? [...job.workers, ...scanned.filter((w) => !job.workers.some((x) => x.badge === w.badge))] : []
   const chosen = workers.find((w) => w.badge === worker)
-  const flow = job && plan ? flowOf(plan, job, chosen ? `${chosen.name} (${chosen.badge})` : null) : []
+  const who = chosen ? `${chosen.name} (${chosen.badge})` : null
+  const atKiosk = viaKiosk && job && plan ? kioskScans(plan, job, kiosk.kind, worker || null) : null
+  const problems = job && plan ? [...problemsOf(plan, job), ...(atKiosk?.problems ?? [])] : []
+  const flow =
+    job && plan
+      ? atKiosk && kiosk
+        ? atKiosk.scans.length === 0
+          ? []
+          : kiosk.kind === 'receiving'
+            ? [...atKiosk.scans.map((s) => `Scan tag ${job.barcode}, ${s.label.toLowerCase()}`), 'Simpan di Daftar terima']
+            : [
+                `Scan kartu karyawan${who ? ` ${who}` : ''}`,
+                ...atKiosk.scans.map((s) => s.label),
+                'Konfirmasi di Menunggu Konfirmasi',
+              ]
+        : flowOf(plan, job, who)
+      : []
+  // What the kiosk on this page takes: a line kiosk the line's processes, /st5 the receipt.
+  const stepsOff = viaKiosk && kiosk.kind === 'receiving'
+  const sentOff = viaKiosk
+  const receivedOff = viaKiosk && kiosk.kind === 'production'
+  const otherLine = viaKiosk && kiosk.kind === 'production' && job?.line && job.line !== kiosk.line ? job.line : null
   const setStep = (i: number, key: 'started' | 'finished', n: number) =>
     plan && setPlan({ ...plan, steps: plan.steps.map((s, j) => (j === i ? { ...s, [key]: n } : s)) })
   const shown = searching ? hits : []
@@ -204,6 +269,7 @@ export default function DemoBar() {
               {job.color} · {job.size} · {job.qty} pcs
               <span className="text-muted"> · {job.line ?? 'tanpa line'} · </span>
               <span className="font-semibold">{whereText(job)}</span>
+              {progress && <span className="ml-2 font-semibold text-blue">· {progress}</span>}
             </p>
             <button
               type="button"
@@ -245,17 +311,28 @@ export default function DemoBar() {
                     <th className="pr-4 text-left font-semibold">{key === 'started' ? 'Mulai' : 'Selesai'}</th>
                     {plan.steps.map((s, i) => (
                       <td key={s.process_code} className="px-2 py-1">
-                        <Num value={s[key]} below={s[key] < (job.steps[i]?.[key] ?? 0)} onChange={(n) => setStep(i, key, n)} />
+                        <Num
+                          value={s[key]}
+                          disabled={stepsOff}
+                          below={s[key] < (job.steps[i]?.[key] ?? 0)}
+                          onChange={(n) => setStep(i, key, n)}
+                        />
                       </td>
                     ))}
                     {key === 'started' ? (
                       <>
                         <td className="border-l border-line px-3 py-1">
-                          <Num value={plan.sent} below={plan.sent < job.sent} onChange={(n) => setPlan({ ...plan, sent: n })} />
+                          <Num
+                            value={plan.sent}
+                            disabled={sentOff}
+                            below={plan.sent < job.sent}
+                            onChange={(n) => setPlan({ ...plan, sent: n })}
+                          />
                         </td>
                         <td className="px-3 py-1">
                           <Num
                             value={plan.received}
+                            disabled={receivedOff}
                             below={plan.received < job.received}
                             onChange={(n) => setPlan({ ...plan, received: n })}
                           />
@@ -272,7 +349,8 @@ export default function DemoBar() {
                     <td key={s.process_code} className="px-2 pt-1">
                       <button
                         type="button"
-                        className="text-body-sm font-semibold text-blue hover:underline"
+                        disabled={stepsOff}
+                        className="text-body-sm font-semibold text-blue hover:underline disabled:opacity-40"
                         onClick={() => setPlan(upTo(plan, job, i))}
                       >
                         ↳ Sampai sini
@@ -284,6 +362,38 @@ export default function DemoBar() {
               </tbody>
             </table>
           </div>
+          {kiosk && (
+            <div role="radiogroup" aria-label="Cara menerapkan" className="mt-3 flex flex-wrap items-center gap-4 text-body">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="demo-via"
+                  checked={!direct}
+                  onChange={() => {
+                    setDirect(false)
+                    setPlan(planOf(job))
+                  }}
+                />
+                Scan ke kiosk ({kiosk.kind === 'receiving' ? 'Daftar terima' : 'Menunggu Konfirmasi'})
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="radio" name="demo-via" checked={direct} onChange={() => setDirect(true)} />
+                Langsung tercatat
+              </label>
+              {viaKiosk && (
+                <span className="text-body-sm text-muted">
+                  {kiosk.kind === 'receiving'
+                    ? 'Kiosk ST5 hanya menerima: ubah Diterima ST5.'
+                    : 'Kirim ke ST5 dari kiosk setelah Konfirmasi; Diterima di /st5.'}
+                </span>
+              )}
+              {otherLine && (
+                <span className="text-body-sm font-semibold text-sun-ink">
+                  Job line {otherLine}, kiosk line {kiosk.line}: jawab Ya di kiosk.
+                </span>
+              )}
+            </div>
+          )}
           {flow.length > 0 && (
             <ol aria-label="Alur yang dibuat" className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-body-sm">
               <span className="mr-1 font-semibold text-muted">Alur:</span>
@@ -332,10 +442,10 @@ export default function DemoBar() {
             <button
               type="button"
               disabled={busy || problems.length > 0 || !changed(plan, job)}
-              onClick={() => void apply()}
+              onClick={() => void (viaKiosk ? scanIntoKiosk() : apply())}
               className="h-9 rounded-lg bg-blue px-4 text-body font-semibold text-paper enabled:hover:bg-blue-hover disabled:opacity-50"
             >
-              {busy ? 'Menerapkan…' : 'Terapkan'}
+              {busy ? 'Menerapkan…' : viaKiosk ? 'Scan ke kiosk' : 'Terapkan'}
             </button>
           </div>
         </div>

@@ -144,6 +144,11 @@ class ScanRequest(BaseModel):
         description="The leader confirmed (Ya) working on this job, which the kanban planned for"
         " another line; logged with the scan",
     )
+    demo: bool = Field(
+        default=False,
+        description="Scanned by the demo bar into the kiosk (staging / dev-demo): kept as"
+        " detail.demo so Reset demo cancels it; ignored unless the demo is on (app/demo.py)",
+    )
     started_at: datetime | None = Field(
         default=None,
         description=(
@@ -2441,6 +2446,10 @@ class DemoStep(BaseModel):
     label: str
     started: int = Field(description="Pieces started at this process now (process_progress)")
     finished: int = Field(description="Pieces finished at this process now")
+    card: str | None = Field(
+        default=None,
+        description="The process card a worker scans for it (the kiosk mode scans it); None = none",
+    )
 
 
 class DemoWorker(BaseModel):

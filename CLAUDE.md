@@ -126,7 +126,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   its own process card (`demo._card`, else `process_code`), MULAI then SELESAI, Kirim ke ST5, the receipt at ST5; no
   PULANG. The worker is picked from the line's workers or by scanning an ID card while the panel is open ("scan
   karyawan"; `GET /api/demo/workers/{badge}`, any registered worker; captured before the /scan kiosk's scanner, so it
-  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). Every screen follows a Terapkan or Reset as it follows a scan: the
+  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). On `/scan` and `/st5` the bar
+  scans into the kiosk instead by default ("Scan ke kiosk"; the user, 2026-12-21: Menunggu Konfirmasi stayed empty,
+  "sama kaya pas di scan"; "Langsung tercatat" is the API path): the kiosk registers itself (`lib/demoKiosk.ts`
+  `registerKiosk`), the bar feeds its `handleScan` the codes a worker scans (ID card, the step's `card`, MULAI /
+  SELESAI, the barcode; on /st5 the tag), waits for each draft (`draftAdded`) and sets its qty; nothing is written
+  until the leader's Konfirmasi (or Simpan), Kirim ke ST5 stays the leader's. Those drafts carry `demo: true`
+  (`ScanRequest.demo`, kept as `detail.demo` only where the demo is on), so Reset cancels them once confirmed, and
+  a leader's send of such a scan too (`demo.DEMO_SEND`). Every screen follows a Terapkan or Reset as it follows a scan: the
   writes record the change feed (`scan`, `transfer`, `warehouse`) and the LOGIN notifies the andon; /scan shows it on
   the kiosk of the job's line only (Sudah Dikonfirmasi lists that line's scans). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database

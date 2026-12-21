@@ -90,6 +90,7 @@ import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AutoStation from './AutoStation.tsx'
 import { useScanner } from './useScanner.ts'
+import { draftAdded, registerKiosk } from '../../lib/demoKiosk.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
 import { pageX } from '../../components/page.ts'
 import { numberFormat } from '../../lib/intl.ts'
@@ -852,6 +853,7 @@ function Kiosk({
     const draft = draftOf(current, st, op)
     if (!box || !draft) return false
     await box.add(scanItem(draft.body, draft.info), { draft: true })
+    draftAdded({ id: draft.body.scan_id, barcode: draft.body.barcode })
     return true
   }
 
@@ -1093,9 +1095,10 @@ function Kiosk({
     const add = async () => {
       const lookup = await looked
       const qty = receiveQty(lookup.state === 'found' ? lookup.data : null, barcode, await box.drafts())
+      const scanId = newScanId()
       await box.add(
         scanItem({
-          scan_id: newScanId(),
+          scan_id: scanId,
           barcode,
           station_id: station.id,
           action: 'SELESAI',
@@ -1108,6 +1111,7 @@ function Kiosk({
         }),
         { draft: true },
       )
+      draftAdded({ id: scanId, barcode })
     }
     const next = receiveChain.current.then(add, add)
     receiveChain.current = next.catch(() => undefined)
@@ -1504,6 +1508,35 @@ function Kiosk({
     void startProduct(scanned.barcode)
   }
   useScanner(handleScan)
+
+  // The demo bar (staging / make dev-demo) scans into this kiosk like a scanner, so its scans wait in
+  // Menunggu Konfirmasi / Daftar terima as real ones do (lib/demoKiosk.ts). A virtual scan of the same
+  // product again is meant: no "Scan ganda diabaikan".
+  const onDemoScan = useEffectEvent((code: string) => {
+    lastProduct.current = null
+    handleScan(code)
+  })
+  const demoState = useEffectEvent(() => ({
+    badge: operator?.badge ?? null,
+    card: slot.card?.code ?? null,
+    action: slot.action ?? null,
+  }))
+  const onDemoMark = useEffectEvent(async (id: string, qty: number) => {
+    if (receiving) await outbox.current?.updateDraft(id, { qty })
+    else await changeDraftQty(id, qty)
+    await outbox.current?.updateDraft(id, { demo: true })
+  })
+  useEffect(
+    () =>
+      registerKiosk({
+        kind: receiving ? 'receiving' : 'production',
+        line: station.line.code,
+        scan: (code) => onDemoScan(code),
+        state: () => demoState(),
+        mark: (id, qty) => onDemoMark(id, qty),
+      }),
+    [receiving, station.line.code],
+  )
 
   // /st5 "Baru di-scan": the drafts with their problems, the tags held or refused after Simpan, and
   // held tags from before (another session, or before a reload). Newest first.

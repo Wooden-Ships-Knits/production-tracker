@@ -312,3 +312,45 @@ def test_apply_refuses_a_worker_who_is_not_registered(demo: TestClient) -> None:
     assert (res.status_code, res.json()["error"]["code"]) == (422, "demo_unknown_worker")
     with get_engine().connect() as conn:
         assert conn.scalar(sa.text("SELECT count(*) FROM scan_events")) == 0
+
+
+def test_each_step_names_the_process_card_a_worker_scans(demo: TestClient) -> None:
+    """The bar's kiosk mode scans these into /scan, one code at a time, like a scanner."""
+    cards = {
+        s["process_code"]: s["card"] for s in demo.get(f"/api/demo/jobs/{JOB}").json()["steps"]
+    }
+    assert (cards["KNIT"], cards["LINKING"], cards["QC"]) == ("KNITTING", "LINKING", "QC")
+
+
+def test_a_kiosk_scan_from_the_bar_is_marked_only_while_the_demo_is_on(
+    demo: TestClient, st: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user, 2026-12-21: the bar scans into the kiosk so Menunggu Konfirmasi fills as with a
+    scanner; Reset must still find those scans once confirmed."""
+    from tests.factories import scan
+
+    marked = scan(demo, st["RAJUT"], JOB, "MULAI", qty=1, extra={"demo": True})
+    plain = scan(demo, st["RAJUT"], JOB, "MULAI", qty=1)
+    monkeypatch.setenv("DEMO_TOOLS", "false")
+    get_settings.cache_clear()
+    ignored = scan(demo, st["RAJUT"], JOB, "MULAI", qty=1, extra={"demo": True})
+    with get_engine().connect() as conn:
+        demo_ids = set(
+            conn.scalars(sa.text("SELECT scan_id::text FROM scan_events WHERE detail ? 'demo'"))
+        )
+    assert demo_ids == {marked["scan_id"]}
+    assert plain["scan_id"] not in demo_ids and ignored["scan_id"] not in demo_ids
+
+
+def test_reset_cancels_the_leaders_send_of_a_kiosk_demo_scan(demo: TestClient, st: Any) -> None:
+    """A scan the bar made through the kiosk is sent with the leader's Kirim ke ST5 (sent_by the
+    leader): Reset takes that send back before the scan."""
+    from tests.factories import make_transfer, scan
+
+    made = scan(demo, st["QC"], JOB, "SELESAI", qty=2, extra={"demo": True})
+    assert made["result"] == "OK", made
+    make_transfer(made["scan_id"])
+    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 2
+    out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
+    assert out["cancelled"] == 2
+    assert (out["job"]["sent"], out["job"]["demo_rows"]) == (0, 0)

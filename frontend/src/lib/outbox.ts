@@ -231,7 +231,7 @@ export async function createOutbox(options: OutboxOptions) {
   /** The leader's changes before confirming: qty, a missing SO or Jam Mulai; /st5: repeat_ok. */
   async function updateDraft(
     id: string,
-    change: Partial<Pick<ScanRequest, 'qty' | 'so_number' | 'started_at' | 'repeat_ok'>>,
+    change: Partial<Pick<ScanRequest, 'qty' | 'so_number' | 'started_at' | 'repeat_ok' | 'demo'>>,
   ): Promise<void> {
     const item = await find(id)
     if (!item || item.kind !== 'scan' || item.state !== 'draft') return

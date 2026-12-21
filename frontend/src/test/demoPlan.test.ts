@@ -17,9 +17,9 @@ const job: DemoJob = {
   workers: [],
   demo_rows: 0,
   steps: [
-    { process_code: 'KNIT', label: 'KNIT', started: 2, finished: 1 },
-    { process_code: 'LINKING', label: 'LINKING', started: 0, finished: 0 },
-    { process_code: 'QC', label: 'QC', started: 0, finished: 0 },
+    { process_code: 'KNIT', label: 'KNIT', card: 'KNITTING', started: 2, finished: 1 },
+    { process_code: 'LINKING', label: 'LINKING', card: 'LINKING', started: 0, finished: 0 },
+    { process_code: 'QC', label: 'QC', card: 'QC', started: 0, finished: 0 },
   ],
 }
 

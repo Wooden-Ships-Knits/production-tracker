@@ -41,6 +41,12 @@ from app.transfers import correct_transfer, send_step, send_to_st5, sent_qty, un
 
 MARKER = "demo_database"
 DEMO_SENDER = "demo"  # sent_by of a demo send
+# A demo send: the bar's own (sent_by 'demo'), or the leader's Kirim ke ST5 of a scan the bar
+# made through the kiosk (scan_events.detail.demo); `t` is st5_sent.
+DEMO_SEND = (
+    "(t.sent_by = :d OR EXISTS (SELECT 1 FROM scan_events s"
+    " WHERE s.scan_id = t.scan_id AND s.detail ? 'demo'))"
+)
 STEP_SECONDS = 2  # demo scans are this far apart, in route order
 RESET_REASON = "Reset demo"
 
@@ -163,7 +169,7 @@ def demo_rows(session: Session, barcode: str) -> int:
                 "           AND NOT EXISTS (SELECT 1 FROM warehouse_events w"
                 "                            WHERE w.scan_id = e.scan_id AND w.kind = 'UNRECEIVE'))"
                 "     + (SELECT count(*) FROM st5_sent t"
-                "         WHERE t.barcode = :b AND t.sent_by = :d AND t.qty > 0)"
+                f"         WHERE t.barcode = :b AND {DEMO_SEND} AND t.qty > 0)"
             ),
             {"b": barcode, "d": DEMO_SENDER},
         )
@@ -208,6 +214,7 @@ def job_view(session: Session, barcode: str) -> dict[str, Any]:
                 "label": s.label,
                 "started": at.get(s.process_code, (0, 0))[0],
                 "finished": at.get(s.process_code, (0, 0))[1],
+                "card": _card(session, s.process_code, product.product_type),
             }
             for s in demo_steps(route)
         ],
@@ -463,7 +470,7 @@ def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
     sends = (
         session.execute(
             text(
-                "SELECT transfer_id FROM st5_sent WHERE barcode = :b AND sent_by = :d AND qty > 0"
+                f"SELECT transfer_id FROM st5_sent t WHERE barcode = :b AND {DEMO_SEND} AND qty > 0"
                 " ORDER BY sent_at DESC, transfer_id"
             ),
             {"b": code, "d": DEMO_SENDER},
