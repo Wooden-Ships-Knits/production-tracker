@@ -120,7 +120,22 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
   (Reset job ini). Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
-  style, colour ("parwati merry"). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  style, colour ("parwati merry"). Terapkan makes the kiosk's flow from the start to the end (the user, 2026-12-21:
+  "buatkan sesuai flownya dari awal hingga akhir"), listed in the panel as Alur before it runs (`flowOf` in
+  `lib/demoPlan.ts`): the worker's ID card (a LOGIN `operator_events` row, as /scan sends; Reset leaves it), per process
+  its own process card (`demo._card`, else `process_code`), MULAI then SELESAI, Kirim ke ST5, the receipt at ST5; no
+  PULANG. The worker is picked from the line's workers or by scanning an ID card while the panel is open ("scan
+  karyawan"; `GET /api/demo/workers/{badge}`, any registered worker; captured before the /scan kiosk's scanner, so it
+  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). On `/scan` and `/st5` the bar
+  scans into the kiosk instead by default ("Scan ke kiosk"; the user, 2026-12-21: Menunggu Konfirmasi stayed empty,
+  "sama kaya pas di scan"; "Langsung tercatat" is the API path): the kiosk registers itself (`lib/demoKiosk.ts`
+  `registerKiosk`), the bar feeds its `handleScan` the codes a worker scans (ID card, the step's `card`, MULAI /
+  SELESAI, the barcode; on /st5 the tag), waits for each draft (`draftAdded`) and sets its qty; nothing is written
+  until the leader's Konfirmasi (or Simpan), Kirim ke ST5 stays the leader's. Those drafts carry `demo: true`
+  (`ScanRequest.demo`, kept as `detail.demo` only where the demo is on), so Reset cancels them once confirmed, and
+  a leader's send of such a scan too (`demo.DEMO_SEND`). Every screen follows a Terapkan or Reset as it follows a scan: the
+  writes record the change feed (`scan`, `transfer`, `warehouse`) and the LOGIN notifies the andon; /scan shows it on
+  the kiosk of the job's line only (Sudah Dikonfirmasi lists that line's scans). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
   (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
@@ -460,7 +475,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
   than sent, for jobs worked at a line here or sent; fewer than sent by the job's last receipt, a
-  later send is in transit; no time window).
+  later send is in transit; no time window). They are listed on screen in the card Masalah under Per SO
+  (`production/ProblemList.tsx`; the user, 2026-12-21: the number card said 3 and showed none): the number card Masalah
+  scrolls there, and Detail on a row opens the job with its transactions (`log/ItemDetailSheet.tsx`, `subjectOf`).
 - **Dashboard laporan, Analisis** (`app/analysis_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
   are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also
@@ -537,7 +554,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   nothing takes a station over. A remembered station the logged-in account may not use is let go and the
   device joins its own (`mayUseStation` in `lib/auth.ts`; the user, 2026-12-15: a leader after the admin stayed on
   ASTIN); drafts made at the old station become this one's when the outbox opens (`outbox.moveDrafts`,
-  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). Device auth is `current_device` / `current_station`
+  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). The admin picks the
+  line in the /scan title bar (`LinePicker.tsx`, the user, 2026-12-21: "admin bisa ganti linenya"; not on /st5, which
+  receives every line, nor for a leader): it lets go of the station and joins that line's first line station, as
+  AutoStation would; greyed out while a worker is logged in or a scan is half done. Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +

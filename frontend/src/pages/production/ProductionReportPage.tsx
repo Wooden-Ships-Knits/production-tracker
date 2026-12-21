@@ -18,6 +18,8 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
+import ProblemList from './ProblemList.tsx'
+import { useAuth } from '../../lib/auth.ts'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import PageTabs from '../../components/PageTabs.tsx'
@@ -172,6 +174,15 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
 export default function ProductionReportPage({ view }: { view: 'realtime' | 'analisis' }) {
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
+  const { user } = useAuth()
+  // The Masalah card scrolls to the list of problems (the user, 2026-12-21).
+  const problemsRef = useRef<HTMLElement | null>(null)
+  const toProblems = () => {
+    const at = problemsRef.current
+    if (!at) return
+    at.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    at.focus({ preventScroll: true })
+  }
   const productType = params.get('tipe') || 'SWEATER'
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
@@ -374,7 +385,8 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               label="Masalah"
               value={pcs(totals.problems)}
               tone={totals.problems ? 'sun' : 'ink'}
-              hint={totals.problems ? 'perlu diperhatikan' : 'tidak ada'}
+              hint={totals.problems ? 'perlu diperhatikan · lihat ↓' : 'tidak ada'}
+              onClick={data?.problems.length ? toProblems : undefined}
             />
           </section>
         )}
@@ -485,6 +497,14 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               </>
             )}
           </Card>
+        )}
+        {data && data.problems.length > 0 && (
+          <ProblemList
+            ref={problemsRef}
+            problems={data.problems}
+            detail={Boolean(user)}
+            resetKey={`${productType}|${line}|${season}|${account}|${operator}|${hariFrom}|${hariTo}`}
+          />
         )}
       </main>
       )}

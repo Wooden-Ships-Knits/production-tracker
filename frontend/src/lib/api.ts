@@ -133,6 +133,8 @@ export interface ScanRequest {
   so_number?: string | null
   /** SELESAI only: when the work started, typed by the leader when no MULAI was scanned. */
   started_at?: string | null
+  /** Scanned by the demo bar into the kiosk: Reset demo cancels it (kept only where the demo is on). */
+  demo?: boolean
 }
 
 export interface ScanWarning {
@@ -2228,6 +2230,8 @@ export interface DemoStep {
   label: string
   started: number
   finished: number
+  /** The process card a worker scans for it (the bar's kiosk mode scans it); null = none. */
+  card: string | null
 }
 
 export type DemoState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
@@ -2260,6 +2264,8 @@ export const demoApi = {
       method: 'POST',
       body,
     }),
+  /** An ID card scanned in the demo panel: who it is (404 demo_unknown_worker). */
+  worker: (badge: string) => request<{ badge: string; name: string }>(`/api/demo/workers/${encodeURIComponent(badge)}`),
   reset: (barcode: string) =>
     request<{ cancelled: number; job: DemoJob }>(`/api/demo/jobs/${encodeURIComponent(barcode)}/reset`, {
       method: 'POST',

@@ -65,3 +65,22 @@ export function whereText(job: DemoJob): string {
   const at = [...job.steps].reverse().find((s) => s.started || s.finished)
   return at ? `Di ${at.label} ${at.finished}/${job.qty}` : STATE_TEXT[job.state]
 }
+
+/** The kiosk's flow Terapkan will make, from the start to the end (the user, 2026-12-21: "buatkan sesuai
+ * flownya dari awal hingga akhir"): the worker's ID card, per process MULAI then SELESAI, Kirim ke ST5,
+ * the receipt at ST5. Pieces are what each step goes up by. */
+export function flowOf(plan: Plan, job: DemoJob, worker: string | null): string[] {
+  const out: string[] = []
+  const line = plan.steps.some(
+    (s, i) => s.started > (job.steps[i]?.started ?? 0) || s.finished > (job.steps[i]?.finished ?? 0),
+  )
+  if (line) out.push(`Scan kartu karyawan${worker ? ` ${worker}` : ''}`)
+  plan.steps.forEach((s, i) => {
+    const now = job.steps[i] ?? { started: 0, finished: 0 }
+    if (s.started > now.started) out.push(`${s.label} MULAI ${s.started - now.started} pcs`)
+    if (s.finished > now.finished) out.push(`${s.label} SELESAI ${s.finished - now.finished} pcs`)
+  })
+  if (plan.sent > job.sent) out.push(`Kirim ke ST5 ${plan.sent - job.sent} pcs`)
+  if (plan.received > job.received) out.push(`Diterima ST5 ${plan.received - job.received} pcs`)
+  return out
+}

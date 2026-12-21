@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
+from app import demo
 from app.db import get_session
 from app.deps import current_station, session_user
 from app.errors import ApiError
@@ -25,4 +26,8 @@ def post_scan(
     if body.station_id != station.id:
         raise ApiError(403, "station_mismatch", "Token milik stasiun lain")
     user = session_user(session, request)
-    return process_scan(session, station, body, confirmed_by=user.name if user else None)
+    # The demo bar's kiosk scans: marked only where the demo is on, so Reset demo finds them.
+    made_by_demo = body.demo and user is not None and demo.enabled(session, user)
+    return process_scan(
+        session, station, body, confirmed_by=user.name if user else None, demo=made_by_demo
+    )

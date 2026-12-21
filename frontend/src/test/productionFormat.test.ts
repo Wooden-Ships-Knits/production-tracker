@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, hariChange, hariRange, hariText, orZero, percent, period, share, signed, soRowKey, typeName } from '../pages/production/format.ts'
+import {
+  agoText,
+  hariChange,
+  hariRange,
+  hariText,
+  orZero,
+  percent,
+  period,
+  share,
+  signed,
+  soRowKey,
+  subjectOf,
+  typeName,
+} from '../pages/production/format.ts'
 
 const NOW = Date.parse('2026-12-10T08:00:00Z')
 
@@ -84,5 +97,27 @@ describe('orZero / percent', () => {
     expect(percent(undefined, 10)).toBe(0)
     expect(percent(Number.NaN, 10)).toBe(0)
     expect(percent(4, undefined)).toBe(0)
+  })
+})
+
+describe('subjectOf', () => {
+  it("opens a problem's job in Detail by its product text", () => {
+    const problem = {
+      kind: 'transfer_mismatch' as const,
+      so_number: 'SO-260902-0073544',
+      line: 'RUPI',
+      barcode: '471177354412',
+      product: 'OLD GLORY ROLLNECK CHUNKY COTTON · DARKEST INDIGO FLAG · M/L',
+      qty: 2,
+      text: 'Diterima 2, dikirim 0: 2 pcs tanpa kirim',
+      since: null,
+    }
+    expect(subjectOf(problem)).toEqual({
+      barcode: '471177354412',
+      style: 'OLD GLORY ROLLNECK CHUNKY COTTON',
+      color: 'DARKEST INDIGO FLAG',
+      size: 'M/L',
+    })
+    expect(subjectOf({ ...problem, product: '' })).toEqual({ barcode: '471177354412', style: null, color: null, size: null })
   })
 })
