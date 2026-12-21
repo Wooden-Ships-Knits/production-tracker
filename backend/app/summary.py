@@ -165,7 +165,7 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
             "WITH RECURSIVE "
             + RECEIPT_EDITS_CTE
             + "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
-            " p.so_number, p.style, p.color, p.size, p.account,"
+            " p.so_number, p.style, p.color, p.size, p.account, p.note AS stock,"
             # The job's line as the reports read it: a known line, else the kanban's LINE
             # text (RUPIASIH, "SRI (1LINE)": no line here; output_report.LINE_OF_JOB).
             " coalesce(l.code, nullif(btrim(p.kanban_line), '')) AS line,"

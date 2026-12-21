@@ -214,6 +214,9 @@ class ProductBrief(BaseModel):
     collection: str | None
     channel: str | None
     account: str | None = Field(default=None, description="The kanban ACCOUNT column (WH0, SY, …)")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column (ASAP, PRE PRODUCE, …; products.note)"
+    )
     line_code: str | None
     status_text: str
     steps: list[StepProgress]
@@ -279,6 +282,7 @@ class StationReceipt(BaseModel):
     original_qty: int
     account: str | None
     line: str | None
+    stock: str | None = Field(default=None, description="The kanban STOCK? column (products.note)")
     station: str
     status: Literal["ACCEPTED", "FLAGGED"]
     note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
