@@ -321,7 +321,7 @@ function Field({
         <p className={`font-display ${compact ? 'text-h3' : 'text-h1'} ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
       )}
       {/* On /scan 5px more between the title and the icon under it (9px, not 4px; the user, 2026-12-18). */}
-      <div className={`flex w-full min-w-0 flex-1 flex-col justify-center ${compact ? 'mt-[5px]' : ''}`}>{children}</div>
+      <div className={`flex w-full min-w-0 flex-1 flex-col justify-center ${compact ? 'mt-[0.3125rem]' : ''}`}>{children}</div>
       {onRescan && (
         <div className={`mt-auto grid w-full gap-2 ${compact ? 'pt-2' : 'pt-3'}`}>
           {problem && (
@@ -446,13 +446,13 @@ export default function SlotPanel(props: SlotPanelProps) {
           list half of the height each (the user, 2026-12-19). Kecilkan slides the left column to a 64px strip:
           only its width animates; the box keeps its width (20% of this row, `cqw`), clipped and faded, so
           nothing in it lays out again on every frame (the user, 2026-12-18: a grid change was choppy). */}
-      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_112px)] lg:gap-[15px]' : 'contents'}>
-      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[15px]' : 'flex flex-col'}>
+      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_7rem_-_var(--demo-bar-h))] lg:gap-[0.9375rem]' : 'contents'}>
+      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[0.9375rem]' : 'flex flex-col'}>
         <div
           className={
             receiving
-              ? `relative flex min-w-0 flex-col lg:shrink-0 lg:overflow-clip lg:[overflow-clip-margin:16px] lg:transition-[width] lg:duration-300 lg:ease-out ${
-                  small ? 'lg:w-16' : 'lg:w-[calc((100cqw_-_15px)/5)]'
+              ? `relative flex min-w-0 flex-col lg:shrink-0 lg:overflow-clip lg:[overflow-clip-margin:1rem] lg:transition-[width] lg:duration-300 lg:ease-out ${
+                  small ? 'lg:w-16' : 'lg:w-[calc((100cqw_-_0.9375rem)/5)]'
                 }`
               : 'contents'
           }
@@ -491,7 +491,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           className={
             receiving
               ? 'flex flex-1 flex-col'
-              : 'flex flex-col gap-[11px] xl:flex-row xl:gap-[15px]'
+              : 'flex flex-col gap-[0.6875rem] xl:flex-row xl:gap-[0.9375rem]'
           }
         >
           {/* /st5 needs no ID card: the product is scanned straight away. */}
@@ -581,7 +581,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             // /st5: the compact box of /scan; in two columns (1024px and up) as tall as the top row.
             className={
               receiving
-                ? `min-h-[150px] min-w-0 flex-1 lg:min-h-60 lg:w-[calc((100cqw_-_15px)/5)] lg:transition-[opacity,visibility] lg:duration-300 ${
+                ? `min-h-[9.375rem] min-w-0 flex-1 lg:min-h-60 lg:w-[calc((100cqw_-_0.9375rem)/5)] lg:transition-[opacity,visibility] lg:duration-300 ${
                     small ? 'lg:invisible lg:opacity-0' : ''
                   }`
                 : 'min-h-28 min-w-0 flex-1'
@@ -645,7 +645,7 @@ export default function SlotPanel(props: SlotPanelProps) {
                   )}
                   {/* The product's name only; the barcode stands in while the product is unknown. */}
                   {product?.style ? (
-                    <p className="py-[3px] font-display text-h2">{product.style}</p>
+                    <p className="py-[0.1875rem] font-display text-h2">{product.style}</p>
                   ) : (
                     <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
                   )}
@@ -666,7 +666,7 @@ export default function SlotPanel(props: SlotPanelProps) {
         </div>
         </div>
         {/* /st5: the right column, as tall as the Produk box. */}
-        <div className={`${receiving ? 'lg:flex-1' : 'mt-[27px]'} flex min-w-0 flex-col gap-8 empty:hidden`}>
+        <div className={`${receiving ? 'lg:flex-1' : 'mt-[1.6875rem]'} flex min-w-0 flex-col gap-8 empty:hidden`}>
           {children}
         </div>
       </div>

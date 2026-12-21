@@ -51,12 +51,18 @@ STEP_SECONDS = 2  # demo scans are this far apart, in route order
 RESET_REASON = "Reset demo"
 
 
-def enabled(session: Session, user: SessionUser) -> bool:
-    """The demo bar may be used by this account on this database."""
-    if not get_settings().demo_tools or not user.is_admin:
+def environment(session: Session) -> bool:
+    """This server runs the demo: DEMO_TOOLS and the database marker, whoever asks (the login page
+    shows its MODE DEMO label from it; the user, 2026-12-21)."""
+    if not get_settings().demo_tools:
         return False
     value = session.scalar(text("SELECT value FROM settings WHERE key = :k"), {"k": MARKER})
     return value is True
+
+
+def enabled(session: Session, user: SessionUser | None) -> bool:
+    """The demo bar may be used by this account on this database."""
+    return user is not None and user.is_admin and environment(session)
 
 
 def demo_admin(

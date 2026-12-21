@@ -2,12 +2,12 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app import demo
 from app.db import get_session
-from app.deps import SessionUser, current_user
+from app.deps import SessionUser, session_user
 from app.schemas import (
     DemoApplied,
     DemoApplyIn,
@@ -22,10 +22,11 @@ router = APIRouter(prefix="/api/demo", tags=["demo"])
 
 
 @router.get("/status", response_model=DemoStatus)
-def status(
-    user: SessionUser = Depends(current_user), session: Session = Depends(get_session)
-) -> dict[str, Any]:
-    return {"enabled": demo.enabled(session, user)}
+def status(request: Request, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Answers without a login too: the login page shows MODE DEMO on a demo server (`demo`); the
+    bar itself is for an admin (`enabled`)."""
+    user = session_user(session, request)
+    return {"enabled": demo.enabled(session, user), "demo": demo.environment(session)}
 
 
 @router.get("/search", response_model=list[DemoHit])

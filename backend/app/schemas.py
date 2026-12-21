@@ -2433,6 +2433,10 @@ class ShipmentBalance(BaseModel):
 
 class DemoStatus(BaseModel):
     enabled: bool = Field(description="The demo bar is on for this account on this database")
+    demo: bool = Field(
+        description="This server runs the demo (DEMO_TOOLS and the database marker), logged in "
+        "or not"
+    )
 
 
 class DemoHit(BaseModel):

@@ -26,7 +26,7 @@ export default function ProductionTabs({
   ]
   return (
     // The row of `tabsRow` with 5px less between the tabs than the other pages (27px, not 32px; the user, 2026-12-18).
-    <nav aria-label="Bagian produksi" className="flex gap-[27px] overflow-x-auto">
+    <nav aria-label="Bagian produksi" className="flex gap-[1.6875rem] overflow-x-auto">
       {tabs.map((t) => (
         <button
           key={t.key}

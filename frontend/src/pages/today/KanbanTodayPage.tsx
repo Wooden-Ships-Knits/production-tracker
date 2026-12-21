@@ -22,12 +22,14 @@ import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
 import { searchJobs } from './kanbanSearch.ts'
 import SearchInput from '../../components/SearchInput.tsx'
+import { btn } from '../admin/styles.ts'
 import ItemDetailSheet, { type DetailSubject } from '../log/ItemDetailSheet.tsx'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
 // One line per job, like the sheet; the list scrolls sideways.
-const td = `${cellX} py-2.5 align-top whitespace-nowrap`
+// Text in the middle of the row, level with Status Barang's Detail button (the user, 2026-12-21).
+const td = `${cellX} py-2.5 align-middle whitespace-nowrap`
 const tdNum = `${td} text-right tabular-nums`
 // Status Barang's Detail stays in view at the right edge while the list scrolls sideways.
 const detailCol = 'sticky right-0 shadow-[-1px_0_0_var(--color-line)]'
@@ -164,8 +166,8 @@ export default function KanbanTodayPage() {
     // Fills the browser's height like Laporan: the list takes what is left and scrolls inside. relative:
     // anything absolutely placed inside (a hidden file input) scrolls with this box, never stretching the
     // window past the screen, which made the whole page scroll away into an empty one.
-    <div className="relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink">
-      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
+    <div className="relative flex h-page flex-col overflow-y-auto bg-snow text-ink">
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Kanban</h1>
@@ -173,7 +175,7 @@ export default function KanbanTodayPage() {
         </div>
         {/* The tabs of Laporan produksi (the user, 2026-12-16). */}
         {user != null && (
-          <div className="-mb-[7px]">
+          <div className="-mb-[0.4375rem]">
             <PageTabs
               label="Bagian kanban"
               tabs={kanbanTabs(canFillCapacity)}
@@ -185,7 +187,7 @@ export default function KanbanTodayPage() {
       </header>
 
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
-      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
         <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {tab === 'kapasitas' ? (
             <label className="grid gap-1 text-body-sm font-semibold text-muted">
@@ -352,7 +354,7 @@ function JobList({
     // Proses and Progres: one line per process being worked on, side by side, 3px apart (the user, 2026-12-16).
     if (status && (c.key === 'proses' || c.key === 'progres') && r.working.length) {
       return (
-        <div className="grid gap-[3px]">
+        <div className="grid gap-[0.1875rem]">
           {r.working.map((w) => (
             <div key={`${w.process_code}|${w.part ?? ''}`}>{c.key === 'proses' ? workLabel(w) : workProgress(w, r.qty)}</div>
           ))}
@@ -410,7 +412,12 @@ function JobList({
                     {title(c.key, c.label)}
                   </th>
                 ))}
-                {status && <th className={`${th} ${detailCol} bg-snow`}>Detail</th>}
+                {/* No title over the Detail buttons (the user, 2026-12-21); the cell keeps the pinned column's grey. */}
+                {status && (
+                  <th className={`${th} ${detailCol} bg-snow`}>
+                    <span className="sr-only">Detail</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -436,7 +443,8 @@ function JobList({
                     <td className={`${td} ${detailCol} bg-paper`}>
                       <button
                         type="button"
-                        className="font-semibold text-blue underline-offset-2 hover:underline"
+                        // Export Excel's look, 5px more room above and below than a flush fit (the user, 2026-12-21).
+                        className={`${btn.outlineRow} -my-px`}
                         onClick={(e) => {
                           e.currentTarget.blur()
                           setDetail(r)

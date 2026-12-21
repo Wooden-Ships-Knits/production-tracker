@@ -119,7 +119,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
-  (Reset job ini). Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
+  (Reset job ini). The bar runs the whole width above the sidebar and stays pinned at the top while the page scrolls (the
+  user, 2026-12-21; mounted in `AppShell.tsx`): it writes its height to `--demo-bar-h`, so the sidebar and a title bar
+  pinned to the window use `top-page` (not `top-0`) and a screen that fills the window `h-page` / `min-h-page` (not
+  `h-dvh`), all in `index.css`; sticky parts inside their own scroll box keep `top-0`. Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
   style, colour ("parwati merry"). Terapkan makes the kiosk's flow from the start to the end (the user, 2026-12-21:
   "buatkan sesuai flownya dari awal hingga akhir"), listed in the panel as Alur before it runs (`flowOf` in
   `lib/demoPlan.ts`): the worker's ID card (a LOGIN `operator_events` row, as /scan sends; Reset leaves it), per process
@@ -138,7 +141,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the kiosk of the job's line only (Sudah Dikonfirmasi lists that line's scans). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
-  (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
+  (`DemoGate.tsx`). `/status` answers without a login too: `demo` (the first two guards) puts the bar's MODE DEMO
+  label, only the label, above the login page (`components/DemoLabel.tsx`; the user, 2026-12-21); `enabled` is the bar. Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
   → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
@@ -614,7 +618,7 @@ action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Displa
 Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
 2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
-`index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
+`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%): from 1024px with a mouse the root font size follows the window (`index.css`, `clamp(10.72px, 100vw × 16 / 1920, 16px)`: 67% at 1280px, 100% from 1920px, phones 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
 Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page

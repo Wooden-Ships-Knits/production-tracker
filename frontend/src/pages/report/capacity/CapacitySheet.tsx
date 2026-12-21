@@ -199,14 +199,14 @@ export function ExtraTables({
   return inPanel ? (
     <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
   ) : (
-    <div className="grid gap-[15px] md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
+    <div className="grid gap-[0.9375rem] md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
   )
 }
 
 /** Data HR and QC samples, side by side on a wide screen. */
 export function HrAndQc({ data, edit }: { data: CapacityDay; edit?: Saved }) {
   return (
-    <div className="grid shrink-0 gap-[15px] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div className="grid shrink-0 gap-[0.9375rem] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <Card title="Data HR">
         <SheetGrid<CapacityHrRow, CapacityHrKey>
           label="Data HR per line"

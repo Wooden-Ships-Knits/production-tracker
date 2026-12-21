@@ -152,10 +152,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const fit = tab === 'ringkasan' || tab === 'workers'
 
   return (
-    <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
+    <div className={`bg-snow text-ink ${fit ? 'flex h-page flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
+        className={`sticky top-page z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
       >
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{screenTitle}</h1>
@@ -168,7 +168,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
       </header>
 
       <main
-        className={`min-w-0 gap-[15px] py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
+        className={`min-w-0 gap-[0.9375rem] py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
@@ -176,9 +176,9 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
             scrolling by showed through. */}
         <div
-          style={{ top: fit ? 0 : headerHeight + 12 }}
+          style={{ top: fit ? 0 : `calc(var(--demo-bar-h) + ${headerHeight}px + 0.75rem)` }}
           className={`sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
-            !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
+            !fit ? "before:absolute before:-inset-x-3 before:-top-[0.8125rem] before:h-3 before:bg-snow before:content-['']" : ''
           }`}
           aria-label="Filter laporan"
         >
@@ -251,10 +251,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
           )
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
-          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] transition-opacity ${loading ? 'opacity-60' : ''}`}>
             {/* No Sudah diterima card: Produk lengkap and belum lengkap already split what was received
                 (the user, 2026-12-15). */}
-            <section aria-label="Ringkasan" className="grid shrink-0 gap-[15px] sm:grid-cols-2">
+            <section aria-label="Ringkasan" className="grid shrink-0 gap-[0.9375rem] sm:grid-cols-2">
               <Kpi label="Produk lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
               <Kpi
                 label="Produk belum lengkap"

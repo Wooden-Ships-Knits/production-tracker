@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { num } from '../../lib/format.ts'
 import { numberFormat } from '../../lib/intl.ts'
+import { useUiScale } from '../../lib/uiScale.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { excelRound, lineName, valueAxis, type St5Row } from './st5Chart.ts'
 
@@ -82,10 +83,13 @@ export default function LineOutputChart({
   loading?: boolean
 }) {
   const [box, size] = useSize()
-  const width = size.width
+  // Laid out in the chart's own px at 16px rem, drawn at the UI scale (index.css), so its labels
+  // shrink with the page's text on a laptop: the box's width over the scale, the svg's viewBox.
+  const scale = useUiScale()
+  const width = size.width / scale
   // In fill mode the plot takes the box's height (the svg sits absolutely inside, so it never
   // pushes the box taller than the layout makes it).
-  const height = fill ? Math.max(300, size.height) : fixedHeight
+  const height = fill ? Math.max(300, size.height / scale) : fixedHeight
   const [active, setActive] = useState<number | null>(null)
 
   // The axis holds what is drawn: columns and the capacity line (the variance is the gap between them).
@@ -140,8 +144,9 @@ export default function LineOutputChart({
         ) : (
           width > 0 && (
             <svg
-              width={width}
-              height={height}
+              width={width * scale}
+              height={height * scale}
+              viewBox={`0 0 ${width} ${height}`}
               role="img"
               aria-label={label}
               className={fill ? 'absolute inset-0' : undefined}
@@ -365,8 +370,8 @@ export default function LineOutputChart({
             role="tooltip"
             className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg border border-line bg-paper px-3 py-2 text-body-sm whitespace-nowrap shadow-sm"
             style={{
-              left: Math.min(Math.max(center(active), 100), Math.max(100, width - 100)),
-              top: Math.max(0, Math.min(zero, y(Math.max(shown.capacity ?? 0, shown.actual))) - 150),
+              left: scale * Math.min(Math.max(center(active), 100), Math.max(100, width - 100)),
+              top: scale * Math.max(0, Math.min(zero, y(Math.max(shown.capacity ?? 0, shown.actual))) - 150),
             }}
           >
             <p className="font-semibold">{lineName(shown.line)}</p>

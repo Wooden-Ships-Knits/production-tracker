@@ -31,7 +31,7 @@ export default function ResultOverlay({ content, onClose }: { content: OverlayCo
       onClick={onClose}
     >
       {/* the string the tag hangs from */}
-      <div className="absolute left-1/2 top-0 h-[calc(6vh+28px)] w-0.5 -translate-x-1/2 bg-paper/70" aria-hidden="true" />
+      <div className="absolute left-1/2 top-0 h-[calc(6vh+1.75rem)] w-0.5 -translate-x-1/2 bg-paper/70" aria-hidden="true" />
       <article className="relative w-full max-w-3xl rounded-xl bg-paper px-10 pb-10 pt-16 text-ink shadow-lg">
         <span
           className={`absolute left-1/2 top-5 size-8 -translate-x-1/2 rounded-full ${tone.wash} ring-4 ring-ink/10`}

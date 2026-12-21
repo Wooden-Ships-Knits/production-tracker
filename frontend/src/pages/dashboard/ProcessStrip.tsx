@@ -13,7 +13,7 @@ export default function ProcessStrip({ processes }: { processes: WipProcess[] })
       {/* Narrow screens scroll sideways instead of squeezing the nodes. */}
       <div className="overflow-x-auto pb-2">
         <ol className="relative grid" style={{ gridTemplateColumns: `repeat(${processes.length}, minmax(9.5rem, 1fr))` }}>
-          <span className="absolute top-[9px] h-0.5 bg-line-strong" style={{ left: inset, right: inset }} aria-hidden="true" />
+          <span className="absolute top-[0.5625rem] h-0.5 bg-line-strong" style={{ left: inset, right: inset }} aria-hidden="true" />
           {processes.map((p) => {
             const total = p.waiting_qty + p.in_progress_qty
             const extraLabels = [...new Set(Object.values(p.labels))].filter((l) => l.toLowerCase() !== p.name.toLowerCase())

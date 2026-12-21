@@ -84,6 +84,39 @@ body,
   height: 100%;
 }
 
+/* UI scale (the user, 2026-12-21: a smaller laptop should look like Chrome at 67%). On a laptop or
+   desktop (at least 1024px wide, a mouse) the root font size follows the window, so every rem (text,
+   spacing, Tailwind's sizes) lays out as on a 1920px-wide screen: 67% at 1280px and below, 75% at
+   1440px, 100% from 1920px. Phones and tablets keep 100%. Rem, not CSS zoom: zoom put Base UI's
+   popups beside their buttons and left 100dvh screens a third short. Breakpoints still read the real
+   width (a media query's rem is the browser's 16px). Size things in rem, never px, so they follow;
+   the hand-drawn charts read the scale with useUiScale (lib/uiScale.ts). */
+@media (min-width: 1024px) and (pointer: fine) {
+  html {
+    font-size: clamp(10.72px, calc(100vw * 16 / 1920), 16px);
+  }
+}
+
+/* The demo bar (staging, make dev-demo) runs the whole width above the sidebar and stays pinned at the
+   top of the window while the page scrolls (the user, 2026-12-21). It writes its height here
+   (DemoBar.tsx); 0 everywhere else. Whatever is pinned to the window sits under it (top-page; the
+   sidebar too), and a screen that fills the window takes the height left (h-page, min-h-page). Sticky parts inside their own scroll box keep top-0. */
+:root {
+  --demo-bar-h: 0px;
+}
+
+@utility top-page {
+  top: var(--demo-bar-h);
+}
+
+@utility h-page {
+  height: calc(100dvh - var(--demo-bar-h));
+}
+
+@utility min-h-page {
+  min-height: calc(100dvh - var(--demo-bar-h));
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -101,15 +134,15 @@ body {
 }
 
 /* Every dropdown has the filter dropdowns' arrow (the user, 2026-12-14; FilterSelect, "Semua line" on
-   Kanban): not the browser's, which sits against the edge, but a 16px muted chevron 13px from it, with
+   Kanban): not the browser's, which sits against the edge, but a 16px (1rem) muted chevron 13px from it, with
    room for it on the right. Outside Tailwind's layers on purpose, so a select's own px-* never puts its
    text under the arrow. The colour is --color-muted (a data URL cannot read a variable). */
 select:not([multiple]):not([size]) {
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 13px center;
-  background-size: 16px 16px;
+  background-position: right 0.8125rem center;
+  background-size: 1rem 1rem;
   padding-right: 2.5rem;
 }
 

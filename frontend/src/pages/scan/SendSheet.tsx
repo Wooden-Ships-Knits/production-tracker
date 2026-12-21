@@ -180,7 +180,7 @@ export default function SendSheet({ items, left, confirmScan, onSend, onClose }:
                   />
                   <span className="grid min-w-0 flex-1 justify-items-start gap-1">
                     {/* 3px more than the grid gap between the chip and the name. */}
-                    <span className="mb-[3px]">
+                    <span className="mb-[0.1875rem]">
                       <ActionChip action={item.body.action} />
                     </span>
                     <span className="block text-body-lg font-semibold">{product || '–'}</span>

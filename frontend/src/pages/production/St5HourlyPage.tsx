@@ -67,7 +67,7 @@ function Cards({ data }: { data: St5Hourly }) {
   const progress = dayProgress(data)
   const short = data.projection !== null && data.target_day !== null && data.projection < data.target_day
   return (
-    <div className="grid gap-[15px] sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Target hari ini" value={pcs(data.target_day)} accent="gray">
         <p className="text-body-sm text-muted">{data.target_day === null ? 'Kapasitas line belum diisi' : 'Kapasitas line hari ini'}</p>
       </Stat>
@@ -202,7 +202,7 @@ export default function St5HourlyPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-0 z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>
@@ -217,7 +217,7 @@ export default function St5HourlyPage() {
         </div>
       </header>
 
-      <main className={`grid min-w-0 gap-[15px] py-6 ${pageX}`}>
+      <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           <label className="grid gap-1">
             <span className="text-body-sm font-semibold text-muted">Tanggal</span>
@@ -244,7 +244,7 @@ export default function St5HourlyPage() {
         ) : !data ? (
           <Loading size="sm" text="Memuat data…" />
         ) : (
-          <div className={report.busy ? 'pointer-events-none grid gap-[15px] opacity-50 transition-opacity' : 'grid gap-[15px] transition-opacity'} aria-busy={report.busy}>
+          <div className={report.busy ? 'pointer-events-none grid gap-[0.9375rem] opacity-50 transition-opacity' : 'grid gap-[0.9375rem] transition-opacity'} aria-busy={report.busy}>
             <Cards data={data} />
             {data.no_capacity.length > 0 && (
               <p className="text-body-sm text-muted">

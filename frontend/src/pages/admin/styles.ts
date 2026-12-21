@@ -9,6 +9,8 @@ export const btn = {
   secondary: `${base} h-10 border border-blue bg-transparent px-5 text-body text-blue enabled:hover:bg-blue-soft`,
   ghost: `${base} h-10 px-4 text-body text-ink enabled:hover:bg-subtle`,
   danger: `${base} h-8 bg-red px-3 text-body-sm text-paper shadow-sm enabled:hover:bg-red-hover`,
+  /** Export Excel's look (blue outline on white) at a table row's size, for a button in a list's row. */
+  outlineRow: `${base} h-8 border border-blue bg-paper px-3 text-body-sm text-blue shadow-sm enabled:hover:bg-blue-soft`,
   small: `${base} h-8 border border-blue bg-transparent px-3 text-body-sm text-blue enabled:hover:bg-blue-soft`,
 }
 
@@ -18,7 +20,7 @@ export const input =
 /** A file picker in the `input` box: "Choose File" and the file name sit on the same line as the text of
  * the boxes beside it, in the middle (the user, 2026-12-14). Measured: `py-2` put them 3.5px high; 1px
  * on top and one 37px line fill the 38px inside the border and match a text box's baseline. */
-export const fileInput = input.replace('py-2', 'pt-px pb-0 leading-[37px]')
+export const fileInput = input.replace('py-2', 'pt-px pb-0 leading-[2.3125rem]')
 // Cells 10px in like every panel table (components/panel.ts `cellX`); the card puts the first and last 20px in.
 export const th = 'border-b border-line bg-snow px-2.5 py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted'
 // Middle like Daftar Produksi: a row's text sits level with the dropdowns, inputs and buttons beside it (the user, 2026-12-14).

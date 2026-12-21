@@ -244,7 +244,7 @@ export default function ReceiptEditDialog({
               <>
                 {' '}
                 {/* 5px more than the space before the chip. */}
-                <span className="ml-[5px]">
+                <span className="ml-[0.3125rem]">
                   <ActionChip action={receipt.action} />
                 </span>
               </>
