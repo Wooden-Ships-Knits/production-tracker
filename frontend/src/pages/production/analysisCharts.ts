@@ -1,5 +1,6 @@
 import type { AnalysisGroup, AnalysisOutput, AnalysisProcess, AnalysisProducts, AnalysisWorkers } from '../../lib/api.ts'
 import { processColor } from '../../components/charts/colors.ts'
+import type { CumulativePoint } from '../../components/charts/CumulativeChart.tsx'
 
 // What the Analisis charts draw, worked out from the four responses as they are (spec
 // 2026-12-21-analysis-charts-design.md): pure, so vitest checks it without a browser.
@@ -38,13 +39,7 @@ export function trendTiles(output: AnalysisOutput): TrendTiles {
   return { received, perDay: received / days, plan: null, achieved: null, gap: null }
 }
 
-export type CumulativePoint = {
-  date: string
-  received: number
-  receivedDay: number
-  plan: number | null
-  planDay: number | null
-}
+export type { CumulativePoint }
 
 /** Received against the plan per day, cumulative. With a plan both come from it as they are (counted from
  * before the period, so the gap is the job's whole gap); without one the last process's pieces from 0. */
