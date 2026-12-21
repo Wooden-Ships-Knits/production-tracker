@@ -321,9 +321,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   folder in `photo_folders`; a first listing of a big season takes minutes). A file name is the product
   (`F26 CHRISTMAS TREE CR CH RED CHILE GEMSTONE PINE HEATHERED T 0001.jpg`); CREW / CHUNKY / COTTON /
   LIGHTWEIGHT are shortened (`ABBR`), so both sides go through `slug`, and a name is matched from its start
-  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Best = swatch for a swatch,
-  own season, `rank` (still image, colour corrected, front T 0001 over model shots, doubles, AI, old or
-  cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
+  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Only a picture of the garment
+  itself is ever shown (the user, 2026-12-21: "aku ingin yang ada bajunya aja"; `GARMENT`, `is_garment`): frame
+  T <number> in the file name or a STILL IMAGES folder, and swatches; a model shot (`0748`, `M0744`, `S 1303`,
+  `H7741`, `D M0549`), several garments (`T D 1004`) or one in a model's hands (`T M0124`) never: a colour only
+  on models gets the garment in another colour, none at all no photo. Best = swatch for a swatch, own season,
+  `rank` (still image, colour corrected, front T 0001, AI, old or cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
   (a typed `products.image_url` wins); `/api/photos/{id}?size=s|m` (any login) serves Dropbox's thumbnail,
   kept in memory. Shown on /st5 in the Produk box and as a thumbnail in Daftar terima. Off with
   `ENABLE_PHOTO_SYNC=false` (prod-db laptop) or without the key; tests blank `DROPBOX_APP_KEY`.

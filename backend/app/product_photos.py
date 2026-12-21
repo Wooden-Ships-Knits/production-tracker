@@ -10,8 +10,16 @@ the same way before they are compared (`slug`). Every image file is a `product_p
 season folder keeps its Dropbox cursor (`photo_folders`), so a sync reads only what changed (the
 first listing of a big season, 190,000 files, takes about four minutes).
 
-**The match.** A product's photo is the best file whose name starts with its style and colour, else
-with its style alone (another colour: `match = 'style'`), measured on the jobs of the last two
+**Only the garment** (the user, 2026-12-21: "aku ingin yang ada bajunya aja"): the shoot names a
+picture of the garment itself (on white or laid flat) frame T <number> (`... RED GINGER T 0001.jpg`,
+also `S T 0229`, `T 0001 - CC`), or keeps it in a STILL IMAGES folder; every other frame is a model
+(`0748`, `M0744`, `S 1303`, `H7741`), two models (`D M0549`), several garments together (`T D 1004`)
+or a garment in a model's hands (`T M0124`). Only those pictures and the swatches' are ever shown
+(`GARMENT`, `is_garment`): a job whose colour is only on a model gets the garment in another colour,
+a job with no garment picture none.
+
+**The match.** A product's photo is the best such file whose name starts with its style and colour,
+else with its style alone (another colour: `match = 'style'`), measured on the jobs of the last two
 months (2026-12-18): 85 % of jobs find their colour, 97 % at least their style. Best is, in order:
 a swatch picture for a swatch; the product's own season; `rank` (a still image of the product,
 colour corrected, its front frame T 0001, over model shots, doubles, AI pictures and the team's
@@ -48,6 +56,9 @@ SEASON_TOKEN = re.compile(r"^[SF]\d{2}$")
 DOUBLE = re.compile(r"\bd (?:\(s\) )?[a-z]?\d{3,}\b")
 # The team's working folders of other things than the product as made.
 NOT_THE_PRODUCT = re.compile(r"recolor|past season|old design|cancel|hold from")
+# A picture of the garment alone (see the module's doc): a STILL IMAGES folder, or a file name whose
+# frame is T and a number. One pattern for Python and Postgres (`~`), on `path_lower`.
+GARMENT = r"still images[^/]*/|(^|[ /])t [0-9]+([^/0-9a-z][^/]*)?$"
 SIZES = {"s": "w256h256", "m": "w1024h768"}
 
 
@@ -102,6 +113,11 @@ def rank(path_lower: str) -> int:
     if NOT_THE_PRODUCT.search(folders):
         score -= 30
     return score
+
+
+def is_garment(path_lower: str) -> bool:
+    """Whether the file (its lower-case path) is a picture of the garment itself, not a model."""
+    return re.search(GARMENT, path_lower) is not None
 
 
 def parse(entry: dict[str, Any], folder: str) -> dict[str, Any] | None:
@@ -258,7 +274,7 @@ async def sync_forever() -> None:
 
 _FIND = """
 SELECT id, content_hash, path_display, season FROM product_photos
-WHERE name_slug LIKE :prefix
+WHERE name_slug LIKE :prefix AND (swatch OR path_lower ~ :garment)
 ORDER BY swatch = :swatch DESC, season = :season DESC, rank DESC, season_order DESC, path_lower
 LIMIT 1
 """
@@ -270,7 +286,11 @@ def find(session: Session, product: Product) -> dict[str, Any] | None:
     if not style:
         return None
     color = slug(product.color)
-    params = {"swatch": product.product_type == "SWATCH", "season": product.season}
+    params = {
+        "swatch": product.product_type == "SWATCH",
+        "season": product.season,
+        "garment": GARMENT,
+    }
     tries = [(f"-{style}-{color}-%", "color")] if color else []
     tries.append((f"-{style}-%", "style"))
     for prefix, match in tries:
