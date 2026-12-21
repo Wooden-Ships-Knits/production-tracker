@@ -39,7 +39,7 @@ const ProblemList = forwardRef<HTMLElement, { problems: ProductionProblem[]; det
               </thead>
               <tbody>
                 {paged.rows.map((p) => (
-                  <tr key={`${p.kind}|${p.barcode}|${p.so_number ?? ''}`} className="align-top">
+                  <tr key={`${p.kind}|${p.barcode}|${p.so_number ?? ''}`} className="align-middle">
                     <td className={`${td} font-semibold whitespace-nowrap text-sun-ink`}>
                       <span aria-hidden="true">! </span>
                       {PROBLEM_LABEL[p.kind]}
