@@ -57,6 +57,7 @@ ROUTES: list[tuple[str, str]] = [
     ("GET", f"/api/demo/jobs/{JOB}"),
     ("POST", f"/api/demo/jobs/{JOB}/apply"),
     ("POST", f"/api/demo/jobs/{JOB}/reset"),
+    ("GET", "/api/demo/workers/1001"),
 ]
 
 
@@ -217,6 +218,12 @@ def test_apply_reaches_the_target_through_real_scans(demo: TestClient) -> None:
     assert (marked, sent_by) == (9, "demo")
     # Every write is on the change feed: 9 scans, 1 send.
     assert len(changes("scan")) == 9 and len(changes("transfer")) == 1
+    # The flow from the start: the worker's ID card (LOGIN) before the first scan.
+    with get_engine().connect() as conn:
+        login = conn.execute(sa.text("SELECT operator_badge, kind, at FROM operator_events")).all()
+        first = conn.scalar(sa.text("SELECT min(scanned_at) FROM scan_events"))
+    assert [(r.operator_badge, r.kind) for r in login] == [("1001", "LOGIN")]
+    assert login[0].at < first
 
 
 def test_apply_again_right_after_is_not_debounced(demo: TestClient) -> None:
@@ -285,3 +292,23 @@ def test_reset_cancels_the_demo_rows_only(demo: TestClient, st: Any) -> None:
     }
     # Reset again: nothing left to cancel.
     assert demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()["cancelled"] == 0
+
+
+def test_a_scanned_id_card_names_its_worker(demo: TestClient) -> None:
+    """The user, 2026-12-21: "tambahkan juga scan karyawan": an ID card scanned with the panel open
+    picks the worker, also one who never scanned at the job's line."""
+    from tests.factories import make_operator
+
+    make_operator("2447", "Kerti Ayu")
+    assert demo.get("/api/demo/workers/ 2447 ").json() == {"badge": "2447", "name": "Kerti Ayu"}
+    res = demo.get("/api/demo/workers/9999")
+    assert (res.status_code, res.json()["error"]["code"]) == (404, "demo_unknown_worker")
+
+
+def test_apply_refuses_a_worker_who_is_not_registered(demo: TestClient) -> None:
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    body = {"operator_badge": "9999", "steps": target(job, KNIT=(1, 0)), "sent": 0, "received": 0}
+    res = apply(demo, body)
+    assert (res.status_code, res.json()["error"]["code"]) == (422, "demo_unknown_worker")
+    with get_engine().connect() as conn:
+        assert conn.scalar(sa.text("SELECT count(*) FROM scan_events")) == 0

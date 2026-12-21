@@ -120,7 +120,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
   (Reset job ini). Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
-  style, colour ("parwati merry"). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  style, colour ("parwati merry"). Terapkan makes the kiosk's flow from the start to the end (the user, 2026-12-21:
+  "buatkan sesuai flownya dari awal hingga akhir"), listed in the panel as Alur before it runs (`flowOf` in
+  `lib/demoPlan.ts`): the worker's ID card (a LOGIN `operator_events` row, as /scan sends; Reset leaves it), per process
+  its own process card (`demo._card`, else `process_code`), MULAI then SELESAI, Kirim ke ST5, the receipt at ST5; no
+  PULANG. The worker is picked from the line's workers or by scanning an ID card while the panel is open ("scan
+  karyawan"; `GET /api/demo/workers/{badge}`, any registered worker; captured before the /scan kiosk's scanner, so it
+  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
   (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`

@@ -25,7 +25,7 @@ from app.db import get_session
 from app.deps import SessionUser, current_user, get_setting
 from app.errors import ApiError
 from app.kanban_today import AT_QC, AT_SEND, IN_PROGRESS, NOT_STARTED, RECEIVED
-from app.models import Product, ScanEvent, Station
+from app.models import Operator, OperatorEvent, Product, ScanEvent, Station
 from app.routing import Route, Step, load_route
 from app.scan_corrections import correct_scan
 from app.scans import process_scan
@@ -123,6 +123,31 @@ def _workers(session: Session, line_id: int | None) -> list[dict[str, Any]]:
         {"l": line_id},
     )
     return [dict(r._mapping) for r in rows]
+
+
+def worker(session: Session, badge: str) -> dict[str, str]:
+    """An ID card scanned in the demo panel (the user, 2026-12-21: "tambahkan juga scan karyawan"):
+    any registered worker, also one who never scanned at the job's line."""
+    operator = session.scalar(select(Operator).where(Operator.badge_code == badge.strip()))
+    if operator is None:
+        raise ApiError(
+            404, "demo_unknown_worker", f"Kartu karyawan {badge.strip()} tidak terdaftar"
+        )
+    return {"badge": operator.badge_code, "name": operator.nickname or operator.name}
+
+
+def _card(session: Session, process_code: str, product_type: str) -> str | None:
+    """The process's own card (no part, no repair; one for this product type first), the card a
+    worker scans; None when the process has none (then the scan names process_code)."""
+    code: str | None = session.scalar(
+        text(
+            "SELECT code FROM process_cards WHERE process_code = :p AND part IS NULL"
+            " AND (product_type IS NULL OR product_type = :t) AND code NOT LIKE 'REPAIR%'"
+            " ORDER BY product_type NULLS LAST, length(code), code LIMIT 1"
+        ),
+        {"p": process_code, "t": product_type},
+    )
+    return code
 
 
 def demo_rows(session: Session, barcode: str) -> int:
@@ -289,12 +314,18 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
         for t, s in zip(body.steps, job["steps"], strict=True)
     )
     if moves_line and not body.operator_badge:
-        raise ApiError(422, "demo_no_worker", "Pilih pekerja")
+        raise ApiError(422, "demo_no_worker", "Pilih atau scan kartu karyawan")
+    if moves_line and body.operator_badge:
+        try:
+            worker(session, body.operator_badge)
+        except ApiError as e:
+            raise ApiError(422, e.code, e.message) from e
     at = _start_at(session, product.barcode)
     written = 0
 
     def scan(station: Station, action: str, process_code: str, qty: int, badge: str | None) -> None:
         nonlocal at, written
+        card = _card(session, process_code, product.product_type)
         res = process_scan(
             session,
             station,
@@ -304,7 +335,8 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
                 station_id=station.id,
                 action=action,
                 qty=qty,
-                process_code=process_code,
+                process_card=card,
+                process_code=None if card else process_code,
                 scanned_at=at,
                 confirmed_at=at,
                 operator_badge=badge,
@@ -324,6 +356,26 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
         written += 1
         at += timedelta(seconds=STEP_SECONDS)
 
+    # The kiosk's flow from the start: the worker's ID card (LOGIN, as /scan sends it), then per
+    # process its card, MULAI and the product, then SELESAI; Kirim ke ST5 by the leader; the
+    # receipt at ST5. No PULANG: going home is not part of moving a job.
+    if moves_line and body.operator_badge:
+        badge = worker(session, body.operator_badge)["badge"]
+        login_station = _line_station(session, line_id, body.steps[0].process_code)
+        operator = session.scalar(select(Operator).where(Operator.badge_code == badge))
+        session.add(
+            OperatorEvent(
+                event_id=uuid.uuid4(),
+                operator_badge=badge,
+                operator_id=operator.id if operator else None,
+                station_id=login_station.id,
+                kind="LOGIN",
+                at=at,
+            )
+        )
+        session.commit()
+        at += timedelta(seconds=STEP_SECONDS)
+
     current = {s["process_code"]: s for s in job["steps"]}
     for t in body.steps:
         now = current[t.process_code]
@@ -331,11 +383,11 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
         station = _line_station(session, line_id, t.process_code)
         # A step whose pieces (real part scans included) already reach the target gets no demo
         # scan; otherwise lane '' takes the difference, so combine() lands on the target.
-        badge = body.operator_badge
+        who = body.operator_badge
         if t.started > now["started"]:
-            scan(station, "MULAI", t.process_code, t.started - lane_started, badge)
+            scan(station, "MULAI", t.process_code, t.started - lane_started, who)
         if t.finished > now["finished"]:
-            scan(station, "SELESAI", t.process_code, t.finished - lane_finished, badge)
+            scan(station, "SELESAI", t.process_code, t.finished - lane_finished, who)
 
     to_send = body.sent - job["sent"]
     if to_send > 0:

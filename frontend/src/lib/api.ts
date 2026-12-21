@@ -2260,6 +2260,8 @@ export const demoApi = {
       method: 'POST',
       body,
     }),
+  /** An ID card scanned in the demo panel: who it is (404 demo_unknown_worker). */
+  worker: (badge: string) => request<{ badge: string; name: string }>(`/api/demo/workers/${encodeURIComponent(badge)}`),
   reset: (barcode: string) =>
     request<{ cancelled: number; job: DemoJob }>(`/api/demo/jobs/${encodeURIComponent(barcode)}/reset`, {
       method: 'POST',

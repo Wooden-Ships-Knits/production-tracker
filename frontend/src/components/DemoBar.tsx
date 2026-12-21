@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, demoApi, type DemoHit, type DemoJob } from '../lib/api.ts'
-import { changed, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
+import { classifyScan } from '../lib/classify.ts'
+import { changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
+import { createScanDetector } from '../lib/scanner.ts'
 import { toast } from './ui/toast-manager.ts'
+
+function fail(e: unknown) {
+  toast.add({ title: 'Demo gagal', description: e instanceof ApiError ? e.message : 'Tidak terhubung', type: 'error' })
+}
 
 const JOB_KEY = 'pt.demo.job' // the chosen job, kept through navigation and a reload (sessionStorage)
 
@@ -37,12 +43,14 @@ export default function DemoBar() {
   const [open, setOpen] = useState(false)
   const [worker, setWorker] = useState('')
   const [busy, setBusy] = useState(false)
+  // Workers picked by scanning their ID card who never scanned at the job's line.
+  const [scanned, setScanned] = useState<{ badge: string; name: string }[]>([])
   const timer = useRef<number | undefined>(undefined)
 
   const show = (j: DemoJob) => {
     setJob(j)
     setPlan(planOf(j))
-    setWorker((w) => (w && j.workers.some((x) => x.badge === w) ? w : (j.workers[0]?.badge ?? '')))
+    setWorker((w) => w || (j.workers[0]?.badge ?? ''))
     sessionStorage.setItem(JOB_KEY, j.barcode)
   }
 
@@ -72,14 +80,48 @@ export default function DemoBar() {
     return () => window.clearTimeout(timer.current)
   }, [q, searching])
 
+  // Scan karyawan (the user, 2026-12-21): while the panel is open an ID card scanned with the scanner picks
+  // the worker, as on /scan. Captured before the page's own scanner (the /scan kiosk), so a scan meant for
+  // the demo never becomes a kiosk scan; keys typed into a field are left alone.
+  useEffect(() => {
+    if (!open) return
+    const detector = createScanDetector({
+      minLength: 1,
+      onScan: (code) => {
+        const what = classifyScan(code)
+        if (what.kind !== 'operator') {
+          toast.add({ title: 'Bukan kartu karyawan', description: `${code}: scan kartu ID (NIK)`, type: 'error' })
+          return
+        }
+        demoApi
+          .worker(what.badge)
+          .then((w) => {
+            setScanned((list) => (list.some((x) => x.badge === w.badge) ? list : [...list, w]))
+            setWorker(w.badge)
+            toast.add({ title: `Pekerja: ${w.name} (${w.badge})`, type: 'success' })
+          })
+          .catch(fail)
+      },
+    })
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (detector.handleKey(event.key, event.timeStamp)) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [open])
+
   const choose = (barcode: string) => {
     setQ('')
     setHits([])
     void load(barcode)
   }
 
-  const fail = (e: unknown) =>
-    toast.add({ title: 'Demo gagal', description: e instanceof ApiError ? e.message : 'Tidak terhubung', type: 'error' })
 
   async function apply() {
     if (!job || !plan) return
@@ -117,6 +159,9 @@ export default function DemoBar() {
   }
 
   const problems = job && plan ? problemsOf(plan, job) : []
+  const workers = job ? [...job.workers, ...scanned.filter((w) => !job.workers.some((x) => x.badge === w.badge))] : []
+  const chosen = workers.find((w) => w.badge === worker)
+  const flow = job && plan ? flowOf(plan, job, chosen ? `${chosen.name} (${chosen.badge})` : null) : []
   const setStep = (i: number, key: 'started' | 'finished', n: number) =>
     plan && setPlan({ ...plan, steps: plan.steps.map((s, j) => (j === i ? { ...s, [key]: n } : s)) })
   const shown = searching ? hits : []
@@ -235,17 +280,31 @@ export default function DemoBar() {
               </tbody>
             </table>
           </div>
+          {flow.length > 0 && (
+            <ol aria-label="Alur yang dibuat" className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-body-sm">
+              <span className="mr-1 font-semibold text-muted">Alur:</span>
+              {flow.map((f, i) => (
+                <li key={f} className="flex items-center gap-1.5">
+                  {i > 0 && <span className="text-muted">→</span>}
+                  <span className="rounded border border-line bg-snow px-1.5 py-0.5">
+                    {i + 1}. {f}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-body">
               Pekerja
               <select className={field} value={worker} onChange={(e) => setWorker(e.target.value)}>
-                {job.workers.length === 0 && <option value="">Belum ada pekerja di line ini</option>}
-                {job.workers.map((w) => (
+                {workers.length === 0 && <option value="">Scan kartu karyawan</option>}
+                {workers.map((w) => (
                   <option key={w.badge} value={w.badge}>
                     {w.name} ({w.badge})
                   </option>
                 ))}
               </select>
+              <span className="text-body-sm text-muted">atau scan kartu karyawan</span>
             </label>
             <p className="min-w-0 flex-1 text-body text-red">{problems.join(' · ')}</p>
             <button

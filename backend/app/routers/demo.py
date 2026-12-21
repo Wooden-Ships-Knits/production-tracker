@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session
 from app import demo
 from app.db import get_session
 from app.deps import SessionUser, current_user
-from app.schemas import DemoApplied, DemoApplyIn, DemoHit, DemoJob, DemoReset, DemoStatus
+from app.schemas import (
+    DemoApplied,
+    DemoApplyIn,
+    DemoHit,
+    DemoJob,
+    DemoReset,
+    DemoStatus,
+    DemoWorker,
+)
 
 router = APIRouter(prefix="/api/demo", tags=["demo"])
 
@@ -57,3 +65,13 @@ def reset(
 ) -> dict[str, Any]:
     """Cancel every demo transaction of the job; real ones stay."""
     return demo.reset(session, user, barcode)
+
+
+@router.get("/workers/{badge}", response_model=DemoWorker)
+def worker(
+    badge: str,
+    _: SessionUser = Depends(demo.demo_admin),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """An ID card scanned in the demo panel: who it is."""
+    return demo.worker(session, badge)

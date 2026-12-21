@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DemoJob } from '../lib/api.ts'
-import { STATE_TEXT, changed, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
+import { STATE_TEXT, changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
 
 const job: DemoJob = {
   barcode: '1000000008',
@@ -61,5 +61,22 @@ describe('demo plan', () => {
     expect(whereText(job)).toBe('Di KNIT 1/5')
     expect(whereText({ ...job, state: 'received' })).toBe('Diterima ST5')
     expect(STATE_TEXT.line_done).toBe('Selesai QC')
+  })
+
+  it('lists the flow Terapkan makes, from the ID card to ST5', () => {
+    const plan = { ...upTo(planOf(job), job, 2), sent: 2, received: 1 }
+    expect(flowOf(plan, job, 'Kerti (2447)')).toEqual([
+      'Scan kartu karyawan Kerti (2447)',
+      'KNIT MULAI 3 pcs',
+      'KNIT SELESAI 4 pcs',
+      'LINKING MULAI 5 pcs',
+      'LINKING SELESAI 5 pcs',
+      'QC MULAI 5 pcs',
+      'QC SELESAI 5 pcs',
+      'Kirim ke ST5 2 pcs',
+      'Diterima ST5 1 pcs',
+    ])
+    expect(flowOf(planOf(job), job, null)).toEqual([])
+    expect(flowOf({ ...planOf(job), received: 1 }, job, null)).toEqual(['Diterima ST5 1 pcs'])
   })
 })
