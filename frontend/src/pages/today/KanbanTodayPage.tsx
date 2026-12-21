@@ -22,12 +22,15 @@ import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
 import { searchJobs } from './kanbanSearch.ts'
 import SearchInput from '../../components/SearchInput.tsx'
+import ItemDetailSheet, { type DetailSubject } from '../log/ItemDetailSheet.tsx'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
 // One line per job, like the sheet; the list scrolls sideways.
 const td = `${cellX} py-2.5 align-top whitespace-nowrap`
 const tdNum = `${td} text-right tabular-nums`
+// Status Barang's Detail stays in view at the right edge while the list scrolls sideways.
+const detailCol = 'sticky right-0 shadow-[-1px_0_0_var(--color-line)]'
 const dateInput = 'h-10 rounded-lg border border-line bg-paper px-3 text-body font-normal text-ink hover:border-blue'
 
 /** "Desember 2026". */
@@ -324,6 +327,8 @@ function JobList({
   onUpload?: () => void
 }) {
   const columns = status ? statusColumns(ownLine) : SHEET_COLUMNS
+  // Status Barang opens a job's Detail (the user, 2026-12-19): its steps, sends and scans, read only.
+  const [detail, setDetail] = useState<DetailSubject | null>(null)
   const name = status ? 'Status Barang' : 'Data Barang'
   // Cari: every word somewhere in the job's row, over the jobs of the range (kept in the link as `cari`).
   // Deferred and memoised, so typing stays quick on a low-spec PC and the column filters run only when
@@ -405,12 +410,13 @@ function JobList({
                     {title(c.key, c.label)}
                   </th>
                 ))}
+                {status && <th className={`${th} ${detailCol} bg-snow`}>Detail</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={columns.length} className={`${cellX} py-6 text-center text-muted`}>
+                  <td colSpan={columns.length + (status ? 1 : 0)} className={`${cellX} py-6 text-center text-muted`}>
                     {jobs.length === 0
                       ? 'Tidak ada job dengan HARI di rentang ini.'
                       : found.length === 0
@@ -426,6 +432,20 @@ function JobList({
                       {body(r, c)}
                     </td>
                   ))}
+                  {status && (
+                    <td className={`${td} ${detailCol} bg-paper`}>
+                      <button
+                        type="button"
+                        className="font-semibold text-blue underline-offset-2 hover:underline"
+                        onClick={(e) => {
+                          e.currentTarget.blur()
+                          setDetail(r)
+                        }}
+                      >
+                        Detail
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -444,6 +464,7 @@ function JobList({
         </p>
         {paged.inlinePager}
       </footer>
+      {detail && <ItemDetailSheet subject={detail} onClose={() => setDetail(null)} />}
     </section>
   )
 }

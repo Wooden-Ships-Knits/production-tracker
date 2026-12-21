@@ -377,3 +377,47 @@ def test_worker_and_process_edits_say_what_changed(client: TestClient, st: Stati
         ("PROCESS", "KNIT", "LINKING", 2, 0),
         ("WORKER", "Operator Satu", "Operator Dua", 2, 0),
     ]
+
+
+def test_a_row_carries_the_kanban_account_stock_and_line(client: TestClient, st: Stations) -> None:
+    """Data transaksi has the columns of /st5 Sudah disimpan hari ini too (the user, 2026-12-19)."""
+    make_product("1000000012", qty=2, account="WH0", line=None, kanban_line="ASTIN - RUPI")
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET note = 'PRE PRODUCE' WHERE barcode = '1000000012'")
+        )
+    receipt = scan(client, st["ST5"], "1000000012", "SELESAI", at=t(1), badge=None, qty=1)
+    assert receipt["result"] == "OK", receipt
+    login(client)
+
+    row = next(r for r in log(client)["rows"] if r["id"] == receipt["scan_id"])
+    assert row["account"] == "WH0"
+    assert row["stock"] == "PRE PRODUCE"
+    assert row["job_line"] == "ASTIN - RUPI"
+
+
+def test_a_job_detail_has_its_transactions_of_the_account_scope(
+    client: TestClient, st: Stations
+) -> None:
+    """Detail (the user, 2026-12-19): the job and its steps for every account, and its transactions
+    whatever their date, but only those of the account's scope, with their edits."""
+    knit = scan(client, st["RAJUT"], JOB, "MULAI", at=t(0), qty=3)["scan_id"]
+    receipt = scan(client, st["ST5"], JOB, "SELESAI", at=t(2), badge=None, qty=1)["scan_id"]
+    scan(client, st["RAJUT"], OTHER, "MULAI", at=t(3), qty=1)
+    login(client)
+    assert correct_scan(client, knit, kind="QTY", qty=2).status_code == 200
+
+    res = client.get(f"/api/log/job/{JOB}")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["item"]["barcode"] == JOB
+    assert body["steps"][0]["process_code"] == "KNIT"
+    rows = {r["id"]: r for r in body["transactions"]}
+    assert set(rows) == {knit, receipt}
+    assert (rows[knit]["qty"], rows[knit]["original_qty"], rows[knit]["edits"]) == (2, 3, 1)
+    assert rows[knit]["process_code"] == "KNIT"
+
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    assert {r["id"] for r in client.get(f"/api/log/job/{JOB}").json()["transactions"]} == {receipt}
+    assert client.get("/api/log/job/9999999999").status_code == 404

@@ -359,13 +359,18 @@ export interface LogRow {
   /** The line it happened at, or ST5. */
   place: string | null
   station: string | null
-  /** The job's kanban line. */
+  /** The job's kanban line (its LINE text when no line here has that code). */
   job_line: string | null
   barcode: string
   so_number: string | null
   style: string | null
   color: string | null
   size: string | null
+  /** The kanban ACCOUNT (SY, WH0, …). */
+  account?: string | null
+  /** The kanban STOCK? column. */
+  stock?: string | null
+  process_code?: string | null
   process_label: string | null
   part: string | null
   action: string | null
@@ -463,7 +468,16 @@ export interface TransferCorrected {
   qty: number
 }
 
+/** Detail of a job (GET /api/log/job/{barcode}): the job and its route's progress, as every account
+ * sees them, and its transactions of the account's scope, newest first. */
+export interface JobDetail {
+  item: ItemRow
+  steps: StepProgress[]
+  transactions: LogRow[]
+}
+
 export const logApi = {
+  job: (barcode: string) => request<JobDetail>(`/api/log/job/${encodeURIComponent(barcode)}`),
   transactions: (dayFrom: string, dayTo: string, place: string | null) =>
     request<LogTransactions>(`/api/log/transactions${query({ day_from: dayFrom, day_to: dayTo, place })}`),
   /** The log: every event in the period, or every event of one transaction (`target`), newest first. */
