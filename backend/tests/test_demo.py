@@ -139,6 +139,21 @@ def test_search_finds_a_job_by_barcode_so_style(demo: TestClient) -> None:
     assert demo.get("/api/demo/search", params={"q": "x"}).json() == []  # 2 letters at least
 
 
+def test_search_finds_jobs_by_line_alone_or_with_other_words(demo: TestClient) -> None:
+    """The user, 2026-12-21: "tambahkan search linenya juga". Every word must match a field."""
+    make_product("1000000009", qty=3, style="OTHER PULLOVER", line=None, kanban_line="IMA")
+
+    def found(q: str) -> list[str]:
+        return [h["barcode"] for h in demo.get("/api/demo/search", params={"q": q}).json()]
+
+    assert found("parwati") == [JOB]
+    assert found("ima") == ["1000000009"]  # the kanban LINE text of a line without stations
+    assert found("parwati demo") == [JOB]
+    assert found("ima demo") == []
+    hit = demo.get("/api/demo/search", params={"q": "ima"}).json()[0]
+    assert hit["line"] == "IMA"
+
+
 def test_the_job_view_has_its_steps_up_to_the_send_step(demo: TestClient) -> None:
     job = demo.get(f"/api/demo/jobs/{JOB}").json()
     assert (job["barcode"], job["qty"], job["line"], job["state"]) == (

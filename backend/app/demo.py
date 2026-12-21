@@ -62,20 +62,29 @@ def demo_admin(
 
 
 def search(session: Session, q: str) -> list[dict[str, Any]]:
-    """Up to 10 jobs by barcode, UPC, SO (or its last digits), style or colour."""
-    q = q.strip()
-    if len(q) < 2:
+    """Up to 20 jobs where every word of `q` is the job's barcode (or its start), UPC or line (the
+    line's code or the kanban LINE text; the user, 2026-12-21: "tambahkan search linenya juga"), or
+    part of its SO, style or colour: "parwati merry" = MERRY jobs of PARWATI."""
+    words = q.split()[:5]
+    if len("".join(words)) < 2:
         return []
+    where = " AND ".join(
+        f"(p.barcode ILIKE :w{i} || '%' OR p.upc = :w{i}"
+        f" OR upper(l.code) = upper(:w{i}) OR upper(p.kanban_line) = upper(:w{i})"
+        f" OR p.so_number ILIKE '%' || :w{i} || '%' OR p.style ILIKE '%' || :w{i} || '%'"
+        f" OR p.color ILIKE '%' || :w{i} || '%')"
+        for i in range(len(words))
+    )
     rows = session.execute(
         text(
-            "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, l.code AS line"
+            "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty,"
+            " coalesce(l.code, p.kanban_line) AS line"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
-            " WHERE p.barcode = upper(:q) OR p.upc = :q OR p.so_number ILIKE '%' || :q || '%'"
-            "    OR p.style ILIKE '%' || :q || '%' OR p.color ILIKE '%' || :q || '%'"
+            f" WHERE {where}"
             " ORDER BY (p.barcode = upper(:q)) DESC, p.target_date DESC NULLS LAST, p.barcode"
-            " LIMIT 10"
+            " LIMIT 20"
         ),
-        {"q": q},
+        {"q": q.strip(), **{f"w{i}": w for i, w in enumerate(words)}},
     )
     return [dict(r._mapping) for r in rows]
 

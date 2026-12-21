@@ -119,7 +119,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
-  (Reset job ini). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  (Reset job ini). Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
+  style, colour ("parwati merry"). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
   (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`

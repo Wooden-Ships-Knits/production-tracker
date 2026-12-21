@@ -129,7 +129,7 @@ export default function DemoBar() {
           <input
             aria-label="Cari job untuk demo"
             className={`${field} w-full`}
-            placeholder="Cari barcode / SO / style / warna…"
+            placeholder="Cari barcode / SO / style / warna / line…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -138,7 +138,7 @@ export default function DemoBar() {
             }}
           />
           {shown.length > 0 && (
-            <ul className="absolute top-10 z-50 w-[28rem] max-w-[90vw] overflow-hidden rounded-lg border border-line bg-paper shadow-lg">
+            <ul className="absolute top-10 z-50 max-h-[60vh] w-[28rem] max-w-[90vw] overflow-y-auto rounded-lg border border-line bg-paper shadow-lg">
               {shown.map((h) => (
                 <li key={h.barcode}>
                   <button type="button" className="w-full px-3 py-2 text-left hover:bg-snow" onClick={() => choose(h.barcode)}>
