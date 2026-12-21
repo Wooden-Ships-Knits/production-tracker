@@ -20,19 +20,28 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.config import get_settings
+from app.corrections import correct_receipt
 from app.db import get_session
 from app.deps import SessionUser, current_user, get_setting
 from app.errors import ApiError
 from app.kanban_today import AT_QC, AT_SEND, IN_PROGRESS, NOT_STARTED, RECEIVED
 from app.models import Product, ScanEvent, Station
 from app.routing import Route, Step, load_route
+from app.scan_corrections import correct_scan
 from app.scans import process_scan
-from app.schemas import DemoApplyIn, ScanRequest
-from app.transfers import send_step, send_to_st5, sent_qty, unsent_qty
+from app.schemas import (
+    DemoApplyIn,
+    ReceiptCorrectionIn,
+    ScanCorrectionIn,
+    ScanRequest,
+    TransferCorrectionIn,
+)
+from app.transfers import correct_transfer, send_step, send_to_st5, sent_qty, unsent_qty
 
 MARKER = "demo_database"
 DEMO_SENDER = "demo"  # sent_by of a demo send
 STEP_SECONDS = 2  # demo scans are this far apart, in route order
+RESET_REASON = "Reset demo"
 
 
 def enabled(session: Session, user: SessionUser) -> bool:
@@ -358,3 +367,77 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
 
     session.expire_all()
     return {"written": written, "job": job_view(session, product.barcode)}
+
+
+def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
+    """Cancel the job's demo transactions newest first: receipts, then sends, then scans, through
+    the edits a person would make. Real transactions are never touched."""
+    code = job_view(session, barcode)["barcode"]
+    cancelled = 0
+    receipts = (
+        session.execute(
+            text(
+                "SELECT e.scan_id FROM scan_events e JOIN stations s ON s.id = e.station_id"
+                " WHERE e.barcode = :b AND e.status = 'ACCEPTED' AND e.detail ? 'demo'"
+                "   AND s.default_action = 'SELESAI'"
+                "   AND NOT EXISTS (SELECT 1 FROM warehouse_events w"
+                "                    WHERE w.scan_id = e.scan_id AND w.kind = 'UNRECEIVE')"
+                " ORDER BY e.scanned_at DESC, e.scan_id"
+            ),
+            {"b": code},
+        )
+        .scalars()
+        .all()
+    )
+    for scan_id in receipts:
+        correct_receipt(
+            session,
+            user,
+            scan_id,
+            ReceiptCorrectionIn(correction_id=uuid.uuid4(), kind="CANCEL", reason=RESET_REASON),
+        )
+        cancelled += 1
+    sends = (
+        session.execute(
+            text(
+                "SELECT transfer_id FROM st5_sent WHERE barcode = :b AND sent_by = :d AND qty > 0"
+                " ORDER BY sent_at DESC, transfer_id"
+            ),
+            {"b": code, "d": DEMO_SENDER},
+        )
+        .scalars()
+        .all()
+    )
+    for transfer_id in sends:
+        correct_transfer(
+            session,
+            user,
+            transfer_id,
+            TransferCorrectionIn(correction_id=uuid.uuid4(), kind="CANCEL", reason=RESET_REASON),
+        )
+        cancelled += 1
+    scans = (
+        session.execute(
+            text(
+                "SELECT e.scan_id FROM scan_events e JOIN stations s ON s.id = e.station_id"
+                " WHERE e.barcode = :b AND e.status = 'ACCEPTED' AND e.detail ? 'demo'"
+                "   AND s.default_action IS NULL"
+                "   AND e.qty > coalesce((SELECT sum(qty) FROM scan_corrections c"
+                "                          WHERE c.scan_id = e.scan_id), 0)"
+                " ORDER BY e.scanned_at DESC, e.scan_id"
+            ),
+            {"b": code},
+        )
+        .scalars()
+        .all()
+    )
+    for scan_id in scans:
+        correct_scan(
+            session,
+            user,
+            scan_id,
+            ScanCorrectionIn(correction_id=uuid.uuid4(), kind="CANCEL", reason=RESET_REASON),
+        )
+        cancelled += 1
+    session.expire_all()
+    return {"cancelled": cancelled, "job": job_view(session, code)}

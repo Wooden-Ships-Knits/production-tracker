@@ -2476,3 +2476,8 @@ class DemoApplyIn(BaseModel):
 class DemoApplied(BaseModel):
     written: int = Field(description="Transactions made (scans, sends, receipts)")
     job: DemoJob
+
+
+class DemoReset(BaseModel):
+    cancelled: int = Field(description="Demo transactions cancelled (receipts, sends, scans)")
+    job: DemoJob

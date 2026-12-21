@@ -238,3 +238,35 @@ def test_apply_only_goes_forward_and_writes_nothing_otherwise(demo: TestClient) 
         assert (res.status_code, res.json()["error"]["code"]) == (422, code), res.text
     with get_engine().connect() as conn:
         assert conn.scalar(sa.text("SELECT count(*) FROM scan_events")) == 2
+
+
+def test_reset_cancels_the_demo_rows_only(demo: TestClient, st: Any) -> None:
+    from tests.factories import scan
+
+    # A real scan of the job first (the st fixture pairs the stations and adds operator 1001).
+    real = scan(demo, st["RAJUT"], JOB, "MULAI", qty=1)
+    assert real["result"] == "OK", real
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    body = {
+        "operator_badge": "1001",
+        "steps": target(job, KNIT=(5, 5), LINKING=(5, 5), FIN=(5, 5), QC=(5, 5)),
+        "sent": 5,
+        "received": 5,
+    }
+    res = apply(demo, body)
+    assert res.status_code == 200, res.text
+    assert res.json()["job"]["state"] == "received"
+    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 10
+
+    res = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF)
+    assert res.status_code == 200, res.text
+    out = res.json()
+    assert out["cancelled"] == 10
+    job = out["job"]
+    assert (job["demo_rows"], job["sent"], job["received"]) == (0, 0, 0)
+    # The real MULAI stays.
+    assert {(s["process_code"], s["started"]) for s in job["steps"] if s["started"]} == {
+        ("KNIT", 1)
+    }
+    # Reset again: nothing left to cancel.
+    assert demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()["cancelled"] == 0
