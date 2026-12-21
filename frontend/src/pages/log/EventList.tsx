@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import { ActionChip } from '../../components/ActionChip.tsx'
 import ExportButton from '../../components/ExportButton.tsx'
 import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
@@ -7,7 +8,7 @@ import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { dayTime } from '../../lib/format.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
-import { KIND_LABEL, eventChange, eventTitle, processText, workerText } from './logText.ts'
+import { KIND_LABEL, LOG_QUICK, eventChange, eventTitle, isQuick, processText, workerText, type LogQuick } from './logText.ts'
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2 whitespace-nowrap`
@@ -82,8 +83,15 @@ export default function EventList({
   loading: boolean
   onOpen: (event: LogEvent) => void
 }) {
-  const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(all, COLUMNS)
-  const paged = usePagination(rows, `${period}|${key}`, 'kejadian')
+  // Quick filters to review by exception (the user, 2026-12-19), before the column filters.
+  const [quick, setQuick] = useState<LogQuick>('')
+  const counts = useMemo(
+    () => Object.fromEntries(LOG_QUICK.map((q) => [q.value, all.filter((e) => isQuick(e, q.value)).length])),
+    [all],
+  )
+  const picked = useMemo(() => (quick ? all.filter((e) => isQuick(e, quick)) : all), [all, quick])
+  const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(picked, COLUMNS)
+  const paged = usePagination(rows, `${period}|${quick}|${key}`, 'kejadian')
   return (
     <section aria-labelledby="log-events-title" className={panel}>
       <header className={panelHeader}>
@@ -91,7 +99,17 @@ export default function EventList({
           <h2 id="log-events-title" className={panelTitle}>
             Log
           </h2>
-          <FilterSummary shown={rows.length} total={all.length} unit="kejadian" filtered={filtered} sorted={sorted} onClear={clear} />
+          <FilterSummary
+            shown={rows.length}
+            total={all.length}
+            unit="kejadian"
+            filtered={filtered || quick !== ''}
+            sorted={sorted}
+            onClear={() => {
+              clear()
+              setQuick('')
+            }}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="text-body-sm text-muted">Catatan tetap, tidak bisa diubah</p>
@@ -102,6 +120,26 @@ export default function EventList({
           />
         </div>
       </header>
+      {all.length > 0 && (
+        <div role="group" aria-label="Filter cepat" className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+          {LOG_QUICK.map((q) => (
+            <button
+              key={q.value}
+              type="button"
+              aria-pressed={quick === q.value}
+              onClick={(e) => {
+                setQuick(q.value)
+                e.currentTarget.blur()
+              }}
+              className={`h-9 rounded-lg border px-3 text-body-sm font-semibold ${
+                quick === q.value ? 'border-blue bg-blue text-paper' : 'border-line bg-paper text-ink hover:border-blue'
+              }`}
+            >
+              {q.label} <span className="tabular-nums opacity-80">({counts[q.value]})</span>
+            </button>
+          ))}
+        </div>
+      )}
       {loading && all.length === 0 ? (
         <p className={`${panelBody} text-body-lg text-muted`}>Memuat log…</p>
       ) : all.length === 0 ? (

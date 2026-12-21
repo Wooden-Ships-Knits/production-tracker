@@ -92,7 +92,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (admin every line and ST5 with filter Tempat, a leader their line, gudang ST5), a period of at most 62 days.
   **Data transaksi** (`GET /api/log/transactions`): every scan at the lines, Kirim ke ST5, receipt at ST5 (held /
   discarded too) and refused scan as it is now (cancelled ones stay, qty awal → sekarang), with Edit on any date in
-  the existing dialogs (`ReceiptEditDialog` `transfer` for a send) and Riwayat (the transaction's timeline). **Log**
+  the existing dialogs (`ReceiptEditDialog` `transfer` for a send), Riwayat (the transaction's timeline) and Detail
+  (the user, 2026-12-19, like the wholesale dashboard's pop-up; also on Kanban › Status Barang: the job and its steps as
+  every account sees them, with first start, last finish and workers, and its transactions of the account's scope whatever
+  their date, `GET /api/log/job/{barcode}`, `transaction_log.job`; read only, `log/ItemDetailSheet.tsx`). An edited
+  transaction's qty is marked ✎ and opens its Riwayat (`EditedQty.tsx`, in Data transaksi and Detail); the Log has quick
+  filters Diedit / Dibatalkan (a Batalkan edit) / Ditolak / Ditahan (`isQuick` in `logText.ts`), to review by exception. Its columns start
+  with /st5 Sudah disimpan hari ini's (Date … Stock?, Status; the row gives `account`, `stock` and `job_line` = the
+  kanban LINE text when no line has that code; the user, 2026-12-19), then the transaction's own (Jenis … Keterangan). **Log**
   (`GET /api/log/events`, `?target=` = one transaction's timeline whatever the date): the audit trail, one event per
   row (made, refused, sent, received, held, held decision, edited with before → after, who, why), **read only for
   every account** (the user, 2026-12-18: "log jangan diedit"): an edit is a new event, never a change of one. Read
@@ -206,11 +213,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   "Output ST5 hari ini" is the Excel "ST 5" chart (`pages/report/LineOutputChart.tsx`, on `/st5`
   a card above Daftar terima in the lists' look, closed until "Lihat laporan" and sliding open / shut (the user,
   2026-12-18); "like the one in the excel"): every line of Kapasitas line
-  (VERA … DEV, its order) with a Kapasitas and an Actual output column and Variance as a line, and under
-  the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
+  (VERA … DEV, its order) with an Actual output column, Kapasitas as a line drawn on top of it (the user,
+  2026-12-19) and Variance as the gap between them (a dashed bracket beside the column up or down to
+  Kapasitas with its signed number, red short / green over; the user, 2026-12-19, a combo chart with gap
+  variance), and under the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
-  capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
-  off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
+  capacity or variance, "–"); the axis holds only the columns and Kapasitas; `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
   on every `scan` event of `/api/v1/stream` (session login).
   From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
   box left (20%, its title level with the cards' titles; the product's photo after each scan until
@@ -465,7 +473,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); the other lines (VERA, IMA,
   RINCE, RUPI, SELMA, SRI, ASTIN, DEV, the Kapasitas line codes) with PARWATI's line stations by `0026`
   (`OTHER_LINES`, `insert_other_lines`, which also links jobs whose kanban LINE is that code; the user,
-  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; the one ST5
+  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; a kanban LINE that names a line
+  otherwise (`LINE_ALIASES`: RUPIASIH = RUPI, the user, 2026-12-19: "yang benar RUPI") is read as that
+  line's code on import (`kanban_line_text`, `line_code_of`): linked to it and RUPI on every screen, the cell as
+  written only in `kanban_cells`; migration `0032` did the same to the jobs before; the one ST5
   receives every line. A kiosk on a new device as admin joins the first station by line code (ASTIN). Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with
