@@ -263,7 +263,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
   box left (20%, its title level with the cards' titles; the product's photo after each scan, always (no
   "Sembunyikan gambar" since 2026-12-19), filling the box, then the job as bullet points: Jenis, Warna, Size, SO,
-  Akun (SY / WH0), Line (`jobLine`: the kanban's LINE) and ST5 saved / qty, colons lined up (`ProductFacts`); Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
+  Akun (SY / WH0), Line (`jobLine`: the kanban's LINE) and ST5 saved / qty, colons lined up and a long value
+  wrapping under itself, in pairs in two columns with Warna across both from 320px (`ProductFacts`; the user, 2026-12-21); Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
   (80%) Output ST5 its own height with Daftar terima the rest, and under that row Sudah disimpan hari ini the
   whole width (`SlotPanel` `below`); the row and that list half of the height each (at least 240px), their
   rows scrolling inside under a pinned header row.

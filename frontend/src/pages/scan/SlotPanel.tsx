@@ -359,35 +359,45 @@ function ProductQty({ total, status }: { total: number; status: SlotStatus }) {
 
 /** /st5: the scanned job as bullet points (the user, 2026-12-19): type, colour, size, SO, account (SY,
  * WH0, …), the kanban's line, and what ST5 saved of it / its qty ("0/1"; the pieces not
- * saved yet show in Daftar terima, the user, 2026-12-19). The labels have one width, so the colons line up. */
+ * saved yet show in Daftar terima, the user, 2026-12-19). Each fact is bullet · label · colon · value in
+ * columns of its own, so the colons line up and a long value wraps under itself, never under its label
+ * (the user, 2026-12-21: "masih berantakan"). Two equal columns from 320px, in pairs (Jenis / Size, SO /
+ * Akun, Line / ST5) with Warna, the long one, across both, at most 512px wide in the middle; one column below
+ * that. */
 function ProductFacts({ product }: { product: ProductBrief }) {
   const last = product.steps.at(-1)
-  const facts: [string, ReactNode][] = [
-    ['Jenis', productTypeLabel(product.product_type)],
-    ['Warna', product.color],
-    ['Size', product.size],
-    ['SO', product.so_number ? <span key="so" title={product.so_number}>{shortSo(product.so_number)}</span> : null],
-    ['Akun', product.account ?? product.channel],
-    ['Line', jobLine(product)],
+  const facts: { label: string; value: ReactNode; wide?: boolean }[] = [
+    { label: 'Jenis', value: productTypeLabel(product.product_type) },
+    { label: 'Size', value: product.size },
+    { label: 'Warna', value: product.color, wide: true },
+    {
+      label: 'SO',
+      value: product.so_number ? <span title={product.so_number}>{shortSo(product.so_number)}</span> : null,
+    },
+    { label: 'Akun', value: product.account ?? product.channel },
+    { label: 'Line', value: jobLine(product) },
   ]
   if (last) {
-    facts.push([
-      last.label,
-      <span key="st5" className="tabular-nums" title={`${last.finished_qty} dari ${product.qty} tersimpan`}>
-        {last.finished_qty}/{product.qty}
-      </span>,
-    ])
+    facts.push({
+      label: last.label,
+      value: (
+        <span className="tabular-nums" title={`${last.finished_qty} dari ${product.qty} tersimpan`}>
+          {last.finished_qty}/{product.qty}
+        </span>
+      ),
+    })
   }
   return (
-    // Columns by the box's own width (one under 320px, two, three from 448px: Jenis / Warna / Size, SO / Akun /
-    // Line, ST5), so the facts fill the width instead of one long column (the user, 2026-12-19).
     <div className="@container w-full">
-      <ul className="grid list-disc grid-cols-1 justify-between gap-x-6 gap-y-1 text-left text-body marker:text-muted @xs:grid-cols-[repeat(2,auto)] @md:grid-cols-[repeat(3,auto)]">
-        {facts.map(([label, value]) => (
-          <li key={label} className="ml-5 min-w-0 break-words">
-            <span className="inline-block w-11 text-muted">{label}</span>
-            <span className="text-muted">: </span>
-            <span className="font-semibold text-ink">{value || '–'}</span>
+      <ul className="mx-auto grid max-w-lg grid-cols-1 gap-x-6 gap-y-1 text-left text-body @xs:grid-cols-2">
+        {facts.map(({ label, value, wide }) => (
+          <li key={label} className={`grid min-w-0 grid-cols-[0.75rem_2.75rem_0.75rem_1fr] ${wide ? '@xs:col-span-2' : ''}`}>
+            <span className="text-muted" aria-hidden="true">
+              •
+            </span>
+            <span className="text-muted">{label}</span>
+            <span className="text-muted">:</span>
+            <span className="min-w-0 font-semibold break-words text-ink">{value || '–'}</span>
           </li>
         ))}
       </ul>
