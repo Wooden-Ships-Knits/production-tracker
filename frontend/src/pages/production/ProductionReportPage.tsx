@@ -273,7 +273,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
     // window it keeps a minimum height and the page scrolls instead.
     // relative: anything absolutely placed inside scrolls with this box and never stretches the window.
     <div className={view !== 'analisis' ? 'relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
-      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>
@@ -286,7 +286,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
             </p>
           </div>
         </div>
-        <div className="-mb-[7px]">
+        <div className="-mb-[0.4375rem]">
           <PageTabs label="Laporan produksi" tabs={PRODUKSI_TABS} current={view} onSelect={selectTab} />
         </div>
       </header>
@@ -296,7 +296,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] py-6 ${pageX}`}>
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] py-6 ${pageX}`}>
         {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {/* One type at a time (no "Semua"): each has its own route. */}
@@ -368,7 +368,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
         {totals && (
-          <section aria-label="Angka utama" className="grid gap-[15px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <section aria-label="Angka utama" className="grid gap-[0.9375rem] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
             <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
             <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target`} />

@@ -140,7 +140,7 @@ export default function TransaksiPage() {
         <PageTabs label="Transaksi" tabs={TABS} current={tab} onSelect={(next) => set({ tab: next === 'log' ? 'log' : '' })} />
       </header>
 
-      <main className={`grid min-w-0 gap-[15px] py-6 ${pageX}`}>
+      <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
         <div
           className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-md"
           aria-label="Filter transaksi"

@@ -105,7 +105,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <aside
           aria-label="Menu"
           className={`sticky top-0 z-40 flex h-dvh shrink-0 flex-col overflow-hidden border-r border-line bg-paper text-ink transition-[width] print:hidden ${MOTION} ${
-            collapsed ? 'w-[68px]' : 'w-60 max-lg:w-[68px]'
+            collapsed ? 'w-[4.25rem]' : 'w-60 max-lg:w-[4.25rem]'
           }`}
         >
           {/* Like a page header: 8px down, a 48px row, so the logo is level with every page title. The logo
@@ -149,7 +149,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Fragment key={group.key}>
                 {/* The group's title, on the rail a line in its place: same height, so nothing jumps. */}
                 {group.title && (
-                  <div className="relative h-[42px]">
+                  <div className="relative h-[2.625rem]">
                     <p
                       className={`absolute bottom-1.5 left-3 text-body-sm font-semibold tracking-wider whitespace-nowrap text-muted uppercase transition-opacity ${MOTION} ${wide}`}
                     >

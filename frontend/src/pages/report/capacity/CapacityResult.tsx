@@ -53,7 +53,7 @@ export function CapacityTotals({ data, line }: { data: CapacityDay; line?: strin
   const variance = of.variance
   const unfilled = rows.filter((r) => !r.filled)
   return (
-    <div className="grid shrink-0 gap-[15px] sm:grid-cols-3">
+    <div className="grid shrink-0 gap-[0.9375rem] sm:grid-cols-3">
       <Kpi label="Actual" value={num(Math.round(of.actual))} unit="pcs" hint={longDate(data.date)} />
       <Kpi
         label="Kapasitas"

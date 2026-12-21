@@ -201,7 +201,9 @@ function QtyText({ r }: { r: StationReceipt }) {
   )
 }
 
-function StatusText({ r }: { r: StationReceipt }) {
+/** `wrap`: the note over as many lines as it needs (Detail's receipts, which give their column no
+ * width), else one line cut short with the whole note on hover. */
+function StatusText({ r, wrap = false }: { r: StationReceipt; wrap?: boolean }) {
   return (
     <>
       {r.qty === 0 ? (
@@ -210,7 +212,10 @@ function StatusText({ r }: { r: StationReceipt }) {
         <span className="font-semibold text-kale-ink">✓ {r.station}</span>
       )}
       {r.note && (
-        <span className="block max-w-56 truncate text-caption text-muted" title={r.note}>
+        <span
+          className={`block text-caption text-muted ${wrap ? 'whitespace-normal break-words' : 'max-w-56 truncate'}`}
+          title={r.note}
+        >
           {r.note}
         </span>
       )}
@@ -238,7 +243,9 @@ function StatusCell({ r }: { r: StationReceipt }) {
 const FOLD_MS = 280
 
 /** A detail cell's content, folded to no height while closed: the rows grow and shrink with it
- * (grid rows 0fr ↔ 1fr), so the table below slides instead of jumping. */
+ * (grid rows 0fr ↔ 1fr), so the table below slides instead of jumping. It adds no width to its
+ * column (`w-0 min-w-full`: as wide as the column the product rows made, a long note truncated), so
+ * opening Detail never shifts the columns (the user, 2026-12-21). */
 function Fold({
   open,
   className = '',
@@ -254,7 +261,7 @@ function Fold({
   return (
     <div
       style={{ transitionDuration: `${FOLD_MS}ms` }}
-      className={`grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.4,0,0.2,1)] ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      className={`grid w-0 min-w-full transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.4,0,0.2,1)] ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
     >
       <div className={`min-h-0 ${bleed ? 'overflow-x-visible overflow-y-clip' : 'overflow-hidden'}`}>
         <div className={`py-2 ${className}`}>{children}</div>
@@ -390,7 +397,11 @@ function GroupRows({
             >
               ▸
             </span>{' '}
-            {open ? 'Tutup' : 'Detail'}
+            {/* Both words in one grid cell, the hidden one keeping the button as wide as the longer. */}
+            <span className="inline-grid">
+              <span aria-hidden={open} className={`col-start-1 row-start-1 ${open ? 'invisible' : ''}`}>Detail</span>
+              <span aria-hidden={!open} className={`col-start-1 row-start-1 ${open ? '' : 'invisible'}`}>Tutup</span>
+            </span>
           </button>
         </td>
       </tr>
@@ -422,7 +433,7 @@ function GroupRows({
             <td colSpan={2} className={cell} />
             <td className={`${cell} whitespace-nowrap`}>
               <Fold open={open}>
-                <StatusText r={r} />
+                <StatusText r={r} wrap />
               </Fold>
             </td>
             <td className={cell}>

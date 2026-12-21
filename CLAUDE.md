@@ -609,7 +609,7 @@ action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Displa
 Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
 2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
-`index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
+`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%): from 1024px with a mouse the root font size follows the window (`index.css`, `clamp(10.72px, 100vw × 16 / 1920, 16px)`: 67% at 1280px, 100% from 1920px, phones 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
 Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page

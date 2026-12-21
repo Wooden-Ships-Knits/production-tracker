@@ -12,7 +12,7 @@ export function PageHeader({ title, intro }: { title: string; intro?: ReactNode 
           element only stays pinned inside its own parent. */}
       {/* The title bar of /scan and /st5 (the user, 2026-12-14): white with a soft shadow, 8px above and 7px below
           (the user, 2026-12-18: 63px tall; it had 20px above and below). */}
-      <header className={`sticky top-0 z-20 -mt-2 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm print:hidden ${pageBleed} ${pageX}`}>
+      <header className={`sticky top-0 z-20 -mt-2 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm print:hidden ${pageBleed} ${pageX}`}>
         <div className={titleRow}>
           <h1 className="font-display text-h2">{title}</h1>
         </div>
@@ -40,7 +40,7 @@ export function Section({
 }) {
   return (
     // 15px between cards, like the /st5 lists (Daftar terima, Sudah disimpan hari ini; the user, 2026-12-14).
-    <section className={`${panel} mb-[15px] print:overflow-visible print:rounded-none print:border-0 print:shadow-none`}>
+    <section className={`${panel} mb-[0.9375rem] print:overflow-visible print:rounded-none print:border-0 print:shadow-none`}>
       <header className={`${panelHeader} print:px-0`}>
         <h2 className={panelTitle}>{title}</h2>
         {aside}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { St5HourlyHour } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
+import { useUiScale } from '../../lib/uiScale.ts'
 import { valueAxis } from '../report/st5Chart.ts'
 import { SERIES_COLORS, averageLabel, changeMark, hourText } from './st5Hourly.ts'
 
@@ -53,7 +54,11 @@ export default function St5HourlyChart({
   label: string
   height?: number
 }) {
-  const [box, width] = useWidth()
+  const [box, boxWidth] = useWidth()
+  // Laid out in the chart's own px at 16px rem, drawn at the UI scale (index.css), so its labels
+  // shrink with the page's text on a laptop.
+  const scale = useUiScale()
+  const width = boxWidth / scale
   const values = hours.flatMap((h) => [h.actual, h.average].filter((v): v is number => v !== null))
   const axis = valueAxis(values)
   const plotW = Math.max(0, width - AXIS_W)
@@ -80,7 +85,11 @@ export default function St5HourlyChart({
   return (
     <div ref={box} className="relative">
       {width > 0 && (
-        <svg width={width} height={height} role="img" aria-label={label} style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <svg
+          width={width * scale}
+          height={height * scale}
+          viewBox={`0 0 ${width} ${height}`}
+          role="img" aria-label={label} style={{ fontVariantNumeric: 'tabular-nums' }}>
           <defs>
             <pattern id="st5-running" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect width="6" height="6" fill={ACTUAL} opacity={0.25} />

@@ -382,7 +382,7 @@ function EfficiencyTab({ report, fileName }: { report: PerformanceReport; fileNa
     ),
   ]
   return (
-    <div className="grid gap-[15px]">
+    <div className="grid gap-[0.9375rem]">
       {!report.minutes_loaded && <MinutesMissing />}
       <Card
         title={`Efisiensi per ${BY_OPTIONS.find((o) => o.value === report.by)?.label.toLowerCase()}`}
@@ -491,8 +491,8 @@ function TransferTab({ data, fileName }: { data: TransfersHourly; fileName: stri
     ),
   ]
   return (
-    <div className="grid gap-[15px]">
-      <div className="grid gap-[15px] sm:grid-cols-3">
+    <div className="grid gap-[0.9375rem]">
+      <div className="grid gap-[0.9375rem] sm:grid-cols-3">
         <Kpi label="Dikirim ke ST5" value={int(data.total.sent)} unit="pcs" hint="Kirim ke ST5 dari line" />
         <Kpi label="Diterima ST5" value={int(data.total.received)} unit="pcs" hint="Scan tag di ST5, dikurangi koreksi" />
         <Kpi label="Rata-rata per hari" value={dec(data.total.received / Math.max(1, data.days))} unit="pcs" hint={`${data.days} hari kalender`} />
@@ -595,10 +595,10 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
     ),
   ]
   return (
-    <div className="grid gap-[15px]">
+    <div className="grid gap-[0.9375rem]">
       {!data.minutes_loaded && <MinutesMissing />}
       {/* No "Perkiraan WIP selesai" card (the user, 2026-12-18): each line's estimate is in Estimasi WIP selesai. */}
-      <div className="grid gap-[15px] sm:grid-cols-3">
+      <div className="grid gap-[0.9375rem] sm:grid-cols-3">
         <Kpi label="WIP pabrik" value={int(data.factory.wip)} unit="pcs" hint={`${int(data.factory.jobs)} job sudah mulai, belum diterima ST5`} />
         {sections.slice(0, 2).map((s) => (
           <Kpi key={s.section} label={`Sisa ${s.label}`} value={int(s.remaining)} unit="pcs" hint="WIP yang belum lewat section ini" />
@@ -731,8 +731,8 @@ function ShipmentTab({ data, fileName, searching }: { data: ShipmentBalance; fil
     sheet<Row>('Per tanggal', [{ header: 'Tanggal kirim', value: (r) => ('date' in r ? r.date : ''), kind: 'date' }, ...countExcel], data.by_date),
   ]
   return (
-    <div className="grid gap-[15px]">
-      <div className="grid gap-[15px] sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-[0.9375rem]">
+      <div className="grid gap-[0.9375rem] sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Qty order" value={int(t.order_qty)} unit="pcs" hint={`${int(t.orders)} order dengan tanggal kirim di periode`} />
         <Kpi label="Diterima ST5" value={int(t.received)} unit="pcs" hint={`${pct(t.order_qty ? t.received / t.order_qty : null)} dari qty order`} />
         <Kpi label="Balance" value={int(t.balance)} unit="pcs" hint="Qty order belum diterima" />
@@ -896,7 +896,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
         </div>
       </header>
 
-      <main className={`grid min-w-0 gap-[15px] py-6 ${pageX}`}>
+      <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {(tab === 'output' || tab === 'efisiensi') && (
             <>
