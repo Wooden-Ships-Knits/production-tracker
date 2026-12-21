@@ -205,6 +205,16 @@ def test_receipts_of_today_for_the_st5_screen(client: TestClient, st: Stations) 
     assert [(r["status"], r["qty"]) for r in res.json()] == [("ACCEPTED", 1), ("ACCEPTED", 2)]
 
 
+def test_receipts_of_today_show_a_kanban_line_without_stations(
+    client: TestClient, st: Stations
+) -> None:
+    """A job whose kanban LINE is no line here (RUPIASIH) still shows that line at /st5."""
+    make_product("5550001", so_number="#303829", line=None, kanban_line="RUPIASIH")
+    assert scan(client, st["ST5"], "5550001", "SELESAI", qty=1, at=now_utc())["result"] == "OK"
+    res = client.get("/api/station/receipts", headers=auth(st["ST5"][1]))
+    assert [r["line"] for r in res.json()] == ["RUPIASIH"]
+
+
 def test_the_st5_screen_resolves_without_an_id_card(client: TestClient, st: Stations) -> None:
     """/st5 has no operator login: receipts and decisions come without a badge."""
     assert scan(client, st["ST5"], EIGHT, "SELESAI", qty=2, at=t(0), badge=None)["result"] == "OK"

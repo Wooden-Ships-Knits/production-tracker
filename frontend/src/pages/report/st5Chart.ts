@@ -1,7 +1,8 @@
 import type { CapacityDay, OutputCounts } from '../../lib/api.ts'
 
-// The "ST 5" chart of the OutputFinal workbook (sheet Menu, chart over V7:AN16): per line CAPACITY and
-// ACTUAL OUTPUT as columns and VARIANCE as a line, with the numbers in a table under the lines. The
+// The "ST 5" chart of the OutputFinal workbook (sheet Menu, chart over V7:AN16): per line ACTUAL OUTPUT
+// as a column, CAPACITY as a line and VARIANCE as the gap between them (LineOutputChart.tsx), with the
+// numbers in a table under the lines. The
 // numbers are Kapasitas line's (`app/capacity_report.py`, the sheet's own formulas):
 //   CAPACITY = ROUNDUP(MP x hours x 60) / divisor + the extra groups - DEBT
 //   ACTUAL   = SERVICE + SY + WH0 + SAMPLE + SWATCH + OUTPUT SAMPLE REP
@@ -69,8 +70,8 @@ export function niceStep(raw: number): number {
   return ([1, 2, 5, 10].find((m) => m * pow >= raw) ?? 10) * pow
 }
 
-/** The value axis: from the lowest to the highest number drawn, always with 0 on it. A negative
- *  variance goes below 0 (the workbook's axis stops at 0 and cuts its line off). */
+/** The value axis: from the lowest to the highest number drawn, always with 0 on it, below 0 only
+ *  when a number drawn is negative. */
 export function valueAxis(values: readonly number[]): { lo: number; hi: number; ticks: number[] } {
   const max = Math.max(0, ...values)
   const min = Math.min(0, ...values)
