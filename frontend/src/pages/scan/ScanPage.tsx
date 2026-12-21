@@ -89,6 +89,7 @@ import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AutoStation from './AutoStation.tsx'
+import LinePicker from './LinePicker.tsx'
 import { useScanner } from './useScanner.ts'
 import { draftAdded, registerKiosk } from '../../lib/demoKiosk.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
@@ -227,11 +228,11 @@ export default function ScanPage({ kind = 'line' }: { kind?: KioskKind }) {
       key={stored.token}
       kind={kind}
       stored={stored}
-      onChangeStation={() => {
+      onChangeStation={(to) => {
         // Let go of the station (other devices on it carry on); fails quietly when the admin
-        // already removed this device.
+        // already removed this device. `to`: the admin chose another line's station (LinePicker).
         void stationApi.release(stored.token).catch(() => undefined)
-        setPreviousId(stored.station.id)
+        setPreviousId(to ?? stored.station.id)
         stationStore.saveStation(null, kind)
         setStored(null)
       }}
@@ -320,9 +321,10 @@ function Kiosk({
 }: {
   kind: KioskKind
   stored: StoredStation
-  onChangeStation: () => void
+  onChangeStation: (to?: number) => void
 }) {
   const { token, station } = stored
+  const { user } = useAuth()
   // /st5: every scan is a receipt at this station's process; no ID card, no process card or SELESAI.
   const receiving = kind === 'receiving'
   const [operator, setOperatorState] = useState<StoredOperator | null>(() =>
@@ -1733,6 +1735,13 @@ function Kiosk({
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
         </div>
+        {!receiving && user?.role === 'admin' && (
+          <LinePicker
+            current={station.line.code}
+            disabled={Boolean(operator || edit || slot.barcode || slot.card || slot.action)}
+            onChoose={(to) => onChangeStation(to)}
+          />
+        )}
       </header>
 
       {authProblem && (
@@ -1741,7 +1750,7 @@ function Kiosk({
             Perangkat ini tidak lagi tersambung ke {station.name}. Scan tetap tersimpan di perangkat ini; sambungkan lagi untuk
             mengirimnya.
           </p>
-          <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={onChangeStation}>
+          <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={() => onChangeStation()}>
             Sambungkan lagi
           </button>
         </div>

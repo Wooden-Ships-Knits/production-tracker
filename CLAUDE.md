@@ -552,7 +552,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   nothing takes a station over. A remembered station the logged-in account may not use is let go and the
   device joins its own (`mayUseStation` in `lib/auth.ts`; the user, 2026-12-15: a leader after the admin stayed on
   ASTIN); drafts made at the old station become this one's when the outbox opens (`outbox.moveDrafts`,
-  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). Device auth is `current_device` / `current_station`
+  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). The admin picks the
+  line in the /scan title bar (`LinePicker.tsx`, the user, 2026-12-21: "admin bisa ganti linenya"; not on /st5, which
+  receives every line, nor for a leader): it lets go of the station and joins that line's first line station, as
+  AutoStation would; greyed out while a worker is logged in or a scan is half done. Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
