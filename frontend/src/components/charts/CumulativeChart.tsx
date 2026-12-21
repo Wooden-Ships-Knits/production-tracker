@@ -38,6 +38,14 @@ export default function CumulativeChart({ points, label, height = 280 }: { point
   const plan = points.map((p) => p.plan ?? 0)
   const area = `${line(received)}L${x(points.length - 1)},${y(Math.max(axis.lo, 0))}L${x(0)},${y(Math.max(axis.lo, 0))}Z`
   const every = Math.max(1, Math.ceil(44 / Math.max(1, step)))
+  // The shortfall: the band between the plan above and received below, lightly red (the Stitch mock-up).
+  const back = (values: number[]) =>
+    values
+      .map((v, i) => [x(i), y(v)] as const)
+      .reverse()
+      .map(([px, py]) => `L${px},${py}`)
+      .join('')
+  const gapArea = hasPlan ? `${line(plan)}${back(received)}Z` : null
 
   // The end labels, pushed apart when the two lines end close together.
   const last = points.at(-1)!
@@ -88,6 +96,7 @@ export default function CumulativeChart({ points, label, height = 280 }: { point
               </text>
             ) : null
           })}
+          {gapArea && <path d={gapArea} fill="var(--color-red)" opacity={0.07} />}
           <path d={area} fill={RECEIVED} opacity={0.1} />
           {hasPlan && <path d={line(plan)} fill="none" stroke={PLAN} strokeWidth={2} strokeDasharray="6 4" />}
           <path d={line(received)} fill="none" stroke={RECEIVED} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
@@ -103,6 +112,11 @@ export default function CumulativeChart({ points, label, height = 280 }: { point
             </text>
           )}
 
+          {last.plan !== null && last.received < last.plan && (planY ?? 0) + 40 < receivedY && (
+            <text x={x(points.length - 1) + 10} y={(y(last.plan) + y(last.received)) / 2 + 4} fontSize={12} fontWeight={600} fill="var(--color-red)">
+              {signed(last.received - last.plan)}
+            </text>
+          )}
           {at && hover !== null && (
             <g pointerEvents="none">
               <line x1={x(hover)} x2={x(hover)} y1={TOP} y2={TOP + plotH} stroke="var(--color-line-strong)" />

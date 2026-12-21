@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
-import { MUTED_BAR } from './colors.ts'
 import { TipRow } from './ChartTooltip.tsx'
 import { useTooltip } from './useTooltip.tsx'
 
 export type BarListRow = { key: string; label: string; value: number }
 
-/** Horizontal bars on one scale from 0, a name left (cut, whole on hover) and the value with its unit at the
- * end of every bar. `emphasizeMax`: the highest bar in the accent colour and the rest grey, to point at it. */
+/** The bars that are not the highlighted one (Stitch look: light on a light track). */
+const SOFT = '#c9d6f2'
+
+/** Horizontal bars on one scale from 0, each on a light track: a name left (cut, whole on hover), the value with
+ * its unit in a column at the right. `emphasizeMax`: the highest bar in the accent colour, its name and value
+ * bold, the rest light, to point at it. */
 export default function BarList({
   rows,
   format,
@@ -26,25 +29,25 @@ export default function BarList({
   const max = Math.max(...rows.map((r) => r.value))
   return (
     <div ref={tip.ref} className="relative">
-      <ul aria-label={label} className="grid gap-2">
+      <ul aria-label={label} className="grid gap-3">
         {rows.map((r) => {
-          const color = !emphasizeMax || r.value === max ? 'var(--color-blue)' : MUTED_BAR
+          const top = r.value === max
+          const color = !emphasizeMax || top ? 'var(--color-blue)' : SOFT
           return (
             <li
               key={r.key}
-              className="grid grid-cols-[minmax(5rem,9rem)_1fr] items-center gap-3"
+              className="grid grid-cols-[minmax(5rem,8rem)_1fr_auto] items-center gap-4"
               onPointerMove={(e) => tip.show(e, <TipRow color={color} label={r.label} value={format(r.value)} />)}
               onPointerLeave={tip.hide}
             >
-              <span className="truncate text-body-sm text-ink" title={r.label}>
+              <span className={`truncate text-body ${emphasizeMax && top ? 'font-semibold text-ink' : 'text-ink'}`} title={r.label}>
                 {r.label}
               </span>
-              <span className="flex min-w-0 items-center gap-2">
-                <span
-                  className="h-4 shrink-0 rounded-r-[4px]"
-                  style={{ width: `${Math.max(0.5, (r.value / max) * 80)}%`, background: color }}
-                />
-                <span className="text-body-sm whitespace-nowrap text-ink tabular-nums">{format(r.value)}</span>
+              <span className="block h-4 overflow-hidden rounded-[4px] bg-subtle">
+                <span className="block h-full rounded-[4px]" style={{ width: `${Math.max(1, (r.value / max) * 100)}%`, background: color }} />
+              </span>
+              <span className={`min-w-14 text-right text-body whitespace-nowrap tabular-nums ${emphasizeMax && top ? 'font-semibold text-blue' : 'text-ink'}`}>
+                {format(r.value)}
               </span>
             </li>
           )

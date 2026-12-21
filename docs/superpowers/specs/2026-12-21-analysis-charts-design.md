@@ -11,6 +11,13 @@ yang sesuai dengan kebutuhan". This replaces the decision of 2026-12-10 (plain t
   between the kanban line and the scanning line) — C.
 - Charts drawn by hand in SVG, **no chart library**, like `LineOutputChart` and `St5HourlyChart` — A.
 - The forms below were approved on a mock-up drawn from the local database (1–21 Dec, SWEATER).
+- Then "redesign pakai stitch dari google", Analisis only ("aku ingin cuma bagian analisis aja"): the look
+  follows four Google Stitch mock-ups, one per sub-tab (tiles with an icon and a status chip, a segmented
+  sub-tab control, chart cards with a subtitle and the legend on the right). Their navigation and filters were
+  not taken: the app's shell, page tabs and filter bar stay. Changed from the forms below: the tables fold into
+  one "Tabel detail" per sub-tab (closed by default; Sedang dikerjakan sekarang stays open), Kinerja proses
+  shows the route as a flow strip instead of the pcs bar list, and Barang's four tiles became one 100% bar of
+  every job's position.
 
 ## Scope
 
