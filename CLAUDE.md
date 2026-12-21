@@ -238,7 +238,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`) plus the kanban's
   STOCK? (`products.note`, `stock` in the receipt and the product brief; the user, 2026-12-19), which Daftar terima
   shows too, with the job's Line (`jobLine`: the kanban's LINE), a Salesforce SO as its last 5 digits
-  (`salesforceSo`) and one-line notes, the sentence on hover ("jangan panjang2"); a product
+  (`salesforceSo`) and one-line notes, the sentence on hover ("jangan panjang2"), Keterangan the last column
+  before Aksi (the user, 2026-12-21); a product
   received more than once (same SO, style, colour, size, account, line; no SO: same barcode) is one row with
   the pieces added up and its latest time, and Detail opens each receipt with its time, qty and Edit
   (`receiptGroups.ts`; the user, 2026-12-18; filters and sort work on the receipts, Export stays one row each). There and in /scan Produksi

@@ -265,9 +265,9 @@ export default function RecentScans({
                   <th className={th}>Size</th>
                   <th className={th}>Line</th>
                   <th className={th}>Stock?</th>
-                  <th className={th}>Keterangan</th>
                   <th className={th}>Qty ke-</th>
                   <th className={`${th} text-right`}>Qty</th>
+                  <th className={th}>Keterangan</th>
                   <th className={`${th} text-right`}>Aksi</th>
                 </tr>
               </thead>
@@ -313,6 +313,12 @@ export default function RecentScans({
                       <td className={td}>{p?.size ?? '–'}</td>
                       <td className={`${td} whitespace-nowrap`}>{p?.line ?? '–'}</td>
                       <td className={td}>{p?.stock || '–'}</td>
+                      <td className={td}>
+                        <Progress row={row} />
+                      </td>
+                      <td className={`${td} text-right`}>
+                        <Qty row={row} onQty={onQty} />
+                      </td>
                       {/* Short notes, one line each (the user, 2026-12-19: "jangan panjang2"); the sentence on hover. */}
                       <td className={`${td} whitespace-nowrap`}>
                         {note ? (
@@ -342,12 +348,6 @@ export default function RecentScans({
                             ✕ {error}
                           </span>
                         )}
-                      </td>
-                      <td className={td}>
-                        <Progress row={row} />
-                      </td>
-                      <td className={`${td} text-right`}>
-                        <Qty row={row} onQty={onQty} />
                       </td>
                       {/* One Aksi column (the user, 2026-12-18): the button that takes the row out (Buang,
                           Hapus or Tutup) always last, at the table's edge and one width, so every row's line up;
