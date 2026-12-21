@@ -2256,7 +2256,8 @@ export interface DemoApplyIn {
 }
 
 export const demoApi = {
-  status: () => request<{ enabled: boolean }>('/api/demo/status'),
+  // enabled: the bar, for an admin; demo: this server runs the demo, logged in or not (the login page's label).
+  status: () => request<{ enabled: boolean; demo: boolean }>('/api/demo/status'),
   search: (q: string) => request<DemoHit[]>(`/api/demo/search${query({ q })}`),
   job: (barcode: string) => request<DemoJob>(`/api/demo/jobs/${encodeURIComponent(barcode)}`),
   apply: (barcode: string, body: DemoApplyIn) =>

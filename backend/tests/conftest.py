@@ -23,6 +23,9 @@ os.environ["KANBAN_DROPBOX_LINK"] = ""
 os.environ["DROPBOX_APP_KEY"] = ""
 # Never the real Google Sheet of Shipment hari ini (a .env value reaches the container).
 os.environ["SHIPMENT_SHEET_ID"] = ""
+# The demo is off unless a test turns it on (test_demo.py `flag`): a laptop's .env may say
+# DEMO_TOOLS=true.
+os.environ["DEMO_TOOLS"] = "false"
 
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

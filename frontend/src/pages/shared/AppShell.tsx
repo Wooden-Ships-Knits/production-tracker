@@ -101,183 +101,188 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <SidebarContext value={{ collapsed }}>
-      <div className="flex min-h-dvh">
-        <aside
-          aria-label="Menu"
-          className={`sticky top-0 z-40 flex h-dvh shrink-0 flex-col overflow-hidden border-r border-line bg-paper text-ink transition-[width] print:hidden ${MOTION} ${
-            collapsed ? 'w-[4.25rem]' : 'w-60 max-lg:w-[4.25rem]'
-          }`}
-        >
-          {/* Like a page header: 8px down, a 48px row, so the logo is level with every page title. The logo
-              24px in, on the menu icons' edge; the pages use the same 24px (pageX). The button is as wide as
-              a menu item and ends where they end, so on the rail it is in the middle. */}
-          <div className="relative mt-2 mb-2 flex h-12 shrink-0 items-center justify-end px-3">
-            <img
-              src={logo}
-              alt="PT In Fashion"
-              width={960}
-              height={241}
-              className={`pointer-events-none absolute left-6 h-auto w-36 max-w-none transition-opacity ${MOTION} ${wide}`}
-            />
-            <button
-              type="button"
-              onClick={(e) => {
-                dropFocus(e)
-                fold()
-              }}
-              aria-label={collapsed ? 'Lebarkan menu' : 'Ciutkan menu'}
-              title={collapsed ? 'Lebarkan menu' : 'Ciutkan menu'}
-              // Beside the logo it sits level with the wordmark, which is the lower part of the image (its
-              // middle 72% down, under the swoosh): 8px below the image's middle; on the rail in the middle.
-              className={`relative grid h-9 w-11 shrink-0 place-items-center rounded-lg text-muted transition-transform hover:bg-snow hover:text-ink max-lg:hidden ${MOTION} ${
-                collapsed ? '' : 'translate-y-2'
-              }`}
-            >
-              {icon(collapsed ? 'M4 5h16M4 19h16M10 9l3 3-3 3M4 12h9' : 'M4 5h16M4 19h16M14 9l-3 3 3 3M20 12h-9')}
-            </button>
-            {/* Below lg there is no folding: the button's place shows the mark only. */}
-            <span
-              aria-hidden="true"
-              className="grid h-9 w-11 place-items-center rounded-lg bg-blue-soft font-display text-body font-bold text-blue lg:hidden"
-            >
-              PT
-            </span>
-          </div>
+      {/* One box as tall as the page: #root is the window's height, and a sticky bar stops at its parent's end. */}
+      <div>
+        {/* Demo bar (staging, make dev-demo): the whole width, over the sidebar too, pinned at the top
+            (the user, 2026-12-21). The sidebar and the pages' own pinned title bars sit under it
+            (--demo-bar-h, index.css top-page / h-page). */}
+        {user.role === 'admin' && <DemoGate />}
+        <div className="flex min-h-page">
+          <aside
+            aria-label="Menu"
+            className={`sticky top-page z-40 flex h-page shrink-0 flex-col overflow-hidden border-r border-line bg-paper text-ink transition-[width] print:hidden ${MOTION} ${
+              collapsed ? 'w-[4.25rem]' : 'w-60 max-lg:w-[4.25rem]'
+            }`}
+          >
+            {/* Like a page header: 8px down, a 48px row, so the logo is level with every page title. The logo
+                24px in, on the menu icons' edge; the pages use the same 24px (pageX). The button is as wide as
+                a menu item and ends where they end, so on the rail it is in the middle. */}
+            <div className="relative mt-2 mb-2 flex h-12 shrink-0 items-center justify-end px-3">
+              <img
+                src={logo}
+                alt="PT In Fashion"
+                width={960}
+                height={241}
+                className={`pointer-events-none absolute left-6 h-auto w-36 max-w-none transition-opacity ${MOTION} ${wide}`}
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  dropFocus(e)
+                  fold()
+                }}
+                aria-label={collapsed ? 'Lebarkan menu' : 'Ciutkan menu'}
+                title={collapsed ? 'Lebarkan menu' : 'Ciutkan menu'}
+                // Beside the logo it sits level with the wordmark, which is the lower part of the image (its
+                // middle 72% down, under the swoosh): 8px below the image's middle; on the rail in the middle.
+                className={`relative grid h-9 w-11 shrink-0 place-items-center rounded-lg text-muted transition-transform hover:bg-snow hover:text-ink max-lg:hidden ${MOTION} ${
+                  collapsed ? '' : 'translate-y-2'
+                }`}
+              >
+                {icon(collapsed ? 'M4 5h16M4 19h16M10 9l3 3-3 3M4 12h9' : 'M4 5h16M4 19h16M14 9l-3 3 3 3M20 12h-9')}
+              </button>
+              {/* Below lg there is no folding: the button's place shows the mark only. */}
+              <span
+                aria-hidden="true"
+                className="grid h-9 w-11 place-items-center rounded-lg bg-blue-soft font-display text-body font-bold text-blue lg:hidden"
+              >
+                PT
+              </span>
+            </div>
 
-          <nav aria-label="Layar" className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-4">
-            {groups.map((group) => (
-              <Fragment key={group.key}>
-                {/* The group's title, on the rail a line in its place: same height, so nothing jumps. */}
-                {group.title && (
-                  <div className="relative h-[2.625rem]">
-                    <p
-                      className={`absolute bottom-1.5 left-3 text-body-sm font-semibold tracking-wider whitespace-nowrap text-muted uppercase transition-opacity ${MOTION} ${wide}`}
-                    >
-                      {group.title}
-                    </p>
-                    <div
-                      role="separator"
-                      className={`absolute inset-x-2 top-1/2 border-t border-line transition-opacity ${MOTION} ${rail}`}
-                    />
-                  </div>
-                )}
-                <ul className="flex flex-col gap-1">
-                  {group.items.map((s) => {
-                    const current = isCurrent(pathname, s.to)
-                    return (
-                      <li key={s.to}>
-                        <Link
-                          to={s.to}
-                          onClick={dropFocus}
-                          title={collapsed ? s.label : s.note}
-                          aria-current={current ? 'page' : undefined}
-                          className={`${itemBase} ${
-                            current ? 'bg-subtle font-semibold text-ink' : 'font-medium text-ink/80 hover:bg-snow hover:text-ink'
-                          }`}
-                        >
-                          <span className={current ? 'text-blue' : 'text-muted group-hover:text-ink'}>{ICONS[s.to]}</span>
-                          <span className={label}>{s.label}</span>
-                        </Link>
-                        {/* The admin pages, while one is open and the sidebar is wide. Always in the tree so
-                            opening Pengaturan slides them open (and leaving it or folding the sidebar
-                            closes them), the links following one after another; moving between admin
-                            pages keeps them still. */}
-                        {s.to === '/admin' && (
-                          <div
-                            inert={!current || collapsed}
-                            className={`grid transition-[grid-template-rows,opacity] max-lg:hidden ${MOTION} ${
-                              current && !collapsed ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0'
+            <nav aria-label="Layar" className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-4">
+              {groups.map((group) => (
+                <Fragment key={group.key}>
+                  {/* The group's title, on the rail a line in its place: same height, so nothing jumps. */}
+                  {group.title && (
+                    <div className="relative h-[2.625rem]">
+                      <p
+                        className={`absolute bottom-1.5 left-3 text-body-sm font-semibold tracking-wider whitespace-nowrap text-muted uppercase transition-opacity ${MOTION} ${wide}`}
+                      >
+                        {group.title}
+                      </p>
+                      <div
+                        role="separator"
+                        className={`absolute inset-x-2 top-1/2 border-t border-line transition-opacity ${MOTION} ${rail}`}
+                      />
+                    </div>
+                  )}
+                  <ul className="flex flex-col gap-1">
+                    {group.items.map((s) => {
+                      const current = isCurrent(pathname, s.to)
+                      return (
+                        <li key={s.to}>
+                          <Link
+                            to={s.to}
+                            onClick={dropFocus}
+                            title={collapsed ? s.label : s.note}
+                            aria-current={current ? 'page' : undefined}
+                            className={`${itemBase} ${
+                              current ? 'bg-subtle font-semibold text-ink' : 'font-medium text-ink/80 hover:bg-snow hover:text-ink'
                             }`}
                           >
-                            {/* No margin or padding on the grid's child: folded, it must take no room at all. */}
-                            <div className="min-h-0 overflow-hidden">
-                            <ul className="mt-0.5 ml-[1.4rem] flex flex-col gap-0.5 border-l border-line py-0.5 pl-3">
-                              {ADMIN_NAV.map((a, i) => {
-                                const here = isCurrent(pathname, a.to)
-                                return (
-                                  <li
-                                    key={a.to}
-                                    className={
-                                      current && !collapsed
-                                        ? 'animate-[menu-item-in_300ms_cubic-bezier(0.32,0.72,0,1)_both] motion-reduce:animate-none'
-                                        : undefined
-                                    }
-                                    style={current && !collapsed ? { animationDelay: `${i * 25}ms` } : undefined}
-                                  >
-                                    <Link
-                                      to={a.to}
-                                      onClick={dropFocus}
-                                      aria-current={here ? 'page' : undefined}
-                                      className={`flex h-8 items-center rounded-lg px-2.5 text-body whitespace-nowrap transition-colors duration-150 ${
-                                        here ? 'font-semibold text-blue' : 'font-medium text-muted hover:text-ink'
-                                      }`}
+                            <span className={current ? 'text-blue' : 'text-muted group-hover:text-ink'}>{ICONS[s.to]}</span>
+                            <span className={label}>{s.label}</span>
+                          </Link>
+                          {/* The admin pages, while one is open and the sidebar is wide. Always in the tree so
+                              opening Pengaturan slides them open (and leaving it or folding the sidebar
+                              closes them), the links following one after another; moving between admin
+                              pages keeps them still. */}
+                          {s.to === '/admin' && (
+                            <div
+                              inert={!current || collapsed}
+                              className={`grid transition-[grid-template-rows,opacity] max-lg:hidden ${MOTION} ${
+                                current && !collapsed ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0'
+                              }`}
+                            >
+                              {/* No margin or padding on the grid's child: folded, it must take no room at all. */}
+                              <div className="min-h-0 overflow-hidden">
+                              <ul className="mt-0.5 ml-[1.4rem] flex flex-col gap-0.5 border-l border-line py-0.5 pl-3">
+                                {ADMIN_NAV.map((a, i) => {
+                                  const here = isCurrent(pathname, a.to)
+                                  return (
+                                    <li
+                                      key={a.to}
+                                      className={
+                                        current && !collapsed
+                                          ? 'animate-[menu-item-in_300ms_cubic-bezier(0.32,0.72,0,1)_both] motion-reduce:animate-none'
+                                          : undefined
+                                      }
+                                      style={current && !collapsed ? { animationDelay: `${i * 25}ms` } : undefined}
                                     >
-                                      {a.label}
-                                    </Link>
-                                  </li>
-                                )
-                              })}
-                            </ul>
+                                      <Link
+                                        to={a.to}
+                                        onClick={dropFocus}
+                                        aria-current={here ? 'page' : undefined}
+                                        className={`flex h-8 items-center rounded-lg px-2.5 text-body whitespace-nowrap transition-colors duration-150 ${
+                                          here ? 'font-semibold text-blue' : 'font-medium text-muted hover:text-ink'
+                                        }`}
+                                      >
+                                        {a.label}
+                                      </Link>
+                                    </li>
+                                  )
+                                })}
+                              </ul>
+                              </div>
                             </div>
-                          </div>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </Fragment>
-            ))}
-          </nav>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </Fragment>
+              ))}
+            </nav>
 
-          {/* Who is logged in; Keluar opens from it (the user, 2026-12-14). One row like the menu items, so the
-              rail keeps it in place. The menu is drawn outside the sidebar (a portal): the sidebar clips what
-              sticks out. A click leaves no focus behind (finalFocus), for a scanner's Enter on /scan. */}
-          <footer className="border-t border-line px-3 py-3">
-            <Menu.Root>
-              <Menu.Trigger
-                title={collapsed ? user.name : undefined}
-                aria-label={`${user.name}, menu akun`}
-                className={`${itemBase} w-full px-2 font-semibold text-ink hover:bg-snow data-[popup-open]:bg-subtle`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-soft text-body-sm font-bold text-blue"
+            {/* Who is logged in; Keluar opens from it (the user, 2026-12-14). One row like the menu items, so the
+                rail keeps it in place. The menu is drawn outside the sidebar (a portal): the sidebar clips what
+                sticks out. A click leaves no focus behind (finalFocus), for a scanner's Enter on /scan. */}
+            <footer className="border-t border-line px-3 py-3">
+              <Menu.Root>
+                <Menu.Trigger
+                  title={collapsed ? user.name : undefined}
+                  aria-label={`${user.name}, menu akun`}
+                  className={`${itemBase} w-full px-2 font-semibold text-ink hover:bg-snow data-[popup-open]:bg-subtle`}
                 >
-                  {initials(user.name)}
-                </span>
-                <span className={`flex-1 text-left text-body ${label}`}>{user.username}</span>
-                <span className={`text-muted transition-opacity ${MOTION} ${wide}`}>
-                  {icon('M8 9l4-4 4 4M8 15l4 4 4-4')}
-                </span>
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Positioner side="top" align="start" sideOffset={8} className="z-50">
-                  <Menu.Popup
-                    finalFocus={(closeType) => closeType === 'keyboard'}
-                    className="w-56 origin-[var(--transform-origin)] rounded-xl border border-line bg-paper p-1.5 text-ink shadow-lg outline-none transition-[opacity,scale] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
+                  <span
+                    aria-hidden="true"
+                    className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-soft text-body-sm font-bold text-blue"
                   >
-                    <div className="px-3 pt-2 pb-2.5">
-                      <p className="truncate text-body-lg font-semibold">{user.name}</p>
-                      <p className="truncate text-body text-muted">{roleText(user)}</p>
-                    </div>
-                    <div role="separator" className="-mx-1.5 my-1 border-t border-line" />
-                    <Menu.Item
-                      onClick={() => void logout()}
-                      className="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-body-lg font-medium text-ink outline-none data-[highlighted]:bg-subtle"
+                    {initials(user.name)}
+                  </span>
+                  <span className={`flex-1 text-left text-body ${label}`}>{user.username}</span>
+                  <span className={`text-muted transition-opacity ${MOTION} ${wide}`}>
+                    {icon('M8 9l4-4 4 4M8 15l4 4 4-4')}
+                  </span>
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner side="top" align="start" sideOffset={8} className="z-50">
+                    <Menu.Popup
+                      finalFocus={(closeType) => closeType === 'keyboard'}
+                      className="w-56 origin-[var(--transform-origin)] rounded-xl border border-line bg-paper p-1.5 text-ink shadow-lg outline-none transition-[opacity,scale] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
                     >
-                      <span className="text-muted">{icon('M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 17l5-5-5-5M21 12H9')}</span>
-                      Keluar
-                    </Menu.Item>
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
-          </footer>
-        </aside>
-        <div className="min-w-0 flex-1">
-          {/* Demo bar (staging, make dev-demo): not sticky, the pages' own headers are. */}
-          {user.role === 'admin' && <DemoGate />}
-          {children}
+                      <div className="px-3 pt-2 pb-2.5">
+                        <p className="truncate text-body-lg font-semibold">{user.name}</p>
+                        <p className="truncate text-body text-muted">{roleText(user)}</p>
+                      </div>
+                      <div role="separator" className="-mx-1.5 my-1 border-t border-line" />
+                      <Menu.Item
+                        onClick={() => void logout()}
+                        className="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-body-lg font-medium text-ink outline-none data-[highlighted]:bg-subtle"
+                      >
+                        <span className="text-muted">{icon('M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 17l5-5-5-5M21 12H9')}</span>
+                        Keluar
+                      </Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            </footer>
+          </aside>
+          <div className="min-w-0 flex-1">
+            {children}
+          </div>
         </div>
       </div>
     </SidebarContext>

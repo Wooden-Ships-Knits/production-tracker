@@ -133,7 +133,7 @@ export default function TransaksiPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-0 z-30 border-b border-line bg-paper pt-5 text-ink shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 border-b border-line bg-paper pt-5 text-ink shadow-sm ${pageX}`}>
         <div className={titleRow}>
           <h1 className="font-display text-h2">Transaksi</h1>
         </div>

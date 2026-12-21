@@ -427,7 +427,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           list half of the height each (the user, 2026-12-19). Kecilkan slides the left column to a 64px strip:
           only its width animates; the box keeps its width (20% of this row, `cqw`), clipped and faded, so
           nothing in it lays out again on every frame (the user, 2026-12-18: a grid change was choppy). */}
-      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_7rem)] lg:gap-[0.9375rem]' : 'contents'}>
+      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_7rem_-_var(--demo-bar-h))] lg:gap-[0.9375rem]' : 'contents'}>
       <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[0.9375rem]' : 'flex flex-col'}>
         <div
           className={

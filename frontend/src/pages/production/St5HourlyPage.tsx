@@ -202,7 +202,7 @@ export default function St5HourlyPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-0 z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>

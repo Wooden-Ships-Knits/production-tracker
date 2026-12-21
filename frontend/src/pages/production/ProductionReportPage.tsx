@@ -272,8 +272,12 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
     // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
     // window it keeps a minimum height and the page scrolls instead.
     // relative: anything absolutely placed inside scrolls with this box and never stretches the window.
-    <div className={view !== 'analisis' ? 'relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
-      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
+    <div className={view !== 'analisis' ? 'relative flex h-page flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
+      {/* Analisis scrolls the window: its title bar sits under the demo bar (top-page); the other views
+          scroll inside this box, where top-0 is its top. */}
+      <header
+        className={`sticky ${view !== 'analisis' ? 'top-0' : 'top-page'} z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>

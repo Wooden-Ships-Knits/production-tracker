@@ -152,10 +152,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const fit = tab === 'ringkasan' || tab === 'workers'
 
   return (
-    <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
+    <div className={`bg-snow text-ink ${fit ? 'flex h-page flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
+        className={`sticky top-page z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
       >
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{screenTitle}</h1>
@@ -176,7 +176,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
             scrolling by showed through. */}
         <div
-          style={{ top: fit ? 0 : `calc(${headerHeight}px + 0.75rem)` }}
+          style={{ top: fit ? 0 : `calc(var(--demo-bar-h) + ${headerHeight}px + 0.75rem)` }}
           className={`sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
             !fit ? "before:absolute before:-inset-x-3 before:-top-[0.8125rem] before:h-3 before:bg-snow before:content-['']" : ''
           }`}

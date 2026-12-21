@@ -5,6 +5,7 @@ import { changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from 
 import { createScanDetector } from '../lib/scanner.ts'
 import { kioskScans, runKiosk, useDemoKiosk } from '../lib/demoKiosk.ts'
 import { toast } from './ui/toast-manager.ts'
+import { demoBand, DemoLabel } from './DemoLabel.tsx'
 
 function fail(e: unknown) {
   toast.add({ title: 'Demo gagal', description: e instanceof ApiError ? e.message : 'Tidak terhubung', type: 'error' })
@@ -68,6 +69,20 @@ export default function DemoBar() {
   // fill as with a scanner); "Langsung" writes the transactions at once, as on every other page.
   const kiosk = useDemoKiosk()
   const [direct, setDirect] = useState(false)
+  // Pinned at the top of the window (the user, 2026-12-21): its height goes to --demo-bar-h, so the
+  // pages' own pinned title bars sit under it (index.css top-page / h-page). It wraps on a narrow window.
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const root = document.documentElement.style
+    const observer = new ResizeObserver(() => root.setProperty('--demo-bar-h', `${el.offsetHeight}px`))
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      root.removeProperty('--demo-bar-h')
+    }
+  }, [])
   const [progress, setProgress] = useState<string | null>(null)
   const viaKiosk = kiosk !== null && !direct
 
@@ -232,9 +247,14 @@ export default function DemoBar() {
   const shown = searching ? hits : []
 
   return (
-    <div className="relative z-40 border-b border-sun/40 bg-sun-soft text-ink">
+    // z-50: above the sidebar (z-40, later in the page), so the Terapkan panel opens over it; dialogs
+    // (z-50, portals at the end of the page) still cover the bar.
+    <div
+      ref={bar}
+      className={`sticky top-0 z-50 ${demoBand}`}
+    >
       <div className="flex flex-wrap items-center gap-3 px-6 py-2.5">
-        <span className="rounded bg-sun px-2 py-0.5 text-caption font-bold tracking-wide text-paper">MODE DEMO</span>
+        <DemoLabel />
         <div className="relative w-80 max-sm:w-full">
           <input
             aria-label="Cari job untuk demo"

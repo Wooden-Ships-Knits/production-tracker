@@ -97,6 +97,26 @@ body,
   }
 }
 
+/* The demo bar (staging, make dev-demo) runs the whole width above the sidebar and stays pinned at the
+   top of the window while the page scrolls (the user, 2026-12-21). It writes its height here
+   (DemoBar.tsx); 0 everywhere else. Whatever is pinned to the window sits under it (top-page; the
+   sidebar too), and a screen that fills the window takes the height left (h-page, min-h-page). Sticky parts inside their own scroll box keep top-0. */
+:root {
+  --demo-bar-h: 0px;
+}
+
+@utility top-page {
+  top: var(--demo-bar-h);
+}
+
+@utility h-page {
+  height: calc(100dvh - var(--demo-bar-h));
+}
+
+@utility min-h-page {
+  min-height: calc(100dvh - var(--demo-bar-h));
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

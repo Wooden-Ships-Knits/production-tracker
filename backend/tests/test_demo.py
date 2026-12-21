@@ -72,7 +72,7 @@ def test_without_the_flag_every_route_is_404(client: TestClient, method: str, pa
     mark()
     login(client)
     assert call(client, method, path).status_code == 404
-    assert client.get("/api/demo/status").json() == {"enabled": False}
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": False}
 
 
 @pytest.mark.parametrize(("method", "path"), ROUTES)
@@ -82,7 +82,7 @@ def test_without_the_marker_every_route_is_404(
     """Production's database never has the marker: a DEMO_TOOLS=true there does nothing."""
     login(client)
     assert call(client, method, path).status_code == 404
-    assert client.get("/api/demo/status").json() == {"enabled": False}
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": False}
 
 
 @pytest.mark.parametrize(("method", "path"), ROUTES)
@@ -91,11 +91,26 @@ def test_a_leader_gets_404(client: TestClient, flag: None, method: str, path: st
     make_user("leader1")
     login(client, "leader1", "rahasia-123")
     assert call(client, method, path).status_code == 404
-    assert client.get("/api/demo/status").json() == {"enabled": False}
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": True}
 
 
 def test_status_is_enabled_for_an_admin_on_a_marked_database(demo: TestClient) -> None:
-    assert demo.get("/api/demo/status").json() == {"enabled": True}
+    assert demo.get("/api/demo/status").json() == {"enabled": True, "demo": True}
+
+
+def test_status_without_a_login_on_a_server_without_the_demo(client: TestClient) -> None:
+    """Production: the login page shows no MODE DEMO, marker or not."""
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": False}
+    mark()
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": False}
+
+
+def test_status_without_a_login_on_a_demo_server(client: TestClient, flag: None) -> None:
+    """The login page shows MODE DEMO from `demo`; the bar itself stays shut without an admin."""
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": False}
+    mark()
+    assert client.get("/api/demo/status").json() == {"enabled": False, "demo": True}
+    assert client.get("/api/demo/search?q=DEMO").status_code in (401, 404)
 
 
 def test_process_scan_marks_a_demo_scan(demo: TestClient) -> None:

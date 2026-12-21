@@ -34,8 +34,10 @@ loads the bar's code:
    nothing. No migration writes it.
 3. The session is an admin (`deps.admin_required`).
 
-`GET /api/demo/status` says `{enabled: bool}` for the logged-in account (false unless all three hold; the
-only demo route that does not 404, so the frontend can ask). Tests pin every guard: without the flag,
+`GET /api/demo/status` says `{enabled: bool, demo: bool}`: `enabled` for the logged-in account (false
+unless all three hold), `demo` whether this server runs the demo (the first two, logged in or not: the login
+page shows the bar's MODE DEMO label from it, only the label; the user, 2026-12-21). It is the only demo route
+that does not 404 and the only one that answers without a login, so the frontend can ask. Tests pin every guard: without the flag,
 without the marker, or as a leader, each demo route is 404, so CI fails before a deploy if one breaks.
 
 ## Server: `app/demo.py`, `routers/demo.py`

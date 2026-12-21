@@ -1731,7 +1731,7 @@ function Kiosk({
     <div className={`flex min-h-full flex-col bg-snow pb-20 text-ink ${receiving ? 'lg:pb-0' : ''}`}>
       {/* Pinned to the top of the window: the menu, the screen name and the user stay in view while
           the page scrolls down to Daftar Produksi. Above the page (z-30), under pop-ups and toasts. */}
-      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
         </div>
