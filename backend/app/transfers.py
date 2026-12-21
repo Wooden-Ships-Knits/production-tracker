@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app import changes
@@ -24,6 +24,7 @@ from app.models import Product, ScanEvent, St5Transfer, St5TransferCorrection, S
 from app.reasons import warning
 from app.routing import Route, Step, load_route
 from app.schemas import TransferCorrectionIn
+from app.shipment import find_product
 from app.summary import local_day_bounds
 
 # The step a job is sent to ST5 after is the one before this (the user, 2026-12-16: "kalau dia udah
@@ -100,13 +101,7 @@ def send_to_st5(
                 422, "not_finished", f"Hanya SELESAI di {label} yang bisa dikirim ke ST5"
             )
         # The scan's pieces after its edits in Daftar Produksi; a cancelled scan sends nothing.
-        qty = (event.qty or 0) - int(
-            session.scalar(
-                text("SELECT coalesce(sum(qty), 0) FROM scan_corrections WHERE scan_id = :s"),
-                {"s": event.scan_id},
-            )
-            or 0
-        )
+        qty = scan_net_qty(session, event)
         if qty <= 0:
             raise ApiError(409, "cancelled", "Scan ini sudah dibatalkan")
         # The job's scan lock: two sends of the same scan at once cannot both take what is left.
@@ -176,42 +171,135 @@ def transfer_qty(session: Session, transfer_id: uuid.UUID) -> int:
     return int(value or 0)
 
 
+def scan_net_qty(session: Session, event: ScanEvent) -> int:
+    """A production scan's pieces after its edits in Daftar Produksi (0 = cancelled)."""
+    taken = session.scalar(
+        text("SELECT coalesce(sum(qty), 0) FROM scan_corrections WHERE scan_id = :s"),
+        {"s": event.scan_id},
+    )
+    return (event.qty or 0) - int(taken or 0)
+
+
+def unsent_qty(session: Session, event: ScanEvent) -> int:
+    """The pieces of a scan not sent to ST5 yet (after the edits of the scan and of its sends)."""
+    sent = session.scalar(
+        text("SELECT coalesce(sum(qty), 0) FROM st5_sent WHERE scan_id = :s"),
+        {"s": event.scan_id},
+    )
+    return max(0, scan_net_qty(session, event) - int(sent or 0))
+
+
+def _lock_jobs(session: Session, *barcodes: str) -> None:
+    """The jobs' scan locks (as a send and a scan take them), in one order so two edits that
+    move pieces between the same jobs both ways never wait on each other."""
+    for barcode in sorted(set(barcodes)):
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
+
+
+def _sendable_scans(
+    session: Session, product: Product, line_id: int
+) -> tuple[str, list[tuple[ScanEvent, int]]]:
+    """The job's accepted SELESAI at its send step at this line with pieces not sent yet, oldest
+    first, each with those pieces; and the step's label."""
+    route = load_route(session, product.product_type)
+    step = send_step(route) if route else None
+    if step is None:
+        return "tahap terakhir", []
+    events = session.scalars(
+        select(ScanEvent)
+        .where(
+            ScanEvent.barcode == product.barcode,
+            ScanEvent.line_id == line_id,
+            ScanEvent.status == "ACCEPTED",
+            ScanEvent.action == "SELESAI",
+            ScanEvent.process_code == step.process_code,
+        )
+        .order_by(ScanEvent.scanned_at, ScanEvent.scan_id)
+    ).all()
+    found = [(event, unsent_qty(session, event)) for event in events]
+    return step.label, [(event, left) for event, left in found if left > 0]
+
+
 def correct_transfer(
     session: Session, user: SessionUser, transfer_id: uuid.UUID, body: TransferCorrectionIn
 ) -> dict[str, Any]:
-    """Edit a Kirim ke ST5 from Log transaksi (spec 2026-12-18-transaction-log-design.md): cancel
-    it or lower its qty, with a reason; the line's leader or an admin. The pieces taken back are a
-    new st5_transfer_corrections row (append-only) and can be sent again. A higher qty is a new
-    send. Repeating the same correction_id changes nothing. Commits."""
+    """Edit a Kirim ke ST5 from Log transaksi (spec 2026-12-18-transaction-log-design.md), like a
+    receipt at ST5 (the user, 2026-12-21), with a reason; the line's leader or an admin:
+    - CANCEL: every piece back, sendable again from Daftar Produksi.
+    - QTY: lower gives pieces back; higher sends more of the same scan, at most what it has not
+      sent yet (the pieces are a negative st5_transfer_corrections row).
+    - BARCODE: the pieces were another job's: all taken back here and sent from that job's
+      SELESAI at its send step at this line not sent yet (oldest first, all or nothing), at the
+      time of the original send; the new sends carry the edit's correction_id.
+    Each edit is a new st5_transfer_corrections row (append-only). Repeating the same
+    correction_id changes nothing. Commits."""
     transfer = session.get(St5Transfer, transfer_id)
     if transfer is None or transfer.line_id is None:
         raise ApiError(404, "transfer_not_found", "Pengiriman ini tidak ditemukan")
-    check_line_access(user, transfer.line_id)
+    line_id = transfer.line_id
+    check_line_access(user, line_id)
     if session.get(St5TransferCorrection, body.correction_id) is not None:
         session.commit()
         return {"transfer_id": transfer_id, "qty": transfer_qty(session, transfer_id)}
-    # The job's scan lock, as a send: an edit and a send of the same scan never cross.
-    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": transfer.barcode})
+    target: Product | None = None
+    if body.kind == "BARCODE":
+        code = (body.barcode or "").strip().upper()
+        target, sharing = find_product(session, code) if code else (None, 0)
+        if target is None:
+            message = (
+                f"UPC ini dipakai {sharing} kanban" if sharing > 1 else "Barcode tidak terdaftar"
+            )
+            raise ApiError(422, "unknown_barcode", message)
+        if target.barcode == transfer.barcode:
+            raise ApiError(422, "same_barcode", "Barcode baru sama dengan yang dikirim")
+    # The jobs' scan locks, as a send: an edit and a send of the same scan never cross.
+    _lock_jobs(session, transfer.barcode, *([target.barcode] if target else []))
     before = transfer_qty(session, transfer_id)
     if before <= 0:
         raise ApiError(409, "already_cancelled", "Pengiriman ini sudah dibatalkan")
+    moved: list[tuple[ScanEvent, int]] = []
     if body.kind == "CANCEL":
         after = 0
-    else:
-        if body.qty is None or body.qty >= before:
+    elif body.kind == "QTY":
+        if body.qty is None or body.qty == before:
+            raise ApiError(422, "same_qty", f"Qty baru harus beda dari {before}")
+        after = body.qty
+        if after > before:
+            scan = session.get(ScanEvent, transfer.scan_id)
+            left = unsent_qty(session, scan) if scan else 0
+            if after - before > left:
+                raise ApiError(
+                    422,
+                    "over_left",
+                    f"Melebihi sisa yang belum dikirim: paling banyak {before + left} pcs",
+                    details={"left": left, "most": before + left},
+                )
+    else:  # BARCODE
+        assert target is not None
+        label, sendable = _sendable_scans(session, target, line_id)
+        need = before
+        for event, left in sendable:
+            if need <= 0:
+                break
+            moved.append((event, min(left, need)))
+            need -= min(left, need)
+        if need > 0:
+            have = before - need
             raise ApiError(
                 422,
-                "qty_not_lower",
-                f"Qty baru harus lebih kecil dari {before};"
-                " tambahan dikirim lagi dari Daftar Produksi",
+                "not_sendable",
+                f"{target.barcode} baru punya {have} pcs SELESAI {label} di line ini yang belum"
+                f" dikirim, perlu {before}",
+                details={"left": have},
             )
-        after = body.qty
+        after = 0
     session.add(
         St5TransferCorrection(
             correction_id=body.correction_id,
             transfer_id=transfer_id,
             kind=body.kind,
             qty=before - after,
+            to_barcode=target.barcode if body.kind == "BARCODE" and target else None,
             reason=body.reason.strip(),
             actor=user.name,
         )
@@ -220,11 +308,34 @@ def correct_transfer(
     changes.record(
         session,
         "transfer",
-        line_id=transfer.line_id,
+        line_id=line_id,
         scan_id=transfer.scan_id,
         barcode=transfer.barcode,
         qty=after - before,
     )
+    for event, qty in moved:
+        session.add(
+            St5Transfer(
+                transfer_id=uuid.uuid4(),
+                scan_id=event.scan_id,
+                barcode=event.barcode,
+                line_id=line_id,
+                station_id=transfer.station_id,
+                qty=qty,
+                sent_at=transfer.sent_at,
+                sent_by=transfer.sent_by,
+                correction_id=body.correction_id,
+            )
+        )
+        session.flush()
+        changes.record(
+            session,
+            "transfer",
+            line_id=line_id,
+            scan_id=event.scan_id,
+            barcode=event.barcode,
+            qty=qty,
+        )
     session.commit()
     return {"transfer_id": transfer_id, "qty": after}
 

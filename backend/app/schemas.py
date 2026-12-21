@@ -410,12 +410,20 @@ class ScanEditChoices(BaseModel):
 
 
 class TransferCorrectionIn(BaseModel):
-    """An edit of a Kirim ke ST5 (Log transaksi): cancel it or lower its qty. Every edit is a new
-    row (st5_transfer_corrections), never an update."""
+    """An edit of a Kirim ke ST5 (Log transaksi), like a receipt's: cancel it, change its qty, or
+    move it to the job it really was. Every edit is a new row (st5_transfer_corrections), never an
+    update."""
 
     correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
-    kind: Literal["CANCEL", "QTY"]
-    qty: int | None = Field(default=None, ge=1, description="QTY: the send's right qty (lower)")
+    kind: Literal["CANCEL", "QTY", "BARCODE"]
+    qty: int | None = Field(
+        default=None,
+        ge=1,
+        description="QTY: the send's right qty, at most its qty + its scan's pieces not sent yet",
+    )
+    barcode: str | None = Field(
+        default=None, description="BARCODE: the job (barcode or UPC) whose pieces were sent"
+    )
     reason: str = Field(min_length=5, max_length=200)
 
 
@@ -464,6 +472,11 @@ class LogRow(BaseModel):
     edits: int = Field(description="How many times it was edited")
     from_edit: bool = Field(description="Pieces an edit added (its own row, as in Daftar Produksi)")
     can_edit: bool = Field(description="This account may edit it now")
+    max_qty: int | None = Field(
+        default=None,
+        description="A send: the most pieces Ubah qty may set (its qty + its scan's pieces not"
+        " sent yet)",
+    )
 
 
 class LogTransactions(BaseModel):
@@ -2404,3 +2417,67 @@ class ShipmentBalance(BaseModel):
     total: BalanceCounts
 
     model_config = _ALIASED
+
+
+# ---- Demo bar (spec 2026-12-21-demo-bar-design.md) ------------------------------------------
+
+
+class DemoStatus(BaseModel):
+    enabled: bool = Field(description="The demo bar is on for this account on this database")
+
+
+class DemoHit(BaseModel):
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    line: str | None
+
+
+class DemoStep(BaseModel):
+    process_code: str
+    label: str
+    started: int = Field(description="Pieces started at this process now (process_progress)")
+    finished: int = Field(description="Pieces finished at this process now")
+
+
+class DemoWorker(BaseModel):
+    badge: str
+    name: str
+
+
+class DemoJob(DemoHit):
+    product_type: str
+    state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
+    steps: list[DemoStep] = Field(description="The route's processes up to the send step")
+    sent: int = Field(description="Pieces sent to ST5 now (after the sends' edits)")
+    received: int = Field(description="Pieces received at ST5 now")
+    workers: list[DemoWorker] = Field(description="Who scanned at the line's stations, most first")
+    demo_rows: int = Field(description="Demo transactions Reset would cancel")
+
+
+class DemoStepTarget(BaseModel):
+    process_code: str
+    started: int = Field(ge=0)
+    finished: int = Field(ge=0)
+
+
+class DemoApplyIn(BaseModel):
+    """The job as it should be after Terapkan: targets, not differences. Only forward."""
+
+    operator_badge: str | None = Field(default=None, description="Who the line's scans are of")
+    steps: list[DemoStepTarget]
+    sent: int = Field(ge=0)
+    received: int = Field(ge=0)
+
+
+class DemoApplied(BaseModel):
+    written: int = Field(description="Transactions made (scans, sends, receipts)")
+    job: DemoJob
+
+
+class DemoReset(BaseModel):
+    cancelled: int = Field(description="Demo transactions cancelled (receipts, sends, scans)")
+    job: DemoJob

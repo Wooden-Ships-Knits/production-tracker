@@ -1,0 +1,11 @@
+# make dev-demo (after docker-compose.dev.yml): the hot-reload stack on its own database tracker_demo, a copy
+# of the local tracker with the demo marker, and the demo bar on (spec 2026-12-21-demo-bar-design.md).
+# make dev-bg goes back to tracker. The Dropbox kanban sync and the prune stay off: they would change the
+# copy behind the demo's back.
+services:
+  backend:
+    environment:
+      DEMO_TOOLS: "true"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracker}:${POSTGRES_PASSWORD:-tracker}@db:5432/tracker_demo
+      ENABLE_KANBAN_SYNC: "false"
+      ENABLE_KANBAN_PRUNE: "false"

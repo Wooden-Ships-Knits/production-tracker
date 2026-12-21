@@ -1,0 +1,287 @@
+"""Demo bar (spec 2026-12-21-demo-bar-design.md): move a job forward without scanning, on staging
+and make dev-demo only."""
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.db import get_engine
+from tests.factories import CSRF, changes, login, make_product, make_user
+
+JOB = "1000000008"
+
+
+@pytest.fixture(autouse=True)
+def _no_marker() -> Iterator[None]:
+    """settings is master data, not truncated between tests: the marker must not leak."""
+    yield
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("DELETE FROM settings WHERE key = 'demo_database'"))
+
+
+@pytest.fixture
+def flag(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """DEMO_TOOLS=true for this test."""
+    monkeypatch.setenv("DEMO_TOOLS", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def mark() -> None:
+    """The database is a demo copy (staging-refresh-db.sh / make dev-demo write it)."""
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO settings (key, value) VALUES ('demo_database', 'true')"
+                " ON CONFLICT (key) DO UPDATE SET value = 'true'"
+            )
+        )
+
+
+@pytest.fixture
+def demo(client: TestClient, flag: None) -> TestClient:
+    """Flag on, database marked, the env admin logged in."""
+    mark()
+    make_product(JOB, qty=5, so_number="SO-261221-0099101", style="DEMO CREW")
+    login(client)
+    return client
+
+
+ROUTES: list[tuple[str, str]] = [
+    ("GET", "/api/demo/search?q=DEMO"),
+    ("GET", f"/api/demo/jobs/{JOB}"),
+    ("POST", f"/api/demo/jobs/{JOB}/apply"),
+    ("POST", f"/api/demo/jobs/{JOB}/reset"),
+]
+
+
+def call(client: TestClient, method: str, path: str, body: Any = None) -> Any:
+    if method == "GET":
+        return client.get(path)
+    return client.post(path, json=body or {}, headers=CSRF)
+
+
+@pytest.mark.parametrize(("method", "path"), ROUTES)
+def test_without_the_flag_every_route_is_404(client: TestClient, method: str, path: str) -> None:
+    mark()
+    login(client)
+    assert call(client, method, path).status_code == 404
+    assert client.get("/api/demo/status").json() == {"enabled": False}
+
+
+@pytest.mark.parametrize(("method", "path"), ROUTES)
+def test_without_the_marker_every_route_is_404(
+    client: TestClient, flag: None, method: str, path: str
+) -> None:
+    """Production's database never has the marker: a DEMO_TOOLS=true there does nothing."""
+    login(client)
+    assert call(client, method, path).status_code == 404
+    assert client.get("/api/demo/status").json() == {"enabled": False}
+
+
+@pytest.mark.parametrize(("method", "path"), ROUTES)
+def test_a_leader_gets_404(client: TestClient, flag: None, method: str, path: str) -> None:
+    mark()
+    make_user("leader1")
+    login(client, "leader1", "rahasia-123")
+    assert call(client, method, path).status_code == 404
+    assert client.get("/api/demo/status").json() == {"enabled": False}
+
+
+def test_status_is_enabled_for_an_admin_on_a_marked_database(demo: TestClient) -> None:
+    assert demo.get("/api/demo/status").json() == {"enabled": True}
+
+
+def test_process_scan_marks_a_demo_scan(demo: TestClient) -> None:
+    import uuid
+
+    from app.clock import now_utc
+    from app.db import session_factory
+    from app.models import ScanEvent, Station
+    from app.scans import process_scan
+    from app.schemas import ScanRequest
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    with session_factory()() as session:
+        station = session.scalars(sa.select(Station).where(Station.name == "RAJUT")).one()
+        res = process_scan(
+            session,
+            station,
+            ScanRequest(
+                scan_id=uuid.uuid4(),
+                barcode=JOB,
+                station_id=station.id,
+                action="MULAI",
+                qty=2,
+                process_code="KNIT",
+                scanned_at=now_utc(),
+                confirmed_at=now_utc(),
+                operator_badge="1001",
+            ),
+            confirmed_by="Admin",
+            demo=True,
+        )
+        assert res["result"] == "OK", res
+        event = session.get(ScanEvent, res["scan_id"])
+        assert event is not None and event.detail is not None and event.detail["demo"] is True
+
+
+def test_search_finds_a_job_by_barcode_so_style(demo: TestClient) -> None:
+    for q in (JOB, "99101", "demo cr"):
+        hits = demo.get("/api/demo/search", params={"q": q}).json()
+        assert [h["barcode"] for h in hits] == [JOB], q
+    assert demo.get("/api/demo/search", params={"q": "x"}).json() == []  # 2 letters at least
+
+
+def test_search_finds_jobs_by_line_alone_or_with_other_words(demo: TestClient) -> None:
+    """The user, 2026-12-21: "tambahkan search linenya juga". Every word must match a field."""
+    make_product("1000000009", qty=3, style="OTHER PULLOVER", line=None, kanban_line="IMA")
+
+    def found(q: str) -> list[str]:
+        return [h["barcode"] for h in demo.get("/api/demo/search", params={"q": q}).json()]
+
+    assert found("parwati") == [JOB]
+    assert found("ima") == ["1000000009"]  # the kanban LINE text of a line without stations
+    assert found("parwati demo") == [JOB]
+    assert found("ima demo") == []
+    hit = demo.get("/api/demo/search", params={"q": "ima"}).json()[0]
+    assert hit["line"] == "IMA"
+
+
+def test_the_job_view_has_its_steps_up_to_the_send_step(demo: TestClient) -> None:
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    assert (job["barcode"], job["qty"], job["line"], job["state"]) == (
+        JOB,
+        5,
+        "PARWATI",
+        "not_started",
+    )
+    # A sweater: every route step before QC FINAL (the lines send to ST5 after QC).
+    steps = [s["process_code"] for s in job["steps"]]
+    assert steps == ["KNIT", "STAMP", "LINKING", "FIN", "EMBRO", "QC"]
+    assert {(s["started"], s["finished"]) for s in job["steps"]} == {(0, 0)}
+    assert (job["sent"], job["received"], job["demo_rows"]) == (0, 0, 0)
+    assert demo.get("/api/demo/jobs/0000000000").status_code == 404
+
+
+def target(job: dict[str, Any], **steps: tuple[int, int]) -> list[dict[str, Any]]:
+    """The job's steps as they are, with the given (started, finished) per process."""
+    out = []
+    for s in job["steps"]:
+        started, finished = steps.get(s["process_code"], (s["started"], s["finished"]))
+        out.append({"process_code": s["process_code"], "started": started, "finished": finished})
+    return out
+
+
+def apply(client: TestClient, body: dict[str, Any]) -> Any:
+    return client.post(f"/api/demo/jobs/{JOB}/apply", json=body, headers=CSRF)
+
+
+def test_apply_reaches_the_target_through_real_scans(demo: TestClient) -> None:
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    body = {
+        "operator_badge": "1001",
+        "steps": target(job, KNIT=(5, 5), LINKING=(5, 5), FIN=(5, 5), QC=(5, 3)),
+        "sent": 3,
+        "received": 2,
+    }
+    res = apply(demo, body)
+    assert res.status_code == 200, res.text
+    out = res.json()
+    # MULAI + SELESAI at KNIT, LINKING, FIN, QC; one send; one receipt.
+    assert out["written"] == 10
+    steps = {s["process_code"]: (s["started"], s["finished"]) for s in out["job"]["steps"]}
+    assert steps == {
+        "KNIT": (5, 5),
+        "STAMP": (0, 0),
+        "LINKING": (5, 5),
+        "FIN": (5, 5),
+        "EMBRO": (0, 0),
+        "QC": (5, 3),
+    }
+    assert (out["job"]["sent"], out["job"]["received"], out["job"]["state"]) == (3, 2, "at_qc")
+    with get_engine().connect() as conn:
+        marked = conn.scalar(sa.text("SELECT count(*) FROM scan_events WHERE detail ? 'demo'"))
+        sent_by = conn.scalar(
+            sa.text("SELECT string_agg(DISTINCT sent_by, ',') FROM st5_transfers")
+        )
+    assert (marked, sent_by) == (9, "demo")
+    # Every write is on the change feed: 9 scans, 1 send.
+    assert len(changes("scan")) == 9 and len(changes("transfer")) == 1
+
+
+def test_apply_again_right_after_is_not_debounced(demo: TestClient) -> None:
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    first = {"operator_badge": "1001", "steps": target(job, KNIT=(2, 1)), "sent": 0, "received": 0}
+    assert apply(demo, first).status_code == 200
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    again = {**first, "steps": target(job, KNIT=(4, 3))}
+    res = apply(demo, again)
+    assert res.status_code == 200, res.text
+    assert res.json()["job"]["steps"][0]["started"] == 4
+
+
+def test_apply_only_goes_forward_and_writes_nothing_otherwise(demo: TestClient) -> None:
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    ok = {"operator_badge": "1001", "steps": target(job, KNIT=(3, 3)), "sent": 0, "received": 0}
+    assert apply(demo, ok).status_code == 200
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    for bad, code in (
+        ({**ok, "steps": target(job, KNIT=(2, 2))}, "demo_backwards"),
+        ({**ok, "steps": target(job, KNIT=(5, 6))}, "demo_finished_over_started"),
+        ({**ok, "steps": target(job, KNIT=(6, 6))}, "demo_over_qty"),
+        ({**ok, "steps": target(job), "sent": 1}, "demo_over_finished"),
+        ({**ok, "steps": target(job), "received": 6}, "demo_over_qty"),
+        ({**ok, "steps": target(job)[1:]}, "demo_bad_steps"),
+    ):
+        res = apply(demo, bad)
+        assert (res.status_code, res.json()["error"]["code"]) == (422, code), res.text
+    with get_engine().connect() as conn:
+        assert conn.scalar(sa.text("SELECT count(*) FROM scan_events")) == 2
+
+
+def test_reset_cancels_the_demo_rows_only(demo: TestClient, st: Any) -> None:
+    from tests.factories import scan
+
+    # A real scan of the job first (the st fixture pairs the stations and adds operator 1001).
+    real = scan(demo, st["RAJUT"], JOB, "MULAI", qty=1)
+    assert real["result"] == "OK", real
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    body = {
+        "operator_badge": "1001",
+        "steps": target(job, KNIT=(5, 5), LINKING=(5, 5), FIN=(5, 5), QC=(5, 5)),
+        "sent": 5,
+        "received": 5,
+    }
+    res = apply(demo, body)
+    assert res.status_code == 200, res.text
+    assert res.json()["job"]["state"] == "received"
+    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 10
+
+    res = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF)
+    assert res.status_code == 200, res.text
+    out = res.json()
+    assert out["cancelled"] == 10
+    job = out["job"]
+    assert (job["demo_rows"], job["sent"], job["received"]) == (0, 0, 0)
+    # The real MULAI stays.
+    assert {(s["process_code"], s["started"]) for s in job["steps"] if s["started"]} == {
+        ("KNIT", 1)
+    }
+    # Reset again: nothing left to cancel.
+    assert demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()["cancelled"] == 0

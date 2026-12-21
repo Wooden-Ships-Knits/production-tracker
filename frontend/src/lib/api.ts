@@ -391,6 +391,8 @@ export interface LogRow {
   from_edit: boolean
   /** This account may edit it now. */
   can_edit: boolean
+  /** A send: the most pieces Ubah qty may set (its qty + its scan's pieces not sent yet). */
+  max_qty?: number | null
 }
 
 export interface LogTransactions {
@@ -456,9 +458,11 @@ export interface LogEvent {
 
 export interface TransferCorrectionIn {
   correction_id: string
-  kind: 'CANCEL' | 'QTY'
-  /** QTY: the send's right qty (lower). */
+  kind: 'CANCEL' | 'QTY' | 'BARCODE'
+  /** QTY: the send's right qty, at most its qty + its scan's pieces not sent yet (`LogRow.max_qty`). */
   qty: number | null
+  /** BARCODE: the job (barcode or UPC) whose pieces were really sent. */
+  barcode: string | null
   reason: string
 }
 
@@ -2205,4 +2209,60 @@ export const adminApi = {
 
   settings: () => request<Settings>('/api/admin/settings'),
   saveSettings: (body: Partial<Settings>) => request<Settings>('/api/admin/settings', { method: 'PATCH', body }),
+}
+
+// ---- Demo bar (spec 2026-12-21-demo-bar-design.md) ------------------------------------------
+
+export interface DemoHit {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  line: string | null
+}
+
+export interface DemoStep {
+  process_code: string
+  label: string
+  started: number
+  finished: number
+}
+
+export type DemoState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
+
+export interface DemoJob extends DemoHit {
+  product_type: string
+  state: DemoState
+  /** The route's processes up to the send step. */
+  steps: DemoStep[]
+  sent: number
+  received: number
+  workers: { badge: string; name: string }[]
+  /** Demo transactions Reset would cancel. */
+  demo_rows: number
+}
+
+export interface DemoApplyIn {
+  operator_badge: string | null
+  steps: { process_code: string; started: number; finished: number }[]
+  sent: number
+  received: number
+}
+
+export const demoApi = {
+  status: () => request<{ enabled: boolean }>('/api/demo/status'),
+  search: (q: string) => request<DemoHit[]>(`/api/demo/search${query({ q })}`),
+  job: (barcode: string) => request<DemoJob>(`/api/demo/jobs/${encodeURIComponent(barcode)}`),
+  apply: (barcode: string, body: DemoApplyIn) =>
+    request<{ written: number; job: DemoJob }>(`/api/demo/jobs/${encodeURIComponent(barcode)}/apply`, {
+      method: 'POST',
+      body,
+    }),
+  reset: (barcode: string) =>
+    request<{ cancelled: number; job: DemoJob }>(`/api/demo/jobs/${encodeURIComponent(barcode)}/reset`, {
+      method: 'POST',
+      body: {},
+    }),
 }

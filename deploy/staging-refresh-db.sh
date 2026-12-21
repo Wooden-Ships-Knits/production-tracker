@@ -51,6 +51,11 @@ refresh() {
     pg_restore --no-owner --no-acl -f - |
       sed "s/^SELECT pg_catalog.set_config(.search_path., .., false);\$/SET search_path = public, pg_catalog;/" |
       psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dump"
+  # The demo bar may run on this copy (spec 2026-12-21-demo-bar-design.md), with DEMO_TOOLS=true in .env.
+  # Production's database never gets this key: only this script and make dev-demo write it.
+  echo "INSERT INTO settings (key, value) VALUES ('demo_database', 'true')
+    ON CONFLICT (key) DO UPDATE SET value = 'true';" |
+    docker compose exec -T db sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
   if docker image inspect ghcr.io/wooden-ships-knits/production-tracker-backend:deployed-staging > /dev/null 2>&1; then
     docker compose up -d --wait --wait-timeout 300

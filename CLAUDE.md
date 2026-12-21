@@ -108,10 +108,27 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   replayed per transaction (a production scan keeps added pieces as their own row in Data transaksi, as in Daftar
   Produksi; in the log they are the edit). Who confirmed a scan is `detail.confirmed_by` (the session's account
   name at `POST /api/scans`, `scans.process_scan(confirmed_by=)`; none for older scans and device-only clients).
-  **A send can be edited**: cancel or a lower qty (`transfers.correct_transfer`, `POST /api/transfers/{id}/correct`,
-  line's leader or admin, migration `0028`); every reader of sent pieces reads the view `st5_sent` (qty after edits,
+  **A send can be edited** like a receipt at ST5 (the user, 2026-12-21: "samakan semua fitur edit dari penerimaan
+  st5"; `transfers.correct_transfer`, `POST /api/transfers/{id}/correct`, line's leader or admin, migrations `0028`,
+  `0033`): cancel; Ubah qty lower, or higher up to the pieces of its scan not sent yet (`unsent_qty`, row `max_qty`;
+  a negative `st5_transfer_corrections.qty`); Ganti barcode: every piece taken back and sent from the right job's
+  SELESAI at its send step at the same line not sent yet, oldest first, all or nothing, at the original send's time
+  (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
+- **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
+  `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
+  bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
+  (Reset job ini). Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
+  style, colour ("parwati merry"). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
+  never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
+  (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
+  → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
+  drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
+  through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
+  target is refused (`demo_backwards`), Reset is the way back. `make dev-demo` runs on `tracker_demo`, a copy of the
+  local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned

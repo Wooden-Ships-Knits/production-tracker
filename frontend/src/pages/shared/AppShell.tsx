@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom'
 import logo from '../../assets/pt-in-fashion-logo.png'
 import { initials, roleText, screensFor, useAuth } from '../../lib/auth.ts'
 import { ADMIN_NAV } from '../admin/adminNav.ts'
+import DemoGate from './DemoGate.tsx'
 import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
 
 /** The sidebar's groups, top to bottom (the first has no heading); a group the user may open nothing
@@ -273,7 +274,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
             </Menu.Root>
           </footer>
         </aside>
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="min-w-0 flex-1">
+          {/* Demo bar (staging, make dev-demo): not sticky, the pages' own headers are. */}
+          {user.role === 'admin' && <DemoGate />}
+          {children}
+        </div>
       </div>
     </SidebarContext>
   )
