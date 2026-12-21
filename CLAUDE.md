@@ -126,7 +126,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   its own process card (`demo._card`, else `process_code`), MULAI then SELESAI, Kirim ke ST5, the receipt at ST5; no
   PULANG. The worker is picked from the line's workers or by scanning an ID card while the panel is open ("scan
   karyawan"; `GET /api/demo/workers/{badge}`, any registered worker; captured before the /scan kiosk's scanner, so it
-  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). Every screen follows a Terapkan or Reset as it follows a scan: the
+  writes record the change feed (`scan`, `transfer`, `warehouse`) and the LOGIN notifies the andon; /scan shows it on
+  the kiosk of the job's line only (Sudah Dikonfirmasi lists that line's scans). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
   (`DemoGate.tsx`). Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`

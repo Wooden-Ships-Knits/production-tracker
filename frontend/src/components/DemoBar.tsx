@@ -209,7 +209,11 @@ export default function DemoBar() {
               type="button"
               className="h-9 shrink-0 rounded-lg border border-line bg-paper px-3 text-body font-semibold hover:bg-snow"
               aria-expanded={open}
-              onClick={() => setOpen((o) => !o)}
+              onClick={() => {
+                // Opening reads the job again: real scans or a Kirim ke ST5 since may have moved it.
+                if (!open) void load(job.barcode)
+                setOpen(!open)
+              }}
             >
               Ubah status {open ? '▴' : '▾'}
             </button>

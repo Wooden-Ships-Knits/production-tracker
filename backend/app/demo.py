@@ -26,6 +26,7 @@ from app.deps import SessionUser, current_user, get_setting
 from app.errors import ApiError
 from app.kanban_today import AT_QC, AT_SEND, IN_PROGRESS, NOT_STARTED, RECEIVED
 from app.models import Operator, OperatorEvent, Product, ScanEvent, Station
+from app.routers.station import notify_station
 from app.routing import Route, Step, load_route
 from app.scan_corrections import correct_scan
 from app.scans import process_scan
@@ -373,6 +374,7 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
                 at=at,
             )
         )
+        notify_station(session, login_station.id)  # the andon shows who is at work, as on /scan
         session.commit()
         at += timedelta(seconds=STEP_SECONDS)
 
