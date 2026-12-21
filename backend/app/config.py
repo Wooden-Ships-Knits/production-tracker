@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     shipment_sheet_id: str = ""
     shipment_sheet_name: str = "ST5 Live Feed"
     shipment_feed_minutes: int = 15
+    # The demo bar (spec 2026-12-21-demo-bar-design.md): on only together with the database marker
+    # settings.demo_database (staging-refresh-db.sh, make dev-demo) and for an admin. Never in
+    # production.
+    demo_tools: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

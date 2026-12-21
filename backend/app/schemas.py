@@ -2417,3 +2417,10 @@ class ShipmentBalance(BaseModel):
     total: BalanceCounts
 
     model_config = _ALIASED
+
+
+# ---- Demo bar (spec 2026-12-21-demo-bar-design.md) ------------------------------------------
+
+
+class DemoStatus(BaseModel):
+    enabled: bool = Field(description="The demo bar is on for this account on this database")
