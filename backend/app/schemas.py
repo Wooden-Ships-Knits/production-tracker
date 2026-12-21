@@ -2456,3 +2456,23 @@ class DemoJob(DemoHit):
     received: int = Field(description="Pieces received at ST5 now")
     workers: list[DemoWorker] = Field(description="Who scanned at the line's stations, most first")
     demo_rows: int = Field(description="Demo transactions Reset would cancel")
+
+
+class DemoStepTarget(BaseModel):
+    process_code: str
+    started: int = Field(ge=0)
+    finished: int = Field(ge=0)
+
+
+class DemoApplyIn(BaseModel):
+    """The job as it should be after Terapkan: targets, not differences. Only forward."""
+
+    operator_badge: str | None = Field(default=None, description="Who the line's scans are of")
+    steps: list[DemoStepTarget]
+    sent: int = Field(ge=0)
+    received: int = Field(ge=0)
+
+
+class DemoApplied(BaseModel):
+    written: int = Field(description="Transactions made (scans, sends, receipts)")
+    job: DemoJob

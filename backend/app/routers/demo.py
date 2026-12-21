@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import demo
 from app.db import get_session
 from app.deps import SessionUser, current_user
-from app.schemas import DemoHit, DemoJob, DemoStatus
+from app.schemas import DemoApplied, DemoApplyIn, DemoHit, DemoJob, DemoStatus
 
 router = APIRouter(prefix="/api/demo", tags=["demo"])
 
@@ -36,3 +36,14 @@ def job(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     return demo.job_view(session, barcode)
+
+
+@router.post("/jobs/{barcode}/apply", response_model=DemoApplied)
+def apply(
+    barcode: str,
+    body: DemoApplyIn,
+    user: SessionUser = Depends(demo.demo_admin),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Move the job forward to the target through real scans, sends and receipts."""
+    return demo.apply(session, user, barcode, body)
