@@ -176,6 +176,8 @@ export interface ProductBrief {
   channel: string | null
   /** The kanban ACCOUNT column (WH0, SY, …). */
   account?: string | null
+  /** The kanban STOCK? column (ASAP, PRE PRODUCE, …); absent in answers saved before it. */
+  stock?: string | null
   line_code: string | null
   status_text: string
   steps: StepProgress[]
@@ -295,6 +297,8 @@ export interface StationReceipt {
   original_qty: number
   account: string | null
   line: string | null
+  /** The kanban STOCK? column (ASAP, PRE PRODUCE, …). */
+  stock?: string | null
   station: string
   status: 'ACCEPTED' | 'FLAGGED'
   /** What an edit changed, e.g. "Dikoreksi: salah scan". */

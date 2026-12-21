@@ -40,7 +40,7 @@ import {
   type SlotPart,
   type SlotStatus,
 } from '../../lib/slot.ts'
-import { editMaxQty, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
+import { editMaxQty, jobLine, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import {
   localDay,
@@ -298,7 +298,16 @@ function issueOf(item: ScanItem): ReceivingIssue | null {
     barcode: p?.barcode ?? base.barcode,
     qty: r.qty ?? base.qty,
     product: p
-      ? { so: p.so_number, style: p.style, color: p.color, size: p.size, qty: p.qty, status: p.status_text }
+      ? {
+          so: p.so_number,
+          style: p.style,
+          color: p.color,
+          size: p.size,
+          line: jobLine(p),
+          stock: p.stock ?? null,
+          qty: p.qty,
+          status: p.status_text,
+        }
       : null,
     kind: r.result === 'FLAGGED' ? 'held' : 'rejected',
     reason: r.reason,
@@ -1554,6 +1563,8 @@ function Kiosk({
           style: p.style,
           color: p.color,
           size: p.size,
+          line: jobLine(p),
+          stock: p.stock ?? null,
           qty: p.qty,
           status: p.status_text,
           photo: p.image_thumb_url ?? null,
@@ -1565,6 +1576,7 @@ function Kiosk({
             style: d.info.style,
             color: d.info.color,
             size: d.info.size,
+            line: jobLine(d.info),
             qty: d.info.product_qty ?? 0,
             status: null,
           }
@@ -1615,6 +1627,8 @@ function Kiosk({
           style: f.product.style,
           color: f.product.color,
           size: f.product.size,
+          line: jobLine(f.product),
+          stock: f.product.stock ?? null,
           qty: f.product.qty,
           status: f.product.status_text,
           photo: f.product.image_thumb_url ?? null,
