@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -15,13 +15,31 @@ import ExportButton from '../../components/ExportButton.tsx'
 import { useCardSearch } from '../../components/useCardSearch.tsx'
 import { Loading as Spinner } from '../../components/ui/loading.tsx'
 import { excelFileName, factoryToday, type ExcelSheet } from '../../lib/excel.ts'
-import { Card } from '../report/Card.tsx'
+import { Card, Kpi } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysisExport.ts'
 import { agoText, period, share, signed, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { idNumber } from '../../lib/intl.ts'
+import { shortSo } from '../../lib/format.ts'
+import BarList from '../../components/charts/BarList.tsx'
+import CumulativeChart from '../../components/charts/CumulativeChart.tsx'
+import Heatmap from '../../components/charts/Heatmap.tsx'
+import StackedBars, { type StackRow } from '../../components/charts/StackedBars.tsx'
+import { STAGE_COLORS } from '../../components/charts/colors.ts'
+import {
+  cumulative,
+  openLotsByProcess,
+  processBars,
+  processTiles,
+  productTiles,
+  topSos,
+  topStyles,
+  topWorkers,
+  trendTiles,
+  workerTiles,
+} from './analysisCharts.ts'
 
 const PANELS = [
   { key: 'tren', label: 'Tren output' },
@@ -150,12 +168,91 @@ function Table<T>({
 const num = (n: number) => (n ? pcs(n) : <span className="text-muted">0</span>)
 const orDash = (n: number | null) => (n === null ? <span className="text-muted">–</span> : idNumber(n))
 
+// Charts on top of the tables (the user, 2026-12-21; spec 2026-12-21-analysis-charts-design.md): number tiles
+// and charts as the summary, the tables under them for the detail and Export Excel.
+const tiles = (n: 3 | 4) => `grid gap-[0.9375rem] sm:grid-cols-2 ${n === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`
+const dash = <span className="text-muted">–</span>
+const oneDecimal = (n: number) => idNumber(Math.round(n * 10) / 10)
+
+/** Under or over the plan: a glyph and words, never the colour alone. */
+function PlanMark({ ahead }: { ahead: boolean }) {
+  return ahead ? (
+    <span className="font-semibold text-kale-ink">▲ di atas rencana</span>
+  ) : (
+    <span className="font-semibold text-red">▼ di bawah rencana</span>
+  )
+}
+
+/** A chart in a card: the title band, then the chart padded like the card's body. */
+function ChartCard({ title, note, aside, children }: { title: string; note?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <Card title={title} note={note} aside={aside}>
+      <div className={panelBody}>{children}</div>
+    </Card>
+  )
+}
+
+const STAGES = [
+  { key: 'not_started', label: 'Belum mulai', color: STAGE_COLORS.not_started },
+  { key: 'in_line', label: 'Di line', color: STAGE_COLORS.in_line },
+  { key: 'received', label: 'Diterima ST5', color: STAGE_COLORS.received },
+] as const
+
+/** A group's pieces as the three stages, with its target and share received at the end. */
+const stageRow = (g: AnalysisGroup, label = g.key): StackRow => ({
+  key: g.key,
+  label,
+  segments: STAGES.map((st) => ({ key: st.key, label: st.label, value: g[st.key], color: st.color })),
+  end: (
+    <>
+      {pcs(g.target)} <span className="text-muted">· {share(g.received, g.target)} diterima</span>
+    </>
+  ),
+})
+
 /** `action` sits in the first card's title band (Export Excel of the whole panel; the user, 2026-12-11). */
 function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode }) {
   const totals = data.days.map((_, i) => data.rows.reduce((n, r) => n + (r.per_day[i] ?? 0), 0))
+  const t = useMemo(() => trendTiles(data), [data])
+  const points = useMemo(() => cumulative(data), [data])
+  const heat = useMemo(() => data.rows.map((r) => ({ key: r.process_code, label: r.label, values: r.per_day, total: r.total })), [data])
+  const noPlan = 'Pilih satu tipe produk'
   return (
     <div className="grid gap-[0.9375rem]">
-      <Card title="Pcs selesai per proses per hari" aside={action}>
+      <div className={tiles(4)}>
+        <Kpi label="Diterima ST5" value={pcs(t.received)} unit="pcs" hint={`rata-rata ${oneDecimal(t.perDay)} pcs per hari`} />
+        <Kpi label="Rencana" value={t.plan === null ? dash : pcs(t.plan)} unit={t.plan === null ? undefined : 'pcs'} hint={t.plan === null ? noPlan : 'pcs job jatuh tempo (HARI)'} />
+        <Kpi
+          label="Pencapaian"
+          value={t.achieved === null ? dash : `${Math.round(t.achieved * 100)}%`}
+          hint={t.achieved === null ? (t.plan === null ? noPlan : 'tidak ada rencana di periode ini') : <PlanMark ahead={t.achieved >= 1} />}
+        />
+        <Kpi
+          label="Selisih kumulatif"
+          value={t.gap === null ? dash : signed(t.gap)}
+          unit={t.gap === null ? undefined : 'pcs'}
+          hint={
+            t.gap === null ? (
+              noPlan
+            ) : (
+              <>
+                <PlanMark ahead={t.gap >= 0} /> · termasuk sebelum periode
+              </>
+            )
+          }
+        />
+      </div>
+      <ChartCard
+        title={data.plan ? 'Diterima ST5 vs rencana, kumulatif' : 'Diterima ST5, kumulatif'}
+        note={data.plan ? undefined : <CardNote text="Pilih satu tipe produk untuk melihat rencana" />}
+        aside={action}
+      >
+        <CumulativeChart points={points} label="Diterima ST5 kumulatif per hari dibanding rencana kumulatif" />
+      </ChartCard>
+      <ChartCard title="Pcs selesai per proses per hari" note={<CardNote text="Makin gelap makin banyak; pcs garmen, repair tidak" />}>
+        <Heatmap rows={heat} days={data.days} label="Pcs selesai per proses per hari" />
+      </ChartCard>
+      <Card title="Tabel pcs selesai per proses per hari">
         <Table
           columns={[
             { header: 'Proses', cell: (r: AnalysisOutput['rows'][number]) => r.label },
@@ -167,7 +264,7 @@ function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode 
           foot={['Total', ...totals.map((n) => pcs(n)), pcs(totals.reduce((a, b) => a + b, 0))]}
         />
       </Card>
-      <Card title="Diterima ST5 vs rencana harian">
+      <Card title="Tabel diterima ST5 vs rencana harian">
         {data.plan ? (
           <Table
             columns={[
@@ -201,7 +298,28 @@ function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode 
 }
 
 function ProsesPanel({ processes }: { processes: AnalysisProcess[] }) {
+  const t = useMemo(() => processTiles(processes), [processes])
+  const minutes = useMemo(() => processBars(processes, 'work_minutes_per_pcs'), [processes])
+  const waits = useMemo(() => processBars(processes, 'wait_hours_median'), [processes])
+  const done = useMemo(() => processBars(processes, 'pcs'), [processes])
   return (
+    <div className="grid gap-[0.9375rem]">
+      <div className={tiles(3)}>
+        <Kpi label="Paling lama per pcs" value={t.slowest?.label ?? dash} hint={t.slowest ? `${oneDecimal(t.slowest.value)} menit kerja per pcs` : 'belum ada lot selesai'} />
+        <Kpi label="Tunggu paling lama" value={t.longestWait?.label ?? dash} hint={t.longestWait ? `median ${oneDecimal(t.longestWait.value)} jam sebelum mulai` : 'belum ada data tunggu'} />
+        <Kpi label="Lot selesai" value={pcs(t.lots)} hint="dalam periode" />
+      </div>
+      <div className="grid gap-[0.9375rem] xl:grid-cols-2">
+        <ChartCard title="Menit kerja per pcs garmen" note={<CardNote text="Paling lama disorot" />}>
+          <BarList rows={minutes} format={(n) => `${oneDecimal(n)} mnt`} emphasizeMax label="Menit kerja per pcs garmen per proses" />
+        </ChartCard>
+        <ChartCard title="Median waktu tunggu sebelum proses" note={<CardNote text="Paling lama disorot" />}>
+          <BarList rows={waits} format={(n) => `${oneDecimal(n)} jam`} emphasizeMax label="Median jam tunggu sebelum proses dimulai" />
+        </ChartCard>
+      </div>
+      <ChartCard title="Pcs selesai per proses" note={<CardNote text="Urut rute" />}>
+        <BarList rows={done} format={(n) => `${pcs(n)} pcs`} label="Pcs selesai per proses, urut rute" />
+      </ChartCard>
     <Card title="Per proses" aside={<p className="text-body-sm text-muted">Menit kerja dari lot yang selesai dalam periode (repair ikut) per pcs garmen, bukan per bagian; tunggu dari pcs pertama selesai di tahap sebelumnya</p>}>
       <Table
         columns={[
@@ -216,6 +334,7 @@ function ProsesPanel({ processes }: { processes: AnalysisProcess[] }) {
         rowKey={(p) => p.process_code}
       />
     </Card>
+    </div>
   )
 }
 
@@ -263,9 +382,69 @@ function GroupTable({ groups, label, empty, resetKey }: { groups: AnalysisGroup[
 function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
   const styles = useCardSearch(data.by_style, styleText, 'Cari style', 'style')
   const sos = useCardSearch(data.top_sos, soText, 'Cari SO', 'SO')
+  const t = useMemo(() => productTiles(data), [data])
+  const charts = useMemo(
+    () => ({
+      types: data.by_type.map((g) => stageRow(g, typeName(g.key))),
+      accounts: data.by_account.map((g) => stageRow(g)),
+      styles: topStyles(data, 12).map((g) => stageRow(g)),
+      sos: topSos(data, 10).map(
+        (so): StackRow => ({
+          key: so.so_number,
+          label: shortSo(so.so_number) ?? so.so_number,
+          title: so.so_number,
+          segments: [
+            { key: 'received', label: 'Diterima ST5', value: so.received, color: STAGE_COLORS.received },
+            { key: 'left', label: 'Belum diterima', value: so.left, color: STAGE_COLORS.not_started },
+          ],
+          end: (
+            <>
+              {pcs(so.left)} <span className="text-muted">belum dari {pcs(so.target)}{so.first_at ? '' : ' · belum mulai'}</span>
+            </>
+          ),
+        }),
+      ),
+    }),
+    [data],
+  )
+  const legend = STAGES.map((st) => ({ label: st.label, color: st.color }))
   return (
     <div className="grid gap-[0.9375rem]">
       <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
+      <div className={tiles(4)}>
+        <Kpi label="Target" value={pcs(t.target)} unit="pcs" hint="semua job di filter ini" />
+        <Kpi label="Belum mulai" value={pcs(t.not_started)} unit="pcs" swatch={STAGE_COLORS.not_started} hint={`${share(t.not_started, t.target)} dari target`} />
+        <Kpi label="Di line" value={pcs(t.in_line)} unit="pcs" swatch={STAGE_COLORS.in_line} hint={`${share(t.in_line, t.target)} dari target`} />
+        <Kpi label="Diterima ST5" value={pcs(t.received)} unit="pcs" swatch={STAGE_COLORS.received} hint={`${share(t.received, t.target)} dari target`} />
+      </div>
+      <div className="grid gap-[0.9375rem] xl:grid-cols-2">
+        <ChartCard title="Posisi per tipe produk">
+          <StackedBars rows={charts.types} legend={legend} label="Pcs belum mulai, di line dan diterima per tipe produk" />
+        </ChartCard>
+        <ChartCard title="Posisi per ACCOUNT (kanban)">
+          <StackedBars rows={charts.accounts} legend={legend} label="Pcs belum mulai, di line dan diterima per account" />
+        </ChartCard>
+      </div>
+      <div className="grid gap-[0.9375rem] xl:grid-cols-2">
+        <ChartCard
+          title="Style dengan pcs belum diterima terbanyak"
+          note={<CardNote text={`${charts.styles.length} dari ${data.styles_total} style; semuanya di tabel Per style`} />}
+        >
+          <StackedBars rows={charts.styles} legend={legend} label="Style dengan pcs belum diterima terbanyak, per tahap" labelWidth="11rem" />
+        </ChartCard>
+        <ChartCard title="Progres SO dengan sisa terbanyak" note={<CardNote text={`${charts.sos.length} SO teratas; semuanya di tabel SO`} />}>
+          <StackedBars
+            rows={charts.sos}
+            legend={[
+              { label: 'Diterima ST5', color: STAGE_COLORS.received },
+              { label: 'Belum diterima', color: STAGE_COLORS.not_started },
+            ]}
+            label="Pcs diterima dan belum diterima per SO"
+            labelWidth="5rem"
+            empty="Semua SO sudah diterima penuh."
+          />
+        </ChartCard>
+      </div>
       <Card
         title="Per style"
         note={<CardNote text={`${styles.count ?? `${data.styles_total} style`}, pcs belum diterima terbanyak dulu`} />}
@@ -314,8 +493,57 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
   const byProcess = useCardSearch(data.workers, workerText, 'Cari worker', 'worker')
   const perWorker = useCardSearch(data.workers, workerText, 'Cari worker', 'worker')
   const noMatch = 'Tidak ada yang cocok.'
+  const t = useMemo(() => workerTiles(data), [data])
+  const charts = useMemo(() => {
+    const top = topWorkers(data, 12)
+    return {
+      lots: openLotsByProcess(data).map(
+        (r): StackRow => ({
+          key: r.key,
+          label: r.label,
+          segments: [
+            { key: 'today', label: 'Hari ini', value: r.today, color: 'var(--color-blue)' },
+            { key: 'paused', label: 'Tertunda semalam', value: r.paused, color: 'var(--color-sun)' },
+          ],
+          end: (
+            <>
+              {r.lots} lot <span className="text-muted">· {pcs(r.pcs)} pcs</span>
+            </>
+          ),
+        }),
+      ),
+      workers: top.rows.map((w): StackRow => ({ key: w.key, label: w.label, segments: w.segments, end: `${pcs(w.total)} pcs` })),
+      legend: top.legend,
+    }
+  }, [data])
   return (
     <div className="grid gap-[0.9375rem]">
+      <div className={tiles(3)}>
+        <Kpi label="Worker dengan hasil" value={pcs(t.active)} hint="pcs selesai dalam periode" />
+        <Kpi label="Lot terbuka sekarang" value={pcs(t.openLots)} hint={`${pcs(t.openPcs)} pcs belum SELESAI`} />
+        <Kpi
+          label="Tertunda semalam"
+          value={pcs(t.paused)}
+          hint={t.paused ? <span className="font-semibold text-sun-ink">⚠ lot dari hari sebelumnya</span> : 'tidak ada'}
+        />
+      </div>
+      <div className="grid gap-[0.9375rem] xl:grid-cols-2">
+        <ChartCard title="Lot terbuka per proses" note={<CardNote text="Live" />}>
+          <StackedBars
+            rows={charts.lots}
+            legend={[
+              { label: 'Hari ini', color: 'var(--color-blue)' },
+              { label: 'Tertunda semalam', color: 'var(--color-sun)' },
+            ]}
+            label="Lot MULAI yang belum SELESAI per proses"
+            unit="lot"
+            empty="Tidak ada pekerjaan terbuka."
+          />
+        </ChartCard>
+        <ChartCard title="Worker dengan pcs terbanyak" note={<CardNote text="12 teratas, per proses; pcs bagian" />}>
+          <StackedBars rows={charts.workers} legend={charts.legend} label="Pcs selesai per worker, per proses" labelWidth="10rem" empty="Belum ada pcs selesai dalam periode ini." />
+        </ChartCard>
+      </div>
       <Card title="Sedang dikerjakan sekarang" note={<CardNote count={lots.count} text="Lot MULAI yang belum SELESAI, live" />} aside={lots.box}>
         <Table
           columns={[
@@ -385,7 +613,8 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
   )
 }
 
-/** Dashboard laporan, tab Analisis: four panels of plain tables (the user, 2026-12-10), each loading its own data; `tick` moves on every
+/** Dashboard laporan, tab Analisis: four panels, each loading its own data, with tiles and charts above its tables
+ * (the user, 2026-12-21; they were plain tables, 2026-12-10); `tick` moves on every
  * change of the stream, so the open panel reloads (spec 2026-12-10-production-analysis-design.md). */
 export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string; tick: number; onAuth: () => void }) {
   const [params, setParams] = useSearchParams()

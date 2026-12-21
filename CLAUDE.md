@@ -502,8 +502,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Menit kerja / pcs per process (`_timed`) is per garment piece too: per job, the seconds of all its
   lots there (repairs included) over the garment pieces those lots timed (`combine` over the lots'
   part pieces; repair lots add no pieces; a job with none adds nothing). Pcs and minutes per worker
-  stay effort (every part piece), pcs without repairs. The tab is plain tables, no charts (the
-  user, 2026-12-10).
+  stay effort (every part piece), pcs without repairs. Each sub-tab opens with number tiles (`Kpi`) and
+  hand-drawn charts above its tables, which stay for the detail and Export Excel (the user, 2026-12-21; it
+  was plain tables since 2026-12-10; spec `2026-12-21-analysis-charts-design.md`): Tren cumulative received
+  vs plan and a process × day heatmap, Kinerja proses bars (the slowest highlighted), Barang stacked stages
+  per type / ACCOUNT / top styles and SO progress, Worker open lots per process (paused in amber) and the top
+  workers per process. The derivations are in `production/analysisCharts.ts` (pure, tested), and the charts
+  in `components/charts/` (no library; process colours by place in `workers.processes`, `colors.ts`).
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
   `so_key` matches `SO-261119-0074124` with the kanban's `74124`). The plan (sheet RAW Master Updated,

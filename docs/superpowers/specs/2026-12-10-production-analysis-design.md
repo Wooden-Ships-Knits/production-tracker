@@ -25,6 +25,8 @@ ID karyawan (`/st5`) tidak masuk analisis worker.
 
 ## 3. Tampilan: tabel
 
+> Diganti 2026-12-21: grafik di atas tabel, tabel tetap (`2026-12-21-analysis-charts-design.md`).
+
 Semua panel berupa **tabel biasa** (keputusan user 2026-12-10, menggantikan rancangan awal dengan
 grafik): proses × hari dengan baris dan kolom total, rencana vs diterima per hari (harian, kumulatif,
 selisih kumulatif dengan tanda), tabel per proses, per style / tipe / ACCOUNT (target, belum mulai, di

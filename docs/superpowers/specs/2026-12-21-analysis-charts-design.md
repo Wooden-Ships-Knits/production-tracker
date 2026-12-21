@@ -92,6 +92,12 @@ the accessible view of the numbers. Marks: bars 16–18px with 3–4px rounded e
 segments, lines 2px (received 2.5px), hover targets at least the row or the column. Text in the chart uses the
 text tokens (`ink`, `muted`), never a series colour. Axes and grid in `line`.
 
+Built with three changes to the table above. The tiles are the existing `Kpi` of `pages/report/Card.tsx`, not a
+new `StatTiles`. The y axis uses `valueAxis` of `pages/report/st5Chart.ts`, not a new `scale.ts`. The hover box
+is `useTooltip.tsx` + `ChartTooltip.tsx`. Bars and the heatmap are HTML, so they scale with rem. Only the
+cumulative chart is SVG, drawn at the UI scale. Selisih kumulatif counts from before the period, like the table,
+and its tile says so.
+
 ## Data (`frontend/src/pages/production/analysisCharts.ts`)
 
 Pure functions from the API types (`lib/api.ts`) to what the charts draw, so they can be tested without a
