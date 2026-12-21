@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { dayTime, num } from '../../lib/format.ts'
+import { dayTime, num, salesforceSo } from '../../lib/format.ts'
 import type { Problem } from '../../lib/receiving.ts'
 import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 
@@ -14,6 +14,10 @@ export interface ReceivingRow {
     style: string | null
     color: string | null
     size: string | null
+    /** The kanban's line of the job (`jobLine`). */
+    line?: string | null
+    /** The kanban's STOCK? column (ASAP, PRE PRODUCE, …). */
+    stock?: string | null
     qty: number
     status: string | null
     /** The product's photo, small (from Dropbox, app/product_photos.py). */
@@ -259,6 +263,8 @@ export default function RecentScans({
                   <th className={th}>Style</th>
                   <th className={th}>Color</th>
                   <th className={th}>Size</th>
+                  <th className={th}>Line</th>
+                  <th className={th}>Stock?</th>
                   <th className={th}>Keterangan</th>
                   <th className={th}>Qty ke-</th>
                   <th className={`${th} text-right`}>Qty</th>
@@ -274,7 +280,7 @@ export default function RecentScans({
                       ? (row.reason ?? 'Barcode ini sudah pernah diterima')
                       : row.kind === 'rejected'
                         ? (row.reason ?? 'Ditolak server')
-                        : (row.problem?.text ?? (row.confirmed ? '✓ Dikonfirmasi: qty lain dari job ini' : null))
+                        : (row.problem?.text ?? (row.confirmed ? '✓ Qty lain job ini' : null))
                   const decide = row.kind === 'held' || row.problem?.kind === 'repeat'
                   const error = errors[row.id]
                   const red =
@@ -298,14 +304,21 @@ export default function RecentScans({
                         <Thumb key={p?.photo ?? ''} url={p?.photo} />
                       </td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{dayTime(row.at)}</td>
-                      <td className={`${td} whitespace-nowrap`}>{p?.so ?? '–'}</td>
+                      {/* A Salesforce SO as its last 5 digits, the whole SO on hover (the user, 2026-12-19). */}
+                      <td className={`${td} whitespace-nowrap tabular-nums`} title={p?.so ?? undefined}>
+                        {salesforceSo(p?.so) ?? '–'}
+                      </td>
                       <td className={td}>{p?.style ?? '–'}</td>
                       <td className={td}>{p?.color ?? '–'}</td>
                       <td className={td}>{p?.size ?? '–'}</td>
-                      <td className={`${td} min-w-48`}>
+                      <td className={`${td} whitespace-nowrap`}>{p?.line ?? '–'}</td>
+                      <td className={td}>{p?.stock || '–'}</td>
+                      {/* Short notes, one line each (the user, 2026-12-19: "jangan panjang2"); the sentence on hover. */}
+                      <td className={`${td} whitespace-nowrap`}>
                         {note ? (
                           <span
-                            className={`block font-semibold ${red ? 'text-red' : solve ? 'text-sun-ink' : 'text-kale-ink'}`}
+                            title={note}
+                            className={`block max-w-64 truncate font-semibold ${red ? 'text-red' : solve ? 'text-sun-ink' : 'text-kale-ink'}`}
                           >
                             {red ? '✕ ' : solve ? '! ' : ''}
                             {note}
@@ -314,14 +327,21 @@ export default function RecentScans({
                           !(row.kind === 'draft' && row.unsent) && <span className="text-kale-ink">✓ Siap disimpan</span>
                         )}
                         {row.kind === 'draft' && !row.problem && row.unsent && (
-                          <span className="block font-semibold text-sun-ink">
-                            ! Belum dikirim dari line (dikirim {num(row.sent ?? 0)} pcs), tetap bisa disimpan
+                          <span
+                            className="block font-semibold text-sun-ink"
+                            title={`Line baru mengirim ${num(row.sent ?? 0)} pcs ke ST5; tetap bisa disimpan`}
+                          >
+                            ! {row.sent ? `Melebihi kiriman (${num(row.sent)} pcs)` : 'Belum dikirim line'}
                           </span>
                         )}
                         {row.kind === 'held' && (
-                          <span className="block text-caption text-muted">Sudah tersimpan, ditahan sampai diputuskan</span>
+                          <span className="block text-caption text-muted">Ditahan, perlu keputusan</span>
                         )}
-                        {error && <span className="block font-semibold text-red">✕ {error}</span>}
+                        {error && (
+                          <span title={error} className="block max-w-64 truncate font-semibold text-red">
+                            ✕ {error}
+                          </span>
+                        )}
                       </td>
                       <td className={td}>
                         <Progress row={row} />

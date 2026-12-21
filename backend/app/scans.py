@@ -469,6 +469,7 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         collection=product.collection,
         channel=product.channel,
         account=product.account,
+        stock=product.note or None,
         line_code=line.code if line else None,
         status_text=status,
         steps=steps,

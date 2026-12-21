@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProductLookup, StepProgress } from '../lib/api.ts'
 import { scanItem, type ScanItem } from '../lib/outbox.ts'
-import { editMaxQty, receiveQty, receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
+import { editMaxQty, jobLine, receiveQty, receivingProblems, type ReceivingLookup } from '../lib/receiving.ts'
 
 function step(code: string, finished = 0): StepProgress {
   return {
@@ -174,5 +174,13 @@ describe('receiveQty (/st5: a tag scan takes what the job has left)', () => {
     const again = tag('A', { qty: receiveQty(lookup(0, 4), 'A', [first]), repeat_ok: true })
     expect([first.body.qty, again.body.qty]).toEqual([4, 1])
     expect(kinds([first, again], new Map([['A', lookup(0)]]))).toEqual([null, 'over'])
+  })
+})
+
+describe('jobLine', () => {
+  it('is the kanban line, else the product line', () => {
+    expect(jobLine({ planned_line: 'IMA', line_code: null })).toBe('IMA')
+    expect(jobLine({ planned_line: null, line_code: 'PARWATI' })).toBe('PARWATI')
+    expect(jobLine({})).toBeNull()
   })
 })

@@ -77,11 +77,11 @@ export function receivingProblems(
       continue
     }
     if (order?.closed) {
-      out.set(draft.id, check({ kind: 'limit', text: 'Shipment order ini sudah ditutup' }))
+      out.set(draft.id, check({ kind: 'limit', text: 'Shipment sudah ditutup' }))
       continue
     }
     if (order && order.remaining - earlier < qty) {
-      out.set(draft.id, check({ kind: 'limit', text: `Order sudah penuh: ${order.received}/${order.order_qty} pcs` }))
+      out.set(draft.id, check({ kind: 'limit', text: `Order penuh (${order.received}/${order.order_qty})` }))
       continue
     }
     if ((received > 0 || earlier > 0) && !draft.body.repeat_ok) {
@@ -90,9 +90,7 @@ export function receivingProblems(
         check({
           kind: 'repeat',
           text:
-            received > 0
-              ? 'Sudah pernah diterima: qty lain atau tag salah?'
-              : 'Barcode sama sudah ada di daftar ini: qty lain atau ter-scan dua kali?',
+            received > 0 ? 'Sudah pernah diterima' : 'Sudah ada di daftar',
         }),
       )
       continue
@@ -122,3 +120,8 @@ export function receiveQty(lookup: ProductLookup | null, barcode: string, drafts
  * from before this rule took it higher, so it only goes down (the user, 2026-12-16: pieces not scanned are scanned as
  * tags, not added by an edit). Mirrors `corrections.most_qty` on the server. */
 export const editMaxQty = (qty: number, scanned: number): number => Math.max(qty, scanned)
+
+/** The line a job is for: the kanban's LINE (a known line, else its text, as IMA), else the product's line. */
+export function jobLine(product: { planned_line?: string | null; line_code?: string | null }): string | null {
+  return product.planned_line || product.line_code || null
+}
