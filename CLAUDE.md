@@ -426,7 +426,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   rules in `productionToday.ts`): **Progress produksi & estimasi WIP**, every line of Kapasitas line (`lines` of the
   report, filled in or not: `mp`, `efficiency` per line) with actual / now / harian / gap and, today only, WIP & estimasi's
   WIP now, FAF / FAH (that WIP split by the kanban cell FINISHING, else DELIVER: `performance_report._FINISHING_OF_JOB`)
-  and EST. WIP HABIS (`finish_date`); and **Shipment hari ini** (`app/shipment_feed.py`, `GET /api/v1/report/shipment-today`):
+  and EST. SELESAI (`finish_date`, "EST. WIP HABIS" until 2026-12-21); and **Shipment hari ini** (`app/shipment_feed.py`, `GET /api/v1/report/shipment-today`):
   read from the factory's Google Sheet tab ST5 Live Feed (`SHIPMENT_SHEET_ID` in .env, shared by link, empty = no card;
   CSV via gviz every `SHIPMENT_FEED_MINUTES` with the broker), Target / Selesai (the sheet's ST5 log / AP complete) /
   Sisa per line x priority (1 Asap Sample … 5 Pre-container <season>) and per date basis (T = Actual Shipment, else

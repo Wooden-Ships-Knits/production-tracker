@@ -71,14 +71,13 @@ export default function St5HourlySection({ report, date, line }: { report: St5Re
       )}
       <Card
         title="Output per jam"
-        note={<span className="text-body-sm text-muted">{line ? `Penerimaan ST5 line ${line}` : 'Seluruh penerimaan ST5'} · otomatis saat ada scan baru</span>}
+        note={<span className="text-body-sm text-muted">{line ? `Penerimaan ST5 line ${line}` : 'Seluruh penerimaan ST5'}</span>}
         aside={<ExportButton fileName={fileName} sheets={() => [hourSheet(data)]} disabled={data.hours.length === 0} />}
       >
         <div className={`${panelBody} grid gap-3`}>
           <p className="text-body-sm text-muted">
             Penerimaan terakhir {data.last_receipt_at ? `${clock.format(new Date(data.last_receipt_at))} WITA` : '—'} · diperbarui{' '}
-            {clock.format(report.at)} WITA · jam kerja mulai {data.work_start}
-            {breaks ? `, istirahat ${breaks}` : ''}
+            {clock.format(report.at)} WITA
           </p>
           <St5HourlyChart hours={data.hours} breaks={data.work_breaks} label={`Output per jam ST5 ${dayText(data.date)}`} />
           <ul className="flex flex-wrap gap-x-6 gap-y-1 text-body-sm text-muted">
@@ -96,6 +95,11 @@ export default function St5HourlySection({ report, date, line }: { report: St5Re
               ke atas{data.hours.some((h) => h.average !== null) ? '' : ' · belum ada'}
             </li>
           </ul>
+          {/* Under the legend (the user, 2026-12-21): the work day the chart and Target saat ini count with. */}
+          <p className="text-body-sm text-muted">
+            Jam kerja mulai {data.work_start}
+            {breaks ? `, istirahat ${breaks}` : ''}
+          </p>
         </div>
       </Card>
       {/* The infashion-v2 dashboard's tables under the chart (the user, 2026-12-18). */}

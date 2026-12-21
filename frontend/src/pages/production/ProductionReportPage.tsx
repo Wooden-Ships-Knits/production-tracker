@@ -15,7 +15,7 @@ import { excelFileName, factoryToday, sheet, type ExcelStyle } from '../../lib/e
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
-import { Card, Kpi } from '../report/Card.tsx'
+import { Card, KpiGroup } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import ProblemList from './ProblemList.tsx'
@@ -320,7 +320,8 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] py-6 ${pageX}`}>
+      // grow, never shrink: shrunk to the scroll box, its content ran past its bottom padding (the user, 2026-12-21).
+      <main className={`flex min-w-0 shrink-0 grow flex-col gap-[0.9375rem] py-6 ${pageX}`}>
         {/* Masalah right under the title, as an alert (the user, 2026-12-21), then filter, cards and Per SO
             15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
         {data && (
@@ -424,12 +425,19 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
                 </div>
               </div>
             )}
-            <div className={`grid gap-[0.9375rem] sm:grid-cols-2 ${user ? 'lg:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-5'}`}>
+            {/* The job's way to ST5 in one card (the user, 2026-12-21: "combine these data into one container"). */}
+            <div className={user ? 'grid' : 'grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-5'}>
               {!user && targetCard}
-              <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target kanban`} />
-              <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target kanban`} />
-              {/* Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not. */}
-              <Kpi label="Kirim ke ST5" value={pcs(totals.sent)} unit="pcs" hint={`${pct(totals.sent, totals.target)}% dari target kanban`} />
+              <KpiGroup
+                label="Alur job"
+                className={user ? '' : 'sm:col-span-2 xl:col-span-3'}
+                items={[
+                  { label: 'Belum mulai', value: pcs(totals.not_started), unit: 'pcs', hint: `${pct(totals.not_started, totals.target)}% dari target kanban` },
+                  { label: 'Di line (WIP)', value: pcs(totals.in_line), unit: 'pcs', hint: `${pct(totals.in_line, totals.target)}% dari target kanban` },
+                  // Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not.
+                  { label: 'Kirim ke ST5', value: pcs(totals.sent), unit: 'pcs', hint: `${pct(totals.sent, totals.target)}% dari target kanban` },
+                ]}
+              />
               {!user && receivedCard}
               {/* No Masalah card (the user, 2026-12-21): the list of problems under Per SO says it. */}
             </div>
