@@ -124,8 +124,54 @@ def test_index_and_match(client: TestClient, dropbox: dict[str, Any]) -> None:
     ]
     sync()
     assert dropbox["lists"] == 1
-    assert find("7000000001")["name"].endswith("0488.jpg")  # type: ignore[index]
+    assert find("7000000001") is None  # only model shots left: never shown
     assert find("7000000003") is not None
+
+
+@pytest.mark.parametrize(
+    ("name", "garment"),
+    [
+        ("F26 MERRY CR CH RED GINGER T 0001.jpg", True),  # the garment laid flat, front
+        ("F26 MERRY CR CH RED GINGER T 4624.jpg", True),
+        ("F26 MERRY CR CH RED GINGER S T 0229 (25).jpg", True),
+        ("F26 MERRY CR CH RED GINGER T 0001 - CC.jpg", True),
+        ("F26 - STILL IMAGES/FALL/F26 MERRY CR CH RED GINGER 0001.jpg", True),
+        ("F26 MERRY CR CH RED GINGER 0748.jpg", False),  # a model
+        ("F26 MERRY CR CH RED GINGER S 1303.jpg", False),
+        ("F26 MERRY CR CH RED GINGER M0744.jpg", False),
+        ("F26 MERRY CR CH RED GINGER S M0101.jpg", False),
+        ("F26 MERRY CR CH RED GINGER H7741.jpg", False),
+        ("F26 MERRY CR CH RED GINGER D M0549.jpg", False),  # two models
+        ("F26 MERRY CR CH RED GINGER T D 1004.jpg", False),  # several garments together
+        ("F26 MERRY CR CH RED GINGER T M0124.jpg", False),  # a garment held by a model
+        # T NECK is the style, not the frame.
+        ("F25 CIDER HOUSE CROPPED CHUNKY T NECK CT MOSS OLIVE M0026.jpg", False),
+    ],
+)
+def test_garment_pictures(name: str, garment: bool) -> None:
+    """Only a picture of the garment itself is shown (the user, 2026-12-21: "aku ingin yang ada
+    bajunya aja"): the shoot names it frame T <number>, or keeps it in a STILL IMAGES folder."""
+    path = f"/photos/26fall/f26-merry crew chunky/{name}".lower()
+    assert product_photos.is_garment(path) is garment
+
+
+def test_a_model_shot_is_never_the_photo(client: TestClient, dropbox: dict[str, Any]) -> None:
+    folder = "/Photos/26FALL/F26-MERRY CREW CHUNKY"
+    dropbox["folders"] = ["26FALL"]
+    dropbox["files"]["26FALL"] = [
+        f"{folder}/F26 MERRY CR CH RED GINGER M0744.jpg",
+        f"{folder}/F26 MERRY CR CH RED GINGER D M0549.jpg",
+        f"{folder}/F26 MERRY CR CH PURE SNOW T 0001.jpg",
+        "/Photos/26FALL/F26-SKI CREW CHUNKY/F26 SKI CR CH NAVY 0748.jpg",
+    ]
+    sync()
+    make_product("7000000005", style="MERRY CREW CHUNKY", color="RED GINGER")
+    make_product("7000000006", style="SKI CREW CHUNKY", color="NAVY")
+    photo = find("7000000005")
+    # Its own colour only on models: the garment in another colour.
+    assert photo is not None and photo["match"] == "style"
+    assert photo["name"] == "F26 MERRY CR CH PURE SNOW T 0001.jpg"
+    assert find("7000000006") is None  # no garment picture at all: none
 
 
 def test_the_brief_and_the_picture(client: TestClient, dropbox: dict[str, Any]) -> None:
