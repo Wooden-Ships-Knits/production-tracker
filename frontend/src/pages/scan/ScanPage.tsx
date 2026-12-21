@@ -1646,18 +1646,6 @@ function Kiosk({
     return [...draftRows, ...issueRows, ...older].sort((a, b) => b.at.localeCompare(a.at))
   }, [receiving, drafts, lookups, issues, flags])
 
-  // /st5: pieces of the product in the box still waiting in "Baru di-scan" (a UPC counts as its job).
-  const pendingPieces = useMemo(() => {
-    if (!receiving || !slot.barcode) return 0
-    const kanbanOf = (code: string) => {
-      const known = lookups.get(code)
-      return known && typeof known !== 'string' ? known.product.barcode : code
-    }
-    return drafts
-      .filter((d) => d.body.barcode === slot.barcode || kanbanOf(d.body.barcode) === slot.barcode)
-      .reduce((sum, d) => sum + (d.body.qty ?? 1), 0)
-  }, [receiving, slot.barcode, drafts, lookups])
-
   // /st5: saved rows of a barcode with a problem in "Baru di-scan" are marked in "Sudah disimpan":
   // over the kanban qty (red) wins over a repeat to decide (yellow).
   const decideBarcodes = useMemo(() => {
@@ -1802,7 +1790,6 @@ function Kiosk({
             }
             onRescan={rescan}
             receiving={receiving}
-            pendingPieces={pendingPieces}
             below={
               receiving ? (
                 <TodayReceipts
