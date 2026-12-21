@@ -346,6 +346,17 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Today only (the user, 2026-12-19: Rajut 1 becomes 0 after PULANG), a worker whose PULANG is their last
   activity counts in neither (their column shows 0); a day gone by counts every worker of it, so its capacity,
   the next day's debt and the monthly reports keep the day's work (`today_local` in `scanned_mp`).
+  Pulang awal (the user, 2026-12-21): a worker whose PULANG is their last activity and whose hours fall short of
+  the setting `full_day_hours` (Jam kerja penuh, 7, Pengaturan › Kapasitas line; read with its default) counts in
+  Tidak full time instead (`nft_mp`, `nft_hours` = their average), today and on a day gone by
+  (`capacity_report.scanned_workers`); a line that scans gets no Tidak full time from Salin dari hari sebelumnya.
+  Detail operator (`report/capacity/WorkerSheet.tsx`; the "Detail operator" button in the header, no link on Tidak
+  full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
+  time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
+  (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
+  gudang) changes a worker's Bagian (a column, Tidak full time, Tidak dihitung) or Jam kerja
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0033`, change `master` `what=capacity_worker`; the
+  scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
   Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
   such a line stays "belum diisi" (no capacity).
   Receipts go to the lines of the sheet a job's kanban LINE text stands for (the user, 2026-12-19;

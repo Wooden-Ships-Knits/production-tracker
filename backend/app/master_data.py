@@ -189,6 +189,9 @@ DEFAULT_SETTINGS: dict[str, object] = {
     # defaults.
     "work_start": "07:00",
     "work_breaks": [["12:00", "13:00"]],
+    # Kapasitas line (the user, 2026-12-21): a worker who scans PULANG having worked fewer hours
+    # than this goes home early and counts in Tidak full time. Read with this default.
+    "full_day_hours": 7,
 }
 
 # The lines of the Kapasitas line sheet (migration 0024 inserts its own copy): code, short code,

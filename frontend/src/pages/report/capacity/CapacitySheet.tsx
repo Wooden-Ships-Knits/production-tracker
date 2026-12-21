@@ -143,8 +143,10 @@ export function CapacitySheet({
           Manpower Rajut, Linking, Finishing dan QC + leader terisi dari scan: setiap pekerja dihitung sekali sehari,
           di line dan bagian scan pertamanya hari itu (scan berikutnya di proses lain tidak mengubahnya). Jam kerja
           terisi dari scan juga: rata-rata pekerja itu, dari scan pertamanya (kartu ID atau produk) sampai scan
-          PULANG, atau sampai scan terakhirnya bila belum PULANG, dikurangi jam istirahat.
-          {edit && ' Angka yang diketik menggantikannya; kosongkan sel untuk kembali ke hasil scan.'}
+          PULANG, atau sampai scan terakhirnya bila belum PULANG, dikurangi jam istirahat. Operator yang scan
+          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya.
+          {edit &&
+            ' Bagian dan jam kerja tiap operator bisa diubah di Detail operator. Angka yang diketik menggantikan semuanya; kosongkan sel untuk kembali ke hasil scan.'}
         </p>
         {!edit && total.no_minutes_qty > 0 && (
           <p className="font-semibold text-sun-ink">

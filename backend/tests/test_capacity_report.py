@@ -463,6 +463,7 @@ def test_manpower_comes_from_each_workers_first_scan(
         "mp_linking": 1,
         "mp_finishing": 0,
         "mp_qc_leader": 1,
+        "nft_mp": 0,
     }
     assert parwati["scanned_fields"] == ["mp_rajut", "mp_linking", "mp_qc_leader", "hours"]
     # Nobody scanned PULANG: each worker's day runs to their last scan (20, 0 and 10 minutes).
@@ -505,13 +506,14 @@ def test_a_scan_taken_back_does_not_count(
 def test_copy_keeps_the_scans_manpower_and_hours(
     gudang: TestClient, workers: dict[str, tuple[int, str]]
 ) -> None:
-    put_cells(gudang, DAY_A, "PARWATI", mp_rajut=10, mp_linking=3, hours=7, nft_mp=1, nft_hours=4)
+    put_cells(gudang, DAY_A, "PARWATI", mp_rajut=10, mp_linking=3, hours=7, nft_mp=1, mp_absent=2)
     res = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
     assert res.status_code == 200, res.text
     assert res.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
     parwati = row(res.json()["day"], "PARWATI")
-    # Manpower and hours stay the scans' (DAY_B: one scan, so no hours yet); the rest is copied.
-    assert parwati["inputs"]["hours"] == 0 and parwati["inputs"]["nft_hours"] == 4
+    # Manpower, hours and Tidak full time stay the scans' (DAY_B: one scan, so no hours yet).
+    assert parwati["inputs"]["hours"] == 0 and parwati["inputs"]["nft_mp"] is None
+    assert parwati["inputs"]["mp_absent"] == 2
     assert mp(res.json()["day"], "PARWATI") == (0, 0, 1, 0)
 
 
@@ -579,11 +581,17 @@ def test_pulang_only_on_a_logout(client: TestClient) -> None:
     assert res.status_code == 422
 
 
+def nft(body: dict[str, Any], line: str) -> tuple[Any, Any]:
+    inputs = row(body, line)["inputs"]
+    return inputs["nft_mp"], inputs["nft_hours"]
+
+
 def test_today_a_worker_gone_home_no_longer_counts(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The user, 2026-12-19: Rajut 1 becomes 0 once that worker scans PULANG, today only; a day
-    gone by keeps every worker of it (its capacity, the next day's debt). t(0) is 09:00 on DAY_A."""
+    """The user, 2026-12-19: Rajut 1 becomes 0 once that worker scans PULANG; 2026-12-21: one gone
+    home before Jam kerja penuh (7 h) counts in Tidak full time with their hours, today and on a
+    day gone by. t(0) is 09:00 on DAY_A."""
     for badge in ("1001", "1002"):
         make_operator(badge, f"Operator {badge}")
     make_product("500000030", qty=5, channel="SY")
@@ -593,27 +601,149 @@ def test_today_a_worker_gone_home_no_longer_counts(
     scan(client, st["LINKING"], "500000030", "MULAI", qty=1, at=t(0), badge="1002")
     scan(client, st["RAJUT"], "500000030", "SELESAI", qty=1, at=t(60), badge="1001")
     assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 0)
-    # 1001 goes home at 10:30: Rajut 0, the hours are 1002's alone (09:00 only: none yet).
+    assert nft(sheet(client, DAY_A), "PARWATI") == (None, None)
+    # 1001 goes home at 10:30 after 1.5 h: out of Rajut, into Tidak full time.
     operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(90), reason="PULANG")
     parwati = row(sheet(client, DAY_A), "PARWATI")
     assert mp(sheet(client, DAY_A), "PARWATI") == (0, 1, 0, 0)
-    assert parwati["total_mp"] == 1 and parwati["scanned_mp"]["mp_rajut"] == 0
+    assert nft(sheet(client, DAY_A), "PARWATI") == (1, 1.5)
+    assert parwati["total_mp"] == 1 and parwati["scanned_mp"]["nft_mp"] == 1
+    assert parwati["scanned_nft_hours"] == 1.5
+    assert {"nft_mp", "nft_hours"} <= set(parwati["scanned_fields"])
+    assert parwati["nft_capacity"] == pytest.approx(90 / 212.5)
     # Another worker's ID card logging 1002 out is not PULANG: 1002 still counts.
     operator_event(client, st["LINKING"], "LOGOUT", "1002", t(100))
     assert mp(sheet(client, DAY_A), "PARWATI") == (0, 1, 0, 0)
-    # 1001 comes back after PULANG and scans again: counted again.
+    # 1001 comes back after PULANG and scans again: at Rajut again.
     scan(client, st["RAJUT"], "500000030", "MULAI", qty=1, at=t(120), badge="1001")
     assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 0)
+    assert nft(sheet(client, DAY_A), "PARWATI") == (None, None)
+    # Both go home at 12:00 after 3 h: both Tidak full time, nobody left in the columns.
     operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(180), reason="PULANG")
     operator_event(client, st["LINKING"], "LOGOUT", "1002", t(180), reason="PULANG")
     today = row(sheet(client, DAY_A), "PARWATI")
     assert mp(sheet(client, DAY_A), "PARWATI") == (0, 0, 0, 0)
-    assert today["total_mp"] == 0 and not today["filled"]
-    # The next day DAY_A is a day gone by: both count, hours to PULANG (3 h each).
+    assert nft(sheet(client, DAY_A), "PARWATI") == (2, 3)
+    assert today["total_mp"] == 0 and today["inputs"]["hours"] == 0
+    # The next day DAY_A is a day gone by: they still went home early.
     monkeypatch.setattr("app.capacity_report.today_local", lambda: date.fromisoformat(DAY_B))
-    gone_by = row(sheet(client, DAY_A), "PARWATI")
-    assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 0)
-    assert gone_by["inputs"]["hours"] == 3 and gone_by["filled"]
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 0, 0, 0)
+    assert nft(sheet(client, DAY_A), "PARWATI") == (2, 3)
+
+
+def test_a_full_day_gone_home_counts_on_a_day_gone_by(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1001: ID card 07:00, PULANG 16:00, the break out = 8 h, a full day: today 0 once gone home
+    (2026-12-19), the day after at Finishing with 8 h. Jam kerja penuh decides what is early."""
+    make_operator("1001", "Operator 1001")
+    make_product("500000031", qty=5, channel="SY")
+    st = pair_all()
+    monkeypatch.setattr("app.capacity_report.today_local", lambda: date.fromisoformat(DAY_A))
+    operator_event(client, st["FINISHING"], "LOGIN", "1001", t(-120))
+    scan(client, st["FINISHING"], "500000031", "MULAI", qty=1, at=t(0), badge="1001")
+    operator_event(client, st["FINISHING"], "LOGOUT", "1001", t(420), reason="PULANG")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 0, 0, 0)
+    assert nft(sheet(client, DAY_A), "PARWATI") == (None, None)
+    monkeypatch.setattr("app.capacity_report.today_local", lambda: date.fromisoformat(DAY_B))
+    parwati = row(sheet(client, DAY_A), "PARWATI")
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 0, 1, 0)
+    assert parwati["inputs"]["hours"] == 8 and parwati["inputs"]["nft_mp"] is None
+    # With Jam kerja penuh at 9 h the same day was short: Tidak full time.
+    login(client)
+    res = client.patch("/api/admin/settings", json={"full_day_hours": 9}, headers=CSRF)
+    assert res.status_code == 200 and res.json()["full_day_hours"] == 9
+    assert mp(sheet(client, DAY_A), "PARWATI") == (0, 0, 0, 0)
+    assert nft(sheet(client, DAY_A), "PARWATI") == (1, 8)
+    bad = client.patch("/api/admin/settings", json={"full_day_hours": 25}, headers=CSRF)
+    assert bad.status_code == 422
+
+
+def workers_of(client: TestClient, day: str, **params: Any) -> list[dict[str, Any]]:
+    res = client.get(f"/api/capacity/days/{day}/workers", params=params)
+    assert res.status_code == 200, res.text
+    found: list[dict[str, Any]] = res.json()["workers"]
+    return found
+
+
+def set_worker(client: TestClient, day: str, badge: str, **body: Any) -> Any:
+    return client.put(f"/api/capacity/days/{day}/workers/{badge}", json=body, headers=CSRF)
+
+
+def test_detail_operator_lists_the_workers(
+    client: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    """The user, 2026-12-21: Detail operator shows who makes the cells, Tidak full time first."""
+    st = workers
+    # 1003 goes home at 10:00 (first scan 09:30): Tidak full time, 0.5 h.
+    operator_event(client, st["FINISHING"], "LOGOUT", "1003", t(60), reason="PULANG")
+    make_user("leader")  # PARWATI
+    login(client, "leader", USER_PASSWORD)
+    found = workers_of(client, DAY_A, line="VERA")  # a leader always gets their own line
+    assert [(w["badge"], w["group"], w["status"]) for w in found] == [
+        ("1003", "nft", "home_early"),
+        ("1001", "mp_rajut", "working"),
+        ("1002", "mp_qc_leader", "working"),
+    ]
+    first = found[0]
+    assert (first["name"], first["line"], first["process_code"]) == (
+        "Operator 1003",
+        "PARWATI",
+        "LINKING",
+    )
+    assert first["hours"] == first["auto_hours"] == 0.5 and first["pulang_at"] is not None
+    assert first["edited"] is False and first["updated_by"] is None
+    login(client)
+    assert workers_of(client, DAY_A, line="VERA") == []
+    assert len(workers_of(client, DAY_A)) == 3
+    body = client.get(f"/api/capacity/days/{DAY_A}/workers").json()
+    assert body["full_day_hours"] == 7
+    client.post("/api/auth/logout", headers=CSRF)
+    assert client.get(f"/api/capacity/days/{DAY_A}/workers").status_code == 401
+
+
+def test_a_leader_edits_a_workers_day(
+    client: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    """The leader moves a worker to another column, Tidak full time or nowhere, or gives them other
+    hours; null = the scans again. Typed cells still win over all of it."""
+    make_user("leader")  # PARWATI
+    login(client, "leader", USER_PASSWORD)
+    # 1001 (Rajut) left early without scanning PULANG: Tidak full time, 4 h.
+    res = set_worker(client, DAY_A, "1001", group="nft", hours=4)
+    assert res.status_code == 200, res.text
+    assert mp(res.json(), "PARWATI") == (0, 1, 0, 1)
+    assert nft(res.json(), "PARWATI") == (1, 4)
+    assert changes("master")[-1]["keys"] == {
+        "what": "capacity_worker",
+        "date": DAY_A,
+        "line": "PARWATI",
+        "badge": "1001",
+    }
+    edited = next(w for w in workers_of(client, DAY_A) if w["badge"] == "1001")
+    assert (edited["auto_group"], edited["group"], edited["hours"]) == ("mp_rajut", "nft", 4)
+    assert edited["edited"] and edited["updated_by"] == "leader"
+    # 1002 helped elsewhere: counted nowhere. 1003 at Finishing instead of Linking.
+    set_worker(client, DAY_A, "1002", group="none")
+    body = set_worker(client, DAY_A, "1003", group="mp_finishing").json()
+    assert mp(body, "PARWATI") == (0, 0, 1, 0)
+    # Only the hours: back to the scans' column, 4 h kept.
+    body = set_worker(client, DAY_A, "1001", group=None).json()
+    assert mp(body, "PARWATI") == (1, 0, 1, 0) and nft(body, "PARWATI") == (None, None)
+    assert row(body, "PARWATI")["inputs"]["hours"] == pytest.approx((4 + 10 / 60) / 2, abs=0.01)
+    # Both back to the scans: the edit is gone.
+    set_worker(client, DAY_A, "1001", hours=None)
+    assert not next(w for w in workers_of(client, DAY_A) if w["badge"] == "1001")["edited"]
+    # A typed cell wins.
+    body = put_cells(client, DAY_A, "PARWATI", mp_finishing=5)
+    assert mp(body, "PARWATI") == (1, 0, 5, 0)
+    # Checked: a worker of the day, a known column, hours of a day.
+    res = set_worker(client, DAY_A, "9999", group="nft")
+    assert (res.status_code, res.json()["error"]["code"]) == (404, "unknown_worker")
+    assert set_worker(client, DAY_B, "1002", group="nft").status_code == 404  # not on DAY_B
+    assert set_worker(client, DAY_A, "1001", group="sewing").status_code == 422
+    assert set_worker(client, DAY_A, "1001", hours=25).status_code == 422
+    assert set_worker(client, DAY_A, "1001").status_code == 422
 
 
 def test_nothing_scanned_nor_typed_is_zero(gudang: TestClient) -> None:

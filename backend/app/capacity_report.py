@@ -17,7 +17,9 @@ The formulas are the sheet's (Menu row 8, VERA):
                Menu reads with VLOOKUP), so yesterday's shortfall raises today's capacity.
 Manpower per process and hours also come from the scans (the user, 2026-12-19, `scanned_mp`): a
 worker counts once a factory date, on the line and in the column of their first scan that day, for
-the hours from that scan to PULANG (else their last scan) without breaks; a cell typed in wins.
+the hours from that scan to PULANG (else their last scan) without breaks; one who went home before
+Jam kerja penuh counts in NOT FULL TIME instead (the user, 2026-12-21). A leader may move a worker
+or change their hours (Detail operator, `capacity_workers`); a cell typed in wins over all of it.
 The divisors are per line (SELMA / SRI / ASTIN /190 and /180, DEV /212 and x0.8 in the workbook):
 `capacity_lines`, NULL = the settings capacity_divisor / capacity_rep_divisor.
 """
@@ -67,8 +69,14 @@ INPUT_FIELDS: tuple[str, ...] = (
     "qc_sample_dev",  # QC SAMPLES: QC SAMPLE DEV (AL20)
 )
 MP_FIELDS = ("mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader")
-# The cells the scans fill in when nothing is typed (the user, 2026-12-19; `scanned_mp`).
+# The cells the scans fill in when nothing is typed (the user, 2026-12-19; `scanned_mp`): 0, not
+# empty, when nobody scanned.
 SCANNED_FIELDS = (*MP_FIELDS, "hours")
+# Tidak full time from the scans too (the user, 2026-12-21): workers gone home early.
+NFT_FIELDS = ("nft_mp", "nft_hours")
+AUTO_FIELDS = (*SCANNED_FIELDS, *NFT_FIELDS)
+# Where a worker of the day counts: a manpower column, Tidak full time, or nowhere.
+WORKER_GROUPS = (*MP_FIELDS, "nft", "none")
 # The extra groups: prefix of their inputs, Divisors field.
 EXTRA_GROUPS = (
     ("nft", "not_full_time"),
@@ -372,6 +380,11 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # whose PULANG is their last activity no longer counts, in the manpower nor in the hours: the cell
 # shows the workers still at work (0 once they all went home). A day gone by counts every worker of
 # that day, so its capacity, the next day's debt and the monthly reports keep the day's work.
+# Pulang awal (the user, 2026-12-21: "operator pulang awal masuk Tidak Full Time"): a worker whose
+# PULANG is their last activity and who worked fewer hours than the setting full_day_hours (Jam
+# kerja penuh) counts in NOT FULL TIME (nft_mp, nft_hours = their average), today and on a day gone
+# by, not in their column. The leader may put any worker of the day in another column or nowhere,
+# or give them other hours (Detail operator; `capacity_workers`, migration 0033): the cells follow.
 
 # Processes outside the line's manpower: PPIC's header steps and the warehouse.
 _NO_MP_PROCESSES = ("ST5", "HDR_CREATE", "HDR_PRINT", "HDR_RECEIVED")
@@ -450,38 +463,131 @@ def worked_hours(start: datetime, end: datetime, breaks: Iterable[Iterable[str]]
     return max(0.0, b - a - gone) / 60
 
 
-def scanned_mp(
-    session: Session, first: date, last: date
-) -> dict[tuple[date, str], dict[str, float]]:
-    """Per (factory date, line code) in [first, last]: the workers per manpower column, each
-    counted once a day where their first scan was, and `hours`, their average Jam kerja. Today
-    a worker gone home (PULANG after their last scan) is left out: their column stays, at 0."""
+def full_day_hours(session: Session) -> float:
+    return float(get_setting(session, "full_day_hours"))
+
+
+@dataclass(frozen=True)
+class Worker:
+    """A worker's day at the line stations as Kapasitas line counts it."""
+
+    day: date
+    badge: str
+    line: str
+    process_code: str  # of their first scan, which gives their column
+    first_at: datetime | None
+    last_at: datetime | None
+    pulang_at: datetime | None  # their PULANG when it is their last activity (gone home)
+    auto_group: str  # as the scans say (WORKER_GROUPS)
+    auto_hours: float
+    group: str  # after the leader's edit
+    hours: float
+    edited: bool
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+    @property
+    def status(self) -> str:
+        """working (no PULANG after their last scan), home, or home_early (fewer hours than Jam
+        kerja penuh: `auto_group` nft)."""
+        if self.pulang_at is None:
+            return "working"
+        return "home_early" if self.auto_group == "nft" else "home"
+
+
+def _auto_group(
+    process_code: str, gone: bool, worked: float, full_day: float, today: bool
+) -> str | None:
+    """Where the scans put a worker: None outside the manpower (ST5, header steps)."""
+    field = mp_field_of(process_code)
+    if field is None:
+        return None
+    if gone and worked < full_day:
+        return "nft"
+    if gone and today:
+        return "none"
+    return field
+
+
+def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
+    """Every worker of the line stations on each factory date in [first, last], with where they
+    count (their first scan's column; Tidak full time when gone home early; nowhere today once
+    gone home) and their hours, after the leader's edits."""
     start, _ = local_day_bounds(first)
     _, end = local_day_bounds(last)
     params = {"tz": app_tz().key, "start": start, "end": end}
     rows = session.execute(text(_FIRST_SCANS_SQL), {**params, "skip": list(_NO_MP_PROCESSES)}).all()
-    spans = {}
-    gone = set()
-    for r in session.execute(text(_WORKER_DAYS_SQL), params).all():
-        spans[(r.day, r.badge)] = (r.first_at, r.last_at)
-        if r.pulang_at is not None and (r.worked_at is None or r.pulang_at >= r.worked_at):
-            gone.add((r.day, r.badge))
+    days = {(r.day, r.badge): r for r in session.execute(text(_WORKER_DAYS_SQL), params).all()}
+    edits = {
+        (e.day, e.badge): e
+        for e in session.execute(
+            text(
+                "SELECT day, badge, grp, hours, updated_at, updated_by FROM capacity_workers"
+                " WHERE day BETWEEN :a AND :b"
+            ),
+            {"a": first, "b": last},
+        ).all()
+    }
     today = today_local()
+    full_day = full_day_hours(session)
     breaks = [tuple(b) for b in get_setting(session, "work_breaks") or []]
-    out: dict[tuple[date, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
-    hours: dict[tuple[date, str], list[float]] = defaultdict(list)
+    out = []
     for r in rows:
-        if (field := mp_field_of(r.process_code)) is None:
+        span = days.get((r.day, r.badge))
+        gone = (
+            span is not None
+            and span.pulang_at is not None
+            and (span.worked_at is None or span.pulang_at >= span.worked_at)
+        )
+        worked = worked_hours(span.first_at, span.last_at, breaks) if span else 0.0
+        auto = _auto_group(r.process_code, gone, worked, full_day, r.day == today)
+        if auto is None:
             continue
-        key = (r.day, r.line)
-        if r.day == today and (r.day, r.badge) in gone:
-            out[key].setdefault(field, 0.0)  # the column shows 0, not empty, once all went home
+        edit = edits.get((r.day, r.badge))
+        group = edit.grp if edit is not None and edit.grp is not None else auto
+        hours = float(edit.hours) if edit is not None and edit.hours is not None else worked
+        out.append(
+            Worker(
+                day=r.day,
+                badge=r.badge,
+                line=r.line,
+                process_code=r.process_code,
+                first_at=span.first_at if span else None,
+                last_at=span.last_at if span else None,
+                pulang_at=span.pulang_at if gone and span else None,
+                auto_group=auto,
+                auto_hours=worked,
+                group=group,
+                hours=hours,
+                edited=edit is not None,
+                updated_at=edit.updated_at if edit is not None else None,
+                updated_by=edit.updated_by if edit is not None else None,
+            )
+        )
+    return out
+
+
+def scanned_mp(
+    session: Session, first: date, last: date
+) -> dict[tuple[date, str], dict[str, float]]:
+    """Per (factory date, line code) in [first, last]: the workers per manpower column and
+    `hours`, their average Jam kerja; the workers gone home early in `nft_mp` and `nft_hours`
+    (`scanned_workers`). A worker counted nowhere (today, gone home) leaves their column at 0."""
+    out: dict[tuple[date, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    hours: dict[tuple[date, str, str], list[float]] = defaultdict(list)
+    for w in scanned_workers(session, first, last):
+        key = (w.day, w.line)
+        counts = out[key]  # a line whose workers all went home still has its day
+        if w.group == "none":
             continue
-        out[key][field] += 1
-        span = spans.get((r.day, r.badge))
-        hours[key].append(worked_hours(*span, breaks) if span else 0.0)
-    for key, worked in hours.items():
-        out[key]["hours"] = round(sum(worked) / len(worked), 2)
+        if w.group == "nft":
+            counts["nft_mp"] += 1
+            hours[(*key, "nft_hours")].append(w.hours)
+        else:
+            counts[w.group] += 1
+            hours[(*key, "hours")].append(w.hours)
+    for (day, line, field), worked in hours.items():
+        out[(day, line)][field] = round(sum(worked) / len(worked), 2)
     return {key: dict(counts) for key, counts in out.items()}
 
 
@@ -513,8 +619,9 @@ class DayInput:
 
     @property
     def scanned_fields(self) -> list[str]:
-        """The manpower and hours cells shown from the scans (nothing typed over them)."""
-        return [f for f in SCANNED_FIELDS if self.scanned.get(f) and self.typed.get(f) is None]
+        """The manpower, hours and Tidak full time cells shown from the scans (nothing typed over
+        them)."""
+        return [f for f in AUTO_FIELDS if self.scanned.get(f) and self.typed.get(f) is None]
 
 
 NO_INPUT = DayInput(typed={}, scanned={})
@@ -692,8 +799,9 @@ def capacity_days(
                     **computed,
                     "debt_source": source,
                     "debt_from": debt_from,
-                    "scanned_mp": {f: int(row.scanned.get(f, 0)) for f in MP_FIELDS},
+                    "scanned_mp": {f: int(row.scanned.get(f, 0)) for f in (*MP_FIELDS, "nft_mp")},
                     "scanned_hours": row.scanned.get("hours"),
+                    "scanned_nft_hours": row.scanned.get("nft_hours"),
                     "scanned_fields": row.scanned_fields,
                     "updated_at": row.updated_at,
                     "updated_by": row.updated_by,
@@ -869,9 +977,9 @@ def copy_previous(
 ) -> list[dict[str, Any]]:
     """Salin dari hari sebelumnya: for every line with nothing of COPIED_FIELDS typed on `day`,
     the manpower and hours typed on its last day before it (within DEBT_LOOKBACK_DAYS); `only` =
-    just that line. A line whose workers scan (that day or today) gets its manpower per process
-    and its hours from the scans, so those are not copied over them. The caller commits. Returns
-    [{line, from}] of the lines copied."""
+    just that line. A line whose workers scan (that day or today) gets its manpower per process,
+    its hours and Tidak full time from the scans, so those are not copied over them. The caller
+    commits. Returns [{line, from}] of the lines copied."""
     inputs = day_inputs(session, day - timedelta(days=DEBT_LOOKBACK_DAYS), day)
     copied = []
     for line in capacity_lines(session):
@@ -890,14 +998,115 @@ def copy_previous(
             continue
         source = inputs[(earlier[-1], code)]
         scans = bool(today.scanned) or bool(source.scanned)
-        cells = {
-            f: source.typed.get(f) for f in COPIED_FIELDS if not (scans and f in SCANNED_FIELDS)
-        }
+        cells = {f: source.typed.get(f) for f in COPIED_FIELDS if not (scans and f in AUTO_FIELDS)}
         if all(v is None for v in cells.values()):
             continue
         set_cells(session, day, code, cells, actor)
         copied.append({"line": code, "from": earlier[-1]})
     return copied
+
+
+def _worker(session: Session, day: date, badge: str) -> Worker:
+    for w in scanned_workers(session, day, day):
+        if w.badge == badge:
+            return w
+    raise ApiError(404, "unknown_worker", f"Operator {badge} tidak bekerja di line pada {day}")
+
+
+def set_worker(
+    session: Session,
+    day: date,
+    badge: str,
+    values: Mapping[str, Any],
+    actor: str,
+    own_line: str | None = None,
+) -> str:
+    """Detail operator: put a worker of `day` in another column (`group`, 'none' = not counted)
+    or give them other `hours`; None = as the scans say again (both None removes the edit).
+    `own_line`: a leader edits only the workers of their line. The caller commits. Returns the
+    worker's line."""
+    worker = _worker(session, day, badge)
+    if own_line is not None and norm_text(worker.line) != own_line:
+        raise ApiError(403, "other_line", "Leader hanya boleh mengubah operator line-nya sendiri")
+    fields = {"group": "grp", "hours": "hours"}
+    sent = {column: values[key] for key, column in fields.items() if key in values}
+    if not sent:
+        raise ApiError(422, "nothing_to_save", "Tidak ada yang diubah")
+    if "hours" in sent:
+        sent["hours"] = _decimal(sent["hours"])
+    columns = list(sent)
+    session.execute(
+        text(
+            f"INSERT INTO capacity_workers (day, badge, {', '.join(columns)}, updated_by)"
+            f" VALUES (:day, :badge, {', '.join(':' + c for c in columns)}, :by)"
+            " ON CONFLICT (day, badge) DO UPDATE SET "
+            + ", ".join(f"{c} = EXCLUDED.{c}" for c in columns)
+            + ", updated_at = now(), updated_by = EXCLUDED.updated_by"
+        ),
+        {"day": day, "badge": badge, "by": actor, **sent},
+    )
+    session.execute(
+        text(
+            "DELETE FROM capacity_workers"
+            " WHERE day = :day AND badge = :badge AND grp IS NULL AND hours IS NULL"
+        ),
+        {"day": day, "badge": badge},
+    )
+    changes.record(
+        session, "master", what="capacity_worker", date=day, line=worker.line, badge=badge
+    )
+    return worker.line
+
+
+_GROUP_ORDER = {g: i for i, g in enumerate(("nft", *MP_FIELDS, "none"))}
+
+
+def capacity_workers(session: Session, day: date, line: str | None = None) -> dict[str, Any]:
+    """GET /api/capacity/days/{date}/workers: every worker of the day (of `line`, the lines a
+    kanban LINE text stands for), Tidak full time first, with where they count and why."""
+    workers = scanned_workers(session, day, day)
+    if line is not None:
+        wanted = {code for code, _ in line_shares(line, capacity_codes(session))} or {
+            norm_text(line)
+        }
+        workers = [w for w in workers if norm_text(w.line) in wanted]
+    badges = sorted({w.badge for w in workers})
+    names: dict[str, str] = {
+        r.badge_code: r.name
+        for r in session.execute(
+            text("SELECT badge_code, name FROM operators WHERE badge_code = ANY(:b)"),
+            {"b": badges},
+        )
+    }
+    processes: dict[str, str] = {
+        r.code: r.name for r in session.execute(text("SELECT code, name FROM processes"))
+    }
+    workers.sort(key=lambda w: (w.line, _GROUP_ORDER[w.group], names.get(w.badge) or w.badge))
+    return {
+        "date": day,
+        "full_day_hours": full_day_hours(session),
+        "workers": [
+            {
+                "badge": w.badge,
+                "name": names.get(w.badge),
+                "line": w.line,
+                "process_code": w.process_code,
+                "process_name": processes.get(w.process_code),
+                "first_at": w.first_at,
+                "last_at": w.last_at,
+                "pulang_at": w.pulang_at,
+                "status": w.status,
+                "auto_group": w.auto_group,
+                "group": w.group,
+                "auto_hours": round(w.auto_hours, 2),
+                "hours": round(w.hours, 2),
+                "edited": w.edited,
+                "updated_at": w.updated_at,
+                "updated_by": w.updated_by,
+            }
+            for w in workers
+        ],
+    }
 
 
 def set_hr(session: Session, line: str, values: Mapping[str, float | None], actor: str) -> None:

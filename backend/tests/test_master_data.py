@@ -156,6 +156,7 @@ def test_default_settings() -> None:
         "planning_efficiency": 0.85,
         "work_start": "07:00",
         "work_breaks": [["12:00", "13:00"]],
+        "full_day_hours": 7,
     }
 
 

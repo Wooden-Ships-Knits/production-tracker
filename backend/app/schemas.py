@@ -1138,6 +1138,8 @@ class SettingsOut(BaseModel):
     # Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini.
     work_start: str
     work_breaks: list[tuple[str, str]]
+    # Kapasitas line: PULANG with fewer hours than this = Tidak full time.
+    full_day_hours: float
 
 
 # A time of day as the factory writes it, "07:00".
@@ -1157,6 +1159,7 @@ class SettingsPatch(BaseModel):
     planning_efficiency: float | None = Field(default=None, gt=0, le=1)
     work_start: TimeOfDay | None = None
     work_breaks: list[tuple[TimeOfDay, TimeOfDay]] | None = Field(default=None, max_length=6)
+    full_day_hours: float | None = Field(default=None, gt=0, le=24)
 
     @model_validator(mode="after")
     def _breaks_in_order(self) -> "SettingsPatch":
@@ -1997,16 +2000,20 @@ class CapacityComputed(BaseModel):
     qty_as_per_mp: float | None
 
 
-CapacityScannedField = Literal["mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "hours"]
+CapacityScannedField = Literal[
+    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "hours", "nft_mp", "nft_hours"
+]
 
 
 class CapacityScannedMp(BaseModel):
-    """Workers counted from the scans: each once a day, in the column of their first scan."""
+    """Workers counted from the scans: each once a day, in the column of their first scan, or in
+    Tidak full time (nft_mp) when gone home early; after the leader's edits (Detail operator)."""
 
     mp_rajut: int
     mp_linking: int
     mp_finishing: int
     mp_qc_leader: int
+    nft_mp: int
 
 
 class CapacityRow(CapacityComputed):
@@ -2025,8 +2032,12 @@ class CapacityRow(CapacityComputed):
         description="The average Jam kerja of the workers counted from the scans: first scan to"
         " PULANG (else their last scan), breaks left out"
     )
+    scanned_nft_hours: float | None = Field(
+        description="The average Jam kerja of the workers gone home early (Tidak full time)"
+    )
     scanned_fields: list[CapacityScannedField] = Field(
-        description="Manpower and hours cells shown from the scans (nothing typed over them)"
+        description="Manpower, hours and Tidak full time cells shown from the scans (nothing typed"
+        " over them)"
     )
     updated_at: datetime | None
     updated_by: str | None
@@ -2035,6 +2046,51 @@ class CapacityRow(CapacityComputed):
 class CapacityTotal(CapacityComputed):
     inputs: CapacityInputs
     unfilled: int = Field(description="Lines without manpower and hours")
+
+
+CapacityWorkerGroup = Literal[
+    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "nft", "none"
+]
+
+
+class CapacityWorker(BaseModel):
+    """A worker's day at the line stations as Kapasitas line counts it (Detail operator)."""
+
+    badge: str
+    name: str | None
+    line: str
+    process_code: str = Field(description="Process of their first scan of the day: their column")
+    process_name: str | None
+    first_at: datetime | None = Field(description="First activity: ID card or scan")
+    last_at: datetime | None = Field(description="Last activity, PULANG included")
+    pulang_at: datetime | None = Field(description="PULANG, when it is their last activity")
+    status: Literal["working", "home", "home_early"] = Field(
+        description="home_early: PULANG with fewer hours than full_day_hours (Tidak full time)"
+    )
+    auto_group: CapacityWorkerGroup = Field(
+        description="Where the scans put them (none: today, gone home after a full day)"
+    )
+    group: CapacityWorkerGroup = Field(description="Where they count, after the leader's edit")
+    auto_hours: float = Field(description="First activity to PULANG (else last), breaks out")
+    hours: float = Field(description="The hours counted, after the leader's edit")
+    edited: bool
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class CapacityWorkers(BaseModel):
+    date: dt.date
+    full_day_hours: float = Field(description="Jam kerja penuh: PULANG before it = Tidak full time")
+    workers: list[CapacityWorker]
+
+
+class CapacityWorkerIn(BaseModel):
+    """PUT /api/capacity/days/{date}/workers/{badge}: null = as the scans say again."""
+
+    model_config = {"extra": "forbid"}
+
+    group: CapacityWorkerGroup | None = None
+    hours: float | None = Field(default=None, ge=0, le=24)
 
 
 class CapacityHrRow(BaseModel):
