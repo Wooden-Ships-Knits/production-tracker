@@ -23,7 +23,8 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['key']
 
-/** The edit dialog's view of a row: a receipt may go up to the pieces scanned, a send only down. */
+/** The edit dialog's view of a row: a receipt may go up to the pieces scanned, a send up to the pieces of its scan
+ * not sent yet (the server's `max_qty`). */
 function editable(row: LogRow): EditableReceipt {
   return {
     scan_id: row.id,
@@ -32,7 +33,12 @@ function editable(row: LogRow): EditableReceipt {
     at: row.at,
     product: productText(row),
     action: row.kind === 'scan' && (row.action === 'MULAI' || row.action === 'SELESAI') ? row.action : undefined,
-    max_qty: row.kind === 'receipt' ? editMaxQty(row.qty, row.original_qty) : undefined,
+    max_qty:
+      row.kind === 'receipt'
+        ? editMaxQty(row.qty, row.original_qty)
+        : row.kind === 'transfer'
+          ? (row.max_qty ?? row.qty)
+          : undefined,
   }
 }
 
@@ -115,11 +121,11 @@ export default function TransaksiPage() {
   useEventStream(readApi.streamUrl(null), { scan: scheduleLoad, change: scheduleLoad, reconnect: scheduleLoad })
 
   const period = from === to ? from : `${from} ${to}`
-  const done = (row: LogRow, qty: number) => {
+  const done = (row: LogRow, qty: number, barcode?: string) => {
     setEditing(null)
     toast.add({
       title: `${KIND_LABEL[row.kind]} dikoreksi`,
-      description: qty === 0 ? 'Dibatalkan' : `Sekarang ${qty} pcs`,
+      description: barcode ? `Pindah ke ${barcode}` : qty === 0 ? 'Dibatalkan' : `Sekarang ${qty} pcs`,
       type: 'success',
     })
     void load()
@@ -181,7 +187,7 @@ export default function TransaksiPage() {
           production={editing.kind === 'scan'}
           transfer={editing.kind === 'transfer'}
           onClose={() => setEditing(null)}
-          onDone={(result) => done(editing, result.qty)}
+          onDone={(result) => done(editing, result.qty, result.barcode)}
         />
       )}
       {timeline && <TimelineSheet subject={timeline} onClose={() => setTimeline(null)} />}

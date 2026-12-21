@@ -43,6 +43,7 @@ export function Kpi({
   hint,
   swatch,
   tone = 'ink',
+  onClick,
 }: {
   label: string
   value: ReactNode
@@ -51,10 +52,18 @@ export function Kpi({
   /** The colour of the series in the chart below, so the tile and the bars read together. */
   swatch?: string
   tone?: 'ink' | 'sun' | 'kale'
+  /** The tile leads to what it counts (Realtime's Masalah opens its list). */
+  onClick?: () => void
 }) {
   const color = { ink: 'text-ink', sun: 'text-sun-ink', kale: 'text-kale-ink' }[tone]
+  const Tile = onClick ? 'button' : 'div'
   return (
-    <div className="grid content-start gap-1 rounded-xl border border-line bg-paper px-5 py-4 shadow-md">
+    <Tile
+      {...(onClick ? { type: 'button' as const, onClick } : {})}
+      className={`grid content-start gap-1 rounded-xl border border-line bg-paper px-5 py-4 text-left shadow-md ${
+        onClick ? 'cursor-pointer transition-colors hover:border-blue focus-visible:border-blue' : ''
+      }`}
+    >
       <p className="flex items-center gap-2 text-body font-semibold text-muted">
         {swatch && <span className="size-3 rounded-sm" style={{ background: swatch }} aria-hidden="true" />}
         {label}
@@ -64,6 +73,6 @@ export function Kpi({
         {unit && <span className="ml-1 text-body-lg font-medium text-muted">{unit}</span>}
       </p>
       {hint && <p className="text-body-sm text-muted">{hint}</p>}
-    </div>
+    </Tile>
   )
 }

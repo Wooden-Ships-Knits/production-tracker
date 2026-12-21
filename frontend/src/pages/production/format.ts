@@ -1,4 +1,5 @@
-import type { ProblemKind } from '../../lib/api.ts'
+import type { ProblemKind, ProductionProblem } from '../../lib/api.ts'
+import type { DetailSubject } from '../log/ItemDetailSheet.tsx'
 import { idNumber } from '../../lib/intl.ts'
 
 /** How long ago, in the screens' words: "baru saja", "12 mnt lalu", "3 jam lalu", "5 hari lalu". */
@@ -81,4 +82,10 @@ export const orZero = (n: number | null | undefined): number => (typeof n === 'n
 export function percent(part: number | null | undefined, whole: number | null | undefined): number {
   const w = orZero(whole)
   return w ? Math.round((orZero(part) * 100) / w) : 0
+}
+
+/** "STYLE · COLOUR · SIZE" (production_report's product text) as the Detail pop-up's subject. */
+export function subjectOf(p: ProductionProblem): DetailSubject {
+  const [style = null, color = null, size = null] = p.product.split(' · ').map((s) => s || null)
+  return { barcode: p.barcode, style, color, size }
 }

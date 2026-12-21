@@ -204,11 +204,20 @@ SELECT t.transfer_id, t.barcode, t.sent_at, t.qty, t.original_qty,
        AS sent_by, l.code AS line,
        (SELECT count(*) FROM st5_transfer_corrections c WHERE c.transfer_id = t.transfer_id)
          AS edits,
+       -- Ubah qty goes up to the pieces of its scan not sent yet (transfers.unsent_qty).
+       e.qty
+         - coalesce((SELECT sum(sc.qty) FROM scan_corrections sc WHERE sc.scan_id = t.scan_id), 0)
+         - coalesce((SELECT sum(s2.qty) FROM st5_sent s2 WHERE s2.scan_id = t.scan_id), 0)
+         AS scan_left,
+       -- A send a Ganti barcode made: why.
+       mc.reason AS made_by_edit,
        """
     + _JOB_COLUMNS
     + """
 FROM st5_sent t
+JOIN st5_transfers tt ON tt.transfer_id = t.transfer_id
 JOIN scan_events e ON e.scan_id = t.scan_id
+LEFT JOIN st5_transfer_corrections mc ON mc.correction_id = tt.correction_id
 LEFT JOIN users u ON u.username = t.sent_by
 LEFT JOIN lines l ON l.id = t.line_id
 """
@@ -337,11 +346,12 @@ def _transfer_row(r: Any, user: SessionUser) -> dict[str, Any]:
         "original_qty": int(r.original_qty or 0),
         "status": "ok" if qty > 0 else "cancelled",
         "reason": None,
-        "note": None,
+        "note": f"Hasil koreksi: {r.made_by_edit}" if r.made_by_edit else None,
         "by": r.sent_by,
         "edits": int(r.edits),
-        "from_edit": False,
+        "from_edit": r.made_by_edit is not None,
         "can_edit": qty > 0 and user.role in ("admin", "leader"),
+        "max_qty": qty + max(0, int(r.scan_left or 0)),
     }
 
 
@@ -442,7 +452,7 @@ WHERE """
 _TRANSFER_EDITS_SQL = (
     """
 SELECT CAST(c.correction_id AS text) AS cid, c.transfer_id AS target, c.kind,
-       c.qty AS taken, 0 AS added, CAST(NULL AS text) AS to_barcode, c.reason, c.actor,
+       greatest(c.qty, 0) AS taken, greatest(-c.qty, 0) AS added, c.to_barcode, c.reason, c.actor,
        c.created_at AS at, t.barcode, t.qty AS original_qty, t.sent_at AS target_at,
        l.code AS line,
        """
