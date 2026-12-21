@@ -36,7 +36,7 @@ export function upTo(plan: Plan, job: DemoJob, index: number): Plan {
 export function problemsOf(plan: Plan, job: DemoJob): string[] {
   const out: string[] = []
   plan.steps.forEach((s, i) => {
-    const now = job.steps[i]
+    const now = job.steps[i] ?? { started: 0, finished: 0 }
     if (s.started < now.started || s.finished < now.finished) out.push(`${s.label}: di bawah kondisi sekarang`)
     else if (s.finished > s.started) out.push(`${s.label}: Selesai lebih dari Mulai`)
     else if (s.started > job.qty) out.push(`${s.label}: lebih dari qty (${job.qty})`)
@@ -53,7 +53,7 @@ export function changed(plan: Plan, job: DemoJob): boolean {
   return (
     plan.sent !== job.sent ||
     plan.received !== job.received ||
-    plan.steps.some((s, i) => s.started !== job.steps[i].started || s.finished !== job.steps[i].finished)
+    plan.steps.some((s, i) => s.started !== job.steps[i]?.started || s.finished !== job.steps[i]?.finished)
   )
 }
 
