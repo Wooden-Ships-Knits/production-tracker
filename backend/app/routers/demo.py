@@ -2,13 +2,13 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app import demo
 from app.db import get_session
 from app.deps import SessionUser, current_user
-from app.schemas import DemoStatus
+from app.schemas import DemoHit, DemoJob, DemoStatus
 
 router = APIRouter(prefix="/api/demo", tags=["demo"])
 
@@ -18,3 +18,21 @@ def status(
     user: SessionUser = Depends(current_user), session: Session = Depends(get_session)
 ) -> dict[str, Any]:
     return {"enabled": demo.enabled(session, user)}
+
+
+@router.get("/search", response_model=list[DemoHit])
+def search(
+    q: str = Query(default=""),
+    _: SessionUser = Depends(demo.demo_admin),
+    session: Session = Depends(get_session),
+) -> list[dict[str, Any]]:
+    return demo.search(session, q)
+
+
+@router.get("/jobs/{barcode}", response_model=DemoJob)
+def job(
+    barcode: str,
+    _: SessionUser = Depends(demo.demo_admin),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    return demo.job_view(session, barcode)

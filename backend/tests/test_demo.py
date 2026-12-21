@@ -130,3 +130,26 @@ def test_process_scan_marks_a_demo_scan(demo: TestClient) -> None:
         assert res["result"] == "OK", res
         event = session.get(ScanEvent, res["scan_id"])
         assert event is not None and event.detail["demo"] is True
+
+
+def test_search_finds_a_job_by_barcode_so_style(demo: TestClient) -> None:
+    for q in (JOB, "99101", "demo cr"):
+        hits = demo.get("/api/demo/search", params={"q": q}).json()
+        assert [h["barcode"] for h in hits] == [JOB], q
+    assert demo.get("/api/demo/search", params={"q": "x"}).json() == []  # 2 letters at least
+
+
+def test_the_job_view_has_its_steps_up_to_the_send_step(demo: TestClient) -> None:
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    assert (job["barcode"], job["qty"], job["line"], job["state"]) == (
+        JOB,
+        5,
+        "PARWATI",
+        "not_started",
+    )
+    # A sweater: every route step before QC FINAL (the lines send to ST5 after QC).
+    steps = [s["process_code"] for s in job["steps"]]
+    assert steps == ["KNIT", "STAMP", "LINKING", "FIN", "EMBRO", "QC"]
+    assert {(s["started"], s["finished"]) for s in job["steps"]} == {(0, 0)}
+    assert (job["sent"], job["received"], job["demo_rows"]) == (0, 0, 0)
+    assert demo.get("/api/demo/jobs/0000000000").status_code == 404

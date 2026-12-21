@@ -2424,3 +2424,35 @@ class ShipmentBalance(BaseModel):
 
 class DemoStatus(BaseModel):
     enabled: bool = Field(description="The demo bar is on for this account on this database")
+
+
+class DemoHit(BaseModel):
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    line: str | None
+
+
+class DemoStep(BaseModel):
+    process_code: str
+    label: str
+    started: int = Field(description="Pieces started at this process now (process_progress)")
+    finished: int = Field(description="Pieces finished at this process now")
+
+
+class DemoWorker(BaseModel):
+    badge: str
+    name: str
+
+
+class DemoJob(DemoHit):
+    product_type: str
+    state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
+    steps: list[DemoStep] = Field(description="The route's processes up to the send step")
+    sent: int = Field(description="Pieces sent to ST5 now (after the sends' edits)")
+    received: int = Field(description="Pieces received at ST5 now")
+    workers: list[DemoWorker] = Field(description="Who scanned at the line's stations, most first")
+    demo_rows: int = Field(description="Demo transactions Reset would cancel")
