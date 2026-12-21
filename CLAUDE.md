@@ -466,7 +466,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); the other lines (VERA, IMA,
   RINCE, RUPI, SELMA, SRI, ASTIN, DEV, the Kapasitas line codes) with PARWATI's line stations by `0026`
   (`OTHER_LINES`, `insert_other_lines`, which also links jobs whose kanban LINE is that code; the user,
-  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; the one ST5
+  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; a kanban LINE that names a line
+  otherwise (`LINE_ALIASES`: RUPIASIH = RUPI, the user, 2026-12-19: "yang benar RUPI") is read as that
+  line's code on import (`kanban_line_text`, `line_code_of`): linked to it and RUPI on every screen, the cell as
+  written only in `kanban_cells`; migration `0032` did the same to the jobs before; the one ST5
   receives every line. A kiosk on a new device as admin joins the first station by line code (ASTIN). Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with

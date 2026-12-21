@@ -84,6 +84,26 @@ OTHER_LINES: list[tuple[str, str]] = [
     ("ASTIN", "Line Astin"),
     ("DEV", "Line Dev"),
 ]
+# Another name the kanban's LINE gives a line here (the user, 2026-12-19: "RUPIASIH itu sama dengan
+# RUPI", "yang benar RUPI"): the import reads it as that line's code, so the job is linked to it and
+# every screen says RUPI (kanban_line too; kanban_cells keeps the cell as written). Migration 0032
+# did the same to the jobs imported before.
+LINE_ALIASES: dict[str, str] = {"RUPIASIH": "RUPI"}
+
+
+def line_code_of(kanban_line: str | None) -> str:
+    """The line code a kanban LINE text stands for (upper case; '' for none)."""
+    name = (kanban_line or "").strip().upper()
+    return LINE_ALIASES.get(name, name)
+
+
+def kanban_line_text(cell: str | None) -> str | None:
+    """A kanban LINE cell as the system reads it: another name of a line is that line's code
+    (RUPIASIH → RUPI), anything else as written."""
+    code = line_code_of(cell)
+    return code if code != (cell or "").strip().upper() else cell
+
+
 OTHER_LINE_STATIONS: list[tuple[str, str]] = [
     ("RAJUT", "KNIT"),
     ("LINKING", "LINKING"),
