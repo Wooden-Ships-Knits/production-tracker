@@ -409,8 +409,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
-- **Output per jam ST5** (the user, 2026-12-18, after the infashion-v2 dashboard; tab `per-jam` of Laporan produksi
-  after Realtime, `?tab=per-jam&tanggal=&line=`, admin; `app/st5_hourly.py`, `GET /api/v1/report/st5-hourly`,
+- **Output per jam ST5** (the user, 2026-12-18, after the infashion-v2 dashboard; part of Laporan produksi › Realtime
+  since 2026-12-21, "combine the Realtime tab with the Output per jam tab", under its number cards and above Per SO,
+  its day the filter Tanggal output `?tanggal=` (receipts, not the jobs' HARI), Line shared; a session only, not a TV
+  on a read key; an old `?tab=per-jam` opens Realtime; admin; `app/st5_hourly.py`, `GET /api/v1/report/st5-hourly`,
   `pages/production/St5Hourly*.tsx`): cards Target hari ini (Σ Kapasitas line capacity), Target saat ini (capacity ×
   effective hours ÷ the line's Working Hour), Diterima ST5 (`receipt_rows`, kanban line, net of corrections) with
   Efisiensi produksi, Proyeksi output (receipts ÷ effective × hours), per line then summed; the hours (from `work_start`, at least to the 18.00 hour; the user, 2026-12-18) against the
@@ -441,7 +443,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   factory calendar: the estimate only skips Sundays.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
-  Realtime, Output per jam and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
+  Realtime (Output per jam in it since 2026-12-21) and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
   2026-12-18; `PerformancePage`, `isPerformanceTab`; moving into or out of them clears `dari` / `sampai`,
   `produksiTabChange`), `/laporan-gudang` (`ReportPage`, admin and gudang) has
   Ringkasan, Rekap bulanan (one month at a time, filter Bulan `bulan=YYYY-MM`, its Kapasitas line card too; the

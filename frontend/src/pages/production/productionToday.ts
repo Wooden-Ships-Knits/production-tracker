@@ -1,5 +1,5 @@
-// Progress produksi & estimasi WIP (the user, 2026-12-18: the infashion-v2 dashboard's table, on the Output
-// per jam tab): one row per line of Kapasitas line from the Output per jam report's lines (MP, actual,
+// Progress produksi & estimasi WIP (the user, 2026-12-18: the infashion-v2 dashboard's table, under
+// Output per jam in Realtime): one row per line of Kapasitas line from the Output per jam report's lines (MP, actual,
 // target now and of the day, efficiency) and, today only, WIP & estimasi's lines (WIP now, FAF / FAH, the day
 // the WIP is done). Kept apart from the drawing so it can be tested.
 import type { St5Hourly, WipEstimate, WipLine } from '../../lib/api.ts'

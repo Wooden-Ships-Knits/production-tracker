@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   isPerformanceTab,
+  PRODUKSI_TABS,
   laporanLink,
   laporanRedirect,
   performaProduksiLink,
@@ -61,7 +62,11 @@ describe('Performa produksi on Laporan produksi', () => {
     expect(produksiTab('efisiensi')).toBe('efisiensi')
     expect(isPerformanceTab(produksiTab('wip'))).toBe(true)
     expect(isPerformanceTab(produksiTab('analisis'))).toBe(false)
-    expect(isPerformanceTab(produksiTab('per-jam'))).toBe(false)
+  })
+
+  it('opens Realtime for an old Output per jam link (one tab since 2026-12-21)', () => {
+    expect(produksiTab('per-jam')).toBe('realtime')
+    expect(PRODUKSI_TABS.map((t) => t.key)).not.toContain('per-jam')
   })
 
   it('keeps the filters between Realtime and Analisis, and opens a Performa tab on its own dates', () => {
