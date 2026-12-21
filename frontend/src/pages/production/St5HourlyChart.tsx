@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useWidth } from '../../components/charts/useWidth.ts'
 import type { St5HourlyHour } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { useUiScale } from '../../lib/uiScale.ts'
@@ -17,19 +17,6 @@ const AXIS_W = 44
 const TOP = 34 // room for a column's number and the average's above it
 const BOTTOM = 52 // the change row and the hour labels
 const MAX_BAR = 44
-
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new ResizeObserver((entries) => setWidth(entries[0]?.contentRect.width ?? 0))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, width] as const
-}
 
 /** A column up from `from` to `to`, its top corners rounded. */
 function column(x: number, from: number, to: number, w: number): string {
