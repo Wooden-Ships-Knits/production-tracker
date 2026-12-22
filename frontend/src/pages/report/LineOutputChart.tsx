@@ -19,18 +19,23 @@ import { excelRound, lineName, valueAxis, type St5Row } from './st5Chart.ts'
 const SERIES = {
   capacity: { label: 'Kapasitas', color: '#4f63c6' },
   actual: { label: 'Actual output', color: '#eda100' },
+  // A week or a month: the column's part received on days the line had no Kapasitas line, in a tint of
+  // the actual's colour; the variance counts only the solid part (the days filled in). Named in the
+  // table and the tooltip, never colour alone.
+  unfilled: { label: 'Di hari belum diisi', color: '#f8d999' },
   variance: { label: 'Variance', color: 'var(--color-muted)' },
 } as const
 const SHORT = 'var(--color-red)'
 const OVER = 'var(--color-kale-ink)'
 const varianceColor = (v: number) => (v < 0 ? SHORT : OVER)
 const ROWS = ['capacity', 'actual', 'variance'] as const
+const ROWS_UNFILLED = ['capacity', 'actual', 'unfilled', 'variance'] as const
+type RowKey = (typeof ROWS_UNFILLED)[number]
 
 const LABEL_W = 116 // the table's row titles; the axis numbers sit at its right edge
 const TOP = 22 // room for the labels above the highest column
 const CAT_H = 26 // the row of line names
 const ROW_H = 22 // a row of the table
-const BOTTOM = CAT_H + ROWS.length * ROW_H
 const MAX_BAR = 36
 const CLOSE = 18 // px: a Kapasitas point and the column's top this close share one label spot
 const GAP_X = 6 // px from the column's right edge to the variance bracket
@@ -64,7 +69,7 @@ function column(x: number, from: number, to: number, w: number): string {
   return `M${x},${from}V${to + d * r}Q${x},${to} ${x + r},${to}H${x + w - r}Q${x + w},${to} ${x + w},${to + d * r}V${from}Z`
 }
 
-const cell = (row: St5Row, key: (typeof ROWS)[number]) => row[key]
+const cell = (row: St5Row, key: RowKey) => (key === 'unfilled' ? (row.unfilled ?? 0) : row[key])
 
 export default function LineOutputChart({
   rows,
@@ -96,7 +101,9 @@ export default function LineOutputChart({
   const values = rows.flatMap((r) => [r.capacity, r.actual].filter((v): v is number => v !== null))
   const axis = valueAxis(values)
   const plotW = Math.max(0, width - LABEL_W)
-  const plotH = Math.max(40, height - TOP - BOTTOM)
+  // The table's rows: Di hari belum diisi only when a column has such a part.
+  const tableRows: readonly RowKey[] = rows.some((r) => (r.unfilled ?? 0) > 0) ? ROWS_UNFILLED : ROWS
+  const plotH = Math.max(40, height - TOP - CAT_H - tableRows.length * ROW_H)
   const slot = rows.length ? plotW / rows.length : 0
   const barW = Math.max(4, Math.min(MAX_BAR, slot * 0.45))
   const y = (v: number) => TOP + ((axis.hi - v) / (axis.hi - axis.lo)) * plotH
@@ -120,7 +127,9 @@ export default function LineOutputChart({
     const v = excelRound(row.variance)
     if (v === 0) return []
     const capY = y(row.capacity)
-    const actY = y(row.actual)
+    // Where the variance ends: the column's top for one day; over a week or a month the actual of the
+    // days filled in (receipts on a day without capacity are in the column, not in the variance).
+    const actY = y(row.capacity + row.variance)
     const bx = center(i) + barW / 2 + GAP_X
     const text = signed(v)
     const textW = text.length * CHAR_W
@@ -171,9 +180,16 @@ export default function LineOutputChart({
               {rows.map((row, i) => {
                 const x = center(i) - barW / 2
                 const value = row.actual
+                const extra = row.unfilled ?? 0
+                const solid = value - extra
                 return (
                   <g key={row.line} opacity={active === null || active === i ? 1 : 0.55}>
-                    {value !== 0 && <path d={column(x, zero, y(value), barW)} fill={SERIES.actual.color} />}
+                    {value !== 0 && (
+                      <path d={column(x, zero, y(value), barW)} fill={extra > 0 ? SERIES.unfilled.color : SERIES.actual.color} />
+                    )}
+                    {extra > 0 && solid > 0 && (
+                      <path d={`M${x},${zero}V${y(solid)}H${x + barW}V${zero}Z`} fill={SERIES.actual.color} />
+                    )}
                   </g>
                 )
               })}
@@ -270,7 +286,7 @@ export default function LineOutputChart({
 
               {/* The table under the chart: line names, then Kapasitas / Actual output / Variance. */}
               <g fontSize={12}>
-                {[tableTop, tableTop + CAT_H, ...ROWS.map((_, k) => tableTop + CAT_H + (k + 1) * ROW_H)].map((ty, k) => (
+                {[tableTop, tableTop + CAT_H, ...tableRows.map((_, k) => tableTop + CAT_H + (k + 1) * ROW_H)].map((ty, k) => (
                   <line
                     key={ty}
                     x1={k === 0 ? LABEL_W : 0}
@@ -305,7 +321,7 @@ export default function LineOutputChart({
                     {lineName(row.line).slice(0, Math.max(3, Math.floor(slot / (slot < 64 ? 6.5 : 8))))}
                   </text>
                 ))}
-                {ROWS.map((key, k) => {
+                {tableRows.map((key, k) => {
                   const rowTop = tableTop + CAT_H + k * ROW_H
                   return (
                     <g key={key}>
@@ -355,7 +371,7 @@ export default function LineOutputChart({
                   height={height - TOP}
                   fill="transparent"
                   tabIndex={0}
-                  aria-label={`${lineName(row.line)}: kapasitas ${row.capacity === null ? 'belum diisi' : oneDecimal(row.capacity)}, actual ${num(row.actual)}, variance ${row.variance === null ? '–' : signed(row.variance)}`}
+                  aria-label={`${lineName(row.line)}: kapasitas ${row.capacity === null ? 'belum diisi' : oneDecimal(row.capacity)}, actual ${num(row.actual)}${(row.unfilled ?? 0) > 0 ? `, ${num(row.unfilled ?? 0)} di hari belum diisi` : ''}, variance ${row.variance === null ? '–' : signed(row.variance)}`}
                   onPointerEnter={() => setActive(i)}
                   onFocus={() => setActive(i)}
                   onBlur={() => setActive(null)}
@@ -382,6 +398,11 @@ export default function LineOutputChart({
             <p className="tabular-nums">
               <span className="text-muted">Actual output</span> <span className="font-semibold">{num(shown.actual)} pcs</span>
             </p>
+            {(shown.unfilled ?? 0) > 0 && (
+              <p className="tabular-nums">
+                <span className="text-muted">Di hari Kapasitas line belum diisi</span> {num(shown.unfilled ?? 0)} pcs
+              </p>
+            )}
             <p className="tabular-nums">
               <span className="text-muted">Variance</span>{' '}
               {shown.variance === null ? '–' : `${signed(shown.variance)} ${shown.variance >= 0 ? '(di atas)' : '(kurang)'}`}
@@ -397,7 +418,7 @@ export default function LineOutputChart({
         <thead>
           <tr>
             <th>Line</th>
-            {ROWS.map((key) => (
+            {tableRows.map((key) => (
               <th key={key}>{SERIES[key].label}</th>
             ))}
           </tr>
@@ -408,6 +429,7 @@ export default function LineOutputChart({
               <th scope="row">{lineName(r.line)}</th>
               <td>{r.capacity === null ? 'belum diisi' : oneDecimal(r.capacity)}</td>
               <td>{num(r.actual)}</td>
+              {tableRows.includes('unfilled') && <td>{num(r.unfilled ?? 0)}</td>}
               <td>{r.variance === null ? '–' : signed(r.variance)}</td>
             </tr>
           ))}

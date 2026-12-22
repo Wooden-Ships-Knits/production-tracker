@@ -1171,6 +1171,39 @@ export interface CapacityMonthly {
   total: CapacityMonthCells
 }
 
+/** A period of the /st5 chart (GET /api/v1/report/capacity/accumulated): counted like Rekap bulanan. */
+export interface CapacityPeriodRow extends CapacityMonthCells {
+  line: string
+  short_code: string | null
+  sy: number
+  wh0: number
+  sample: number
+  swatch: number
+  service: number
+  output_sample_rep: number
+}
+
+export interface CapacityPeriod {
+  first: string
+  last: string
+  /** One day with its own debt (Hari sebelumnya), as the daily chart; else capacity without debt. */
+  with_debt: boolean
+  rows: CapacityPeriodRow[]
+  /** `days`: work days (any line filled in); `unfilled`: lines without a day filled in. */
+  total: CapacityMonthCells & { unfilled: number }
+}
+
+export interface CapacityAccumulated {
+  as_of: string
+  date: string
+  /** The last work day before `date`. */
+  previous: CapacityPeriod
+  /** Monday to `date`. */
+  week: CapacityPeriod
+  /** The 1st to `date`. */
+  month: CapacityPeriod
+}
+
 export interface MinutesMatch {
   total: number
   by_code: number
@@ -1680,6 +1713,12 @@ export const readApi = {
     request<CapacityDay>(`/api/v1/report/capacity${query({ date: day })}`, { apiKey }),
   capacityMonthly: (year: number, apiKey?: string) =>
     request<CapacityMonthly>(`/api/v1/report/capacity/monthly${query({ year })}`, { apiKey }),
+  /** The /st5 chart's Hari sebelumnya, Minggu ini and Bulan ini up to a factory date. */
+  capacityAccumulated: (day: string, apiKey?: string) =>
+    request<CapacityAccumulated>(`/api/v1/report/capacity/accumulated${query({ date: day })}`, { apiKey }),
+  /** The /st5 chart over days picked by hand (at most 62): one day as the daily chart, more as Rekap bulanan. */
+  capacityRange: (from: string, to: string, apiKey?: string) =>
+    request<CapacityPeriod>(`/api/v1/report/capacity/range${query({ from, to })}`, { apiKey }),
   /** One day: sheets Menu, Manpower, Data HR; a period: the daily rows of sheet Manpower. */
   capacityExcel: (from: string, to: string, apiKey?: string) =>
     download(`/api/v1/report/capacity.xlsx${query({ from, to })}`, 'kapasitas-line.xlsx', { apiKey }),

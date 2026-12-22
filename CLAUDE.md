@@ -255,7 +255,20 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   variance), and under the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
   capacity or variance, "–"); the axis holds only the columns and Kapasitas; `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
-  on every `scan` event of `/api/v1/stream` (session login).
+  on every `scan` event of `/api/v1/stream` (session login). Its periods (the user, 2026-12-22: "akumulasi dari hari
+  sebelumnya, mingguan, dan bulanan (dari tanggal 1)", then a range "supaya bisa fleksibel"), picked from the card's
+  title like Realtime's cards (`report/St5PeriodPicker.tsx`, `ST5_PERIODS`; no row of its own, so Daftar terima keeps
+  its height; a pick opens the card, is kept on the device as `pt.st5.periode` and leaves no focus behind for the
+  scanner): Hari ini as above, Hari sebelumnya (the last work day before today: a line filled in or a piece received,
+  within 31 days; that day's own numbers, debt included), Minggu ini (Monday to today) and Bulan ini (the 1st to today)
+  from `GET /api/v1/report/capacity/accumulated` (`capacity_report.capacity_accumulated`), and Rentang tanggal (two
+  dates and Tampilkan, at most 62 days up to today, `rangeProblem`) from `GET /api/v1/report/capacity/range`
+  (`capacity_range`: one day like Hari sebelumnya, more like a week); read only while the card is open on one of them
+  (again on a receipt at ST5, a receipt edit or Kapasitas line, and every 30 s); Realtime shows only while the period
+  counts today (`includesToday`). A week or a
+  month counts like Rekap bulanan: every piece received, capacity of the days each line was filled in without debt,
+  variance = the actual of those days − capacity; the column's part received on days without Kapasitas line is drawn
+  lighter (`St5Row.unfilled`, table row Di hari belum diisi), so the bracket ends at the solid part it is measured from.
   From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
   box left (20%, its title level with the cards' titles; the product's photo after each scan until
   "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right

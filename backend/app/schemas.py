@@ -2104,6 +2104,47 @@ class CapacityMonthly(BaseModel):
     total: CapacityMonthCells
 
 
+class CapacityPeriodCells(BaseModel):
+    days: int = Field(description="Days the line was filled in")
+    actual: float = Field(description="Pieces received (and typed service / sample rep), every day")
+    actual_filled: float = Field(description="Pieces received on the days filled in")
+    capacity: float | None = Field(
+        description="Capacity of the days filled in: without debt, or the day's own for one day"
+    )
+    variance: float | None = Field(description="actual_filled - capacity")
+
+
+class CapacityPeriodRow(CapacityPeriodCells):
+    line: str
+    short_code: str | None
+    sy: float
+    wh0: float
+    sample: float
+    swatch: float
+    service: float
+    output_sample_rep: float
+
+
+class CapacityPeriodTotal(CapacityPeriodCells):
+    unfilled: int = Field(description="Lines without a day filled in")
+
+
+class CapacityPeriod(BaseModel):
+    first: dt.date
+    last: dt.date
+    with_debt: bool = Field(description="One day with its own debt (Hari sebelumnya)")
+    rows: list[CapacityPeriodRow]
+    total: CapacityPeriodTotal = Field(description="days: work days, any line filled in")
+
+
+class CapacityAccumulated(BaseModel):
+    as_of: datetime
+    date: dt.date
+    previous: CapacityPeriod = Field(description="The last work day before date")
+    week: CapacityPeriod = Field(description="Monday to date")
+    month: CapacityPeriod = Field(description="The 1st to date")
+
+
 class MinutesMatch(BaseModel):
     total: int
     by_code: int
