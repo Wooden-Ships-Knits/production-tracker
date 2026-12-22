@@ -20,6 +20,15 @@ export function shortSo(so: string | null | undefined): string | null {
   return digits || text
 }
 
+/** A Salesforce SO (SO-260612-0073098) as its last 5 digits, 73098 (the user, 2026-12-19: Daftar terima);
+ * any other SO, as the shop's #303829, as written. */
+export function salesforceSo(so: string | null | undefined): string | null {
+  const text = so?.trim()
+  if (!text) return null
+  const digits = /^SO-\d+-(\d+)$/i.exec(text)?.[1]
+  return digits ? digits.slice(-5) : text
+}
+
 /** "Sweater" / "Hanging swatch": what a product is, by its kanban type (as on the admin pages). */
 export function productTypeLabel(type: string | null | undefined): string | null {
   if (!type) return null

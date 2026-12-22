@@ -123,22 +123,33 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
     # Receipts per (date, hour) and, for the day, per line.
     start, _ = local_day_bounds(first)
     _, end = local_day_bounds(day)
-    per_hour: dict[date, list[int]] = defaultdict(lambda: [0] * 24)
-    by_line: dict[str, int] = defaultdict(int)
+    # A job's kanban line counts as the lines of Kapasitas line it stands for, a tandem's pieces
+    # shared by its two lines (capacity_report.line_shares); any other text as it is.
+    per_hour: dict[date, list[float]] = defaultdict(lambda: [0.0] * 24)
+    by_line: dict[str, float] = defaultdict(float)
     last_at: datetime | None = None
-    for r in receipt_rows(session, start, end, line):
+    codes = capacity_report.capacity_codes(session)
+    for r in receipt_rows(session, start, end, None):
+        shares = capacity_report.line_shares(r.line_code, codes) or [
+            (str(r.line_code or EMPTY_GROUP), 1.0)
+        ]
+        if line is not None:
+            shares = [(code, share) for code, share in shares if code == line]
+            if not shares:
+                continue
         local = r.at.astimezone(tz)
         qty = int(r.qty or 0)
-        per_hour[local.date()][local.hour] += qty
+        per_hour[local.date()][local.hour] += qty * sum(share for _, share in shares)
         if local.date() == day:
-            by_line[str(r.line_code or EMPTY_GROUP)] += qty
+            for code, share in shares:
+                by_line[code] += qty * share
             if r.kind == "SCAN" and (last_at is None or r.at > last_at):
                 last_at = r.at
 
     # The cards, line by line.
     lines_out = []
     target_day = target_now = projection = 0.0
-    received_cap = 0
+    received_cap = 0.0
     minutes = avail = 0.0
     any_capacity = any_effective = False
     effective_max = 0.0

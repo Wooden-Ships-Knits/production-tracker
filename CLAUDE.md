@@ -239,7 +239,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `RemoveSheet.tsx`, and scans wait while it is open). Rows can be ticked (a box per row, one in the header for all)
   and taken out together with "Hapus (N)" left of Simpan, asked first (`receivingManyAsk`; the user, 2026-12-19); each
   leaves as its own button would take it, and a tick box gives its focus back, so the next scan is read. "Sudah
-  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`); a product
+  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`) plus the kanban's
+  STOCK? (`products.note`, `stock` in the receipt and the product brief; the user, 2026-12-19), which Daftar terima
+  shows too, with the job's Line (`jobLine`: the kanban's LINE), a Salesforce SO as its last 5 digits
+  (`salesforceSo`) and one-line notes, the sentence on hover ("jangan panjang2"), Keterangan the last column
+  before Aksi (the user, 2026-12-21); a product
   received more than once (same SO, style, colour, size, account, line; no SO: same barcode) is one row with
   the pieces added up and its latest time, and Detail opens each receipt with its time, qty and Edit
   (`receiptGroups.ts`; the user, 2026-12-18; filters and sort work on the receipts, Export stays one row each). There and in /scan Produksi
@@ -270,8 +274,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   variance = the actual of those days − capacity; the column's part received on days without Kapasitas line is drawn
   lighter (`St5Row.unfilled`, table row Di hari belum diisi), so the bracket ends at the solid part it is measured from.
   From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
-  box left (20%, its title level with the cards' titles; the product's photo after each scan until
-  "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
+  box left (20%, its title level with the cards' titles; the product's photo after each scan, always (no
+  "Sembunyikan gambar" since 2026-12-19), filling the box, then the job as bullet points: Jenis, Warna, Size, SO,
+  Akun (SY / WH0), Line (`jobLine`: the kanban's LINE) and ST5 saved / qty, colons lined up and a long value
+  wrapping under itself, in pairs in two columns with Warna across both from 320px (`ProductFacts`; the user, 2026-12-21); Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
   (80%) Output ST5 its own height with Daftar terima the rest, and under that row Sudah disimpan hari ini the
   whole width (`SlotPanel` `below`); the row and that list half of the height each (at least 240px), their
   rows scrolling inside under a pinned header row.
@@ -329,9 +335,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   folder in `photo_folders`; a first listing of a big season takes minutes). A file name is the product
   (`F26 CHRISTMAS TREE CR CH RED CHILE GEMSTONE PINE HEATHERED T 0001.jpg`); CREW / CHUNKY / COTTON /
   LIGHTWEIGHT are shortened (`ABBR`), so both sides go through `slug`, and a name is matched from its start
-  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Best = swatch for a swatch,
-  own season, `rank` (still image, colour corrected, front T 0001 over model shots, doubles, AI, old or
-  cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
+  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Only a picture of the garment
+  itself is ever shown (the user, 2026-12-21: "aku ingin yang ada bajunya aja"; `GARMENT`, `is_garment`): frame
+  T <number> in the file name or a STILL IMAGES folder, and swatches; a model shot (`0748`, `M0744`, `S 1303`,
+  `H7741`, `D M0549`), several garments (`T D 1004`) or one in a model's hands (`T M0124`) never: a colour only
+  on models gets the garment in another colour, none at all no photo. Best = swatch for a swatch, own season,
+  `rank` (still image, colour corrected, front T 0001, AI, old or cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
   (a typed `products.image_url` wins); `/api/photos/{id}?size=s|m` (any login) serves Dropbox's thumbnail,
   kept in memory. Shown on /st5 in the Produk box and as a thumbnail in Daftar terima. Off with
   `ENABLE_PHOTO_SYNC=false` (prod-db laptop) or without the key; tests blank `DROPBOX_APP_KEY`.
@@ -393,7 +402,42 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   sidebar under Kanban; the user, 2026-12-22, after a Kanban tab from 2026-12-14; `capacity/CapacityLinePage.tsx`
   → `CapacityInput.tsx`; filters Hari `?day=` and Line, the sheet's lines; admin and gudang every
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
-  2026-12-14). One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
+  2026-12-14). Manpower Rajut / Linking / Finishing / QC + leader also fills itself in from the scans (the user,
+  2026-12-19; `capacity_report.scanned_mp`, worked out when read, nothing stored): each worker counts once a
+  factory date, on the station's line and in the column of the process of their first accepted scan at a line
+  station that day (`mp_field_of`: KNIT, LINKING, QC / QC FINAL, the rest Finishing; ST5 and header steps none;
+  a scan an edit took every piece back from does not count); a later scan with another process card changes
+  nothing. Jam kerja too (the user, 2026-12-19): each of those workers' day runs from their first activity at a
+  line station (LOGIN = ID card, or an accepted scan) to PULANG, else to their last scan, the setting
+  `work_breaks` left out (`worked_hours`), and the line's hours are their average, so MP x hours = person-hours.
+  Today only (the user, 2026-12-19: Rajut 1 becomes 0 after PULANG), a worker whose PULANG is their last
+  activity counts in neither (their column shows 0); a day gone by counts every worker of it, so its capacity,
+  the next day's debt and the monthly reports keep the day's work (`today_local` in `scanned_mp`).
+  Pulang awal (the user, 2026-12-21): a worker whose PULANG is their last activity and whose hours fall short of
+  the setting `full_day_hours` (Jam kerja penuh, 7, Pengaturan › Kapasitas line; read with its default) counts in
+  Tidak full time instead (`nft_mp`, `nft_hours` = their average), today and on a day gone by
+  (`capacity_report.scanned_workers`); a line that scans gets no Tidak full time from Salin dari hari sebelumnya.
+  Detail operator (`report/capacity/WorkerSheet.tsx`; the "Detail operator" button in the header, no link on Tidak
+  full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
+  time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
+  (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
+  gudang) changes a worker's Bagian (a column, Tidak full time, Tidak dihitung) or Jam kerja
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0035`, change `master` `what=capacity_worker`; the
+  scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
+  Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
+  such a line stays "belum diisi" (no capacity).
+  Receipts go to the lines of the sheet a job's kanban LINE text stands for (the user, 2026-12-19;
+  `capacity_report.line_shares`, also Output per jam ST5): "ASTIN (1 LINE)" / "(1LINE)" / "ASTIN1LINE" are
+  ASTIN, "ASTIN - RUPI" / "ASTIN-RUPI" is a tandem whose pieces are half each line's, RUPIASIH is RUPI,
+  "X - STOCK" is X; a text with any other part (BALI, ST5, STOK ST5) stays a line outside the list.
+  `products.line_id` still keeps these texts unlinked. The Kanban page's Line filter lists those texts as written, so
+  Kapasitas line, opened from it with that line (`capacityLink`), maps them the same way (`capacityLinesOf` / `ofLine` in `capacityColumns.ts`: ASTIN (1 LINE)
+  shows ASTIN, a tandem both lines with their totals added up; no note on either, the user, 2026-12-19).
+  PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0034`, kiosk `endShift`): other LOGOUTs (another
+  worker's ID card, possibly the next morning for yesterday's worker) are never read as the end of a day.
+  A typed cell wins (`DayInput.values`, read by every reader of the sheet and Performa produksi), emptied it
+  shows the scans again (no label under these cells, the user, 2026-12-19); Salin dari hari sebelumnya copies no manpower or hours
+  for a line that scans. One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
   `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to
   the next cell instead of down; every line together stays a table. Laporan Line (`/kapasitas-line`, its
   own screen for a day) joined it (the user, 2026-12-14: "gabungin aja di kanban"; an old `/kapasitas-line?date=`
@@ -457,8 +501,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   migration; a failed read keeps the last good one), SO key → Est. Shipment, mode as the dashboard's
   `SHIPPING_SQL` (FCL first, then AIR). Never for SY jobs (Shopify '#265964'). `product_brief` and
   `/api/station/receipts` give `stock`, `shipping`, `est_shipment`; /st5 shows them as pills under the name in the
-  Produk box (ASAP warm, `ShipInfo.tsx`), a small line under the SO in Daftar terima (no column: one more pushed Hapus out
-  of a 1440px screen) and two filterable columns in Sudah disimpan hari ini. FCL or AIR alone, never the Est.
+  Produk box (ASAP warm, `ShipInfo.tsx`); in Daftar terima STOCK? is its Stock? column (ASAP warm, `StockText`) and
+  FCL / AIR a small line under the SO (no column of its own: one more pushed Hapus out of a 1440px screen); two
+  filterable columns in Sudah disimpan hari ini. FCL or AIR alone, never the Est.
   Shipment's date, on screen or in Export (the user, 2026-12-22: "hilangkan tanggalnya"); an FCL order's container
   is its own value, "Container 6 Jan" (the user, 2026-12-22: "tanggal kontainer FCL"; the Est. Shipment's day, month
   first, `containerDay` in `lib/shipping.ts`): a pill in the Produk box and on that line under the SO, but no column

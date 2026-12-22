@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { processPartLabel, shortSo } from '../lib/format.ts'
+import { processPartLabel, salesforceSo, shortSo } from '../lib/format.ts'
 
 describe('processPartLabel', () => {
   it('names the card part after the process, as the export does', () => {
@@ -24,5 +24,15 @@ describe('shortSo', () => {
     expect(shortSo('SO-DEMO')).toBe('SO-DEMO')
     expect(shortSo('')).toBeNull()
     expect(shortSo(null)).toBeNull()
+  })
+})
+
+describe('salesforceSo', () => {
+  it('keeps the last 5 digits of a Salesforce SO, any other SO as written', () => {
+    expect(salesforceSo('SO-260612-0073098')).toBe('73098')
+    expect(salesforceSo('SO-260612-0123456')).toBe('23456')
+    expect(salesforceSo('#303829')).toBe('#303829')
+    expect(salesforceSo('  ')).toBeNull()
+    expect(salesforceSo(null)).toBeNull()
   })
 })

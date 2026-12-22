@@ -134,12 +134,23 @@ def test_line_output_efficiency_and_productivity(client: TestClient, day: Any) -
     )
 
 
-def test_no_manpower_no_efficiency(client: TestClient, day: Any) -> None:
+def test_manpower_and_hours_from_the_scans(client: TestClient, day: Any) -> None:
+    """Nothing typed in Kapasitas line: the scans give it (the user, 2026-12-19). Sari (Rajut) and
+    Budi (Linking) each worked an hour, first scan to last (no PULANG): 2 MP x 1 h."""
     add_minutes()
     line = get(client, "performance", **DAY, by="line")["rows"][0]["total"]
     assert line["pcs"] == 4
-    assert (line["earned_minutes"], line["efficiency"], line["productivity"]) == (0, None, None)
-    assert line["days_without_mp"] == 1
+    assert (line["earned_minutes"], line["actual_minutes"]) == (180, 120)
+    assert line["efficiency"] == pytest.approx(180 / 120)
+    assert line["productivity"] == pytest.approx(4 / 2)
+    assert line["days_without_mp"] == 0
+
+
+def test_no_manpower_no_efficiency(client: TestClient, day: Any) -> None:
+    """A line with neither typed cells nor scans on the day earns nothing."""
+    add_minutes()
+    line = get(client, "performance", **{"from": "2026-12-08", "to": "2026-12-08"}, by="line")
+    assert all(r["total"]["efficiency"] is None for r in line["rows"])
 
 
 def test_section_efficiency(client: TestClient, day: Any) -> None:

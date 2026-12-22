@@ -61,14 +61,14 @@ const COLUMNS: FilterColumn<StationReceipt>[] = [
   { key: 'qty', label: 'Qty', value: (r) => String(r.qty === 0 ? r.original_qty : r.qty) },
   { key: 'account', label: 'Account', value: (r) => r.account ?? '–' },
   { key: 'line', label: 'Line', value: (r) => r.line ?? '–' },
-  { key: 'stock', label: 'Stock?', value: (r) => r.stock ?? '–' },
+  { key: 'stock', label: 'Stock?', value: (r) => r.stock || '–' },
   { key: 'shipping', label: 'FCL/AIR', value: (r) => r.shipping ?? '–' },
   { key: 'status', label: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
 ]
 
 /** /st5 "Sudah disimpan hari ini": the receipts of this station today, newest first, in the
  * columns of the OutputFinal sheet Menu (CODE, DATE, TIME, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT,
- * LINE, STATUS), the SO by its number ("73809") and style and colour on one line each. A product received more than once is one row with the pieces added up, and its
+ * LINE, STATUS; plus the kanban STOCK?, the user, 2026-12-19), the SO by its number ("73809") and style and colour on one line each. A product received more than once is one row with the pieces added up, and its
  * Detail lists each receipt with its time and Edit (`receiptGroups.ts`). */
 export default function TodayReceipts({
   items,

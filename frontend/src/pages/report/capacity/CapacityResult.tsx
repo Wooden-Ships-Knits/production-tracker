@@ -11,6 +11,7 @@ import {
   type CapacityDay,
   type CapacityLine,
   type CapacityLineDivisorKey,
+  type CapacityRow,
   type MinutesAdminStatus,
 } from '../../../lib/api.ts'
 import { num } from '../../../lib/format.ts'
@@ -46,10 +47,19 @@ const DIVISOR_COLUMNS: SheetColumn<DivisorRow, CapacityLineDivisorKey>[] = (
   note: (r: DivisorRow) => (r[field] === null ? 'bawaan' : null),
 }))
 
-/** Actual, Kapasitas and Variance of the day: every line, or the one line of the page's Line filter. */
+/** The lines of a tandem together: their pieces and capacities added up (null while none has one). */
+function together(rows: CapacityRow[]): { actual: number; capacity: number | null; variance: number | null } {
+  const actual = rows.reduce((n, r) => n + r.actual, 0)
+  const known = rows.filter((r) => r.capacity !== null)
+  const capacity = known.length ? known.reduce((n, r) => n + (r.capacity ?? 0), 0) : null
+  return { actual, capacity, variance: capacity === null ? null : actual - capacity }
+}
+
+/** Actual, Kapasitas and Variance of the day: every line, or the line(s) of the page's Line filter (both
+ * lines of a tandem added up). */
 export function CapacityTotals({ data, line }: { data: CapacityDay; line?: string }) {
   const rows = ofLine(data.rows, line)
-  const of = line === undefined ? data.total : (rows[0] ?? null)
+  const of = line === undefined ? data.total : rows.length === 1 ? rows[0] : rows.length ? together(rows) : null
   if (!of) return null
   const variance = of.variance
   const unfilled = rows.filter((r) => !r.filled)
@@ -67,7 +77,7 @@ export function CapacityTotals({ data, line }: { data: CapacityDay; line?: strin
               : 'belum diisi'
             : line === undefined
               ? 'semua line sudah diisi'
-              : `line ${line}`
+              : `line ${rows.map((r) => r.line).join(' + ')}`
         }
       />
       <Kpi

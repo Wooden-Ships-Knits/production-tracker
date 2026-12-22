@@ -27,7 +27,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.capacity_report import capacity_lines
+from app.capacity_report import DEBT_LOOKBACK_DAYS, capacity_lines, day_inputs
 from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
 from app.output_report import receipt_rows
@@ -218,11 +218,6 @@ WHERE w.work_seconds IS NOT NULL AND coalesce(w.operator_badge, '') <> ''
   AND w.finished_at >= :start AND w.finished_at < :end
 """
 
-_MANPOWER_SQL = """
-SELECT day, line_code, hours, mp_rajut, mp_linking, mp_finishing, mp_qc_leader
-FROM line_capacity_days WHERE day >= :first AND day <= :last
-"""
-
 
 @dataclass
 class Manpower:
@@ -239,15 +234,17 @@ class Manpower:
 
 
 def _manpower(session: Session, first: date, last: date) -> dict[tuple[date, str], Manpower]:
-    """Kapasitas line per (day, line), the days whose hours and manpower are filled in."""
+    """Kapasitas line per (day, line), the days whose hours and manpower are filled in (manpower
+    typed in, else from the scans, as Kapasitas line shows it)."""
     out: dict[tuple[date, str], Manpower] = {}
-    for r in session.execute(text(_MANPOWER_SQL), {"first": first, "last": last}).all():
+    for key, cells in day_inputs(session, first, last).items():
+        values = cells.values
         found = Manpower(
-            float(r.hours or 0),
-            {s.code: float(getattr(r, s.mp_field) or 0) for s in SECTIONS},
+            float(values.get("hours") or 0),
+            {s.code: float(values.get(s.mp_field) or 0) for s in SECTIONS},
         )
         if found.filled:
-            out[(r.day, r.line_code)] = found
+            out[key] = found
     return out
 
 
@@ -665,19 +662,25 @@ def finish_day(today: date, workdays: float) -> date:
 
 
 def _latest_manpower(session: Session, today: date) -> dict[str, tuple[date, Manpower]]:
-    """Each line's latest day of Kapasitas line filled in, up to today."""
+    """Each line's latest day of Kapasitas line filled in, up to today: the last
+    DEBT_LOOKBACK_DAYS with the manpower from the scans, before them what was typed in."""
+    recent = today - timedelta(days=DEBT_LOOKBACK_DAYS)
     out: dict[str, tuple[date, Manpower]] = {}
+    for (day, line), found in sorted(_manpower(session, recent, today).items(), reverse=True):
+        out.setdefault(line, (day, found))
     for r in session.execute(
         text(
             "SELECT DISTINCT ON (line_code) day, line_code, hours, mp_rajut, mp_linking,"
             " mp_finishing, mp_qc_leader FROM line_capacity_days"
-            " WHERE day <= :today AND coalesce(hours, 0) > 0"
+            " WHERE day < :recent AND coalesce(hours, 0) > 0"
             " AND coalesce(mp_rajut, 0) + coalesce(mp_linking, 0) + coalesce(mp_finishing, 0)"
             "     + coalesce(mp_qc_leader, 0) > 0"
             " ORDER BY line_code, day DESC"
         ),
-        {"today": today},
+        {"recent": recent},
     ).all():
+        if r.line_code in out:
+            continue
         out[r.line_code] = (
             r.day,
             Manpower(

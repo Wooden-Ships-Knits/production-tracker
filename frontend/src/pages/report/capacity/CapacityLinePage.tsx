@@ -114,6 +114,7 @@ export default function CapacityLinePage() {
         ) : (
           <CapacityInput
             dayText={isToday ? 'hari ini' : dayName(day)}
+            today={isToday}
             day={day}
             line={line || undefined}
             ownLine={leaderLine !== null}

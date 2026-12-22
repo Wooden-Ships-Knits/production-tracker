@@ -1,7 +1,7 @@
 """Kapasitas line writes (spec 2026-12-14-line-capacity-design.md): the cells of a line's row on a
-day and Salin dari hari sebelumnya (admin and the warehouse account every line, a line leader only
-their own), Data HR (admin and the warehouse account), and a line's short code and divisors (admin).
-Reading is GET /api/v1/report/capacity."""
+day, Salin dari hari sebelumnya and Detail operator (admin and the warehouse account every line, a
+line leader only their own), Data HR (admin and the warehouse account), and a line's short code
+and divisors (admin). Reading is GET /api/v1/report/capacity."""
 
 from datetime import date
 from typing import Any
@@ -21,6 +21,8 @@ from app.schemas import (
     CapacityHrIn,
     CapacityLine,
     CapacityLineIn,
+    CapacityWorkerIn,
+    CapacityWorkers,
 )
 from app.shipment import norm_text
 
@@ -57,6 +59,41 @@ def set_cells(
     _check_line(session, user, line)
     capacity_report.set_cells(
         session, day, line, body.model_dump(exclude_unset=True), user.username
+    )
+    session.commit()
+    return capacity_report.capacity_day(session, day)
+
+
+@router.get("/days/{day}/workers", response_model=CapacityWorkers)
+def workers(
+    day: date,
+    line: str | None = None,
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Detail operator (the user, 2026-12-21): the workers of a day as Kapasitas line counts them,
+    those gone home early in Tidak full time; a leader sees only their own line."""
+    own = _own_line(session, user)
+    return capacity_report.capacity_workers(session, day, own if own is not None else line)
+
+
+@router.put("/days/{day}/workers/{badge}", response_model=CapacityDay)
+def set_worker(
+    day: date,
+    badge: str,
+    body: CapacityWorkerIn,
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Put a worker of the day in another column or nowhere, or give them other hours (null = as
+    the scans say); a leader only their own line's workers. Returns the day's sheet."""
+    capacity_report.set_worker(
+        session,
+        day,
+        badge,
+        body.model_dump(exclude_unset=True),
+        user.username,
+        _own_line(session, user),
     )
     session.commit()
     return capacity_report.capacity_day(session, day)

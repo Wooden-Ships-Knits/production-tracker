@@ -8,10 +8,13 @@ import { CapacitySheet, ExtraTables, HrAndQc } from './CapacitySheet.tsx'
 import { CapacityTotals, DivisorsCard, MinutesImport, OtherLines } from './CapacityResult.tsx'
 import { ofLine, shortDay } from './capacityColumns.ts'
 import type { CapacityDayState } from './useCapacityDay.ts'
+import WorkerSheet from './WorkerSheet.tsx'
 
 interface Props {
   /** "hari ini" or the day, as in the title of the list under it. */
   dayText: string
+  /** The day is today (Detail operator: "Masih bekerja" rather than "Tanpa scan PULANG"). */
+  today: boolean
   day: string
   /** Only this line's row: a line leader's own line, or the page's Line filter. */
   line?: string
@@ -32,9 +35,11 @@ interface Props {
  * on 2026-12-14 ("gabungin aja di kanban"): for admin and the warehouse account the day's totals above,
  * Data HR, QC samples and (admin) divisors and MINUTE PRODUCE below. Day and line are the page's filters.
  * Every cell is saved when it is left, so there is no Simpan. */
-export default function CapacityInput({ dayText, day, line, ownLine, capacity, full, isAdmin }: Props) {
+export default function CapacityInput({ dayText, today, day, line, ownLine, capacity, full, isAdmin }: Props) {
   const { data, problem, saved, load } = capacity
   const [copying, setCopying] = useState(false)
+  // Detail operator (the user, 2026-12-21), from its button in the header (no link on Tidak full time).
+  const [detail, setDetail] = useState(false)
   // The day before stays on screen, dimmed and not to be typed in, until the chosen one is loaded.
   const ready = data?.date === day
   const known = data !== null && ofLine(data.rows, line).length > 0
@@ -73,6 +78,17 @@ export default function CapacityInput({ dayText, day, line, ownLine, capacity, f
             <p className="text-body-sm text-muted">Setiap sel langsung tersimpan saat pindah sel.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!ready || !known}
+              onClick={(e) => {
+                e.currentTarget.blur()
+                setDetail(true)
+              }}
+              className="inline-flex h-10 items-center rounded-lg border border-line bg-paper px-4 text-body font-semibold shadow-sm enabled:hover:bg-subtle disabled:opacity-50"
+            >
+              Detail operator
+            </button>
             {/* The day's workbook as on the OutputFinal file: sheets Menu, Manpower and Data HR, left of Salin. */}
             <ExportButton disabled={!ready} download={() => readApi.capacityExcel(day, day)} />
             <button
@@ -107,6 +123,17 @@ export default function CapacityInput({ dayText, day, line, ownLine, capacity, f
           </div>
         )}
       </section>
+      {detail && data && (
+        <WorkerSheet
+          day={day}
+          dayText={dayText}
+          today={today}
+          line={line}
+          version={data.as_of}
+          edit={saved}
+          onClose={() => setDetail(false)}
+        />
+      )}
       {full && data && ready && (
         <>
           <OtherLines data={data} />

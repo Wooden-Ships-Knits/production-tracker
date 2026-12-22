@@ -42,7 +42,7 @@ import {
   type SlotPart,
   type SlotStatus,
 } from '../../lib/slot.ts'
-import { editMaxQty, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
+import { editMaxQty, jobLine, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import {
   localDay,
@@ -314,7 +314,16 @@ function issueOf(item: ScanItem): ReceivingIssue | null {
     barcode: p?.barcode ?? base.barcode,
     qty: r.qty ?? base.qty,
     product: p
-      ? { so: p.so_number, style: p.style, color: p.color, size: p.size, qty: p.qty, status: p.status_text }
+      ? {
+          so: p.so_number,
+          style: p.style,
+          color: p.color,
+          size: p.size,
+          line: jobLine(p),
+          stock: p.stock ?? null,
+          qty: p.qty,
+          status: p.status_text,
+        }
       : null,
     kind: r.result === 'FLAGGED' ? 'held' : 'rejected',
     reason: r.reason,
@@ -872,12 +881,14 @@ function Kiosk({
     setOperatorState(value)
   }
 
-  function queueOperatorEvent(kind: 'LOGIN' | 'LOGOUT', badge: string, at: string): string {
+  /** `pulang`: the LOGOUT of the PULANG card, where the worker's Jam kerja ends (Kapasitas line), not another
+   * worker's ID card. */
+  function queueOperatorEvent(kind: 'LOGIN' | 'LOGOUT', badge: string, at: string, pulang = false): string {
     const eventId = newScanId()
     const box = outbox.current
     if (box) {
       void box
-        .add(operatorItem({ event_id: eventId, kind, operator_badge: badge, at }))
+        .add(operatorItem({ event_id: eventId, kind, operator_badge: badge, at, ...(pulang ? { reason: 'PULANG' } : {}) }))
         .then(() => box.flush({ force: true }))
     }
     return eventId
@@ -1366,13 +1377,13 @@ function Kiosk({
       const previous = finished.current
       finished.current = null
       if (!previous) return
-      queueOperatorEvent('LOGOUT', previous.badge, serverNowIso())
+      queueOperatorEvent('LOGOUT', previous.badge, serverNowIso(), true)
       setOvernight(null)
       showToast({ tone: 'info', text: `${previous.name} pulang. Pekerjaan yang belum selesai dijeda sampai besok.` })
       return
     }
     await settleSlot()
-    queueOperatorEvent('LOGOUT', operator.badge, serverNowIso())
+    queueOperatorEvent('LOGOUT', operator.badge, serverNowIso(), true)
     const who = operator.nickname ?? operator.name ?? `ID Karyawan ${operator.badge}`
     setOperator(null)
     setSlot(emptySlot())
@@ -1630,10 +1641,11 @@ function Kiosk({
           style: p.style,
           color: p.color,
           size: p.size,
+          line: jobLine(p),
+          stock: p.stock ?? null,
           qty: p.qty,
           status: p.status_text,
           photo: p.image_thumb_url ?? null,
-          stock: p.stock ?? null,
           shipping: p.shipping ?? null,
           est: p.est_shipment ?? null,
         }
@@ -1644,6 +1656,7 @@ function Kiosk({
             style: d.info.style,
             color: d.info.color,
             size: d.info.size,
+            line: jobLine(d.info),
             qty: d.info.product_qty ?? 0,
             status: null,
           }
@@ -1694,10 +1707,11 @@ function Kiosk({
           style: f.product.style,
           color: f.product.color,
           size: f.product.size,
+          line: jobLine(f.product),
+          stock: f.product.stock ?? null,
           qty: f.product.qty,
           status: f.product.status_text,
           photo: f.product.image_thumb_url ?? null,
-          stock: f.product.stock ?? null,
           shipping: f.product.shipping ?? null,
           est: f.product.est_shipment ?? null,
         },
@@ -1713,18 +1727,6 @@ function Kiosk({
       }))
     return [...draftRows, ...issueRows, ...older].sort((a, b) => b.at.localeCompare(a.at))
   }, [receiving, drafts, lookups, issues, flags])
-
-  // /st5: pieces of the product in the box still waiting in "Baru di-scan" (a UPC counts as its job).
-  const pendingPieces = useMemo(() => {
-    if (!receiving || !slot.barcode) return 0
-    const kanbanOf = (code: string) => {
-      const known = lookups.get(code)
-      return known && typeof known !== 'string' ? known.product.barcode : code
-    }
-    return drafts
-      .filter((d) => d.body.barcode === slot.barcode || kanbanOf(d.body.barcode) === slot.barcode)
-      .reduce((sum, d) => sum + (d.body.qty ?? 1), 0)
-  }, [receiving, slot.barcode, drafts, lookups])
 
   // /st5: saved rows of a barcode with a problem in "Baru di-scan" are marked in "Sudah disimpan":
   // over the kanban qty (red) wins over a repeat to decide (yellow).
@@ -1802,16 +1804,15 @@ function Kiosk({
           {outputSpan && <span className="text-body-sm text-muted">{outputSpan}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {outputLive ? (
+          {/* Realtime only while the period counts today; no words after it (#82: they repeated the chart). */}
+          {outputLive && (
             <p className="flex items-center gap-2 text-body text-muted">
               <span
                 className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
                 aria-hidden="true"
               />
-              {outputStream === 'live' ? 'Realtime' : 'Menyambung…'} · per line, dari yang sudah disimpan
+              {outputStream === 'live' ? 'Realtime' : 'Menyambung…'}
             </p>
-          ) : (
-            <p className="text-body text-muted">Per line, dari yang sudah disimpan</p>
           )}
           <button
             type="button"
@@ -1924,7 +1925,6 @@ function Kiosk({
             }
             onRescan={rescan}
             receiving={receiving}
-            pendingPieces={pendingPieces}
             below={
               receiving ? (
                 <TodayReceipts
