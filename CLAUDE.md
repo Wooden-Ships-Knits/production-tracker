@@ -459,7 +459,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `/api/station/receipts` give `stock`, `shipping`, `est_shipment`; /st5 shows them as pills under the name in the
   Produk box (ASAP warm, `ShipInfo.tsx`), a small line under the SO in Daftar terima (no column: one more pushed Hapus out
   of a 1440px screen) and two filterable columns in Sudah disimpan hari ini. FCL or AIR alone, never the Est.
-  Shipment's date, on screen or in Export (the user, 2026-12-22: "hilangkan tanggalnya"). On reports-vm
+  Shipment's date, on screen or in Export (the user, 2026-12-22: "hilangkan tanggalnya"); an FCL order's container
+  is its own value, "Container 6 Jan" (the user, 2026-12-22: "tanggal kontainer FCL"; the Est. Shipment's day, month
+  first, `containerDay` in `lib/shipping.ts`): a pill in the Produk box and on that line under the SO, but no column
+  in Sudah disimpan hari ini nor in its Export (the user, 2026-12-22: "remove this column"). On reports-vm
   `deploy/update.sh` adds `docker-compose.warehouse.yml` (the backend joins `report-generator_default`) only while
   `.env` sets the URL; tests blank it in `conftest.py`.
 - **Performa produksi** (the user, 2026-12-18; tabs of Laporan produksi, `/laporan-produksi?tab=output`, admin; it was

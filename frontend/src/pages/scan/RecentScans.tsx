@@ -23,6 +23,7 @@ export interface ReceivingRow {
     /** The kanban STOCK? column and FCL / AIR from Salesforce's Est. Shipment (the user, 2026-12-22). */
     stock?: string | null
     shipping?: Shipping | null
+    est?: string | null
   } | null
   /** draft: not saved yet; held: saved but held by the server; rejected: refused by the server. */
   kind: 'draft' | 'held' | 'rejected'
@@ -307,7 +308,7 @@ export default function RecentScans({
                         {p?.so ?? '–'}
                         {/* STOCK? and FCL / AIR under the SO, no column of their own: one more column pushed Hapus
                             out of a 1440px screen (the user, 2026-12-22). */}
-                        <ShipLine stock={p?.stock} shipping={p?.shipping} />
+                        <ShipLine stock={p?.stock} shipping={p?.shipping} est={p?.est} />
                       </td>
                       <td className={td}>{p?.style ?? '–'}</td>
                       <td className={td}>{p?.color ?? '–'}</td>

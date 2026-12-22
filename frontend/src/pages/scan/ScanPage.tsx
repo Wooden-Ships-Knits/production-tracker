@@ -1635,6 +1635,7 @@ function Kiosk({
           photo: p.image_thumb_url ?? null,
           stock: p.stock ?? null,
           shipping: p.shipping ?? null,
+          est: p.est_shipment ?? null,
         }
       }
       return d?.info
@@ -1698,6 +1699,7 @@ function Kiosk({
           photo: f.product.image_thumb_url ?? null,
           stock: f.product.stock ?? null,
           shipping: f.product.shipping ?? null,
+          est: f.product.est_shipment ?? null,
         },
         kind: 'held',
         problem: null,

@@ -609,7 +609,7 @@ export default function SlotPanel(props: SlotPanelProps) {
                   <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
                 )}
                 {/* The kanban's STOCK? and FCL / AIR from Salesforce, right under the name (the user, 2026-12-22). */}
-                {product && <ShipPills stock={product.stock} shipping={product.shipping} />}
+                {product && <ShipPills stock={product.stock} shipping={product.shipping} est={product.est_shipment} />}
                 {product && (
                   <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
                     <p className="rounded-full border border-line bg-subtle px-3 py-0.5 text-body-sm font-semibold text-ink">
