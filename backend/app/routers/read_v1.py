@@ -6,7 +6,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app import capacity_report, changes, performance_report, shipment_feed, st5_hourly
+from app import (
+    capacity_report,
+    changes,
+    line_display,
+    performance_report,
+    shipment_feed,
+    st5_hourly,
+)
 from app.analysis_report import (
     MAX_DAYS,
     filter_choices,
@@ -43,6 +50,7 @@ from app.schemas import (
     ItemDetail,
     ItemList,
     KanbanToday,
+    LineDisplay,
     OutputDaily,
     OutputHourly,
     OutputMonthly,
@@ -572,6 +580,13 @@ def report_st5_hourly(
     from Kapasitas line over the work time setting, ST5 receipts (net of corrections), efficiency,
     projection, and the receipts per hour against the previous work day and last week's average."""
     return st5_hourly.st5_hourly(session, day or today_local(), line or None, now_utc())
+
+
+@router.get("/report/line-display", response_model=LineDisplay)
+def report_line_display(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Layar TV (the 50-inch TV on the floor): today's Output per jam ST5 with each line's receipts
+    and target per hour, and per client the pieces of the week's jobs (HARI this week) received."""
+    return line_display.line_display(session, now_utc())
 
 
 @router.get("/report/shipment-today", response_model=ShipmentToday)

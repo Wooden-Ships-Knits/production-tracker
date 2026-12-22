@@ -1735,6 +1735,7 @@ export const readApi = {
     request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
   st5Hourly: (params: { date: string; line: string | null }) =>
     request<St5Hourly>(`/api/v1/report/st5-hourly${query(params)}`),
+  lineDisplay: (apiKey?: string) => request<LineDisplay>('/api/v1/report/line-display', { apiKey }),
   shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
   performanceShipment: (params: Record<string, string | null>) =>
@@ -2010,6 +2011,10 @@ export interface St5HourlyLine {
   mp: number | null
   /** MINUTE PRODUCE minutes / (MP x effective hours x 60), as the card. */
   efficiency: number | null
+  /** The line's receipts in each hour of `hours` (null: an hour still to come). */
+  by_hour: (number | null)[]
+  /** The capacity's share of each hour of `hours`: 0 in a break or after the line's day, null without capacity. */
+  hour_targets: (number | null)[]
 }
 
 /** Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py). */
@@ -2058,6 +2063,92 @@ export interface St5HourlyHour {
   /** Mean receipts of the hour over last week's work days where it was a work hour. */
   average: number | null
   average_days: number
+}
+
+/** Layar TV: pieces of an order at one place of the line, "Sedang rajut", "Antri linking". */
+export interface ClientOrderStage {
+  /** not_started, queue:<process>, work:<process>, to_st5. */
+  key: string
+  kind: 'not_started' | 'queue' | 'work' | 'to_st5'
+  label: string
+  /** Grows along the route; the list comes the furthest first. */
+  rank: number
+  pcs: number
+}
+
+/** Layar TV: a line of an order's jobs (the kanban plans a line per style, so an SO may have several); `path` is the
+ * planned line, then each other line that scanned a job ("IMA → PARWATI", `moved`); [] for jobs without a line. */
+export interface ClientOrderLine {
+  path: string[]
+  moved: boolean
+  jobs: number
+  qty: number
+  received: number
+  /** Where this line's pieces are. */
+  stages: ClientOrderStage[]
+}
+
+/** Layar TV (app/line_display.py): a client's or an SO's jobs due this week. */
+export interface ClientOrderTally {
+  jobs: number
+  qty: number
+  /** Received at the route's last step, at most each job's qty. */
+  received: number
+  left: number
+  /** Pieces not received of jobs due before today. */
+  late: number
+  /** The first HARI of a job not received yet. */
+  next_due: string | null
+  /** received / qty, 0 to 1. */
+  pct: number
+  done: boolean
+  /** Where the pieces not received are on the line, the furthest first. */
+  stages: ClientOrderStage[]
+  /** The lines of the jobs: working on them first, then done, then not started. */
+  lines: ClientOrderLine[]
+}
+
+/** A style of an SO (the user, 2026-12-22: "tampilkan per style nya saja"). */
+export interface ClientOrderItem extends ClientOrderTally {
+  /** "SO 73747" (the SO's key), "Tanpa SO"; null for a Shopify style over its orders. */
+  so: string | null
+  /** The kanban's style, or "Tanpa style". */
+  style: string
+  /** Orders (SOs) of the style: 1, or a Shopify style's orders. */
+  sos: number
+}
+
+export interface ClientOrderRow extends ClientOrderTally {
+  /** Salesforce's Ship To Name, "Shopify (SY)", the kanban ACCOUNT, or "SO 74124". */
+  client: string
+  kind: 'sy' | 'salesforce' | 'account' | 'so' | 'none'
+  sos: number
+  /** The client's styles per SO: open first, those a line works on first. */
+  items: ClientOrderItem[]
+}
+
+export interface ClientOrders {
+  week_from: string
+  week_to: string
+  /** configured false: no Salesforce copy on the server, clients are SOs. */
+  salesforce: { configured: boolean; read_at: string | null; error: string | null }
+  total: {
+    clients: number
+    done_clients: number
+    jobs: number
+    qty: number
+    received: number
+    left: number
+    late: number
+    pct: number
+  }
+  rows: ClientOrderRow[]
+}
+
+export interface LineDisplay {
+  as_of: string
+  hourly: St5Hourly
+  clients: ClientOrders
 }
 
 export interface St5Hourly {

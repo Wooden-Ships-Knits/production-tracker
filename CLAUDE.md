@@ -11,7 +11,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
 `docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has,
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
-`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5.
+`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
+`docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -491,6 +492,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Sisa per line x priority (1 Asap Sample … 5 Pre-container <season>) and per date basis (T = Actual Shipment, else
   Target Complete). Kept in memory, nothing stored (one backend process); a read that does not add up or is not today's
   keeps the last good one with its reason; a new read records `import` what=shipment_feed. Tests blank the id.
+- **Layar TV** (the user, 2026-12-22: the 50-inch TV on the floor; `/layar-tv`, sidebar after Kapasitas line, every
+  role and a TV on a read key; `pages/tv/`, `app/line_display.py`, `GET /api/v1/report/line-display`): today's Output
+  per jam ST5 (its lines carry `by_hour` and `hour_targets`, the capacity's share of each hour) as one board of lines x
+  hours with Actual, Target, Capaian, Efisiensi, and the jobs due this week (HARI) per client: SY "Shopify (SY)", else
+  Salesforce's Ship To Name of the SO (`sf_shipping.client_of`, read with the Est. Shipment), else the ACCOUNT when not
+  WH0, else the SO; under each client a row per style of an SO at one line (the user, 2026-12-22: "tampilkan per
+  style nya saja"; the kanban plans a line per style, so an SO may be on several; a Shopify style over its orders):
+  the style, the line ("Pindah line IMA → PARWATI" once another line's stations scanned a job), the SO, and where its
+  pieces are, the furthest first ("Sedang rajut 4", "Antri linking 6", "Menunggu ST5", from `summary._cum_cte`), the
+  list scrolling up by itself (`tv/AutoScroll.tsx`). It covers the window and its root font size follows it (`html.tv-scale`, 16px at 1920 x 1080): the
+  one screen tied to the window's size, so a 1080p and a 4K TV show the same board. A gone hour under its rounded
+  target is ▼, from the row's first receipt of the day on (the andon's rule).
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
@@ -697,7 +710,7 @@ action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Displa
 Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
 2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
-`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%; 2026-12-22: the same at every window size and on every screen, as their /st5 screenshot on the MacBook: 90%; 95% was tried the same day and taken back): with a mouse the root font size is a fixed 90% (`index.css`, `14.4px` under `pointer: fine`, never tied to the window's width: a wider window showed a bigger UI; phones and tablets 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
+`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%; 2026-12-22: the same at every window size and on every screen, as their /st5 screenshot on the MacBook: 90%; 95% was tried the same day and taken back): with a mouse the root font size is a fixed 90% (`index.css`, `14.4px` under `pointer: fine`, never tied to the window's width: a wider window showed a bigger UI; phones and tablets 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted; Layar TV alone scales with the window, `html.tv-scale`); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
 Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page

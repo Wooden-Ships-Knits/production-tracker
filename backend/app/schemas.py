@@ -2393,6 +2393,13 @@ class St5HourlyLine(BaseModel):
     efficiency: float | None = Field(
         description="MINUTE PRODUCE minutes / (MP x effective_hours x 60), as the card"
     )
+    by_hour: list[float | None] = Field(
+        description="The line's receipts in each hour of `hours` (null: an hour still to come)"
+    )
+    hour_targets: list[float | None] = Field(
+        description="capacity x the hour's effective minutes / (hours x 60), per hour of `hours`;"
+        " 0 in a break or after the line's day, null without a capacity"
+    )
 
 
 class ShipmentCounts(BaseModel):
@@ -2493,6 +2500,99 @@ class St5Hourly(BaseModel):
     week_to: dt.date
     week_days: int
     hours: list[St5HourlyHour]
+
+
+# ---- Layar TV (app/line_display.py) -------------------------------------------------------------
+
+
+class ClientOrderStage(BaseModel):
+    key: str = Field(description="not_started, queue:<process>, work:<process>, to_st5")
+    kind: Literal["not_started", "queue", "work", "to_st5"]
+    label: str = Field(description="'Sedang rajut', 'Antri linking', 'Belum mulai', 'Menunggu ST5'")
+    rank: int = Field(description="Grows along the route; the list is the furthest first")
+    pcs: int
+
+
+class ClientOrderLine(BaseModel):
+    path: list[str] = Field(
+        description="The planned line, then each line that scanned the job without being one of"
+        " it; empty for jobs without a line"
+    )
+    moved: bool = Field(description="Scanned at a line other than the plan: 'IMA → PARWATI'")
+    jobs: int
+    qty: int
+    received: int
+    stages: list[ClientOrderStage] = Field(description="Where this line's pieces are")
+
+
+class ClientOrderTally(BaseModel):
+    jobs: int
+    qty: int = Field(description="Kanban qty of the jobs due this week")
+    received: int = Field(description="Received at the route's last step, at most each job's qty")
+    left: int
+    late: int = Field(description="Pieces not received of jobs due before today")
+    next_due: dt.date | None = Field(description="The first HARI of a job not received yet")
+    pct: float = Field(description="received / qty, 0 to 1")
+    done: bool
+    stages: list[ClientOrderStage] = Field(
+        description="Where the pieces not received are on the line, the furthest first"
+    )
+    lines: list[ClientOrderLine] = Field(
+        description="The lines of the jobs: working on them first, then done, then not started"
+    )
+
+
+class ClientOrderItem(ClientOrderTally):
+    """A style of an SO at one line (`lines` holds that one line)."""
+
+    so: str | None = Field(
+        description="'SO 73747' (the SO's key), 'Tanpa SO'; null for a Shopify style over its"
+        " orders"
+    )
+    style: str = Field(description="The kanban's style, or 'Tanpa style'")
+    sos: int = Field(description="Orders (SOs) of the style: 1, or a Shopify style's orders")
+
+
+class ClientOrderRow(ClientOrderTally):
+    client: str = Field(description="Salesforce's Ship To Name, Shopify (SY), the ACCOUNT, or SO n")
+    kind: Literal["sy", "salesforce", "account", "so", "none"]
+    sos: int
+    items: list[ClientOrderItem] = Field(
+        description="The client's styles per SO: open first, those a line works on first"
+    )
+
+
+class ClientOrderTotal(BaseModel):
+    clients: int
+    done_clients: int
+    jobs: int
+    qty: int
+    received: int
+    left: int
+    late: int
+    pct: float
+
+
+class SalesforceState(BaseModel):
+    configured: bool = Field(description="False: no Salesforce copy, clients are SOs")
+    read_at: datetime | None
+    error: str | None
+
+
+class ClientOrders(BaseModel):
+    week_from: dt.date
+    week_to: dt.date
+    salesforce: SalesforceState
+    total: ClientOrderTotal
+    rows: list[ClientOrderRow]
+
+
+class LineDisplay(BaseModel):
+    """Layar TV: today's Output per jam ST5 with every line's hours, and the week's clients."""
+
+    as_of: datetime
+    hourly: St5Hourly
+    clients: ClientOrders
 
 
 class WipSection(BaseModel):
