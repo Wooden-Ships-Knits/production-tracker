@@ -5,15 +5,15 @@ may even fall on the next morning, for yesterday's worker). `reason = 'PULANG'` 
 apart, so Kapasitas line reads a worker's day as their first scan to PULANG
 (`capacity_report.scanned_mp`). NULL for older events and every other LOGOUT.
 
-Revision ID: 0032
-Revises: 0031
+Revision ID: 0034
+Revises: 0033
 Create Date: 2026-12-19
 """
 
 from alembic import op
 
-revision = "0032"
-down_revision = "0031"
+revision = "0034"
+down_revision = "0033"
 branch_labels = None
 depends_on = None
 
@@ -21,11 +21,11 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        ALTER TABLE operator_events ADD COLUMN reason text
+        ALTER TABLE operator_events ADD COLUMN IF NOT EXISTS reason text
             CHECK (reason IS NULL OR (reason = 'PULANG' AND kind = 'LOGOUT'));
         """
     )
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE operator_events DROP COLUMN reason")
+    op.execute("ALTER TABLE operator_events DROP COLUMN IF EXISTS reason")

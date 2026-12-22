@@ -384,7 +384,7 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # PULANG is their last activity and who worked fewer hours than the setting full_day_hours (Jam
 # kerja penuh) counts in NOT FULL TIME (nft_mp, nft_hours = their average), today and on a day gone
 # by, not in their column. The leader may put any worker of the day in another column or nowhere,
-# or give them other hours (Detail operator; `capacity_workers`, migration 0033): the cells follow.
+# or give them other hours (Detail operator; `capacity_workers`, migration 0035): the cells follow.
 
 # Processes outside the line's manpower: PPIC's header steps and the warehouse.
 _NO_MP_PROCESSES = ("ST5", "HDR_CREATE", "HDR_PRINT", "HDR_RECEIVED")

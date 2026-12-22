@@ -407,7 +407,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
   (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
   gudang) changes a worker's Bagian (a column, Tidak full time, Tidak dihitung) or Jam kerja
-  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0033`, change `master` `what=capacity_worker`; the
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0035`, change `master` `what=capacity_worker`; the
   scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
   Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
   such a line stays "belum diisi" (no capacity).
@@ -418,7 +418,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `products.line_id` still keeps these texts unlinked. The Kanban page's Line filter lists those texts as written, so
   the tab Kapasitas line maps them the same way (`capacityLinesOf` / `ofLine` in `capacityColumns.ts`: ASTIN (1 LINE)
   shows ASTIN, a tandem both lines with their totals added up; no note on either, the user, 2026-12-19).
-  PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0032`, kiosk `endShift`): other LOGOUTs (another
+  PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0034`, kiosk `endShift`): other LOGOUTs (another
   worker's ID card, possibly the next morning for yesterday's worker) are never read as the end of a day.
   A typed cell wins (`DayInput.values`, read by every reader of the sheet and Performa produksi), emptied it
   shows the scans again (no label under these cells, the user, 2026-12-19); Salin dari hari sebelumnya copies no manpower or hours
