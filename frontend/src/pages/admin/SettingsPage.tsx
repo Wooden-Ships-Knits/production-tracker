@@ -14,6 +14,8 @@ const DIVISORS = [
   ['capacity_qty_mp_factor', 'Faktor Qty as per MP', 'Dikali angka ini (sheet: 0,9).'],
   // Performa produksi: capacity and the WIP estimate plan at this efficiency (the user, 2026-12-18: 85%).
   ['planning_efficiency', 'Efisiensi planning', 'Kapasitas dan estimasi WIP selesai di Performa produksi (0,85 = 85%).'],
+  // The user, 2026-12-21: an operator who scans PULANG before this many hours counts in Tidak full time.
+  ['full_day_hours', 'Jam kerja penuh', 'Operator yang scan PULANG dengan jam kerja kurang dari ini masuk Tidak full time.'],
 ] as const
 type DivisorKey = (typeof DIVISORS)[number][0]
 const asText = (n: number) => String(n).replace('.', ',')

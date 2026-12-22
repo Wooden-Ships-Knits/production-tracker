@@ -3,7 +3,12 @@
 // SAMPLE REP/DEV are tables of their own beside it, as in the sheet (EXTRA_TABLES; the user, 2026-12-14).
 // Typed cells (light blue in the sheet) have `input`; the rest is read-only: from the ST5 receipts
 // or worked out by the server (app/capacity_report.py).
-import type { CapacityComputed, CapacityInputKey, CapacityInputs, CapacityRow } from '../../../lib/api.ts'
+import type {
+  CapacityComputed,
+  CapacityInputKey,
+  CapacityInputs,
+  CapacityRow,
+} from '../../../lib/api.ts'
 import type { CellRules } from './sheetGrid.ts'
 import { dateFormat, idNumber, numberFormat } from '../../../lib/intl.ts'
 
@@ -66,9 +71,37 @@ const shown = (
 
 const sameText = (code: string) => code.trim().replace(/\s+/g, ' ').toUpperCase()
 
-/** The rows of one line (a line leader's own, named as the server matches it), or all of them. */
-export const ofLine = <R extends { line: string }>(rows: R[], line: string | undefined): R[] =>
-  line === undefined ? rows : rows.filter((r) => sameText(r.line) === sameText(line))
+const ONE_LINE = /\(?\s*1\s*LINE\s*\)?/g
+const LINE_ALIASES: Record<string, string> = { RUPIASIH: 'RUPI' }
+const NOT_A_LINE = new Set(['STOCK', 'STOK'])
+
+/** The lines of the sheet a kanban LINE text stands for (the user, 2026-12-19; mirrors the server's
+ * `capacity_report.line_shares`): "ASTIN (1 LINE)", "ASTIN (1LINE)", "ASTIN1LINE" are ASTIN; "ASTIN - RUPI"
+ * is ASTIN in tandem with RUPI (both); RUPIASIH is RUPI; STOCK is no line. [] when a part is no line of the
+ * sheet (BALI, ST5, STOK ST5). */
+export function capacityLinesOf(text: string, codes: readonly string[]): string[] {
+  const known = new Set(codes.map(sameText))
+  const lines: string[] = []
+  for (const part of sameText(text).split(/\s*-\s*/)) {
+    const bare = part.replace(ONE_LINE, ' ').replace(/\s+/g, ' ').trim()
+    const name = LINE_ALIASES[bare] ?? bare
+    if (!name || NOT_A_LINE.has(name)) continue
+    if (!known.has(name)) return []
+    if (!lines.includes(name)) lines.push(name)
+  }
+  return lines
+}
+
+/** The rows of the line(s) a LINE text stands for (a line leader's own, or the page's Line filter, which
+ * lists the kanban's texts as written), or all of them. */
+export function ofLine<R extends { line: string }>(rows: R[], line: string | undefined): R[] {
+  if (line === undefined) return rows
+  const wanted = capacityLinesOf(
+    line,
+    rows.map((r) => r.line),
+  )
+  return rows.filter((r) => wanted.includes(sameText(r.line)))
+}
 
 /** "14 Des". */
 export const shortDay = (iso: string) =>
@@ -87,12 +120,10 @@ export const longDate = (iso: string) =>
 export const oneDigit = (n: number | null) =>
   n === null ? '–' : numberFormat({ maximumFractionDigits: 1 }).format(n)
 
-/** Where a line's debt comes from: the previous report's variance, or typed over it. In a narrow column
- * it breaks once, before the day (no-break spaces). */
+/** Under the debt: only "diubah manual" when typed over. The automatic one (the previous report's variance)
+ * has no label (the user, 2026-12-19: "hilangkan juga label dari variance 18 Des"). */
 export function debtNote(row: MenuRow): string | null {
-  if (row.debt_source === 'manual') return 'diubah manual'
-  if (row.debt_source === 'auto' && row.debt_from) return `dari\u00a0variance ${shortDay(row.debt_from).replace(' ', '\u00a0')}`
-  return null
+  return row.debt_source === 'manual' ? 'diubah manual' : null
 }
 
 /** "–" where a line has no capacity yet (no manpower and hours). */
@@ -106,10 +137,10 @@ const extra = (prefix: 'nft' | 'fin' | 'sp' | 'rep'): SheetColumn<MenuRow, Capac
 
 export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
   typed('service', 'Service', 'Output', { max: PCS }),
-  shown('sample', 'Sample', 'Output', { digits: 0 }),
-  shown('sy', 'SY', 'Output', { digits: 0 }),
-  shown('wh0', 'WH0', 'Output', { digits: 0 }),
-  shown('swatch', 'Swatch', 'Output', { digits: 0 }),
+  shown('sample', 'Sample', 'Output', { digits: 1 }), // a tandem job's half pieces
+  shown('sy', 'SY', 'Output', { digits: 1 }), // a tandem job's half pieces
+  shown('wh0', 'WH0', 'Output', { digits: 1 }), // a tandem job's half pieces
+  shown('swatch', 'Swatch', 'Output', { digits: 1 }), // a tandem job's half pieces
   shown('percentage', 'Persentase', '', { percent: true, blank: noCapacity }),
   shown('total_minutes', 'Total menit', '', {
     note: (r) => (r.no_minutes_qty ? `${idNumber(r.no_minutes_qty)} pcs tanpa menit` : null),

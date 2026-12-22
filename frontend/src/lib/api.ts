@@ -574,6 +574,9 @@ export interface OperatorEventIn {
   kind: 'LOGIN' | 'LOGOUT'
   operator_badge: string
   at: string
+  /** A LOGOUT from the PULANG card (the worker's day ends: Jam kerja of Kapasitas line), not another
+   * worker's ID card. */
+  reason?: 'PULANG'
 }
 
 export interface OperatorEventOut {
@@ -1105,14 +1108,30 @@ export interface CapacityComputed {
   qty_as_per_mp: number | null
 }
 
+export const CAPACITY_MP_KEYS = ['mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader'] as const
+export type CapacityMpKey = (typeof CAPACITY_MP_KEYS)[number]
+/** The cells the scans fill in while nothing is typed: manpower, Jam kerja and Tidak full time (workers gone
+ * home early, the user, 2026-12-21). */
+export type CapacityScannedKey = CapacityMpKey | 'hours' | 'nft_mp' | 'nft_hours'
+
 export interface CapacityRow extends CapacityComputed {
   line: string
   short_code: string | null
   filled: boolean
+  /** As the sheet reads them: typed, else (manpower) the scans' count. */
   inputs: CapacityInputs
   /** auto: the variance of debt_from without its own debt; manual: typed; null: no earlier report. */
   debt_source: 'auto' | 'manual' | null
   debt_from: string | null
+  /** Workers from the scans (the user, 2026-12-19): each once a day, in the column of their first scan, or in
+   * Tidak full time (nft_mp) when gone home early; after the leader's edits in Detail operator. */
+  scanned_mp: Record<CapacityMpKey | 'nft_mp', number>
+  /** The average Jam kerja of those workers: first scan to PULANG (else their last scan), breaks left out. */
+  scanned_hours: number | null
+  /** The average Jam kerja of the workers gone home early (Tidak full time). */
+  scanned_nft_hours: number | null
+  /** Manpower, hours and Tidak full time cells shown from the scans (nothing typed over them). */
+  scanned_fields: CapacityScannedKey[]
   updated_at: string | null
   updated_by: string | null
 }
@@ -1193,7 +1212,49 @@ export interface MinutesAdminStatus extends MinutesStatus {
   products: MinutesMatch
 }
 
+/** Where a worker of the day counts in Kapasitas line: a manpower column, Tidak full time, or nowhere. */
+export type CapacityWorkerGroup = CapacityMpKey | 'nft' | 'none'
+
+/** Detail operator (the user, 2026-12-21): a worker's day at the line stations as Kapasitas line counts it. */
+export interface CapacityWorker {
+  badge: string
+  name: string | null
+  line: string
+  /** Process of their first scan of the day: their column. */
+  process_code: string
+  process_name: string | null
+  /** First activity (ID card or scan) and last (PULANG included). */
+  first_at: string | null
+  last_at: string | null
+  /** PULANG, when it is their last activity (gone home). */
+  pulang_at: string | null
+  /** home_early: PULANG with fewer hours than full_day_hours, so Tidak full time. */
+  status: 'working' | 'home' | 'home_early'
+  /** Where the scans put them (none: today, gone home after a full day). */
+  auto_group: CapacityWorkerGroup
+  /** Where they count, after the leader's edit. */
+  group: CapacityWorkerGroup
+  auto_hours: number
+  hours: number
+  edited: boolean
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export interface CapacityWorkers {
+  date: string
+  /** Jam kerja penuh: PULANG before it = Tidak full time. */
+  full_day_hours: number
+  workers: CapacityWorker[]
+}
+
 export const capacityApi = {
+  /** Detail operator: the workers of a day (a leader always gets their own line). */
+  workers: (day: string, line?: string) =>
+    request<CapacityWorkers>(`/api/capacity/days/${day}/workers${query({ line })}`),
+  /** A worker's column or hours on a day (null = as the scans say); the day worked out again. */
+  setWorker: (day: string, badge: string, body: { group?: CapacityWorkerGroup | null; hours?: number | null }) =>
+    request<CapacityDay>(`/api/capacity/days/${day}/workers/${encodeURIComponent(badge)}`, { method: 'PUT', body }),
   /** One cell or a whole row of a line on a day (null empties a cell); the day worked out again. */
   setCells: (day: string, line: string, cells: Partial<CapacityInputs>) =>
     request<CapacityDay>(`/api/capacity/days/${day}/${encodeURIComponent(line)}`, { method: 'PUT', body: cells }),
@@ -1993,6 +2054,8 @@ export interface Settings {
   /** Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini. */
   work_start: string
   work_breaks: [string, string][]
+  /** Kapasitas line: a worker who scans PULANG with fewer hours than this counts in Tidak full time. */
+  full_day_hours: number
 }
 
 export interface ProductImportReport {
