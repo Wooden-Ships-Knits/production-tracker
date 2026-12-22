@@ -387,7 +387,42 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   line per day. Its input cells (yellow) are typed in on the Kanban page, in its tab Kapasitas line next to
   Data Barang (`today/CapacityInput.tsx`, a tab; day and line follow the page's filters; admin and gudang every
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
-  2026-12-14). One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
+  2026-12-14). Manpower Rajut / Linking / Finishing / QC + leader also fills itself in from the scans (the user,
+  2026-12-19; `capacity_report.scanned_mp`, worked out when read, nothing stored): each worker counts once a
+  factory date, on the station's line and in the column of the process of their first accepted scan at a line
+  station that day (`mp_field_of`: KNIT, LINKING, QC / QC FINAL, the rest Finishing; ST5 and header steps none;
+  a scan an edit took every piece back from does not count); a later scan with another process card changes
+  nothing. Jam kerja too (the user, 2026-12-19): each of those workers' day runs from their first activity at a
+  line station (LOGIN = ID card, or an accepted scan) to PULANG, else to their last scan, the setting
+  `work_breaks` left out (`worked_hours`), and the line's hours are their average, so MP x hours = person-hours.
+  Today only (the user, 2026-12-19: Rajut 1 becomes 0 after PULANG), a worker whose PULANG is their last
+  activity counts in neither (their column shows 0); a day gone by counts every worker of it, so its capacity,
+  the next day's debt and the monthly reports keep the day's work (`today_local` in `scanned_mp`).
+  Pulang awal (the user, 2026-12-21): a worker whose PULANG is their last activity and whose hours fall short of
+  the setting `full_day_hours` (Jam kerja penuh, 7, Pengaturan › Kapasitas line; read with its default) counts in
+  Tidak full time instead (`nft_mp`, `nft_hours` = their average), today and on a day gone by
+  (`capacity_report.scanned_workers`); a line that scans gets no Tidak full time from Salin dari hari sebelumnya.
+  Detail operator (`report/capacity/WorkerSheet.tsx`; the "Detail operator" button in the header, no link on Tidak
+  full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
+  time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
+  (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
+  gudang) changes a worker's Bagian (a column, Tidak full time, Tidak dihitung) or Jam kerja
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0033`, change `master` `what=capacity_worker`; the
+  scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
+  Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
+  such a line stays "belum diisi" (no capacity).
+  Receipts go to the lines of the sheet a job's kanban LINE text stands for (the user, 2026-12-19;
+  `capacity_report.line_shares`, also Output per jam ST5): "ASTIN (1 LINE)" / "(1LINE)" / "ASTIN1LINE" are
+  ASTIN, "ASTIN - RUPI" / "ASTIN-RUPI" is a tandem whose pieces are half each line's, RUPIASIH is RUPI,
+  "X - STOCK" is X; a text with any other part (BALI, ST5, STOK ST5) stays a line outside the list.
+  `products.line_id` still keeps these texts unlinked. The Kanban page's Line filter lists those texts as written, so
+  the tab Kapasitas line maps them the same way (`capacityLinesOf` / `ofLine` in `capacityColumns.ts`: ASTIN (1 LINE)
+  shows ASTIN, a tandem both lines with their totals added up; no note on either, the user, 2026-12-19).
+  PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0032`, kiosk `endShift`): other LOGOUTs (another
+  worker's ID card, possibly the next morning for yesterday's worker) are never read as the end of a day.
+  A typed cell wins (`DayInput.values`, read by every reader of the sheet and Performa produksi), emptied it
+  shows the scans again (no label under these cells, the user, 2026-12-19); Salin dari hari sebelumnya copies no manpower or hours
+  for a line that scans. One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
   `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to
   the next cell instead of down; every line together stays a table. Laporan Line (`/kapasitas-line`, its
   own screen for a day) joined that tab (the user, 2026-12-14: "gabungin aja di kanban"; `/kapasitas-line?date=`

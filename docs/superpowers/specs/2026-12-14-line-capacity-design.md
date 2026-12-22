@@ -67,8 +67,8 @@ disembunyikan.
   Untuk satu line (leader, atau filter Line dipilih) tidak ada scroll ke samping (user 2026-12-14): grup kolom
   jadi blok yang lanjut ke baris berikutnya kalau layar tidak cukup, dan Enter pindah ke sel berikutnya. Leader tidak melihat nama line, kode dan "Belum diisi" di atas blok
   (user 2026-12-14). Semua
-  line sekaligus tetap tabel seperti sheet, Enter turun ke line berikutnya. Debt menyebut asalnya ("dari variance …")
-  atau "diubah manual".
+  line sekaligus tetap tabel seperti sheet, Enter turun ke line berikutnya. Di bawah Debt hanya "diubah manual" bila
+  diketik; debt otomatis tanpa label (user, 2026-12-19: label "dari variance …" dihapus).
 - **Rekap bulanan**: kapasitas, actual dan variance per line per bulan (sheet Monhtly).
 - **/st5**: Actual / Capacity / Variance hari ini, tanda kapasitas per line di grafik "Output ST5 hari ini",
   dan link "Isi manpower" ke halaman Kanban.

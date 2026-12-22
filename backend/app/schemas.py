@@ -619,6 +619,17 @@ class OperatorEventIn(BaseModel):
     kind: Literal["LOGIN", "LOGOUT"]
     operator_badge: str = Field(min_length=1, max_length=32)
     at: datetime
+    reason: Literal["PULANG"] | None = Field(
+        default=None,
+        description="PULANG: a LOGOUT from the PULANG card (the worker's day ends), not another"
+        " worker's ID card",
+    )
+
+    @model_validator(mode="after")
+    def _pulang_is_a_logout(self) -> "OperatorEventIn":
+        if self.reason is not None and self.kind != "LOGOUT":
+            raise ValueError("reason PULANG only with kind LOGOUT")
+        return self
 
 
 class OperatorEventOut(BaseModel):
@@ -1163,6 +1174,8 @@ class SettingsOut(BaseModel):
     # Output per jam ST5: the work day's start and breaks ("HH:MM"), for Target saat ini.
     work_start: str
     work_breaks: list[tuple[str, str]]
+    # Kapasitas line: PULANG with fewer hours than this = Tidak full time.
+    full_day_hours: float
 
 
 # A time of day as the factory writes it, "07:00".
@@ -1182,6 +1195,7 @@ class SettingsPatch(BaseModel):
     planning_efficiency: float | None = Field(default=None, gt=0, le=1)
     work_start: TimeOfDay | None = None
     work_breaks: list[tuple[TimeOfDay, TimeOfDay]] | None = Field(default=None, max_length=6)
+    full_day_hours: float | None = Field(default=None, gt=0, le=24)
 
     @model_validator(mode="after")
     def _breaks_in_order(self) -> "SettingsPatch":
@@ -1997,12 +2011,13 @@ class CapacityLine(BaseModel):
 class CapacityComputed(BaseModel):
     """The automatic and computed columns of sheet Menu (pieces, minutes, capacity)."""
 
-    sy: int
-    wh0: int
-    sample: int
-    swatch: int
+    # Pieces may be halves: a tandem job's receipts ("ASTIN - RUPI") are shared by its lines.
+    sy: float
+    wh0: float
+    sample: float
+    swatch: float
     total_minutes: float = Field(description="Received pcs x standard minutes (MINUTE PRODUCE)")
-    no_minutes_qty: int = Field(description="Received pcs whose product has no standard minutes")
+    no_minutes_qty: float = Field(description="Received pcs whose product has no standard minutes")
     total_mp: float = Field(description="RAJUT + LINKING + FINSHING + QC+LEADER")
     avail_minutes: float | None
     efficiency: float | None = Field(description="TOTAL MINUTES / AVAIL MINUTE (a fraction)")
@@ -2021,15 +2036,45 @@ class CapacityComputed(BaseModel):
     qty_as_per_mp: float | None
 
 
+CapacityScannedField = Literal[
+    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "hours", "nft_mp", "nft_hours"
+]
+
+
+class CapacityScannedMp(BaseModel):
+    """Workers counted from the scans: each once a day, in the column of their first scan, or in
+    Tidak full time (nft_mp) when gone home early; after the leader's edits (Detail operator)."""
+
+    mp_rajut: int
+    mp_linking: int
+    mp_finishing: int
+    mp_qc_leader: int
+    nft_mp: int
+
+
 class CapacityRow(CapacityComputed):
     line: str
     short_code: str | None
     filled: bool = Field(description="Some group has manpower and hours")
-    inputs: CapacityInputs
+    inputs: CapacityInputs = Field(
+        description="The cells as the sheet reads them: typed, else (manpower) the scans' count"
+    )
     debt_source: Literal["auto", "manual"] | None = Field(
         description="auto: the variance of debt_from; manual: typed; null: no earlier report"
     )
     debt_from: dt.date | None
+    scanned_mp: CapacityScannedMp
+    scanned_hours: float | None = Field(
+        description="The average Jam kerja of the workers counted from the scans: first scan to"
+        " PULANG (else their last scan), breaks left out"
+    )
+    scanned_nft_hours: float | None = Field(
+        description="The average Jam kerja of the workers gone home early (Tidak full time)"
+    )
+    scanned_fields: list[CapacityScannedField] = Field(
+        description="Manpower, hours and Tidak full time cells shown from the scans (nothing typed"
+        " over them)"
+    )
     updated_at: datetime | None
     updated_by: str | None
 
@@ -2037,6 +2082,51 @@ class CapacityRow(CapacityComputed):
 class CapacityTotal(CapacityComputed):
     inputs: CapacityInputs
     unfilled: int = Field(description="Lines without manpower and hours")
+
+
+CapacityWorkerGroup = Literal[
+    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "nft", "none"
+]
+
+
+class CapacityWorker(BaseModel):
+    """A worker's day at the line stations as Kapasitas line counts it (Detail operator)."""
+
+    badge: str
+    name: str | None
+    line: str
+    process_code: str = Field(description="Process of their first scan of the day: their column")
+    process_name: str | None
+    first_at: datetime | None = Field(description="First activity: ID card or scan")
+    last_at: datetime | None = Field(description="Last activity, PULANG included")
+    pulang_at: datetime | None = Field(description="PULANG, when it is their last activity")
+    status: Literal["working", "home", "home_early"] = Field(
+        description="home_early: PULANG with fewer hours than full_day_hours (Tidak full time)"
+    )
+    auto_group: CapacityWorkerGroup = Field(
+        description="Where the scans put them (none: today, gone home after a full day)"
+    )
+    group: CapacityWorkerGroup = Field(description="Where they count, after the leader's edit")
+    auto_hours: float = Field(description="First activity to PULANG (else last), breaks out")
+    hours: float = Field(description="The hours counted, after the leader's edit")
+    edited: bool
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class CapacityWorkers(BaseModel):
+    date: dt.date
+    full_day_hours: float = Field(description="Jam kerja penuh: PULANG before it = Tidak full time")
+    workers: list[CapacityWorker]
+
+
+class CapacityWorkerIn(BaseModel):
+    """PUT /api/capacity/days/{date}/workers/{badge}: null = as the scans say again."""
+
+    model_config = {"extra": "forbid"}
+
+    group: CapacityWorkerGroup | None = None
+    hours: float | None = Field(default=None, ge=0, le=24)
 
 
 class CapacityHrRow(BaseModel):
@@ -2238,7 +2328,7 @@ class St5HourlyLine(BaseModel):
     hours: float | None = Field(description="The line's work hours (Working Hour)")
     effective_hours: float = Field(description="Hours worked so far: from work_start, no breaks")
     target_now: float | None = Field(description="capacity x effective_hours / hours")
-    received: int
+    received: float
     projection: float | None = Field(description="received / effective_hours x hours")
     mp: float | None = Field(
         description="Kapasitas line's Total MP of the day (null: not filled in)"
@@ -2303,16 +2393,16 @@ class ShipmentToday(BaseModel):
 
 class St5HourlyNoCapacity(BaseModel):
     line: str
-    received: int
+    received: float
 
 
 class St5HourlyHour(BaseModel):
     hour: int
-    actual: int | None = Field(description="Receipts in the hour; null for an hour still to come")
+    actual: float | None = Field(description="Receipts in the hour; null for an hour still to come")
     running: bool
     gone: bool
-    previous: int | None = Field(description="The same hour of the previous work day")
-    change: int | None = Field(description="actual - previous, for a gone hour")
+    previous: float | None = Field(description="The same hour of the previous work day")
+    change: float | None = Field(description="actual - previous, for a gone hour")
     average: float | None = Field(
         description="Mean receipts of the hour over last week's work days where it was a work hour"
     )
@@ -2332,8 +2422,8 @@ class St5Hourly(BaseModel):
     in_break: bool
     target_day: float | None = Field(description="Sum of Kapasitas line's CAPACITY")
     target_now: float | None
-    received: int = Field(description="ST5 receipts by the job's kanban line, net of corrections")
-    received_capacity_lines: int = Field(description="Receipts of the lines with a capacity")
+    received: float = Field(description="ST5 receipts by the job's kanban line, net of corrections")
+    received_capacity_lines: float = Field(description="Receipts of the lines with a capacity")
     achievement: float | None = Field(description="received_capacity_lines / target_now")
     efficiency: float | None = Field(description="MINUTE PRODUCE minutes / (MP x effective x 60)")
     projection: float | None

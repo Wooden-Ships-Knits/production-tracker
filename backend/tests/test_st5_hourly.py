@@ -89,7 +89,7 @@ def test_cards_at_a_moment_of_the_day(gudang: TestClient) -> None:
     put_cells(gudang, DAY, "VERA", **VERA)
     receive(gudang, 3, wita(DAY, 9, 10))
     receive(gudang, 2, wita(DAY, 10, 5))
-    receive(gudang, 1, wita(DAY, 9, 30), kanban_line="PARWATI - SRI")  # no Kapasitas line
+    receive(gudang, 1, wita(DAY, 9, 30), kanban_line="BALI")  # no Kapasitas line
     capacity = capacity_of(gudang, DAY, "VERA")
 
     body = report(DAY, wita(DAY, 10, 30))  # 3.5 of VERA's 7 hours gone
@@ -102,7 +102,7 @@ def test_cards_at_a_moment_of_the_day(gudang: TestClient) -> None:
     assert body["achievement"] == pytest.approx(5 / (capacity / 2))
     assert body["projection"] == pytest.approx(10)  # 5 pcs / 3.5 h x 7 h
     assert body["projection_ratio"] == pytest.approx(10 / capacity)
-    assert body["no_capacity"] == [{"line": "PARWATI - SRI", "received": 1}]
+    assert body["no_capacity"] == [{"line": "BALI", "received": 1}]
     assert body["last_receipt_at"] == wita(DAY, 10, 5)
     # Every line of Kapasitas line has its row for Progress produksi, filled in or not.
     lines = {x["line"]: x for x in body["lines"]}
@@ -192,3 +192,17 @@ def test_work_time_settings(client: TestClient) -> None:
     assert res.json()["work_breaks"] == [["12:00", "12:45"], ["18:00", "18:30"]]
     for bad in ({"work_start": "7:30"}, {"work_breaks": [["13:00", "12:00"]]}):
         assert client.patch("/api/admin/settings", json=bad, headers=CSRF).status_code == 422
+
+
+def test_a_tandem_job_counts_half_for_each_line(gudang: TestClient) -> None:
+    """The user, 2026-12-19: "VERA - SRI" is VERA in tandem with SRI, "VERA (1LINE)" is VERA."""
+    put_cells(gudang, DAY, "VERA", **VERA)
+    receive(gudang, 2, wita(DAY, 9, 10), kanban_line="VERA - SRI")
+    receive(gudang, 1, wita(DAY, 9, 20), kanban_line="VERA (1LINE)")
+    body = report(DAY, wita(DAY, 10, 30))
+    lines = {x["line"]: x for x in body["lines"]}
+    assert lines["VERA"]["received"] == 2  # 1 of the tandem + 1
+    assert lines["SRI"]["received"] == 1
+    assert body["received"] == 3
+    only = report(DAY, wita(DAY, 10, 30), line="SRI")
+    assert only["received"] == 1
