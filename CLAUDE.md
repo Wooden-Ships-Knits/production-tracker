@@ -537,8 +537,17 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Menit kerja / pcs per process (`_timed`) is per garment piece too: per job, the seconds of all its
   lots there (repairs included) over the garment pieces those lots timed (`combine` over the lots'
   part pieces; repair lots add no pieces; a job with none adds nothing). Pcs and minutes per worker
-  stay effort (every part piece), pcs without repairs. The tab is plain tables, no charts (the
-  user, 2026-12-10).
+  stay effort (every part piece), pcs without repairs. Each sub-tab opens with number tiles and hand-drawn
+  charts, its tables folded under them in "Tabel detail" for the detail and Export Excel (the user, 2026-12-21;
+  it was plain tables since 2026-12-10; spec `2026-12-21-analysis-charts-design.md`), in the look of Google
+  Stitch mock-ups (the user, 2026-12-21: "redesign pakai stitch", Analisis only, not the shell, tabs or
+  filters): Tren cumulative received vs plan with the gap shaded and a process × day heatmap, Kinerja proses
+  the route as a flow strip (the slowest per pcs marked bottleneck) and bars (the slowest highlighted), Barang
+  every job's position as one 100% bar, stacked stages per type / ACCOUNT / top styles and SO progress, Worker
+  open lots per process (paused in amber), the top workers per process and Sedang dikerjakan sekarang left
+  open. The derivations are in `production/analysisCharts.ts` (pure, tested), the tiles, chips and cards in
+  `production/AnalysisParts.tsx`, and the charts in `components/charts/` (no library; process colours by place
+  in `workers.processes`, `colors.ts`).
 - **Shipment control** (`app/shipment.py`, from the ST5 Shipment Control app): an order is SO + style +
   color + size (`make_order_key`, migration `0005`, generated columns on `products` and `orders`;
   `so_key` matches `SO-261119-0074124` with the kanban's `74124`). The plan (sheet RAW Master Updated,

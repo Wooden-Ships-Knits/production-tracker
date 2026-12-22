@@ -16,3 +16,6 @@ sample_*.csv
 # reports-vm: pg_dump files (docker-compose.prod.yml, deploy/update.sh) and the deploy's state
 backups/
 .deploy/
+
+# Brainstorming mock-ups (superpowers visual companion)
+.superpowers/
