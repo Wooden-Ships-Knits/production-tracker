@@ -76,3 +76,34 @@ export function Kpi({
     </Tile>
   )
 }
+
+/** Several headline numbers in one card, side by side with a line between them (stacked on a phone): the
+ * steps of one flow read together (Realtime's Belum mulai, Di line, Kirim ke ST5; the user, 2026-12-21). */
+export function KpiGroup({
+  label,
+  items,
+  className = '',
+}: {
+  /** What the numbers are together, for a screen reader. */
+  label: string
+  items: { label: string; value: ReactNode; unit?: string; hint?: ReactNode }[]
+  className?: string
+}) {
+  return (
+    <section
+      aria-label={label}
+      className={`grid divide-line rounded-xl border border-line bg-paper shadow-md max-sm:divide-y sm:auto-cols-fr sm:grid-flow-col sm:divide-x ${className}`}
+    >
+      {items.map((item) => (
+        <div key={item.label} className="grid min-w-0 content-start gap-1 px-5 py-4">
+          <p className="text-body font-semibold text-muted">{item.label}</p>
+          <p className="font-display text-display tabular-nums text-ink">
+            {item.value}
+            {item.unit && <span className="ml-1 text-body-lg font-medium text-muted">{item.unit}</span>}
+          </p>
+          {item.hint && <p className="text-body-sm text-muted">{item.hint}</p>}
+        </div>
+      ))}
+    </section>
+  )
+}

@@ -10,6 +10,7 @@ import { Loading } from '../../components/ui/loading.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { dateFormat } from '../../lib/intl.ts'
 import { groupReceipts, type ReceiptGroup } from './receiptGroups.ts'
+import { StockText } from './ShipInfo.tsx'
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2`
@@ -43,6 +44,7 @@ const receiptSheet = (items: StationReceipt[]) =>
       { header: 'Account', value: (r) => r.account },
       { header: 'Line', value: (r) => r.line },
       { header: 'Stock?', value: (r) => r.stock ?? null },
+      { header: 'FCL/AIR', value: (r) => r.shipping ?? null },
       { header: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
       { header: 'Catatan', value: (r) => r.note },
     ],
@@ -60,6 +62,7 @@ const COLUMNS: FilterColumn<StationReceipt>[] = [
   { key: 'account', label: 'Account', value: (r) => r.account ?? '–' },
   { key: 'line', label: 'Line', value: (r) => r.line ?? '–' },
   { key: 'stock', label: 'Stock?', value: (r) => r.stock || '–' },
+  { key: 'shipping', label: 'FCL/AIR', value: (r) => r.shipping ?? '–' },
   { key: 'status', label: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
 ]
 
@@ -94,7 +97,7 @@ export default function TodayReceipts({
   // sort work on the receipts, so a group stands where its first receipt does.
   const groups = useMemo(() => groupReceipts(rows), [rows])
   const aksi = Boolean(onEdit) || groups.some((g) => g.rows.length > 1)
-  const columns = aksi ? 12 : 11
+  const columns = aksi ? 13 : 12
   // Every receipt of the day is here; the table draws one page of products (Export takes every
   // filtered receipt, one row each, like the OutputFinal sheet).
   const paged = usePagination(groups, key, 'barang')
@@ -156,6 +159,7 @@ export default function TodayReceipts({
                 <th className={th}>{column('account', 'Account')}</th>
                 <th className={th}>{column('line', 'Line')}</th>
                 <th className={th}>{column('stock', 'Stock?')}</th>
+                <th className={th}>{column('shipping', 'FCL/AIR')}</th>
                 <th className={th}>{column('status', 'Status')}</th>
                 {aksi && <th className={th}>Aksi</th>}
               </tr>
@@ -303,7 +307,10 @@ function ReceiptRow({
       <QtyCell r={r} />
       <td className={td}>{r.account ?? '–'}</td>
       <td className={td}>{r.line ?? '–'}</td>
-      <td className={td}>{r.stock || '–'}</td>
+      <td className={td}>
+        <StockText stock={r.stock} />
+      </td>
+      <td className={td}>{r.shipping ?? '–'}</td>
       <StatusCell r={r} />
       {aksi && (
         <td className={td}>
@@ -380,7 +387,10 @@ function GroupRows({
         </td>
         <td className={td}>{head.account ?? '–'}</td>
         <td className={td}>{head.line ?? '–'}</td>
-        <td className={td}>{head.stock || '–'}</td>
+        <td className={td}>
+          <StockText stock={head.stock} />
+        </td>
+        <td className={td}>{head.shipping ?? '–'}</td>
         <td className={`${td} whitespace-nowrap`}>
           {cancelled ? (
             <span className="font-semibold text-muted">Dibatalkan</span>
@@ -435,7 +445,7 @@ function GroupRows({
                 <QtyText r={r} />
               </Fold>
             </td>
-            <td colSpan={3} className={cell} />
+            <td colSpan={4} className={cell} />
             <td className={`${cell} whitespace-nowrap`}>
               <Fold open={open}>
                 <StatusText r={r} wrap />

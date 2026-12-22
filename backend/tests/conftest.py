@@ -23,6 +23,8 @@ os.environ["KANBAN_DROPBOX_LINK"] = ""
 os.environ["DROPBOX_APP_KEY"] = ""
 # Never the real Google Sheet of Shipment hari ini (a .env value reaches the container).
 os.environ["SHIPMENT_SHEET_ID"] = ""
+# Never web-apps' Salesforce copy (FCL / AIR): tests fill sf_shipping's memory themselves.
+os.environ["SALESFORCE_DATABASE_URL"] = ""
 # The demo is off unless a test turns it on (test_demo.py `flag`): a laptop's .env may say
 # DEMO_TOOLS=true.
 os.environ["DEMO_TOOLS"] = "false"

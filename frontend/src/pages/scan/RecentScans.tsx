@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { dayTime, num, salesforceSo } from '../../lib/format.ts'
+import type { Shipping } from '../../lib/api.ts'
 import type { Problem } from '../../lib/receiving.ts'
+import { ShipLine, StockText } from './ShipInfo.tsx'
 import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 
 /** One line of /st5 "Baru di-scan": a tag waiting to be saved, or one the server held or refused. */
@@ -22,6 +24,10 @@ export interface ReceivingRow {
     status: string | null
     /** The product's photo, small (from Dropbox, app/product_photos.py). */
     photo?: string | null
+    /** FCL / AIR and the Est. Shipment ('01-06 FCL', for an FCL container's day) from Salesforce (the user,
+     * 2026-12-22). */
+    shipping?: Shipping | null
+    est?: string | null
   } | null
   /** draft: not saved yet; held: saved but held by the server; rejected: refused by the server. */
   kind: 'draft' | 'held' | 'rejected'
@@ -307,12 +313,17 @@ export default function RecentScans({
                       {/* A Salesforce SO as its last 5 digits, the whole SO on hover (the user, 2026-12-19). */}
                       <td className={`${td} whitespace-nowrap tabular-nums`} title={p?.so ?? undefined}>
                         {salesforceSo(p?.so) ?? '–'}
+                        {/* FCL / AIR and an FCL order's container under the SO, no column of their own (the user,
+                            2026-12-22); STOCK? has its column. */}
+                        <ShipLine shipping={p?.shipping} est={p?.est} />
                       </td>
                       <td className={td}>{p?.style ?? '–'}</td>
                       <td className={td}>{p?.color ?? '–'}</td>
                       <td className={td}>{p?.size ?? '–'}</td>
                       <td className={`${td} whitespace-nowrap`}>{p?.line ?? '–'}</td>
-                      <td className={td}>{p?.stock || '–'}</td>
+                      <td className={td}>
+                        <StockText stock={p?.stock} />
+                      </td>
                       <td className={td}>
                         <Progress row={row} />
                       </td>

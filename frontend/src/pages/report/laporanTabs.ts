@@ -4,12 +4,12 @@ import { capacityLink } from './capacityLink.ts'
 import { performaWorkerLink } from './performaWorkerLink.ts'
 import { PERFORMANCE_TABS, type PerformanceTab } from '../performance/perfFormat.ts'
 
-/** Realtime, Output per jam (ST5 receipts per hour against the target, the user, 2026-12-18) and
- * Analisis, then Performa produksi's tabs, which joined Laporan produksi (the user, 2026-12-18; it was
- * its own screen, /performa-produksi). */
+/** Realtime (with Output per jam, its own tab from 2026-12-18 until the user's 2026-12-21: "combine the
+ * Realtime tab with the Output per jam tab"; an old `?tab=per-jam` link opens Realtime) and Analisis, then
+ * Performa produksi's tabs, which joined Laporan produksi (the user, 2026-12-18; it was its own screen,
+ * /performa-produksi). */
 export const PRODUKSI_TABS = [
   { key: 'realtime', label: 'Realtime' },
-  { key: 'per-jam', label: 'Output per jam' },
   { key: 'analisis', label: 'Analisis' },
   ...PERFORMANCE_TABS,
 ] as const
@@ -32,7 +32,7 @@ export const produksiTab = (tab: string | null): ProduksiTab => (isProduksiTab(t
 
 /** A Performa produksi tab (Output … Balance shipment), drawn by PerformancePage. */
 export const isPerformanceTab = (tab: ProduksiTab): tab is PerformanceTab =>
-  tab !== 'realtime' && tab !== 'analisis' && tab !== 'per-jam'
+  tab !== 'realtime' && tab !== 'analisis'
 
 /** The link's changes for another tab of Laporan produksi. Realtime and Analisis keep every filter; a
  * Performa produksi tab opens on its own default dates (`dari` / `sampai` mean another range there), and

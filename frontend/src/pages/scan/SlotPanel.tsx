@@ -4,6 +4,7 @@ import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
 import { productTypeLabel, shortSo } from '../../lib/format.ts'
 import { jobLine } from '../../lib/receiving.ts'
 import { Loading } from '../../components/ui/loading.tsx'
+import { ShipPills } from './ShipInfo.tsx'
 
 interface SlotPanelProps {
   /** Who is logged in at the station (from their ID card), or null. */
@@ -636,6 +637,8 @@ export default function SlotPanel(props: SlotPanelProps) {
                 ) : (
                   <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
                 )}
+                {/* The kanban's STOCK? and FCL / AIR from Salesforce, right under the name (the user, 2026-12-22). */}
+                {product && <ShipPills stock={product.stock} shipping={product.shipping} est={product.est_shipment} />}
                 {product && <ProductFacts product={product} />}
                 {slot.lookup?.state === 'loading' && <Loading text="Memuat produk…" size="sm" />}
                 {slot.lookup?.state === 'offline' && (

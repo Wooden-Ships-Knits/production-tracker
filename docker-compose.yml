@@ -40,6 +40,9 @@ services:
       DROPBOX_REFRESH_TOKEN: ${DROPBOX_REFRESH_TOKEN:-}
       DROPBOX_PHOTOS_ROOT: ${DROPBOX_PHOTOS_ROOT:-}
       SHIPMENT_SHEET_ID: ${SHIPMENT_SHEET_ID:-}
+      # FCL / AIR on /st5: web-apps' Salesforce copy, read only (app/sf_shipping.py). On reports-vm
+      # deploy/update.sh adds docker-compose.warehouse.yml, the network it is on, when this is set.
+      SALESFORCE_DATABASE_URL: ${SALESFORCE_DATABASE_URL:-}
       # The demo bar (spec 2026-12-21-demo-bar-design.md): staging's .env only. Also needs the database marker.
       DEMO_TOOLS: ${DEMO_TOOLS:-false}
     depends_on:

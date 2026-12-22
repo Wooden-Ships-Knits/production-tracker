@@ -214,9 +214,6 @@ class ProductBrief(BaseModel):
     collection: str | None
     channel: str | None
     account: str | None = Field(default=None, description="The kanban ACCOUNT column (WH0, SY, …)")
-    stock: str | None = Field(
-        default=None, description="The kanban STOCK? column (ASAP, PRE PRODUCE, …; products.note)"
-    )
     line_code: str | None
     status_text: str
     steps: list[StepProgress]
@@ -232,6 +229,17 @@ class ProductBrief(BaseModel):
         description="The line the kanban planned this job for (its LINE text if not known here)",
     )
     sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column: ASAP, PRE PRODUCE, … (products.note)"
+    )
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        default=None,
+        description="How the SO ships: Salesforce's Est. Shipment (sf_shipping.py); none for SY",
+    )
+    est_shipment: str | None = Field(
+        default=None,
+        description="Salesforce's Est. Shipment of the SO, as named there ('01-05 FCL')",
+    )
 
 
 class WorkDone(BaseModel):
@@ -282,10 +290,18 @@ class StationReceipt(BaseModel):
     original_qty: int
     account: str | None
     line: str | None
-    stock: str | None = Field(default=None, description="The kanban STOCK? column (products.note)")
     station: str
     status: Literal["ACCEPTED", "FLAGGED"]
     note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column: ASAP, PRE PRODUCE, …"
+    )
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        default=None, description="How the SO ships, from Salesforce's Est. Shipment; none for SY"
+    )
+    est_shipment: str | None = Field(
+        default=None, description="Salesforce's Est. Shipment ('01-05 FCL')"
+    )
 
 
 class LineScanOtherLine(BaseModel):
@@ -2196,6 +2212,47 @@ class CapacityMonthly(BaseModel):
     rows: list[CapacityMonthRow]
     by_month: list[CapacityMonthTotal]
     total: CapacityMonthCells
+
+
+class CapacityPeriodCells(BaseModel):
+    days: int = Field(description="Days the line was filled in")
+    actual: float = Field(description="Pieces received (and typed service / sample rep), every day")
+    actual_filled: float = Field(description="Pieces received on the days filled in")
+    capacity: float | None = Field(
+        description="Capacity of the days filled in: without debt, or the day's own for one day"
+    )
+    variance: float | None = Field(description="actual_filled - capacity")
+
+
+class CapacityPeriodRow(CapacityPeriodCells):
+    line: str
+    short_code: str | None
+    sy: float
+    wh0: float
+    sample: float
+    swatch: float
+    service: float
+    output_sample_rep: float
+
+
+class CapacityPeriodTotal(CapacityPeriodCells):
+    unfilled: int = Field(description="Lines without a day filled in")
+
+
+class CapacityPeriod(BaseModel):
+    first: dt.date
+    last: dt.date
+    with_debt: bool = Field(description="One day with its own debt (Hari sebelumnya)")
+    rows: list[CapacityPeriodRow]
+    total: CapacityPeriodTotal = Field(description="days: work days, any line filled in")
+
+
+class CapacityAccumulated(BaseModel):
+    as_of: datetime
+    date: dt.date
+    previous: CapacityPeriod = Field(description="The last work day before date")
+    week: CapacityPeriod = Field(description="Monday to date")
+    month: CapacityPeriod = Field(description="The 1st to date")
 
 
 class MinutesMatch(BaseModel):

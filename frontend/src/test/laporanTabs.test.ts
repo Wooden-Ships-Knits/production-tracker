@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   isPerformanceTab,
+  PRODUKSI_TABS,
   laporanLink,
   laporanRedirect,
   performaProduksiLink,
@@ -34,7 +35,7 @@ describe('old /laporan links (one screen with both groups until 2026-12-14)', ()
   })
 
   it('still send Kapasitas line and Output per line to their own screens', () => {
-    expect(go('tab=kapasitas&date=2026-12-14')).toBe('/hari-ini?tab=kapasitas&day=2026-12-14')
+    expect(go('tab=kapasitas&date=2026-12-14')).toBe('/kapasitas-line?day=2026-12-14')
     expect(go('tab=output&line=PARWATI')).toBe('/performa-worker?line=PARWATI')
   })
 })
@@ -61,7 +62,11 @@ describe('Performa produksi on Laporan produksi', () => {
     expect(produksiTab('efisiensi')).toBe('efisiensi')
     expect(isPerformanceTab(produksiTab('wip'))).toBe(true)
     expect(isPerformanceTab(produksiTab('analisis'))).toBe(false)
-    expect(isPerformanceTab(produksiTab('per-jam'))).toBe(false)
+  })
+
+  it('opens Realtime for an old Output per jam link (one tab since 2026-12-21)', () => {
+    expect(produksiTab('per-jam')).toBe('realtime')
+    expect(PRODUKSI_TABS.map((t) => t.key)).not.toContain('per-jam')
   })
 
   it('keeps the filters between Realtime and Analisis, and opens a Performa tab on its own dates', () => {

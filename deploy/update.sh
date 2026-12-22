@@ -36,6 +36,11 @@ deploy() {
       echo "DEPLOY_ENV=$env in .env: production or staging" >&2
       return 1 ;;
   esac
+  # FCL / AIR on /st5 reads web-apps' Salesforce copy: the backend joins its network, only when .env says
+  # where it is (docker-compose.warehouse.yml; an external network that is not there stops `up`).
+  if [ -n "$(sed -n 's/^SALESFORCE_DATABASE_URL=//p' .env | tail -n 1 | tr -d "\"' ")" ]; then
+    COMPOSE_FILE=$COMPOSE_FILE:docker-compose.warehouse.yml
+  fi
   repo=ghcr.io/wooden-ships-knits/production-tracker
 
   # The commit the deploy job built, sent as its SSH command. Only compared, never run.

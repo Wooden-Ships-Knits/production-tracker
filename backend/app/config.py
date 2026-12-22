@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     shipment_sheet_id: str = ""
     shipment_sheet_name: str = "ST5 Live Feed"
     shipment_feed_minutes: int = 15
+    # FCL / AIR on /st5 (app/sf_shipping.py): web-apps' Salesforce copy (database shopify on
+    # reports-vm, the wholesale dashboard's), read with a role that may only read
+    # salesforce.sales_order (deploy/warehouse-role.sql). The address holds the password: .env only,
+    # never returned or logged. Empty: no FCL / AIR. Read with the broker every
+    # `sf_shipping_minutes`.
+    salesforce_database_url: str = ""
+    sf_shipping_minutes: int = 10
     # The demo bar (spec 2026-12-21-demo-bar-design.md): on only together with the database marker
     # settings.demo_database (staging-refresh-db.sh, make dev-demo) and for an admin. Never in
     # production.

@@ -15,10 +15,14 @@ import { excelFileName, factoryToday, sheet, type ExcelStyle } from '../../lib/e
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
-import { Card, Kpi } from '../report/Card.tsx'
+import { Card, KpiGroup } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import ProblemList from './ProblemList.tsx'
+import St5HourlySection, { ProjectionCard } from './St5HourlySection.tsx'
+import { ReceivedCard, TargetCard } from './HeadlineCards.tsx'
+import useSt5Hourly from './useSt5Hourly.ts'
+import useCardChoice from './useCardChoice.ts'
 import { useAuth } from '../../lib/auth.ts'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
@@ -175,14 +179,6 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   const [params, setParams] = useSearchParams()
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
   const { user } = useAuth()
-  // The Masalah card scrolls to the list of problems (the user, 2026-12-21).
-  const problemsRef = useRef<HTMLElement | null>(null)
-  const toProblems = () => {
-    const at = problemsRef.current
-    if (!at) return
-    at.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    at.focus({ preventScroll: true })
-  }
   const productType = params.get('tipe') || 'SWEATER'
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
@@ -194,11 +190,18 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   const today = factoryToday()
   const { from: hariFrom, to: hariTo, all: allDays } = hariRange(params, today)
   const hariToday = !allDays && hariFrom === today && hariTo === today
+  // Output per jam's day (its own tab until 2026-12-21): receipts at ST5 on that factory date, today by default.
+  const outputDate = params.get('tanggal') || today
   // Realtime and Analisis keep the filters; a Performa produksi tab opens on its own dates.
   const selectTab = (next: ProduksiTab) => set(produksiTabChange(view, next))
-  // Moves on every change of the stream while Analisis is open, so its panel reloads.
+  // Moves on every change of the stream, so Analisis and Realtime's Output per jam reload.
   const [tick, setTick] = useState(0)
   const [data, setData] = useState<ProductionReport | null>(null)
+  // Output per jam (a session only: a TV on a read key cannot read it) feeds the Target card and its own
+  // cards and chart; which targets the card shows is kept on this device (the user, 2026-12-21).
+  const hourly = useSt5Hourly(outputDate, line, tick, !!user && view === 'realtime')
+  const targetChoice = useCardChoice('target')
+  const receivedChoice = useCardChoice('received')
   const [problem, setProblem] = useState<string | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Cari in Per SO: SO, style, warna, ukuran, line or account (deferred: quick typing on a low-spec PC).
@@ -253,9 +256,14 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   // Every scan, receipt, correction or import at the factory: load again a second later.
   function scheduleLoad() {
     if (reload.current) clearTimeout(reload.current)
-    reload.current = setTimeout(() => (view === 'realtime' ? void load() : setTick((n) => n + 1)), 1000)
+    reload.current = setTimeout(() => {
+      if (view === 'realtime') void load()
+      setTick((n) => n + 1)
+    }, 1000)
   }
-  const stream = useEventStream(needKey ? null : readApi.streamUrl(line || null, apiKey), {
+  // Every line's changes, also with a Line filter: a receipt at ST5 is recorded on the ST5 station's line, not
+  // the job's, so a line's stream would miss the receipts of its own jobs (Diterima ST5, Output per jam).
+  const stream = useEventStream(needKey ? null : readApi.streamUrl(null, apiKey), {
     scan: scheduleLoad,
     change: scheduleLoad,
     reconnect: scheduleLoad,
@@ -267,10 +275,22 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
   const stages = data?.stages ?? []
   // One row per order (style + color + size): count the SOs themselves.
   const soCount = new Set(data?.sos.map((so) => so.so_number)).size
-
+  // Target and Diterima ST5 each show one number, picked from their title (the user, 2026-12-21).
+  const hourlyProps = {
+    hourly: hourly.data,
+    hourlyNote: hourly.error ? 'Tidak bisa dimuat' : 'Memuat…',
+    busy: hourly.busy,
+    kanbanOnly: !user,
+  }
+  const targetCard = totals && (
+    <TargetCard {...hourlyProps} choice={targetChoice.choice} onChoose={targetChoice.choose} kanban={totals.target} soCount={soCount} />
+  )
+  const receivedCard = totals && (
+    <ReceivedCard {...hourlyProps} choice={receivedChoice.choice} onChoose={receivedChoice.choose} received={totals.received} target={totals.target} />
+  )
   return (
-    // Realtime fills the browser's height: Per SO takes what is left and scrolls inside. On a short
-    // window it keeps a minimum height and the page scrolls instead.
+    // Realtime scrolls inside this box under its title bar; Per SO is as tall as its page of rows (the user,
+    // 2026-12-21: no scroll box of its own) and scrolls only sideways.
     // relative: anything absolutely placed inside scrolls with this box and never stretches the window.
     <div className={view !== 'analisis' ? 'relative flex h-page flex-col overflow-y-auto bg-snow text-ink' : 'min-h-full bg-snow text-ink'}>
       {/* Analisis scrolls the window: its title bar sits under the demo bar (top-page); the other views
@@ -300,8 +320,17 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
           <AnalysisView apiKey={apiKey} tick={tick} onAuth={askForKey} />
         </main>
       ) : (
-      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] py-6 ${pageX}`}>
-        {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
+      // grow, never shrink: shrunk to the scroll box, its content ran past its bottom padding (the user, 2026-12-21).
+      <main className={`flex min-w-0 shrink-0 grow flex-col gap-[0.9375rem] py-6 ${pageX}`}>
+        {/* Masalah right under the title, as an alert (the user, 2026-12-21), then filter, cards and Per SO
+            15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
+        {data && (
+          <ProblemList
+            key={`${productType}|${line}|${season}|${account}|${operator}|${hariFrom}|${hariTo}`}
+            problems={data.problems}
+            detail={Boolean(user)}
+          />
+        )}
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
           {/* One type at a time (no "Semua"): each has its own route. */}
           <FilterSelect
@@ -362,6 +391,17 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               )}
             </div>
           </div>
+          {/* Output per jam's day: receipts at ST5, not the jobs' HARI. */}
+          <label className="grid gap-1">
+            <span className="text-body-sm font-semibold text-muted">Tanggal output</span>
+            <input
+              type="date"
+              value={outputDate}
+              max={today}
+              onChange={(e) => set({ tanggal: e.target.value && e.target.value !== today ? e.target.value : '' })}
+              className="h-10 rounded-lg border border-line bg-paper px-3 text-body hover:border-blue"
+            />
+          </label>
         </div>
 
         {problem && (
@@ -372,32 +412,45 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
         {totals && (
-          <section aria-label="Angka utama" className="grid gap-[0.9375rem] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
-            <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
-            <Kpi label="Di line (WIP)" value={pcs(totals.in_line)} unit="pcs" hint={`${pct(totals.in_line, totals.target)}% dari target`} />
-            {/* Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not. */}
-            <Kpi label="Kirim ke ST5" value={pcs(totals.sent)} unit="pcs" hint={`${pct(totals.sent, totals.target)}% dari target`} />
-            <Kpi
-              label={`Diterima ${stages.at(-1)?.label ?? 'ST5'}`}
-              value={pcs(totals.received)}
-              unit="pcs"
-              tone="kale"
-              hint={`${pct(totals.received, totals.target)}% dari target`}
-            />
-            <Kpi
-              label="Masalah"
-              value={pcs(totals.problems)}
-              tone={totals.problems ? 'sun' : 'ink'}
-              hint={totals.problems ? 'perlu diperhatikan · lihat ↓' : 'tidak ada'}
-              onClick={data?.problems.length ? toProblems : undefined}
-            />
+          <section aria-label="Angka utama" className="grid gap-[0.9375rem]">
+            {/* Target and Diterima ST5 show one number each, picked from their title (the user, 2026-12-21:
+                "just show 1 data, and user can choose"), with Output per jam's projection. A TV on a read key
+                has no Output per jam: both lead the row under it with the kanban's numbers, as before. */}
+            {user && (
+              <div className="grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-3">
+                {targetCard}
+                {receivedCard}
+                <div className="sm:col-span-2 xl:col-span-1">
+                  <ProjectionCard report={hourly} />
+                </div>
+              </div>
+            )}
+            {/* The job's way to ST5 in one card (the user, 2026-12-21: "combine these data into one container"). */}
+            <div className={user ? 'grid' : 'grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-5'}>
+              {!user && targetCard}
+              <KpiGroup
+                label="Alur job"
+                className={user ? '' : 'sm:col-span-2 xl:col-span-3'}
+                items={[
+                  { label: 'Belum mulai', value: pcs(totals.not_started), unit: 'pcs', hint: `${pct(totals.not_started, totals.target)}% dari target kanban` },
+                  { label: 'Di line (WIP)', value: pcs(totals.in_line), unit: 'pcs', hint: `${pct(totals.in_line, totals.target)}% dari target kanban` },
+                  // Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not.
+                  { label: 'Kirim ke ST5', value: pcs(totals.sent), unit: 'pcs', hint: `${pct(totals.sent, totals.target)}% dari target kanban` },
+                ]}
+              />
+              {!user && receivedCard}
+              {/* No Masalah card (the user, 2026-12-21): the list of problems under Per SO says it. */}
+            </div>
           </section>
         )}
 
+        {/* Output per jam (the user, 2026-12-21: one tab with Realtime). A session only: a TV on a read key
+            cannot read its reports. */}
+        {user && <St5HourlySection report={hourly} date={outputDate} line={line} />}
+
         {data && (
           <Card
-            className="flex min-h-80 flex-1 flex-col"
+            className="shrink-0"
             title="Per SO"
             note={
               <FilterSummary
@@ -440,9 +493,10 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               <p className={`${panelBody} text-muted`}>Tidak ada job untuk filter ini.</p>
             ) : (
               <>
-              <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
+              {/* scroll-mt: another page of rows brings the table's top back below the pinned title bar. */}
+              <div ref={paged.top} className="scroll-mt-32 overflow-x-auto">
                 <table className="w-full border-collapse text-body-sm">
-                  <thead className={`sticky top-0 z-10 ${panelThead}`}>
+                  <thead className={panelThead}>
                     <tr className="text-left text-muted">
                       <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('so', 'SO')}</th>
                       <th className={`${cellX} py-2 font-semibold whitespace-nowrap`}>{title('style', 'Style')}</th>
@@ -501,14 +555,6 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               </>
             )}
           </Card>
-        )}
-        {data && data.problems.length > 0 && (
-          <ProblemList
-            ref={problemsRef}
-            problems={data.problems}
-            detail={Boolean(user)}
-            resetKey={`${productType}|${line}|${season}|${account}|${operator}|${hariFrom}|${hariTo}`}
-          />
         )}
       </main>
       )}

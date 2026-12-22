@@ -93,16 +93,12 @@ export function ProductionProgress({ data, line, tick }: { data: St5Hourly; line
     ['WIP', 'text-right', 'Pcs sudah mulai, belum diterima ST5'],
     ['FAF', 'text-right', 'WIP yang di-finishing di pabrik (kanban FINISHING / DELIVER)'],
     ['FAH', 'text-right', 'WIP yang di-finishing di rumah (kanban FINISHING / DELIVER)'],
-    ['Est. WIP habis', 'text-left', 'Hari WIP selesai dengan MP terakhir dan efisiensi rencana'],
+    ['Est. Selesai', 'text-left', 'Hari WIP selesai dengan MP terakhir dan efisiensi rencana'],
   ]
   return (
     <Card
-      title={
-        <span>
-          <span className={eyebrow}>Produksi {data.today ? 'hari ini' : data.date}</span>
-          Progress produksi &amp; estimasi WIP
-        </span>
-      }
+      // No "Produksi hari ini" above the title (the user, 2026-12-21): the day is the page's Tanggal output.
+      title="Progress produksi & estimasi WIP"
       aside={
         <ul className="flex gap-4 text-body-sm text-muted">
           <li className="flex items-center gap-2">
@@ -128,7 +124,6 @@ export function ProductionProgress({ data, line, tick }: { data: St5Hourly; line
               {heads.map(([label, align, title]) => (
                 <th key={label} scope="col" title={title} className={`${th} ${align}`}>
                   {label}
-                  {(label === 'Efisiensi') && <span className="block normal-case">%</span>}
                   {(label === 'FAF' || label === 'FAH') && <span className="block normal-case">pcs</span>}
                 </th>
               ))}

@@ -30,9 +30,11 @@ from app.schemas import (
     AnalysisProcesses,
     AnalysisProducts,
     AnalysisWorkers,
+    CapacityAccumulated,
     CapacityDay,
     CapacityLine,
     CapacityMonthly,
+    CapacityPeriod,
     ChangeList,
     CollectionSummary,
     DailySummary,
@@ -595,6 +597,29 @@ def capacity_monthly(
     """Rekap bulanan of Kapasitas line: per month and line the pieces received, the capacity of
     the days filled in (without debt) and the variance over those days."""
     return capacity_report.capacity_monthly(session, year or today_local().year, today_local())
+
+
+@router.get("/report/capacity/accumulated", response_model=CapacityAccumulated)
+def capacity_accumulated(
+    day: date | None = Query(default=None, alias="date"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """The /st5 chart's periods up to a factory date (today by default): the last work day before
+    it, Monday to it and the 1st to it, per line of Kapasitas line: pieces received, the capacity
+    of the days filled in (without debt over several days) and the variance over those days."""
+    return capacity_report.capacity_accumulated(session, day or today_local())
+
+
+@router.get("/report/capacity/range", response_model=CapacityPeriod)
+def capacity_range(
+    from_: date = Query(alias="from"),
+    to: date = Query(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """The /st5 chart over a range of factory dates (at most 62): per line of Kapasitas line the
+    pieces received, the capacity of the days filled in and the variance over those days; one day
+    with its own debt, as the daily chart."""
+    return capacity_report.capacity_range(session, from_, to)
 
 
 @router.get("/report/capacity.xlsx", response_class=Response)

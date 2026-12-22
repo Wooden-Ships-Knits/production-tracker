@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import sf_shipping
 from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
 from app.importer import SEASON_CODE
@@ -165,7 +166,8 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
             "WITH RECURSIVE "
             + RECEIPT_EDITS_CTE
             + "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
-            " p.so_number, p.style, p.color, p.size, p.account, p.note AS stock,"
+            " p.so_number, p.style, p.color, p.size, p.account, p.channel,"
+            " nullif(btrim(p.note), '') AS stock,"
             # The job's line as the reports read it: a known line, else the kanban's LINE
             # text (RUPIASIH, "SRI (1LINE)": no line here; output_report.LINE_OF_JOB).
             " coalesce(l.code, nullif(btrim(p.kanban_line), '')) AS line,"
@@ -200,6 +202,8 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
                 "qty": int(r.qty or 0),
                 "original_qty": int(r.original_qty or 0),
                 "note": note,
+                # FCL / AIR from Salesforce (the user, 2026-12-22), with the STOCK? column.
+                **sf_shipping.of(r.so_number, r.channel),
             }
         )
     return out

@@ -19,7 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes, product_photos, style_parts
+from app import changes, product_photos, sf_shipping, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -469,7 +469,6 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         collection=product.collection,
         channel=product.channel,
         account=product.account,
-        stock=product.note or None,
         line_code=line.code if line else None,
         status_text=status,
         steps=steps,
@@ -479,6 +478,8 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         image_match=photo["match"] if photo else ("color" if product.image_url else None),
         sent_to_st5=sent_qty(session, product.barcode),
         planned_line=planned_line(session, product),
+        stock=(product.note or "").strip() or None,
+        **sf_shipping.of(product.so_number, product.channel),
     )
 
 

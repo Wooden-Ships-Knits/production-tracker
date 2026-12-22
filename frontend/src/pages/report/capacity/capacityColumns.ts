@@ -199,7 +199,7 @@ export function groupsOf<R>(columns: SheetColumn<R>[]): ColumnGroup[] {
 
 export const MENU_GROUPS = groupsOf(CAPACITY_COLUMNS)
 
-/** What is filled in on the Kanban page (the user, 2026-12-14): the typed cells, with Total MP and the
+/** What is filled in on the screen Kapasitas line (the user, 2026-12-14): the typed cells, with Total MP and the
  * capacity they make as a check on what is typed. Admin and gudang read the day's Actual / Kapasitas /
  * Variance above it (CapacityTotals); a line leader does not get those, so on their own line (`own`)
  * Actual and Variance stay in the row. */
