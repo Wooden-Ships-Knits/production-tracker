@@ -416,7 +416,7 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
-  // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and the chart's numbers.
+  // /st5: today's Kapasitas line (manpower typed in on the screen Kapasitas line): totals and the chart's numbers.
   const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
   // /st5: the Output ST5 hari ini card is closed on every load until "Lihat laporan" (the user, 2026-12-18).
   const [outputOpen, setOutputOpen] = useState(false)
@@ -629,7 +629,7 @@ function Kiosk({
     change: (change) => {
       // transfer: the line sent goods (Kirim ke ST5) on another computer, so Daftar Produksi shows it.
       if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
-      // Manpower typed in on the Kanban page (tab Kapasitas line) moves the capacity marks of the chart.
+      // Manpower typed in on the screen Kapasitas line moves the capacity marks of the chart.
       if (receiving && change.type === 'master' && String(change.keys.what ?? '').startsWith('capacity')) scheduleFlags()
     },
     reconnect: () => void loadFlags(),

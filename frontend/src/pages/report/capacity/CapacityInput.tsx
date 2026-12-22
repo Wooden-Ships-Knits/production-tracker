@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { capacityApi, readApi } from '../../lib/api.ts'
-import ExportButton from '../../components/ExportButton.tsx'
-import { panel, panelHeader, panelTitle } from '../../components/panel.ts'
-import { Loading } from '../../components/ui/loading.tsx'
-import { toast } from '../../components/ui/toast-manager.ts'
-import { CapacitySheet, ExtraTables, HrAndQc } from '../report/capacity/CapacitySheet.tsx'
-import { CapacityTotals, DivisorsCard, MinutesImport, OtherLines } from '../report/capacity/CapacityResult.tsx'
-import { ofLine, shortDay } from '../report/capacity/capacityColumns.ts'
-import { useCapacityDay } from '../report/capacity/useCapacityDay.ts'
+import { capacityApi, readApi } from '../../../lib/api.ts'
+import ExportButton from '../../../components/ExportButton.tsx'
+import { panel, panelHeader, panelTitle } from '../../../components/panel.ts'
+import { Loading } from '../../../components/ui/loading.tsx'
+import { toast } from '../../../components/ui/toast-manager.ts'
+import { CapacitySheet, ExtraTables, HrAndQc } from './CapacitySheet.tsx'
+import { CapacityTotals, DivisorsCard, MinutesImport, OtherLines } from './CapacityResult.tsx'
+import { ofLine, shortDay } from './capacityColumns.ts'
+import type { CapacityDayState } from './useCapacityDay.ts'
 
 interface Props {
   /** "hari ini" or the day, as in the title of the list under it. */
@@ -17,8 +17,8 @@ interface Props {
   line?: string
   /** The line is the logged-in leader's own, so its name is not repeated above the cells. */
   ownLine: boolean
-  /** Moves on every change of the stream, so the sheet loads again. */
-  tick: number
+  /** The day's sheet (`useCapacityDay`), loaded by the page, whose Line filter lists its lines. */
+  capacity: CapacityDayState
   /** Admin and the warehouse account: also what was Laporan Line, the day's Actual / Kapasitas / Variance,
    * Data HR and QC samples. */
   full: boolean
@@ -26,14 +26,14 @@ interface Props {
   isAdmin: boolean
 }
 
-/** The Kanban page's tab Kapasitas line (the user, 2026-12-14): the yellow cells of the sheet Menu and
- * its four extra groups are typed in here, every line by an admin or the warehouse account, their own
- * line by a line leader. Laporan Line joined it the same day ("gabungin aja di kanban"): for admin and
- * the warehouse account the day's totals above, Data HR, QC samples and (admin) divisors and MINUTE
- * PRODUCE below. Day and line are the page's filters. Every cell is saved when it is left, so there is
- * no Simpan. */
-export default function CapacityInput({ dayText, day, line, ownLine, tick, full, isAdmin }: Props) {
-  const { data, problem, saved, load } = useCapacityDay({ date: day, tick })
+/** Kapasitas line (`CapacityLinePage`, in the sidebar since the user's 2026-12-22 ask; a tab of the Kanban
+ * page from 2026-12-14): the yellow cells of the sheet Menu and its four extra groups are typed in here,
+ * every line by an admin or the warehouse account, their own line by a line leader. Laporan Line joined it
+ * on 2026-12-14 ("gabungin aja di kanban"): for admin and the warehouse account the day's totals above,
+ * Data HR, QC samples and (admin) divisors and MINUTE PRODUCE below. Day and line are the page's filters.
+ * Every cell is saved when it is left, so there is no Simpan. */
+export default function CapacityInput({ dayText, day, line, ownLine, capacity, full, isAdmin }: Props) {
+  const { data, problem, saved, load } = capacity
   const [copying, setCopying] = useState(false)
   // The day before stays on screen, dimmed and not to be typed in, until the chosen one is loaded.
   const ready = data?.date === day

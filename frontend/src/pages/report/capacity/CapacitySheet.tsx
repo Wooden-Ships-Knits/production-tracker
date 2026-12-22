@@ -1,5 +1,5 @@
-// The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all in the Kanban
-// page's tab Kapasitas line: the sheet Menu of a day and its four extra groups, Data HR and QC samples
+// The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all on the screen
+// Kapasitas line: the sheet Menu of a day and its four extra groups, Data HR and QC samples
 // (admin and gudang).
 import {
   capacityApi,
@@ -152,7 +152,7 @@ export function CapacitySheet({
 
 /** NOT FULL TIME, FINISHING, SPECIAL PROJECT and SAMPLE REP/DEV: four tables of their own, as in the
  * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's. MP tersedia and Jam kerja
- * are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their own). */
+ * are typed in (`edit`) on the screen Kapasitas line (`inPanel`, inside its container: no cards of their own). */
 export function ExtraTables({
   data,
   edit,
@@ -164,7 +164,7 @@ export function ExtraTables({
   edit?: Saved
   line?: string
   ownLine?: boolean
-  /** Inside the Kanban page's container: sections divided by lines instead of cards. */
+  /** Inside the Kapasitas line card: sections divided by lines instead of cards. */
   inPanel?: boolean
 }) {
   const rows = ofLine(data.rows, line)

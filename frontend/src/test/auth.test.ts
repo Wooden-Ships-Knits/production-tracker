@@ -25,6 +25,7 @@ describe('who opens which screen', () => {
     expect(screensFor(warehouse).map((s) => s.to)).toEqual([
       '/st5',
       '/hari-ini',
+      '/kapasitas-line',
       '/hp',
       '/dashboard',
       '/laporan-gudang',
@@ -50,9 +51,10 @@ describe('who opens which screen', () => {
     expect(canOpen(user('leader'), '/performa-worker')).toBe(false)
   })
 
-  it('Laporan Line is no screen of its own: it joined the Kanban page (the user, 2026-12-14)', () => {
+  it('Kapasitas line is its own screen in the menu, right after Kanban, for every role (the user, 2026-12-22)', () => {
     for (const role of ['admin', 'leader', 'warehouse'] as const) {
-      expect(screensFor(user(role)).map((s) => s.to)).not.toContain('/kapasitas-line')
+      const paths = screensFor(user(role)).map((s) => s.to)
+      expect(paths.indexOf('/kapasitas-line')).toBe(paths.indexOf('/hari-ini') + 1)
     }
   })
 

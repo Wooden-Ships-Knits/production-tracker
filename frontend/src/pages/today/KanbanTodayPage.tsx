@@ -13,10 +13,9 @@ import { usePagination } from '../../components/usePagination.tsx'
 import { daysAgo, monthsAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import DropboxSync from './DropboxSync.tsx'
-import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import PageTabs from '../../components/PageTabs.tsx'
-import { kanbanTab, kanbanTabs } from './kanbanTabs.ts'
+import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
 import { EMPTY, STATE_LABEL, statusColumns, workLabel, workProgress, type JobColumn } from './kanbanStatus.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
@@ -40,10 +39,6 @@ const monthName = (month: string) =>
   dateFormat({ month: 'long', year: 'numeric' }).format(new Date(`${month}-01T00:00:00`))
 /** The Bulan choice of a range typed by hand. */
 const OWN_RANGE = 'rentang'
-
-/** "Sen, 7 Des". */
-const dayName = (iso: string) =>
-  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 
 // Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 // columns, titles and cells (`KanbanJob.sheet`, app/kanban_today.py SHEET_COLUMNS), nothing added.
@@ -86,8 +81,7 @@ export default function KanbanTodayPage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const leaderLine = user?.role === 'leader' ? (user.line?.code ?? null) : null
-  // Kapasitas line is one day (`day`); Data Barang a HARI range (`dari` / `sampai`).
-  const day = params.get('day') || daysAgo(0)
+  // A HARI range (`dari` / `sampai`).
   const defaultFrom = monthsAgo(RANGE_MONTHS)
   const dayTo = params.get('sampai') || daysAgo(0)
   const dayFrom = params.get('dari') || (defaultFrom <= dayTo ? defaultFrom : dayTo)
@@ -101,10 +95,9 @@ export default function KanbanTodayPage() {
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Upload Kanban (admin): a file or pasted cells, checked in a pop-up before they are imported.
   const [uploading, setUploading] = useState(false)
-  // Two tabs (the user, 2026-12-14): Data Barang, the day's jobs, and Kapasitas line (admin and the warehouse
-  // account every line, a leader their own, as the server allows). The day and line filters serve both.
-  const canFillCapacity = user != null && (user.role !== 'leader' || leaderLine !== null)
-  const tab = kanbanTab(params, canFillCapacity)
+  // Two tabs: Data Barang and Status Barang, the same jobs and filters (Kapasitas line, the third until the
+  // user's 2026-12-22 ask, is its own screen in the sidebar).
+  const tab = kanbanTab(params)
   const [tick, setTick] = useState(0)
 
   const set = (changes: Record<string, string>) => {
@@ -148,7 +141,6 @@ export default function KanbanTodayPage() {
 
   const jobs = data?.rows ?? EMPTY_JOBS
   const search = params.get('cari') ?? ''
-  const isToday = day === daysAgo(0)
   // The months with a job due, plus the one chosen while the list loads; a hand-typed range shows as such.
   const months = new Set(data?.months ?? [])
   if (month && month !== OWN_RANGE) months.add(month)
@@ -178,7 +170,7 @@ export default function KanbanTodayPage() {
           <div className="-mb-[0.4375rem]">
             <PageTabs
               label="Bagian kanban"
-              tabs={kanbanTabs(canFillCapacity)}
+              tabs={KANBAN_TABS}
               current={tab}
               onSelect={(t) => set({ tab: t === 'barang' ? '' : t })}
             />
@@ -189,61 +181,36 @@ export default function KanbanTodayPage() {
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
         <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
-          {tab === 'kapasitas' ? (
-            <label className="grid gap-1 text-body-sm font-semibold text-muted">
+          <FilterSelect
+            label="Bulan"
+            value={month}
+            onChange={pickMonth}
+            options={monthOptions}
+          />
+          <div role="group" aria-labelledby="kanban-hari" className="grid gap-1">
+            <span id="kanban-hari" className="text-body-sm font-semibold text-muted">
               Hari
-              <span className="flex items-center gap-2">
-                <input
-                  type="date"
-                  className={dateInput}
-                  value={day}
-                  onChange={(e) => e.target.value && set({ day: e.target.value === daysAgo(0) ? '' : e.target.value })}
-                />
-                {!isToday && (
-                  <button
-                    type="button"
-                    onClick={() => set({ day: '' })}
-                    className="h-10 rounded-lg border border-line bg-paper px-3 text-body font-semibold text-ink hover:border-blue"
-                  >
-                    Hari ini
-                  </button>
-                )}
-              </span>
-            </label>
-          ) : (
-            <FilterSelect
-              label="Bulan"
-              value={month}
-              onChange={pickMonth}
-              options={monthOptions}
-            />
-          )}
-          {tab !== 'kapasitas' && (
-            <div role="group" aria-labelledby="kanban-hari" className="grid gap-1">
-              <span id="kanban-hari" className="text-body-sm font-semibold text-muted">
-                Hari
-              </span>
-              <span className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  aria-label="Hari dari"
-                  className={dateInput}
-                  value={dayFrom}
-                  max={dayTo}
-                  onChange={(e) => e.target.value && set({ dari: e.target.value, ...(e.target.value > dayTo && { sampai: e.target.value }) })}
-                />
-                <span className="text-body text-muted">sampai</span>
-                <input
-                  type="date"
-                  aria-label="Hari sampai"
-                  className={dateInput}
-                  value={dayTo}
-                  min={dayFrom}
-                  onChange={(e) => e.target.value && set({ sampai: e.target.value, dari: dayFrom })}
-                />
-              </span>
-            </div>
-          )}
+            </span>
+            <span className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Hari dari"
+                className={dateInput}
+                value={dayFrom}
+                max={dayTo}
+                onChange={(e) => e.target.value && set({ dari: e.target.value, ...(e.target.value > dayTo && { sampai: e.target.value }) })}
+              />
+              <span className="text-body text-muted">sampai</span>
+              <input
+                type="date"
+                aria-label="Hari sampai"
+                className={dateInput}
+                value={dayTo}
+                min={dayFrom}
+                onChange={(e) => e.target.value && set({ sampai: e.target.value, dari: dayFrom })}
+              />
+            </span>
+          </div>
           {leaderLine ? (
             <p className="grid gap-1 text-body-sm font-semibold text-muted">
               Line
@@ -268,29 +235,17 @@ export default function KanbanTodayPage() {
         {/* The kanban from Dropbox by itself (admin; the user, 2026-12-18). */}
         {tab === 'barang' && user?.role === 'admin' && <DropboxSync tick={tick} onSynced={() => void load()} />}
 
-        {tab === 'kapasitas' ? (
-          <CapacityInput
-            dayText={isToday ? 'hari ini' : dayName(day)}
-            day={day}
-            line={line || undefined}
-            ownLine={leaderLine !== null}
-            tick={tick}
-            full={user?.role === 'admin' || user?.role === 'warehouse'}
-            isAdmin={user?.role === 'admin'}
-          />
-        ) : (
-          <JobList
-            key={tab}
-            status={tab === 'status'}
-            ownLine={leaderLine !== null}
-            jobs={jobs}
-            loading={loading && !data}
-            search={search}
-            onSearch={(v) => set({ cari: v })}
-            resetKey={`${dayFrom}|${dayTo}|${line}`}
-            onUpload={tab === 'barang' && user?.role === 'admin' ? () => setUploading(true) : undefined}
-          />
-        )}
+        <JobList
+          key={tab}
+          status={tab === 'status'}
+          ownLine={leaderLine !== null}
+          jobs={jobs}
+          loading={loading && !data}
+          search={search}
+          onSearch={(v) => set({ cari: v })}
+          resetKey={`${dayFrom}|${dayTo}|${line}`}
+          onUpload={tab === 'barang' && user?.role === 'admin' ? () => setUploading(true) : undefined}
+        />
       </main>
       {uploading && (
         <KanbanUpload

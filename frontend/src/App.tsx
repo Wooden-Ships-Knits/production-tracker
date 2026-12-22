@@ -25,6 +25,7 @@ const DashboardLaporanRedirect = lazy(() =>
 )
 const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
+const CapacityLinePage = lazy(() => import('./pages/report/capacity/CapacityLinePage.tsx'))
 const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
@@ -34,10 +35,11 @@ function FirstScreen() {
   return <Navigate to={firstScreen(user)} replace />
 }
 
-/** An old /kapasitas-line link: the Kanban page's tab Kapasitas line on the same day. */
-function CapacityRedirect() {
+/** Kanban; an old link to its tab Kapasitas line (until 2026-12-22) opens Kapasitas line's own screen. */
+function KanbanRoute() {
   const [params] = useSearchParams()
-  return <Navigate to={capacityLink(params)} replace />
+  if (params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
+  return <KanbanTodayPage />
 }
 
 export default function App() {
@@ -115,8 +117,16 @@ export default function App() {
             </RequireRole>
           }
         />
-        {/* Laporan Line joined the Kanban page's tab Kapasitas line (the user, 2026-12-14). */}
-        <Route path="/kapasitas-line" element={<CapacityRedirect />} />
+        {/* Kapasitas line: its own screen in the sidebar again (the user, 2026-12-22), after a Kanban tab
+            from 2026-12-14; an old /kapasitas-line?date= (Laporan Line) opens on that day. */}
+        <Route
+          path="/kapasitas-line"
+          element={
+            <RequireRole screen="/kapasitas-line">
+              <CapacityLinePage />
+            </RequireRole>
+          }
+        />
         {/* Performa produksi's tabs joined Laporan produksi (the user, 2026-12-18). */}
         <Route path="/performa-produksi" element={<PerformaProduksiRedirect />} />
         <Route
@@ -136,7 +146,7 @@ export default function App() {
           path="/hari-ini"
           element={
             <RequireRole screen="/hari-ini">
-              <KanbanTodayPage />
+              <KanbanRoute />
             </RequireRole>
           }
         />

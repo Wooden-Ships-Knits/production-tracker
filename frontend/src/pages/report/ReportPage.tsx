@@ -121,7 +121,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   // Output per line held only the worker report, which is Performa worker now (its own screen, the
   // user, 2026-12-12): an old link opens it there with its period and line.
   if (!own && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
-  // Kapasitas line is the Kanban page's tab (Laporan Line joined it, the user, 2026-12-14).
+  // Kapasitas line is its own screen (the user, 2026-12-22; Laporan Line joined it on 2026-12-14).
   if (!own && params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
   if (needKey) return <KeyPrompt title={screenTitle} onKey={acceptKey} />
 

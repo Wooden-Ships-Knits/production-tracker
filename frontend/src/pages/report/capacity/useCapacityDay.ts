@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ApiError, readApi, type CapacityDay } from '../../../lib/api.ts'
 
-/** The Kapasitas line sheet of one factory date, for the Kanban page's tab Kapasitas line: loaded again when `tick` moves, and replaced by what a save returns. */
+/** The Kapasitas line sheet of one factory date, for the screen Kapasitas line: loaded again when `tick` moves, and replaced by what a save returns. */
 export function useCapacityDay({
   date,
   apiKey,
@@ -60,3 +60,5 @@ export function useCapacityDay({
 
   return { data, loading, problem, load, saved }
 }
+
+export type CapacityDayState = ReturnType<typeof useCapacityDay>

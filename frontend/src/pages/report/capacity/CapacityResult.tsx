@@ -1,6 +1,7 @@
 // The result of the OutputFinal sheet Menu of one factory date (spec
-// docs/superpowers/specs/2026-12-14-line-capacity-design.md), under the typed cells in the Kanban page's
-// tab Kapasitas line, where Laporan Line joined them (the user, 2026-12-14: "gabungin aja di kanban"):
+// docs/superpowers/specs/2026-12-14-line-capacity-design.md), under the typed cells on the screen Kapasitas
+// line (a Kanban tab from 2026-12-14 until the user's 2026-12-22 ask for its own sidebar entry), where
+// Laporan Line joined them (the user, 2026-12-14: "gabungin aja di kanban"):
 // the day's Actual, Kapasitas and Variance, receipts of lines outside the list and, for admins, the
 // divisors per line and the MINUTE PRODUCE import.
 import { useEffect, useEffectEvent, useRef, useState } from 'react'

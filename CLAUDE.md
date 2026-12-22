@@ -335,7 +335,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
-  The page has three tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=status` / `?tab=kapasitas`):
+  The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=status`):
   **Data Barang**, this list (it was titled "Target hari ini"), opened by default; **Status Barang** (the user,
   2026-12-16: "lebih simple"), every role, the same jobs, filters and search in a few columns (SO, Style, Warna,
   Size, Qty, Line (not for a leader, who sees only their own line; the user, 2026-12-16), HARI) with the
@@ -344,8 +344,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   piece has passed, every part touched at the furthest step, at least the furthest step; `kanban_today._working`),
   Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`; Di QC = a piece reached QC, Selesai QC =
   every piece finished `send_step`, the user, 2026-12-18; both lists are `JobList` in
-  `KanbanTodayPage.tsx`, each tab its own column filters); and **Kapasitas line** for whoever may fill it; the
-  line filter serves all, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
+  `KanbanTodayPage.tsx`, each tab its own column filters). Kapasitas line was a third tab until the user's
+  2026-12-22 ask: it is its own sidebar entry now, and `/hari-ini?tab=kapasitas` opens it there (`KanbanRoute`
+  in `App.tsx`, `capacityLink`, same day and line). Data Barang is the kanban's DATABARANG sheet as it is (the user,
   2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
   line per job, nothing added (no progress or status columns; the API still returns them). The import keeps
   every cell of the kanban row as text by its title (`products.kanban_cells`, migration `0025`,
@@ -375,15 +376,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
   manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
   `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
-  line per day. Its input cells (yellow) are typed in on the Kanban page, in its tab Kapasitas line next to
-  Data Barang (`today/CapacityInput.tsx`, a tab; day and line follow the page's filters; admin and gudang every
+  line per day. Its input cells (yellow) are typed in on the screen Kapasitas line (`/kapasitas-line`, in the
+  sidebar under Kanban; the user, 2026-12-22, after a Kanban tab from 2026-12-14; `capacity/CapacityLinePage.tsx`
+  → `CapacityInput.tsx`; filters Hari `?day=` and Line, the sheet's lines; admin and gudang every
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
   2026-12-14). One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
   `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to
   the next cell instead of down; every line together stays a table. Laporan Line (`/kapasitas-line`, its
-  own screen for a day) joined that tab (the user, 2026-12-14: "gabungin aja di kanban"; `/kapasitas-line?date=`
-  and `/laporan?tab=kapasitas` redirect to `/hari-ini?tab=kapasitas&day=`, `capacityLink`): for admin and gudang
-  the tab shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
+  own screen for a day) joined it (the user, 2026-12-14: "gabungin aja di kanban"; an old `/kapasitas-line?date=`
+  opens that day, `/laporan?tab=kapasitas` redirects to `/kapasitas-line?day=`, `capacityLink`): for admin and gudang
+  the screen shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
   `capacity/CapacityResult.tsx`) above the typed cells, and under them receipts of lines outside the list, Data
   HR and QC samples (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import. The typed
   table has only the typed cells plus Total MP and Kapasitas (`fillColumns`; a leader, who gets no totals, also
@@ -452,10 +454,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   user, 2026-12-18; `monthFilter.ts`), Log scan ST5, Sisa shipment; tabs underlined under the title (`components/PageTabs.tsx`, also Kanban's tabs and the admin pages' row of links
   while the sidebar is a rail: one tab style on every page; the user, 2026-12-16;
   `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
-  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to the Kanban tab Kapasitas line,
+  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to Kapasitas line,
   `output` to Performa worker, the
   rest to Laporan gudang), `/dashboard-laporan` to Laporan produksi (`laporanLink`, `?view=output` still to
-  `/performa-worker`). Performa worker stays its own sidebar entry; Kapasitas line is a tab of Kanban.
+  `/performa-worker`). Performa worker stays its own sidebar entry; Kapasitas line is one too, under Kanban
+  (the user, 2026-12-22).
 - **Sidebar** (the user, 2026-12-14, like the wholesale dashboard; it was a drawer behind a menu button):
   `pages/shared/AppShell.tsx` wraps every route in `App.tsx`; a logged-in user gets a sticky sidebar with the
   screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
