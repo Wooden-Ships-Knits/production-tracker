@@ -85,8 +85,8 @@ body,
 }
 
 /* UI scale (the user, 2026-12-21: a smaller laptop should look like Chrome at 67%; 2026-12-22: the
-   same at every window size, 90% as their /st5 screenshot on the MacBook; then 5% up, 95%). With a mouse (laptop, desktop) the root font size is a
-   fixed 95% of the browser's 16px, so every rem (text, spacing, Tailwind's sizes) is drawn at 95%
+   same at every window size, 90% as their /st5 screenshot on the MacBook; 95% was tried and taken back). With a mouse (laptop, desktop) the root font size is a
+   fixed 90% of the browser's 16px, so every rem (text, spacing, Tailwind's sizes) is drawn at 90%
    whatever the window's width: never tie it to the width again, a wider window then showed a bigger UI.
    Phones and tablets (touch) keep 100%. Rem, not CSS zoom: zoom put Base UI's popups beside their
    buttons and left 100dvh screens a third short. Breakpoints still read the real width (a media
@@ -94,7 +94,7 @@ body,
    charts read the scale with useUiScale (lib/uiScale.ts). */
 @media (pointer: fine) {
   html {
-    font-size: 15.2px;
+    font-size: 14.4px;
   }
 }
 

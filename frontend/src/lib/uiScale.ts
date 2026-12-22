@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-/** The UI scale: the root font size over the browser's 16px (index.css: 0.95 with a mouse, whatever the
+/** The UI scale: the root font size over the browser's 16px (index.css: 0.9 with a mouse, whatever the
  * window's width; 1 on phones and tablets). Something sized in px rather than rem, such as a hand-drawn
  * chart's svg, is multiplied by it so it shrinks with the rest of the page. */
 export function uiScale(): number {
