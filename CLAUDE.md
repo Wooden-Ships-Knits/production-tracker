@@ -350,6 +350,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the setting `full_day_hours` (Jam kerja penuh, 7, Pengaturan › Kapasitas line; read with its default) counts in
   Tidak full time instead (`nft_mp`, `nft_hours` = their average), today and on a day gone by
   (`capacity_report.scanned_workers`); a line that scans gets no Tidak full time from Salin dari hari sebelumnya.
+  Finishing (the user, 2026-12-22): the table Finishing is Manpower's Finishing column at the line's Jam kerja
+  (`capacity_report.FOLLOWS`) until a number is typed in it, which wins (emptied it follows again); its Kapasitas is
+  shown but not added to the line's again, nor to Semua MP or Data HR's variance (`ADDED_GROUPS`): those operators are
+  already in Total MP, so the Manpower calculation is unchanged.
   Detail operator (`report/capacity/WorkerSheet.tsx`; the "Detail operator" button in the header, no link on Tidak
   full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
   time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list

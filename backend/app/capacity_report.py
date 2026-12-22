@@ -10,7 +10,8 @@ from `output_report.receipt_rows` (net of corrections, like every OutputFinal re
 MINUTES is those receipts times the standard minutes of sheet MINUTE PRODUCE (`standard_minutes`).
 
 The formulas are the sheet's (Menu row 8, VERA):
-    CAPACITY = ROUNDUP(TOTAL MP x hours x 60, 0) / 212.5 + the four extra capacities - DEBT
+    CAPACITY = ROUNDUP(TOTAL MP x hours x 60, 0) / 212.5 + the extra capacities - DEBT
+               (NOT FULL TIME, SPECIAL PROJECT, SAMPLE REP/DEV; FINISHING is already in TOTAL MP)
     ACTUAL   = SERVICE + SY + WH0 + SAMPLE + SWATCH + OUTPUT SAMPLE REP
     VARIANCE = ACTUAL - CAPACITY;  %EFICIENT = TOTAL MINUTES / (TOTAL MP x hours x 60)
     DEBT     = the previous report's VARIANCE without its own debt (sheet Monhtly, which the
@@ -18,8 +19,9 @@ The formulas are the sheet's (Menu row 8, VERA):
 Manpower per process and hours also come from the scans (the user, 2026-12-19, `scanned_mp`): a
 worker counts once a factory date, on the line and in the column of their first scan that day, for
 the hours from that scan to PULANG (else their last scan) without breaks; one who went home before
-Jam kerja penuh counts in NOT FULL TIME instead (the user, 2026-12-21). A leader may move a worker
-or change their hours (Detail operator, `capacity_workers`); a cell typed in wins over all of it.
+Jam kerja penuh counts in NOT FULL TIME instead (the user, 2026-12-21). FINISHING is Manpower's
+Finishing column at the line's Jam kerja unless typed over (the user, 2026-12-22). A leader may move
+a worker or change their hours (Detail operator, `capacity_workers`); a cell typed in wins over all.
 The divisors are per line (SELMA / SRI / ASTIN /190 and /180, DEV /212 and x0.8 in the workbook):
 `capacity_lines`, NULL = the settings capacity_divisor / capacity_rep_divisor.
 """
@@ -75,6 +77,11 @@ SCANNED_FIELDS = (*MP_FIELDS, "hours")
 # Tidak full time from the scans too (the user, 2026-12-21): workers gone home early.
 NFT_FIELDS = ("nft_mp", "nft_hours")
 AUTO_FIELDS = (*SCANNED_FIELDS, *NFT_FIELDS)
+# The FINISHING group follows Manpower (the user, 2026-12-22): its MP tersedia is the Finishing
+# column (the operators whose first scan of the day was at a finishing process, or what is typed
+# there) and its hours the line's Jam kerja, while nothing is typed in it; a number typed in wins
+# (the user, 2026-12-22, later), emptied it follows Manpower again.
+FOLLOWS = {"fin_mp": "mp_finishing", "fin_hours": "hours"}
 # Where a worker of the day counts: a manpower column, Tidak full time, or nowhere.
 WORKER_GROUPS = (*MP_FIELDS, "nft", "none")
 # The extra groups: prefix of their inputs, Divisors field.
@@ -84,12 +91,21 @@ EXTRA_GROUPS = (
     ("sp", "special_project"),
     ("rep", "sample_rep"),
 )
+# The extra groups whose MP and capacity add to the line's. FINISHING (FOLLOWS) is shown with its
+# capacity, but its operators are already in TOTAL MP: the line's capacity, Total MP of every group
+# and Data HR's variance stay as Manpower makes them (the user, 2026-12-22).
+ADDED_GROUPS = tuple((p, f) for p, f in EXTRA_GROUPS if f"{p}_mp" not in FOLLOWS)
 # "Salin dari hari sebelumnya" copies who works and how long, never the day's own numbers.
 COPIED_FIELDS = (
     *MP_FIELDS,
     "mp_absent",
     "hours",
-    *(f"{prefix}_{kind}" for prefix, _ in EXTRA_GROUPS for kind in ("mp", "hours")),
+    *(
+        field
+        for prefix, _ in EXTRA_GROUPS
+        for kind in ("mp", "hours")
+        if (field := f"{prefix}_{kind}") not in FOLLOWS
+    ),
 )
 # Data HR: the HR manpower of a line (`line_hr_manpower`), typed like the sheet's table.
 HR_FIELDS = ("rajut", "linking", "finishing", "qc_leader", "total", "mechanic")
@@ -212,7 +228,8 @@ def compute_line(
         _works(values.get(f"{prefix}_mp"), values.get(f"{prefix}_hours"))
         for prefix, _ in EXTRA_GROUPS
     )
-    base = group_capacity(mp, hours, divisors.main) + sum(groups.values()) if filled else None
+    added = sum(groups[prefix] for prefix, _ in ADDED_GROUPS)
+    base = group_capacity(mp, hours, divisors.main) + added if filled else None
     capacity = base - debt if base is not None else None
     actual = (
         _n(values.get("service"))
@@ -223,7 +240,7 @@ def compute_line(
         + _n(values.get("output_sample_rep"))
     )
     avail = mp * _n(hours) * 60 if _works(mp, hours) else None
-    mp_all = mp + sum(_n(values.get(f"{prefix}_mp")) for prefix, _ in EXTRA_GROUPS)
+    mp_all = mp + sum(_n(values.get(f"{prefix}_mp")) for prefix, _ in ADDED_GROUPS)
     return {
         "inputs": {f: values.get(f) for f in INPUT_FIELDS},
         "filled": filled,
@@ -255,12 +272,12 @@ def compute_line(
 
 
 def hr_variance(values: Inputs, hr_total: float | None) -> float | None:
-    """Data HR VARIANCE (AH20) = (TOTAL + absence + NOT FULL TIME + FINISHING MP) - HR TOTAL
-    + SPECIAL PROJECT + SAMPLE REP MP: every MP entered that day against the HR count."""
+    """Data HR VARIANCE (AH20) = (TOTAL + absence + NOT FULL TIME MP) - HR TOTAL + SPECIAL PROJECT
+    + SAMPLE REP MP: every MP entered that day against the HR count (FINISHING is in TOTAL)."""
     if hr_total is None:
         return None
     entered = total_mp(values) + _n(values.get("mp_absent"))
-    entered += sum(_n(values.get(f"{prefix}_mp")) for prefix, _ in EXTRA_GROUPS)
+    entered += sum(_n(values.get(f"{prefix}_mp")) for prefix, _ in ADDED_GROUPS)
     return entered - hr_total
 
 
@@ -291,7 +308,8 @@ def total_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
     capacity only over lines with one, so a line "belum diisi" adds its pieces to actual only."""
     total: dict[str, Any] = {key: sum(r[key] for r in rows) for key in _SUMMED}
     total["inputs"] = {f: _sum_known(r["inputs"][f] for r in rows) for f in INPUT_FIELDS}
-    total["inputs"]["hours"] = None  # not a sum (the sheet leaves AI17 empty)
+    # Not a sum (the sheet leaves AI17 empty); the FINISHING group's hours are those hours.
+    total["inputs"]["hours"] = total["inputs"]["fin_hours"] = None
     for key in ("avail_minutes", "base_capacity", "capacity", "qty_as_per_mp"):
         total[key] = _sum_known(r[key] for r in rows)
     total["debt"] = sum(r["debt"] for r in rows if r["capacity"] is not None)
@@ -603,7 +621,8 @@ class DayInput:
 
     @property
     def values(self) -> dict[str, float | None]:
-        """What the sheet reads: a typed cell, else (manpower, hours) the scans' value, else 0."""
+        """What the sheet reads: a typed cell, else (manpower, hours) the scans' value, else 0;
+        the FINISHING group, when not typed, Manpower's Finishing and Jam kerja (FOLLOWS)."""
         out = {f: self.typed.get(f) for f in INPUT_FIELDS}
         for f, n in self.scanned.items():
             # A manpower column counted 0 (today, every worker of it went home) shows 0; hours
@@ -615,6 +634,9 @@ class DayInput:
         for f in SCANNED_FIELDS:
             if out.get(f) is None:
                 out[f] = 0.0
+        for f, source in FOLLOWS.items():
+            if out.get(f) is None:
+                out[f] = out[source]
         return out
 
     @property

@@ -135,7 +135,7 @@ export function CapacitySheet({
         </p>
         <p>
           Kapasitas = pembulatan ke atas (total MP × jam × 60) / {oneDigit(data.lines[0]?.divisors.main ?? 212.5)} +
-          kapasitas tambahan − debt.{' '}
+          kapasitas tambahan (tanpa Finishing, yang sudah ada di total MP) − debt.{' '}
           {(!edit || ownLine) && 'Actual = service + SY + WH0 + sample + swatch + output sample rep. '}Debt =
           variance laporan terakhir line itu (tanpa debt-nya sendiri), kecuali diubah manual.
         </p>
@@ -144,7 +144,8 @@ export function CapacitySheet({
           di line dan bagian scan pertamanya hari itu (scan berikutnya di proses lain tidak mengubahnya). Jam kerja
           terisi dari scan juga: rata-rata pekerja itu, dari scan pertamanya (kartu ID atau produk) sampai scan
           PULANG, atau sampai scan terakhirnya bila belum PULANG, dikurangi jam istirahat. Operator yang scan
-          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya.
+          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya. Tabel Finishing mengikuti
+          kolom Finishing dan Jam kerja Manpower selama tidak diketik.
           {edit &&
             ' Bagian dan jam kerja tiap operator bisa diubah di Detail operator. Angka yang diketik menggantikan semuanya; kosongkan sel untuk kembali ke hasil scan.'}
         </p>
@@ -160,8 +161,9 @@ export function CapacitySheet({
 }
 
 /** NOT FULL TIME, FINISHING, SPECIAL PROJECT and SAMPLE REP/DEV: four tables of their own, as in the
- * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's. MP tersedia and Jam kerja
- * are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their own). */
+ * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's, except Finishing's. MP tersedia
+ * and Jam kerja are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their
+ * own); Finishing's follow Manpower until typed over (the user, 2026-12-22). */
 export function ExtraTables({
   data,
   edit,
@@ -231,7 +233,7 @@ export function HrAndQc({ data, edit }: { data: CapacityDay; edit?: Saved }) {
         />
         <p className={`${panelBody} border-t border-line text-body-sm text-muted`}>
           Manpower menurut HR per line. Variance = semua MP yang diisi hari ini (termasuk absen / bantu dan
-          kelompok tambahan) dikurangi total HR.
+          kelompok tambahan selain Finishing) dikurangi total HR.
         </p>
       </Card>
       <Card title="QC samples">

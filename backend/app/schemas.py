@@ -1884,8 +1884,8 @@ class CapacityInputs(BaseModel):
     output_sample_rep: float | None = None
     nft_mp: float | None = None
     nft_hours: float | None = None
-    fin_mp: float | None = None
-    fin_hours: float | None = None
+    fin_mp: float | None = Field(default=None, description="FINISHING MP: typed, else mp_finishing")
+    fin_hours: float | None = Field(default=None, description="FINISHING hours: typed, else hours")
     sp_mp: float | None = None
     sp_hours: float | None = None
     rep_mp: float | None = None

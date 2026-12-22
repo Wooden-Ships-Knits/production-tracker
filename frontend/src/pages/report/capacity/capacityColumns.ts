@@ -129,6 +129,9 @@ export function debtNote(row: MenuRow): string | null {
 /** "–" where a line has no capacity yet (no manpower and hours). */
 const noCapacity = (r: MenuRow) => (r.filled === false ? '–' : null)
 
+/** MP tersedia, Jam kerja, Kapasitas of an extra group. Finishing's cells show Manpower's Finishing column and
+ * Jam kerja until typed over (the user, 2026-12-22; the server's `capacity_report.FOLLOWS`), and its capacity
+ * is shown, not added to the line's again (its operators are already in Total MP). */
 const extra = (prefix: 'nft' | 'fin' | 'sp' | 'rep'): SheetColumn<MenuRow, CapacityInputKey>[] => [
   typed(`${prefix}_mp`, 'MP tersedia', ''),
   typed(`${prefix}_hours`, 'Jam kerja', '', { max: 24 }),
@@ -173,7 +176,7 @@ export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
 ]
 
 /** The sheet's four extra groups, each a table of its own: MENPOWER AVAIL, WORKING HOUR, CAPACITY per line.
- * Their capacity adds to the line's (CAPACITY above). */
+ * Their capacity adds to the line's (CAPACITY above), except Finishing's (`extra`). */
 export const EXTRA_TABLES: { key: string; title: string; columns: SheetColumn<MenuRow, CapacityInputKey>[] }[] = [
   { key: 'nft', title: 'Tidak full time', columns: extra('nft') },
   { key: 'fin', title: 'Finishing', columns: extra('fin') },

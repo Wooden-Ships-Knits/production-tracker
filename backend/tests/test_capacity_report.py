@@ -488,6 +488,37 @@ def test_typed_manpower_wins_and_emptied_shows_the_scans_again(
     assert mp(body, "PARWATI") == (1, 1, 2, 1)
 
 
+def test_finishing_follows_manpower(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    """The user, 2026-12-22: the Finishing table is Manpower's Finishing column (who scanned
+    first at finishing) at the line's Jam kerja until typed over; its capacity is shown, but the
+    line's capacity and every MP count it once, through Total MP."""
+    body = put_cells(gudang, DAY_B, "PARWATI", hours=7, debt_override=0)
+    parwati = row(body, "PARWATI")
+    assert parwati["inputs"]["mp_finishing"] == 1  # 1001 started DAY_B at Finishing
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (1, 7)
+    assert parwati["fin_capacity"] == pytest.approx(420 / 212.5)
+    assert parwati["capacity"] == pytest.approx(420 / 212.5)  # 1 MP x 7 h, counted once
+    assert parwati["total_mp_all"] == 1
+    assert body["total"]["inputs"]["fin_hours"] is None  # hours are no sum
+    # Manpower typed: Finishing follows it.
+    parwati = row(put_cells(gudang, DAY_B, "PARWATI", mp_finishing=3, hours=8), "PARWATI")
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (3, 8)
+    assert parwati["fin_capacity"] == pytest.approx(1440 / 212.5)
+    assert parwati["capacity"] == pytest.approx(1440 / 212.5)
+    # Typed over (the user, 2026-12-22, later): the typed number wins, Manpower stays as it is and
+    # the line's capacity too.
+    parwati = row(put_cells(gudang, DAY_B, "PARWATI", fin_mp=2, fin_hours=4), "PARWATI")
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (2, 4)
+    assert (parwati["inputs"]["mp_finishing"], parwati["inputs"]["hours"]) == (3, 8)
+    assert parwati["fin_capacity"] == pytest.approx(480 / 212.5)
+    assert parwati["capacity"] == pytest.approx(1440 / 212.5)
+    # Emptied: it follows Manpower again.
+    parwati = row(put_cells(gudang, DAY_B, "PARWATI", fin_mp=None, fin_hours=None), "PARWATI")
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (3, 8)
+
+
 def test_a_scan_taken_back_does_not_count(
     gudang: TestClient, workers: dict[str, tuple[int, str]]
 ) -> None:
