@@ -229,6 +229,17 @@ class ProductBrief(BaseModel):
         description="The line the kanban planned this job for (its LINE text if not known here)",
     )
     sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column: ASAP, PRE PRODUCE, … (products.note)"
+    )
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        default=None,
+        description="How the SO ships: Salesforce's Est. Shipment (sf_shipping.py); none for SY",
+    )
+    est_shipment: str | None = Field(
+        default=None,
+        description="Salesforce's Est. Shipment of the SO, as named there ('01-05 FCL')",
+    )
 
 
 class WorkDone(BaseModel):
@@ -282,6 +293,15 @@ class StationReceipt(BaseModel):
     station: str
     status: Literal["ACCEPTED", "FLAGGED"]
     note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column: ASAP, PRE PRODUCE, …"
+    )
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        default=None, description="How the SO ships, from Salesforce's Est. Shipment; none for SY"
+    )
+    est_shipment: str | None = Field(
+        default=None, description="Salesforce's Est. Shipment ('01-05 FCL')"
+    )
 
 
 class LineScanOtherLine(BaseModel):

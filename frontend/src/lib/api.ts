@@ -191,7 +191,16 @@ export interface ProductBrief {
   sent_to_st5?: number
   /** The line the kanban planned this job for (its LINE), also a line without stations (IMA). */
   planned_line?: string | null
+  /** The kanban STOCK? column: ASAP, ASAP URGENT, PRE PRODUCE, … */
+  stock?: string | null
+  /** How the SO ships, from Salesforce's Est. Shipment (app/sf_shipping.py); none for SY. */
+  shipping?: Shipping | null
+  /** Salesforce's Est. Shipment of the SO as named there, month first: '01-05 FCL'. */
+  est_shipment?: string | null
 }
+
+/** FCL (a full sea container) or AIR (the user, 2026-12-22). */
+export type Shipping = 'FCL' | 'AIR'
 
 /** Kirim ke ST5: pieces of a finished SELESAI scan the line leader sent to the warehouse (one send;
  * a scan may go in parts), with the job it sent and who sent it. */
@@ -299,6 +308,11 @@ export interface StationReceipt {
   status: 'ACCEPTED' | 'FLAGGED'
   /** What an edit changed, e.g. "Dikoreksi: salah scan". */
   note: string | null
+  /** The kanban STOCK? column (ASAP, PRE PRODUCE, …). */
+  stock?: string | null
+  /** FCL or AIR from Salesforce's Est. Shipment; none for SY. */
+  shipping?: Shipping | null
+  est_shipment?: string | null
 }
 
 /** An edit of a saved receipt (/st5, report log); every edit is a new event with a reason. */

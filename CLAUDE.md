@@ -447,6 +447,21 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Sisa per line x priority (1 Asap Sample … 5 Pre-container <season>) and per date basis (T = Actual Shipment, else
   Target Complete). Kept in memory, nothing stored (one backend process); a read that does not add up or is not today's
   keeps the last good one with its reason; a new read records `import` what=shipment_feed. Tests blank the id.
+- **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
+  information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
+  URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
+  ('01-05 FCL', month first; the user chose to read it there, 2026-12-22): `app/sf_shipping.py` reads web-apps'
+  Salesforce copy (database shopify on reports-vm, the wholesale dashboard's; `SALESFORCE_DATABASE_URL`, role
+  `tracker_reader` of `deploy/warehouse-role.sql`, SELECT on `salesforce.sales_order` only) every
+  `SF_SHIPPING_MINUTES` (10) into memory like the shipment feed (one backend process, nothing stored, no
+  migration; a failed read keeps the last good one), SO key → Est. Shipment, mode as the dashboard's
+  `SHIPPING_SQL` (FCL first, then AIR). Never for SY jobs (Shopify '#265964'). `product_brief` and
+  `/api/station/receipts` give `stock`, `shipping`, `est_shipment`; /st5 shows them as pills under the name in the
+  Produk box (ASAP warm, `ShipInfo.tsx`), a small line under the SO in Daftar terima (no column: one more pushed Hapus out
+  of a 1440px screen) and two filterable columns in Sudah disimpan hari ini. FCL or AIR alone, never the Est.
+  Shipment's date, on screen or in Export (the user, 2026-12-22: "hilangkan tanggalnya"). On reports-vm
+  `deploy/update.sh` adds `docker-compose.warehouse.yml` (the backend joins `report-generator_default`) only while
+  `.env` sets the URL; tests blank it in `conftest.py`.
 - **Performa produksi** (the user, 2026-12-18; tabs of Laporan produksi, `/laporan-produksi?tab=output`, admin; it was
   its own screen `/performa-produksi`, which now redirects there, `performaProduksiLink`; `app/performance_report.py`,
   `/api/v1/performance`, `/performance/transfers`, `/performance/wip`, `/performance/shipment`;

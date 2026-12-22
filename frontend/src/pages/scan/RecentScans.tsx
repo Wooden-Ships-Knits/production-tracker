@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { dayTime, num } from '../../lib/format.ts'
+import type { Shipping } from '../../lib/api.ts'
 import type { Problem } from '../../lib/receiving.ts'
+import { ShipLine } from './ShipInfo.tsx'
 import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 
 /** One line of /st5 "Baru di-scan": a tag waiting to be saved, or one the server held or refused. */
@@ -18,6 +20,9 @@ export interface ReceivingRow {
     status: string | null
     /** The product's photo, small (from Dropbox, app/product_photos.py). */
     photo?: string | null
+    /** The kanban STOCK? column and FCL / AIR from Salesforce's Est. Shipment (the user, 2026-12-22). */
+    stock?: string | null
+    shipping?: Shipping | null
   } | null
   /** draft: not saved yet; held: saved but held by the server; rejected: refused by the server. */
   kind: 'draft' | 'held' | 'rejected'
@@ -298,7 +303,12 @@ export default function RecentScans({
                         <Thumb key={p?.photo ?? ''} url={p?.photo} />
                       </td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{dayTime(row.at)}</td>
-                      <td className={`${td} whitespace-nowrap`}>{p?.so ?? '–'}</td>
+                      <td className={`${td} whitespace-nowrap`}>
+                        {p?.so ?? '–'}
+                        {/* STOCK? and FCL / AIR under the SO, no column of their own: one more column pushed Hapus
+                            out of a 1440px screen (the user, 2026-12-22). */}
+                        <ShipLine stock={p?.stock} shipping={p?.shipping} />
+                      </td>
                       <td className={td}>{p?.style ?? '–'}</td>
                       <td className={td}>{p?.color ?? '–'}</td>
                       <td className={td}>{p?.size ?? '–'}</td>

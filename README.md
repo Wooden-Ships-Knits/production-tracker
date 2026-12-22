@@ -248,6 +248,19 @@ rm deploy_key deploy_key.pub
 - **Rollback**: isi `DEPLOY_PIN=<commit>` di `.env` lalu `sh deploy/update.sh` di VM (migrasi tidak dibalik: kembali ke
   sebelum migrasi = restore `backups/pre-deploy-*.dump`); hapus baris itu dan jalankan lagi untuk ikut `main`.
 - Di VM tidak ada `--build` dan tidak ada edit kode: checkout-nya diatur `update.sh`. Jangan `make seed`.
+- **FCL / AIR di /st5** dibaca dari salinan Salesforce milik web-apps (database `shopify` di container
+  `warehouse-postgres`, yang juga dibaca wholesale dashboard), hanya tabel `salesforce.sales_order`. Sekali di
+  VM: buat role read-only, isi alamatnya di `.env`, lalu deploy ulang. `update.sh` menambah
+  `docker-compose.warehouse.yml` (backend ikut jaringan `report-generator_default`) hanya bila
+  `SALESFORCE_DATABASE_URL` terisi; kosong = tidak ada FCL / AIR, sisanya jalan seperti biasa.
+
+  ```bash
+  docker exec -i warehouse-postgres psql -U postgres -d shopify -v pw="'<password>'" < deploy/warehouse-role.sql
+  # .env (produksi, dan staging di ~/production-tracker-dev bila ikut):
+  #   SALESFORCE_DATABASE_URL=postgresql://tracker_reader:<password>@postgres:5432/shopify
+  sh deploy/update.sh   # atau deploy berikutnya; commit yang sama: docker compose -f ... up -d backend
+  docker compose exec backend python -c "from app import sf_shipping; sf_shipping.refresh(); print(sf_shipping.status())"
+  ```
 
 Server lokal di LAN pabrik juga bisa: `BIND_ADDR=0.0.0.0` di `.env`. Halaman scan butuh HTTPS untuk
 service worker dan wake lock; di LAN pakai sertifikat (mis. mkcert) yang dipasang di tiap perangkat.

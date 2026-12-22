@@ -1633,6 +1633,8 @@ function Kiosk({
           qty: p.qty,
           status: p.status_text,
           photo: p.image_thumb_url ?? null,
+          stock: p.stock ?? null,
+          shipping: p.shipping ?? null,
         }
       }
       return d?.info
@@ -1694,6 +1696,8 @@ function Kiosk({
           qty: f.product.qty,
           status: f.product.status_text,
           photo: f.product.image_thumb_url ?? null,
+          stock: f.product.stock ?? null,
+          shipping: f.product.shipping ?? null,
         },
         kind: 'held',
         problem: null,
