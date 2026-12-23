@@ -263,6 +263,17 @@ def add_extra(
             raise ApiError(
                 422, "yarn_not_received", f"{yarn} belum diterima untuk job ini di line {line.code}"
             )
+        # More of a yarn only the demo bar received (added from the list, without the bar) is demo
+        # too: left behind, it would keep Reset job ini from cancelling that yarn's receipt.
+        demo = demo or bool(
+            session.scalar(
+                text(
+                    "SELECT bool_and(demo) FROM yarn_active WHERE kind = 'RECEIPT'"
+                    " AND barcode = :b AND line_id = :l AND yarn = :y"
+                ),
+                {"b": product.barcode, "l": line.id, "y": yarn},
+            )
+        )
         session.add(
             YarnEntry(
                 entry_id=body.entry_id,

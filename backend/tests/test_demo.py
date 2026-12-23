@@ -374,7 +374,8 @@ def test_reset_cancels_the_leaders_send_of_a_kiosk_demo_scan(demo: TestClient, s
 
 def test_reset_cancels_the_demo_yarn_only(demo: TestClient) -> None:
     """Terima benang (spec 2026-12-23): what was saved after the bar's "Scan ke Terima benang" goes
-    with Reset, the extra before its receipt; yarn recorded without the bar stays."""
+    with Reset, the extra before its receipt (also one added from the list, without the bar); yarn
+    recorded without the bar stays, its extras too."""
 
     def receive(yarn: str, marked: bool) -> None:
         item = {"entry_id": str(uuid.uuid4()), "yarn": yarn, "estimate_g": 100, "qty_g": 100}
@@ -382,19 +383,25 @@ def test_reset_cancels_the_demo_yarn_only(demo: TestClient) -> None:
         res = demo.post("/api/yarn/receipts", json=body, headers=CSRF)
         assert res.status_code == 200, res.text
 
+    def add(yarn: str, marked: bool) -> None:
+        body = {
+            "entry_id": str(uuid.uuid4()),
+            "barcode": JOB,
+            "yarn": yarn,
+            "qty_g": 20,
+            "reason_code": "SALAH_RAJUT",
+            "demo": marked,
+        }
+        res = demo.post("/api/yarn/extras", json=body, headers=CSRF)
+        assert res.status_code == 200, res.text
+
     receive("NIGHT NAVY", True)
     receive("RED PAPRIKA", False)
-    extra = {
-        "entry_id": str(uuid.uuid4()),
-        "barcode": JOB,
-        "yarn": "NIGHT NAVY",
-        "qty_g": 20,
-        "reason_code": "SALAH_RAJUT",
-        "demo": True,
-    }
-    assert demo.post("/api/yarn/extras", json=extra, headers=CSRF).status_code == 200
-    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 2
+    add("NIGHT NAVY", True)
+    add("NIGHT NAVY", False)
+    add("RED PAPRIKA", False)
+    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 3
     out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
-    assert (out["cancelled"], out["job"]["demo_rows"]) == (2, 0)
+    assert (out["cancelled"], out["job"]["demo_rows"]) == (3, 0)
     job = demo.get(f"/api/yarn/jobs/{JOB}").json()
-    assert [y["yarn"] for y in job["yarns"]] == ["RED PAPRIKA"]
+    assert [(y["yarn"], y["extra_g"]) for y in job["yarns"]] == [("RED PAPRIKA", 20)]
