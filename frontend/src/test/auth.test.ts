@@ -28,6 +28,7 @@ describe('who opens which screen', () => {
       '/kapasitas-line',
       '/hp',
       '/dashboard',
+      '/layar-tv',
       '/laporan-gudang',
       '/performa-worker',
       '/transaksi',
@@ -56,6 +57,10 @@ describe('who opens which screen', () => {
     expect(canOpen(user('admin'), '/performa-worker')).toBe(true)
     expect(canOpen(user('warehouse'), '/performa-worker')).toBe(true)
     expect(canOpen(user('leader'), '/performa-worker')).toBe(false)
+  })
+
+  it('every role opens Layar TV, the board for the 50-inch TV (the user, 2026-12-22)', () => {
+    for (const role of ['admin', 'leader', 'warehouse'] as const) expect(canOpen(user(role), '/layar-tv')).toBe(true)
   })
 
   it('Kapasitas line is its own screen in the menu, right after Kanban, for every role (the user, 2026-12-22)', () => {

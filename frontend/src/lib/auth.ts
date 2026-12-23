@@ -14,6 +14,9 @@ export const SCREENS = [
   { to: '/kapasitas-line', label: 'Kapasitas line', note: 'Manpower dan kapasitas tiap line per hari', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV', roles: ['admin', 'leader', 'warehouse'] },
+  // The board for the 50-inch TV on the floor (the user, 2026-12-22): every line, full window; a TV may open
+  // it on a read key too.
+  { to: '/layar-tv', label: 'Layar TV', note: 'Output per jam, target, performa line dan order klien', roles: ['admin', 'leader', 'warehouse'] },
   // Two menu entries since the user's 2026-12-14 ask (one /laporan with grouped tabs before).
   { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO, analisis, output, efisiensi, WIP, balance shipment', roles: ['admin'] },
   { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },

@@ -27,6 +27,7 @@ const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.ts
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
 const CapacityLinePage = lazy(() => import('./pages/report/capacity/CapacityLinePage.tsx'))
 const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
+const LineDisplayPage = lazy(() => import('./pages/tv/LineDisplayPage.tsx'))
 const YarnPage = lazy(() => import('./pages/yarn/YarnPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
@@ -98,6 +99,15 @@ export default function App() {
           element={
             <RequireRole screen="/dashboard" allowReadKey>
               <DashboardPage />
+            </RequireRole>
+          }
+        />
+        {/* Layar TV: the 50-inch TV's board, over the whole window; a TV on a read key needs no login. */}
+        <Route
+          path="/layar-tv"
+          element={
+            <RequireRole screen="/layar-tv" allowReadKey>
+              <LineDisplayPage />
             </RequireRole>
           }
         />

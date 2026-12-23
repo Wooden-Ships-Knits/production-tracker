@@ -12,7 +12,10 @@ import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
  * line (/dashboard, the andon on the TVs) is not in the sidebar (the user, 2026-12-14); its address still
  * opens it. */
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
-  { key: 'main', paths: ['/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/hp'] },
+  {
+    key: 'main',
+    paths: ['/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/layar-tv', '/hp'],
+  },
   {
     key: 'reports',
     title: 'Laporan',
@@ -49,6 +52,8 @@ const ICONS: Record<string, ReactNode> = {
   '/hari-ini': icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4'),
   // A person: the manpower each line's capacity is worked out from (the user, 2026-12-22).
   '/kapasitas-line': icon('M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'),
+  // A TV on its stand: the board on the floor's 50-inch TV (the user, 2026-12-22).
+  '/layar-tv': icon('M3 5h18v12H3zM8 21h8M12 17v4'),
   '/hp': icon('M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2'),
   // Bars: the line's pieces per step.
   '/laporan-produksi': icon('M4 4v16h16M8 16v-5M12 16V8M16 16v-3'),

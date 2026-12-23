@@ -9,6 +9,8 @@ import { errorText, useLoad } from './helpers.ts'
 import { Pagination } from '../../components/Pagination.tsx'
 import { DEFAULT_PAGE_SIZE } from '../../lib/pagination.ts'
 import { idNumber } from '../../lib/intl.ts'
+import { stagePills, stagesText } from '../../lib/stages.ts'
+import JobStages from '../../components/JobStages.tsx'
 
 /** The most rows the products list sends in one page (the export asks page by page). */
 const EXPORT_PAGE = 500
@@ -19,6 +21,9 @@ const STATUS_LABEL: Record<string, string> = {
   partial: 'Diterima gudang sebagian',
   done: 'Selesai',
 }
+
+/** Export's Posisi: "Antri linking 3, Diterima ST5 2"; a product without a route keeps its old status text. */
+const positionText = (p: ItemRow) => stagesText(stagePills(p.stages, { received: p.received_qty })) || p.status_text
 
 /** Every product of the search and status filter, not only the page on screen. */
 async function allProducts(search: string | null, status: string | null): Promise<ItemRow[]> {
@@ -45,7 +50,8 @@ async function productSheets(search: string | null, status: string | null) {
         { header: 'Kanal', value: (p) => p.channel },
         { header: 'Qty', value: (p) => p.qty, kind: 'number' },
         { header: 'Diterima gudang', value: (p) => p.received_qty, kind: 'number' },
-        { header: 'Status', value: (p) => p.status_text },
+        // Where its pieces are (the user, 2026-12-23), as Status Barang; no route: the old status text.
+        { header: 'Posisi', value: (p) => positionText(p) },
       ],
       rows,
     ),
@@ -204,7 +210,7 @@ function ProductList() {
                   <th className={th}>SO</th>
                   <th className={th}>Koleksi</th>
                   <th className={th}>Kanal</th>
-                  <th className={th}>Status</th>
+                  <th className={th}>Posisi</th>
                 </tr>
               </thead>
               <tbody>
@@ -217,13 +223,14 @@ function ProductList() {
                     <td className={`${td} whitespace-nowrap`}>{p.so_number}</td>
                     <td className={td}>{[p.season, p.collection].filter(Boolean).join(' ')}</td>
                     <td className={td}>{p.channel ?? '–'}</td>
-                    <td className={`${td} whitespace-nowrap font-semibold`}>
-                      {p.status_text}
-                      {p.received_qty > 0 && p.received_qty < p.qty && (
-                        <span className="ml-2 rounded-sm bg-sun-soft px-2 py-0.5 text-caption text-sun-ink">
-                          gudang {p.received_qty}/{p.qty}
-                        </span>
-                      )}
+                    {/* Where its pieces are, "Antri linking 3", with what ST5 received (the user, 2026-12-23). */}
+                    <td className={td}>
+                      <JobStages
+                        stages={p.stages}
+                        received={p.received_qty}
+                        align="start"
+                        fallback={<span className="whitespace-nowrap font-semibold">{p.status_text}</span>}
+                      />
                     </td>
                   </tr>
                 ))}

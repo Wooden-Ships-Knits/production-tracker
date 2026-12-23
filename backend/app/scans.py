@@ -19,7 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes, product_photos, sf_shipping, style_parts
+from app import changes, product_photos, sf_shipping, stages, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -480,6 +480,8 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         planned_line=planned_line(session, product),
         stock=(product.note or "").strip() or None,
         **sf_shipping.of(product.so_number, product.channel),
+        # Where its pieces are ("Antri linking 6", "Menunggu ST5 2"), as Layar TV says it.
+        stages=stages.brief_stages(route, steps, product.qty) if route else [],
     )
 
 

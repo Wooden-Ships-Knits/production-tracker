@@ -212,6 +212,10 @@ DEFAULT_SETTINGS: dict[str, object] = {
     # Kapasitas line (the user, 2026-12-21): a worker who scans PULANG having worked fewer hours
     # than this goes home early and counts in Tidak full time. Read with this default.
     "full_day_hours": 7,
+    # Layar TV (the user, 2026-12-23): the day's two deadlines above Output per line ("HH:MM"),
+    # boxes closed and the DHL / shipment pickup. Read with these defaults.
+    "box_close_at": "15:00",
+    "shipment_at": "16:30",
 }
 
 # The lines of the Kapasitas line sheet (migration 0024 inserts its own copy): code, short code,
