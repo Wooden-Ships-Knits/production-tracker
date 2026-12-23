@@ -613,7 +613,8 @@ them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a 
 `lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
 stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
 another arrow or set `appearance` on one. Every box and button of a filter row is `h-10` (40px): `FilterSelect`, date boxes, preset buttons, Season;
-one sized by its padding came out 37px and lifted its neighbours' labels (the user, 2026-12-18). A row's title is a plain
+one sized by its padding came out 37px and lifted its neighbours' labels (the user, 2026-12-18). The card
+around them is `components/FilterPanel.tsx`: on a phone it folds to one Filter button with what is chosen (`filterSummary`; the user, 2026-12-23). A row's title is a plain
 `span` in a `role="group"`, never fieldset + legend (a legend sits outside the grid gap). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
 `shadow-sm`, `pt-2 pb-[7px]`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the

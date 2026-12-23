@@ -67,6 +67,11 @@ describe('Status Barang', () => {
     expect(column('progres').value(both)).toBe('4/10, 0/10')
   })
 
+  it('shows the SO as its number, a dash without one', () => {
+    expect(column('so').value(job({ so_number: 'SO-260930-0073809' }))).toBe('73809')
+    expect(column('so').value(job({ so_number: null }))).toBe(EMPTY)
+  })
+
   it('names every state in words', () => {
     expect(column('state').value(job({ state: 'received', received: 10 }))).toBe(STATE_LABEL.received)
     expect(Object.values(STATE_LABEL)).toEqual(['Belum mulai', 'Proses', 'Di QC', 'Selesai QC', 'Diterima ST5'])

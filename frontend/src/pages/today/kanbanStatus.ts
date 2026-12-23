@@ -1,5 +1,5 @@
 import type { KanbanJob, KanbanState, KanbanWork } from '../../lib/api.ts'
-import { processPartLabel } from '../../lib/format.ts'
+import { processPartLabel, shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import type { FilterColumn } from '../scan/useColumnFilters.tsx'
 
@@ -36,7 +36,7 @@ export interface JobColumn extends FilterColumn<KanbanJob> {
 }
 
 export const STATUS_COLUMNS: JobColumn[] = [
-  { key: 'so', label: 'SO', value: (r) => r.so_number || EMPTY },
+  { key: 'so', label: 'SO', value: (r) => shortSo(r.so_number) ?? EMPTY },
   { key: 'style', label: 'Style', value: (r) => r.style || EMPTY },
   { key: 'color', label: 'Warna', value: (r) => r.color || EMPTY },
   { key: 'size', label: 'Size', value: (r) => r.size || EMPTY },

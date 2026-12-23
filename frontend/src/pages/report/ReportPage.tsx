@@ -16,7 +16,9 @@ import { performaWorkerLink } from './performaWorkerLink.ts'
 import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
 import { pageX } from '../../components/page.ts'
@@ -175,12 +177,18 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
             Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
             scrolling by showed through. */}
-        <div
+        <FilterPanel
+          label="Filter laporan"
+          summary={filterSummary([
+            tab === 'bulanan' ? monthLabel(month) : tab === 'sisa' ? rangeText(shipDate, shipDate, daysAgo(0)) : rangeText(from, to, daysAgo(0)),
+            tab === 'ringkasan' && channel,
+            tab !== 'sisa' && (line ? `Line ${line}` : 'Semua line'),
+            tab === 'ringkasan' && season.replaceAll(',', ', '),
+          ])}
           style={{ top: fit ? 0 : headerHeight + 12 }}
-          className={`sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
+          className={`sticky z-20 bg-paper/95 shadow-md backdrop-blur ${
             !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
           }`}
-          aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (
             <FilterSelect
@@ -230,7 +238,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
               onChange={(picked) => set({ season: picked.join(',') })}
             />
           )}
-        </div>
+        </FilterPanel>
 
         {tab === 'workers' && <WorkerPerformanceTab {...periodProps} />}
         {tab === 'bulanan' && <OutputMonthlyTab month={month} {...periodProps} />}

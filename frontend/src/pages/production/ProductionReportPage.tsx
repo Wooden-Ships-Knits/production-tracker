@@ -16,10 +16,12 @@ import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, Kpi } from '../report/Card.tsx'
-import { cellX, panelBody, panelThead } from '../../components/panel.ts'
+import { cellX, panel, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { PRODUKSI_TABS, produksiTabChange, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
@@ -116,7 +118,7 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
         { header: 'Tahap', value: (s) => s.label },
         { header: 'Opsional', value: (s) => (s.is_optional ? 'Ya' : 'Tidak') },
         { header: 'Target', value: (s) => orZero(s.target), kind: 'number' },
-        { header: 'Aktual', value: (s) => orZero(s.done), kind: 'number' },
+        { header: 'Actual', value: (s) => orZero(s.done), kind: 'number' },
         { header: '% target', value: (s) => pct(s.done, s.target), kind: 'number' },
         { header: 'Dikerjakan', value: (s) => orZero(s.in_progress), kind: 'number' },
         { header: 'Menunggu', value: (s) => orZero(s.waiting), kind: 'number' },
@@ -254,6 +256,8 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
 
   const totals = data?.totals
   const stages = data?.stages ?? []
+  // Nothing due in the days shown: a message with the way out instead of a row of zeros (the user, 2026-12-23).
+  const nothingDue = data !== null && !allDays && data.sos.length === 0 && !orZero(data.totals.target) && !orZero(data.totals.problems)
   // One row per order (style + color + size): count the SOs themselves.
   const soCount = new Set(data?.sos.map((so) => so.so_number)).size
 
@@ -287,7 +291,17 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
       ) : (
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] py-6 ${pageX}`}>
         {/* Filter, cards and Per SO 15px apart, like Menunggu Konfirmasi and Daftar Produksi on /scan. */}
-        <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+        <FilterPanel
+          label="Filter"
+          summary={filterSummary([
+            typeName(productType),
+            rangeText(hariFrom, hariTo, today),
+            line && `Line ${line}`,
+            season,
+            account,
+            operator && (data?.operators.find((o) => o.badge === operator)?.name ?? operator),
+          ])}
+        >
           {/* One type at a time (no "Semua"): each has its own route. */}
           <FilterSelect
             label="Tipe produk"
@@ -347,7 +361,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               )}
             </div>
           </div>
-        </div>
+        </FilterPanel>
 
         {problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
@@ -356,7 +370,27 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
         )}
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
-        {totals && (
+        {nothingDue && (
+          <section aria-labelledby="nothing-due" className={`${panel} grid justify-items-center gap-3 px-5 py-12 text-center`}>
+            <h2 id="nothing-due" className="font-display text-h2">
+              Tidak ada job dengan HARI {hariToday ? 'hari ini' : 'di tanggal ini'}
+            </h2>
+            <p className="max-w-lg text-body text-muted">
+              {line || season || account || operator
+                ? 'Filter lain juga masih aktif, jadi job di luar pilihan itu tidak ikut dihitung.'
+                : 'HARI adalah hari job harus selesai menurut kanban.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => set({ hari: 'semua', hari_dari: '', hari_sampai: '' })}
+              className="h-10 rounded-lg border border-blue bg-paper px-5 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+            >
+              Lihat semua tanggal
+            </button>
+          </section>
+        )}
+
+        {totals && !nothingDue && (
           <section aria-label="Angka utama" className="grid gap-[15px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <Kpi label="Target kanban" value={pcs(totals.target)} unit="pcs" hint={`${soCount} SO`} />
             <Kpi label="Belum mulai" value={pcs(totals.not_started)} unit="pcs" hint={`${pct(totals.not_started, totals.target)}% dari target`} />
@@ -379,7 +413,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
           </section>
         )}
 
-        {data && (
+        {data && !nothingDue && (
           <Card
             className="flex min-h-80 flex-1 flex-col"
             title="Per SO"

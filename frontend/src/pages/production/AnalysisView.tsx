@@ -19,7 +19,9 @@ import { Card } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import { barangSheets, prosesSheets, trenSheets, workerSheets } from './analysisExport.ts'
 import { agoText, period, share, signed, typeName } from './format.ts'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import { usePagination } from '../../components/usePagination.tsx'
 import { idNumber } from '../../lib/intl.ts'
 
@@ -451,7 +453,16 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
         <div ref={setExportSlot} className="flex" />
       </div>
 
-      <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter analisis">
+      <FilterPanel
+        label="Filter analisis"
+        summary={filterSummary([
+          rangeText(from, to),
+          type ? typeName(type) : 'Semua tipe',
+          line && `Line ${line}`,
+          season,
+          account,
+        ])}
+      >
         {/* A group with a plain title like PeriodFilter's: a fieldset's legend is laid out outside the grid
             (no gap under it), so it sat 2px lower than the selects' labels (the user, 2026-12-18). Every
             box is 40px: the presets fill one (4px padding + 32px buttons). */}
@@ -485,7 +496,7 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
         <FilterSelect label="Line" value={line} options={[ALL, ...asOptions(options?.lines ?? [])]} onChange={(v) => set({ line: v })} />
         <FilterSelect label="Season" value={season} options={[ALL, ...asOptions(options?.seasons ?? [])]} onChange={(v) => set({ season: v })} />
         <FilterSelect label="Account (kanban)" value={account} options={[ALL, ...asOptions(options?.accounts ?? [])]} onChange={(v) => set({ account: v })} />
-      </div>
+      </FilterPanel>
 
       {panel === 'tren' && <TrenSection params={ranged} apiKey={apiKey} k={key} tick={tick} onAuth={onAuth} fileName={fileName} />}
       {panel === 'proses' && <ProsesSection params={ranged} apiKey={apiKey} k={key} tick={tick} onAuth={onAuth} fileName={fileName} slot={exportSlot} />}

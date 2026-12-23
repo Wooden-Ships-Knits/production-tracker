@@ -5,7 +5,9 @@ import { useAuth } from '../../lib/auth.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import { cellX, panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters } from '../scan/useColumnFilters.tsx'
@@ -28,6 +30,13 @@ const thNum = `${th} text-right`
 // One line per job, like the sheet; the list scrolls sideways.
 const td = `${cellX} py-2.5 align-top whitespace-nowrap`
 const tdNum = `${td} text-right tabular-nums`
+// Status Barang on a narrow desktop (the user, 2026-12-23): Diterima and Status stay in view at the right while
+// the rest scrolls under them, and only a very long style or colour is cut (the whole one on hover).
+const PINNED: Record<string, string> = {
+  received: 'lg:sticky lg:right-36 lg:shadow-[-1px_0_0_var(--color-line)]',
+  state: 'lg:sticky lg:right-0 lg:w-36 lg:min-w-36 lg:max-w-36',
+}
+const CUT: Record<string, string> = { style: 'lg:max-2xl:max-w-56', color: 'lg:max-2xl:max-w-38' }
 const dateInput = 'h-10 rounded-lg border border-line bg-paper px-3 text-body font-normal text-ink hover:border-blue'
 
 /** "Desember 2026". */
@@ -183,7 +192,13 @@ export default function KanbanTodayPage() {
 
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
-        <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+        <FilterPanel
+          label="Filter"
+          summary={filterSummary([
+            tab === 'kapasitas' ? rangeText(day, day, daysAgo(0)) : rangeText(dayFrom, dayTo, daysAgo(0)),
+            line ? `Line ${line}` : 'Semua line',
+          ])}
+        >
           {tab === 'kapasitas' ? (
             <label className="grid gap-1 text-body-sm font-semibold text-muted">
               Hari
@@ -252,7 +267,7 @@ export default function KanbanTodayPage() {
               options={[{ value: '', label: 'Semua line' }, ...(data?.lines ?? []).map((l) => ({ value: l, label: l }))]}
             />
           )}
-        </div>
+        </FilterPanel>
 
         {problem && (
           <p role="alert" className="shrink-0 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
@@ -337,6 +352,8 @@ function JobList({
   const shownQty = rows.reduce((sum, r) => sum + r.qty, 0)
   const shownReceived = rows.reduce((sum, r) => sum + r.received, 0)
 
+  const pinned = (c: JobColumn, tint: string) => (status && PINNED[c.key] ? ` ${PINNED[c.key]} ${tint}` : '')
+
   const body = (r: KanbanJob, c: JobColumn) => {
     if (status && c.key === 'state') {
       return (
@@ -355,7 +372,17 @@ function JobList({
         </div>
       )
     }
+    // SO as its number, like Transaksi and the lists of /scan; the whole SO on hover (the user, 2026-12-23).
+    if (status && c.key === 'so' && r.so_number) return <span title={r.so_number}>{c.value(r)}</span>
     const text = c.value(r)
+    const cut = status && text !== EMPTY && CUT[c.key]
+    if (cut) {
+      return (
+        <span title={text} className={`block truncate ${cut}`}>
+          {text}
+        </span>
+      )
+    }
     return text === EMPTY ? <span className="text-muted">{EMPTY}</span> : text
   }
 
@@ -402,7 +429,7 @@ function JobList({
             <thead className={`${panelThead} sticky top-0 z-10`}>
               <tr>
                 {columns.map((c) => (
-                  <th key={c.key} className={c.numeric ? thNum : th}>
+                  <th key={c.key} className={`${c.numeric ? thNum : th}${pinned(c, 'bg-snow')}`}>
                     {title(c.key, c.label)}
                   </th>
                 ))}
@@ -423,7 +450,7 @@ function JobList({
               {paged.rows.map((r) => (
                 <tr key={r.barcode}>
                   {columns.map((c) => (
-                    <td key={c.key} className={c.numeric ? tdNum : td}>
+                    <td key={c.key} className={`${c.numeric ? tdNum : td}${pinned(c, 'bg-paper')}`}>
                       {body(r, c)}
                     </td>
                   ))}

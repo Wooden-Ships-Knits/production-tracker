@@ -1655,7 +1655,7 @@ function Kiosk({
               className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
               aria-hidden="true"
             />
-            {outputStream === 'live' ? 'Realtime' : 'Menyambung…'}
+            {outputStream === 'live' ? 'Live' : 'Menyambung…'}
           </p>
           <button
             type="button"

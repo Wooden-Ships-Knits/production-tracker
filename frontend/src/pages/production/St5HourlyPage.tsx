@@ -2,7 +2,9 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type St5Hourly } from '../../lib/api.ts'
 import ExportButton from '../../components/ExportButton.tsx'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { panelBody } from '../../components/panel.ts'
 import { pageX } from '../../components/page.ts'
@@ -202,7 +204,7 @@ export default function St5HourlyPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-0 z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>
@@ -212,13 +214,13 @@ export default function St5HourlyPage() {
             {stream === 'live' ? 'Live' : 'Menyambung…'}
           </p>
         </div>
-        <div className="-mb-5">
+        <div className="-mb-[7px]">
           <PageTabs label="Laporan produksi" tabs={PRODUKSI_TABS} current="per-jam" onSelect={selectTab} />
         </div>
       </header>
 
       <main className={`grid min-w-0 gap-[15px] py-6 ${pageX}`}>
-        <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+        <FilterPanel label="Filter" summary={filterSummary([rangeText(date, date, today), line ? `Line ${line}` : 'Semua line'])}>
           <label className="grid gap-1">
             <span className="text-body-sm font-semibold text-muted">Tanggal</span>
             <input
@@ -235,7 +237,7 @@ export default function St5HourlyPage() {
             options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
             onChange={(v) => set({ line: v })}
           />
-        </div>
+        </FilterPanel>
 
         {report.error ? (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
@@ -267,7 +269,7 @@ export default function St5HourlyPage() {
                 <ul className="flex flex-wrap gap-x-6 gap-y-1 text-body-sm text-muted">
                   <li className="flex items-center gap-2">
                     <span className="size-3 rounded-sm" style={{ background: SERIES_COLORS.actual }} aria-hidden="true" />
-                    Aktual · angka dalam pcs{data.today ? ' · * jam berjalan' : ''}
+                    Actual · angka dalam pcs{data.today ? ' · * jam berjalan' : ''}
                   </li>
                   <li>
                     <b className="text-kale-ink">↑</b> naik / <b className="text-red">↓</b> turun / = sama · selisih pcs vs{' '}

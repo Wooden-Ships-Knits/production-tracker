@@ -16,7 +16,9 @@ import ExportButton from '../../components/ExportButton.tsx'
 import SearchInput from '../../components/SearchInput.tsx'
 import { searchRows } from '../../lib/search.ts'
 import { useCardSearch } from '../../components/useCardSearch.tsx'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import { pageX } from '../../components/page.ts'
@@ -881,7 +883,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
   const data = report.data
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-0 z-30 border-b border-line bg-paper py-5 shadow-sm ${pageX}`}>
+      <header className={`sticky top-0 z-30 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Laporan produksi</h1>
@@ -891,13 +893,20 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
             {stream === 'live' ? 'Live' : 'Menyambung…'}
           </p>
         </div>
-        <div className="-mb-5">
+        <div className="-mb-[7px]">
           <PageTabs label="Laporan produksi" tabs={PRODUKSI_TABS} current={tab} onSelect={selectTab} />
         </div>
       </header>
 
-      <main className={`grid min-w-0 gap-[15px] py-6 ${pageX}`}>
-        <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+      <main className={`grid min-w-0 grid-cols-1 gap-[15px] py-6 ${pageX}`}>
+        <FilterPanel
+          label="Filter"
+          summary={filterSummary([
+            (tab === 'output' || tab === 'efisiensi') && `Per ${BY_OPTIONS.find((o) => o.value === by)?.label.toLowerCase()}`,
+            tab !== 'wip' && rangeText(from, to, today),
+            tab === 'shipment' ? cari && `cari “${cari}”` : line ? `Line ${line}` : 'Semua line',
+          ])}
+        >
           {(tab === 'output' || tab === 'efisiensi') && (
             <>
               <FilterSelect label="Per" value={by} options={BY_OPTIONS} onChange={(v) => set({ per: v === 'line' ? '' : v })} />
@@ -919,7 +928,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
               onChange={(v) => set({ line: v })}
             />
           )}
-        </div>
+        </FilterPanel>
 
         {report.busy ? (
           <Loading size="sm" text={report.stale || !data ? 'Memuat data…' : 'Memperbarui data…'} />

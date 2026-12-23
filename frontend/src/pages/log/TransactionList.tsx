@@ -5,7 +5,7 @@ import { cellX, panel, panelBody, panelHeader, panelThead, panelTitle } from '..
 import { usePagination } from '../../components/usePagination.tsx'
 import type { Action, LogRow } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { hhmm, num } from '../../lib/format.ts'
+import { hhmm, num, shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
@@ -16,11 +16,10 @@ const td = `${cellX} py-2 whitespace-nowrap`
 const button =
   'h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft'
 
-// Edit and Riwayat edit stay in view at the right edge while the wide table scrolls sideways, each
-// in its own column of a fixed width, so a button is always in the same place.
-const editCol = 'sticky right-40 w-24 min-w-24 shadow-[-1px_0_0_var(--color-line)]'
-const historyCol = 'sticky right-0 w-40 min-w-40 max-w-40'
-const none = <span className="inline-flex h-9 items-center px-2 text-muted">–</span>
+// Edit and Riwayat stay in view at the right edge while the wide table scrolls sideways, in one column (the
+// user, 2026-12-23: two of them hid the columns from Status on at 1270px). Edit keeps its place when a row
+// has none, so a button is always in the same place.
+const actionCol = 'sm:sticky sm:right-0 w-48 min-w-48 max-w-48 sm:shadow-[-1px_0_0_var(--color-line)]'
 const date = (iso: string) => dateFormat({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
 const isAction = (a: string | null): a is Action => a === 'MULAI' || a === 'SELESAI'
 
@@ -46,7 +45,7 @@ const COLUMNS: FilterColumn<LogRow>[] = [
   { key: 'kind', label: 'Jenis', value: (r) => KIND_LABEL[r.kind] },
   { key: 'place', label: 'Tempat', value: placeText },
   { key: 'station', label: 'Stasiun', value: (r) => r.station ?? '–' },
-  { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
+  { key: 'so', label: 'SO', value: (r) => shortSo(r.so_number) ?? '–' },
   { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
   { key: 'color', label: 'Warna', value: (r) => r.color ?? '–' },
   { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
@@ -97,8 +96,8 @@ const logSheet = (rows: LogRow[]) =>
   )
 
 /** Tab Data transaksi of Transaksi: every transaction of the period as it is now (cancelled, refused and
- * held ones too), newest first, with its column filters; column Edit where this account may edit it, and
- * column Riwayat edit (✎ Diedit N×, only once edited) opens its timeline from the read-only log. */
+ * held ones too), newest first, with its column filters; the last column has Edit where this account may
+ * edit it, and Riwayat (N×, only once edited), which opens its timeline from the read-only log. */
 export default function TransactionList({
   rows: all,
   period,
@@ -151,6 +150,7 @@ export default function TransactionList({
                 <tr>
                   <th className={th}>{column('date', 'Waktu')}</th>
                   <th className={th}>{column('kind', 'Jenis')}</th>
+                  <th className={th}>{column('status', 'Status')}</th>
                   <th className={th}>{column('place', 'Tempat')}</th>
                   <th className={th}>{column('station', 'Stasiun')}</th>
                   <th className={th}>{column('so', 'SO')}</th>
@@ -163,16 +163,14 @@ export default function TransactionList({
                   <th className={th}>{column('by', 'Oleh')}</th>
                   <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
                   <th className={`${th} text-right`}>{column('original', 'Qty awal')}</th>
-                  <th className={th}>{column('status', 'Status')}</th>
                   <th className={th}>{column('note', 'Keterangan')}</th>
-                  <th className={`${th} ${editCol} bg-snow`}>Edit</th>
-                  <th className={`${th} ${historyCol} bg-snow`}>{column('edited', 'Riwayat edit')}</th>
+                  <th className={`${th} ${actionCol} bg-snow`}>{column('edited', 'Edit dan riwayat')}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={18} className={`${cellX} py-4 text-body text-muted`}>
+                    <td colSpan={17} className={`${cellX} py-4 text-body text-muted`}>
                       Tidak ada transaksi yang cocok dengan filter.
                     </td>
                   </tr>
@@ -183,9 +181,16 @@ export default function TransactionList({
                       {date(r.at)} {hhmm(r.at)}
                     </td>
                     <td className={`${td} font-semibold`}>{KIND_LABEL[r.kind]}</td>
+                    <td className={td}>
+                      <span className={`font-semibold ${STATUS_TONE[r.status]}`}>
+                        {STATUS_GLYPH[r.status]} {statusText(r)}
+                      </span>
+                    </td>
                     <td className={td}>{placeText(r)}</td>
                     <td className={td}>{r.station ?? '–'}</td>
-                    <td className={td}>{r.so_number ?? '–'}</td>
+                    <td className={td} title={r.so_number ?? undefined}>
+                      {shortSo(r.so_number) ?? '–'}
+                    </td>
                     <td className={td}>{r.style ?? '–'}</td>
                     <td className={td}>{r.color ?? '–'}</td>
                     <td className={td}>{r.size ?? '–'}</td>
@@ -200,36 +205,32 @@ export default function TransactionList({
                     </td>
                     <td className={`${td} text-right tabular-nums`}>{num(r.original_qty)}</td>
                     <td className={td}>
-                      <span className={`font-semibold ${STATUS_TONE[r.status]}`}>
-                        {STATUS_GLYPH[r.status]} {statusText(r)}
-                      </span>
-                    </td>
-                    <td className={td}>
                       <span className="block max-w-64 truncate" title={r.reason ?? r.note ?? ''}>
                         {r.reason ?? r.note ?? '–'}
                       </span>
                     </td>
-                    <td className={`${td} ${editCol} bg-paper`}>
-                      {r.can_edit ? (
-                        <button type="button" className={button} onClick={() => onEdit(r)}>
-                          Edit
-                        </button>
-                      ) : (
-                        none
-                      )}
-                    </td>
-                    <td className={`${td} ${historyCol} bg-paper`}>
-                      {r.edits > 0 ? (
-                        <button
-                          type="button"
-                          className="h-9 rounded-lg px-2 text-body-sm font-semibold text-sun-ink underline-offset-2 hover:underline"
-                          onClick={() => onHistory(r)}
-                        >
-                          ✎ Diedit {r.edits}×
-                        </button>
-                      ) : (
-                        none
-                      )}
+                    <td className={`${td} ${actionCol} bg-paper`}>
+                      <div className="flex h-9 items-center gap-1">
+                        <span className="w-16 shrink-0">
+                          {r.can_edit ? (
+                            <button type="button" className={button} onClick={() => onEdit(r)}>
+                              Edit
+                            </button>
+                          ) : (
+                            <span className="px-3 text-muted">–</span>
+                          )}
+                        </span>
+                        {r.edits > 0 && (
+                          <button
+                            type="button"
+                            title={`Diedit ${r.edits}×, lihat riwayatnya`}
+                            className="h-9 rounded-lg px-2 text-body-sm font-semibold text-sun-ink underline-offset-2 hover:underline"
+                            onClick={() => onHistory(r)}
+                          >
+                            ✎ Riwayat {r.edits}×
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
