@@ -1687,6 +1687,12 @@ class ProductionTotals(BaseModel):
     problems: int
 
 
+class ProductionChannel(BaseModel):
+    channel: Literal["SY", "WH0"] = Field(description="WH0 = Wholesale, SAMPLE WH0 included")
+    target: int = Field(description="Kanban qty of its jobs shown")
+    received: int = Field(description="Of those, finished at the last step (ST5)")
+
+
 class ProductionStage(BaseModel):
     process_code: str
     label: str
@@ -1752,6 +1758,9 @@ class ProductionReport(BaseModel):
         description="The Operator filter's choices: workers who scanned a job of this product type"
     )
     totals: ProductionTotals
+    channels: list[ProductionChannel] = Field(
+        description="SY and WH0, always both; jobs of any other ACCOUNT are only in totals"
+    )
     stages: list[ProductionStage]
     sos: list[ProductionSo]
     problems: list[ProductionProblem]

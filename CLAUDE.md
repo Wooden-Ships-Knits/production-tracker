@@ -595,7 +595,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   scanned (an accepted scan whose net qty is still theirs, so not one an edit moved to another worker); its
   choices are the workers who scanned a job of the product type (`operators`, by name).
   The card Kirim ke ST5 (between Di line and Diterima; the user, 2026-12-15) is `totals.sent`, every piece of
-  `st5_transfers` of the jobs shown, received or still on its way. Problems are only a mismatch after a scan, never
+  `st5_transfers` of the jobs shown, received or still on its way. Under the number cards, SY (yellow) and WH0
+  (blue; the user, 2026-12-23; `channels`, `production/ChannelCards.tsx`): pieces received at ST5 / kanban qty of the
+  same jobs, so today's HARI by default and never above 100%; the channel is `importer.channel_of` of the ACCOUNT (SAMPLE WH0 =
+  WH0), another account (PHOTOSHOOT) is in neither card. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
