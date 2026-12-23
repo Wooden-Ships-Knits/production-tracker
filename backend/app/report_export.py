@@ -25,7 +25,7 @@ COLUMNS = [
     ("Ukuran", 10),
     ("Line", 14),
     ("Account", 14),
-    ("Status penerimaan", 18),
+    ("Status", 18),
     ("QTY Diterima", 14),
     ("QTY Kanban", 12),
     ("Barcode", 18),
@@ -62,7 +62,7 @@ def products_xlsx(products: list[dict[str, Any]]) -> bytes:
                 _text(p["size"]),
                 _text(p["line_code"]),
                 _text(p["channel"]),
-                "Lengkap" if complete else "Belum lengkap",
+                "Done" if complete else "Belum lengkap",
                 p["received_qty"],
                 p["qty"],
                 p["barcode"],
@@ -75,6 +75,49 @@ def products_xlsx(products: list[dict[str, Any]]) -> bytes:
     for (cell,) in sheet.iter_rows(min_row=2, min_col=len(COLUMNS), max_col=len(COLUMNS)):
         cell.number_format = "dd/mm/yyyy hh:mm"
     return _finish(book, COLUMNS)
+
+
+# The last columns of the WIP and Dikirim ke ST5 lists: (sheet, status, pieces, time).
+_STAGES = {
+    "wip": ("WIP", "WIP", "QTY di line", "Scan terakhir"),
+    "sent": ("Dikirim ke ST5", "Dikirim ke ST5", "QTY dikirim", "Terakhir dikirim"),
+}
+
+
+def stage_xlsx(items: list[dict[str, Any]], stage: str) -> bytes:
+    """The products of the card WIP or Dikirim ke ST5 of Laporan gudang, laid out as
+    `products_xlsx` with the pieces at that stage."""
+    title, status, pieces, last = _STAGES[stage]
+    columns = [
+        *COLUMNS[:7],
+        (pieces, 14),
+        *COLUMNS[8:10],
+        (last, 18),
+    ]
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = title
+    sheet.append([name for name, _ in columns])
+    for p in items:
+        sheet.append(
+            [
+                _text(p["so_number"]),
+                _text(p["style"]),
+                _text(p["color"]),
+                _text(p["size"]),
+                _text(p["line_code"]),
+                _text(p["channel"]),
+                status,
+                p["stage_qty"],
+                p["qty"],
+                p["barcode"],
+                _local(p["stage_at"]),
+            ]
+        )
+    for (cell,) in sheet.iter_rows(min_row=2, min_col=len(columns), max_col=len(columns)):
+        cell.number_format = "dd/mm/yyyy hh:mm"
+    return _finish(book, columns)
 
 
 def _finish(book: Workbook, columns: list[tuple[str, int]]) -> bytes:

@@ -865,6 +865,19 @@ export interface PartialItem {
   last_received_at: string | null
 }
 
+/** A product in the card WIP or Dikirim ke ST5: its pieces there and the latest scan (or send). */
+export interface StageItem extends PartialItem {
+  stage_qty: number
+  stage_at: string | null
+}
+
+/** One card of Laporan gudang: products, different SO numbers among them, pieces. */
+export interface ReportStage {
+  products: number
+  orders: number
+  pieces: number
+}
+
 // ---- shipment (mirrors Shipment* in app/schemas.py) ---------------------------------------
 
 export interface ShipmentMetrics {
@@ -974,6 +987,12 @@ export interface Report {
   products_total: number
   /** Products received in part (e.g. 4/8), newest receipt first, at most 200 (every one with `all`). */
   partial: PartialItem[]
+  /** The cards of Laporan gudang, as of now: at the line, sent and not received yet, received in
+   * part, received in full. Every piece is in one card; a product may be in several. */
+  stages: Record<'wip' | 'sent' | 'partial' | 'complete', ReportStage>
+  /** The products of the first two cards, latest first (the other two are in `products`). */
+  wip: StageItem[]
+  sent: StageItem[]
 }
 
 function query(params: Record<string, string | number | null | undefined>): string {
@@ -1695,7 +1714,8 @@ export const readApi = {
     request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
-  /** "Produk di gudang" as an Excel file (every product, same filters as `report`). */
+  /** "Produk di gudang", or with `stage` one card's products, as an Excel file (every product, same
+   * filters as `report`). */
   reportProductsExcel: (params: Record<string, string | null>, apiKey?: string) =>
     download(`/api/v1/report/st5/products.xlsx${query(params)}`, 'produk-di-gudang.xlsx', { apiKey }),
   outputDaily: (params: Record<string, string | null>, apiKey?: string) =>

@@ -1,7 +1,7 @@
 """Read API for the andon dashboard and other internal dashboards (X-API-Key or admin cookie)."""
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
@@ -23,7 +23,13 @@ from app.kanban_today import kanban_today
 from app.models import Line
 from app.output_report import output_by_day, output_by_month, receipt_log
 from app.production_report import production_report
-from app.report_export import capacity_xlsx, products_xlsx, worker_log_xlsx, workers_xlsx
+from app.report_export import (
+    capacity_xlsx,
+    products_xlsx,
+    stage_xlsx,
+    worker_log_xlsx,
+    workers_xlsx,
+)
 from app.schemas import (
     AnalysisOptions,
     AnalysisOutput,
@@ -356,18 +362,31 @@ def report_products_xlsx(
     collection: str | None = None,
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = None,
+    stage: Literal["wip", "sent", "partial", "complete"] | None = None,
     session: Session = Depends(get_session),
 ) -> Response:
-    """The report's "Produk di gudang" list as an Excel file: every product (no 200-row limit),
-    same filters as /report/st5."""
+    """The report's list as an Excel file: every product (no 200-row limit), same filters as
+    /report/st5. `stage` is one card's products (WIP, Dikirim ke ST5, Belum lengkap, Done);
+    without it every product at the warehouse ("Produk di gudang")."""
     filters, from_date, to_date = _report_args(channel, line, season, collection, from_, to)
-    products = report_st5(session, filters, from_date, to_date, list_max=None)["products"]
+    data = report_st5(session, filters, from_date, to_date, list_max=None)
+    if stage in ("wip", "sent"):
+        content = stage_xlsx(data[stage], stage)
+    else:
+        content = products_xlsx(
+            [
+                p
+                for p in data["products"]
+                if stage is None or (p["received_qty"] >= p["qty"]) == (stage == "complete")
+            ]
+        )
+    name = {"wip": "wip-line", "sent": "dikirim-ke-st5", "partial": "belum-lengkap"}.get(
+        stage or "", "done" if stage else "produk-di-gudang"
+    )
     return Response(
-        products_xlsx(products),
+        content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": f'attachment; filename="produk-di-gudang-{today_local()}.xlsx"'
-        },
+        headers={"Content-Disposition": f'attachment; filename="{name}-{today_local()}.xlsx"'},
     )
 
 

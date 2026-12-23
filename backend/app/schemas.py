@@ -874,6 +874,30 @@ class ReceivedItem(PartialItem):
     period_qty: int
 
 
+class StageItem(PartialItem):
+    """A product in the WIP or Dikirim ke ST5 card: its pieces there and the latest scan (or
+    Kirim ke ST5) that put them there."""
+
+    stage_qty: int
+    stage_at: datetime | None
+
+
+class ReportStage(BaseModel):
+    products: int
+    orders: int = Field(description="Different SO numbers among the products")
+    pieces: int
+
+
+class ReportStages(BaseModel):
+    """The cards of Laporan gudang, as of now (the period does not matter). Every piece is in one
+    card, so a product whose pieces are in several stages counts in each."""
+
+    wip: ReportStage = Field(description="At the line: started, not sent, not received")
+    sent: ReportStage = Field(description="Kirim ke ST5 done, not received by ST5 yet")
+    partial: ReportStage = Field(description="Received by ST5 in part, e.g. 4/8")
+    complete: ReportStage = Field(description="Received by ST5 in full")
+
+
 class Report(BaseModel):
     as_of: datetime
     from_: dt.date = Field(alias="from")
@@ -895,6 +919,11 @@ class Report(BaseModel):
     # Products received in part (e.g. 4/8), newest receipt first, at most 200 (every one with
     # ?all=1).
     partial: list[PartialItem]
+    stages: ReportStages
+    # The products of the cards WIP and Dikirim ke ST5, latest first, at most 200 (every one with
+    # ?all=1); the ones of the other two cards are in `products`.
+    wip: list[StageItem]
+    sent: list[StageItem]
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
 

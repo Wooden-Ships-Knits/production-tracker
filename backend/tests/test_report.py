@@ -2,15 +2,20 @@
 line, collection and day, and the barcodes received only in part."""
 
 from datetime import date
+from io import BytesIO
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
+from app.db import get_engine
 from app.routers import read_v1
 from tests.factories import (
     Stations,
     accept_flag,
     make_product,
+    make_transfer,
     reader,
     scan,
     set_progress,
@@ -108,10 +113,6 @@ def test_product_list_all(
 
 
 def test_products_excel(client: TestClient, received: None) -> None:
-    from io import BytesIO
-
-    from openpyxl import load_workbook
-
     res = client.get(f"/api/v1/report/st5/products.xlsx?{DAY}&channel=SY", headers=reader())
     assert res.status_code == 200, res.text
     assert res.headers["content-type"].startswith("application/vnd.openxmlformats")
@@ -126,14 +127,14 @@ def test_products_excel(client: TestClient, received: None) -> None:
         "Ukuran",
         "Line",
         "Account",
-        "Status penerimaan",
+        "Status",
         "QTY Diterima",
     )
     by_barcode = {r[9]: r for r in rows[1:]}
     # Only SY (the filter), complete and in part; quantities are numbers.
     assert set(by_barcode) == {"200000101", "200000104"}
     assert by_barcode["200000101"][6:9] == ("Belum lengkap", 6, 8)
-    assert by_barcode["200000104"][6] == "Lengkap"
+    assert by_barcode["200000104"][6] == "Done"
     # The row of a product not fully received is orange, a complete one is not.
     fills = {
         row[9].value: {c.fill.fgColor.rgb for c in row if c.fill.fill_type == "solid"}
@@ -141,6 +142,97 @@ def test_products_excel(client: TestClient, received: None) -> None:
     }
     assert fills["200000101"] == {"00FDE7C7"}
     assert fills["200000104"] == set()
+
+
+@pytest.fixture
+def staged(client: TestClient, st: Stations) -> None:
+    """One job of 8 in three stages at once, and one job per other case."""
+    make_product("200000201", qty=8, channel="SY", so_number="SO-1")
+    make_product("200000202", qty=2, channel="SY", so_number="SO-1")
+    make_product("200000203", qty=1, channel="Wholesale", so_number="SO-2")
+    make_product("200000204", qty=4, channel="SY", so_number="SO-3")
+    # 8 started, 5 of them sent, 2 of those received: 3 at the line, 3 on their way, 2 received.
+    set_progress("200000201", "KNIT", started=8, finished=8, at=t(0))
+    done = scan(client, st["QC"], "200000201", "SELESAI", at=t(10), qty=5)
+    make_transfer(done["scan_id"], at=t(20))
+    scan(client, st["ST5"], "200000201", "SELESAI", at=t(30), qty=2)
+    # Only started: all of it at the line, though one process is further than the other.
+    set_progress("200000202", "KNIT", started=2, finished=1, at=t(50))
+    set_progress("200000202", "LINKING", started=1, at=t(51))
+    # Received without a Kirim ke ST5: it left the line, nothing is on its way.
+    scan(client, st["ST5"], "200000203", "SELESAI", at=t(40))
+    # 200000204 was never scanned: in no card.
+
+
+def test_stages(client: TestClient, staged: None) -> None:
+    body = client.get(f"/api/v1/report/st5?{DAY}", headers=reader()).json()
+    assert body["stages"] == {
+        "wip": {"products": 2, "orders": 1, "pieces": 5},
+        "sent": {"products": 1, "orders": 1, "pieces": 3},
+        "partial": {"products": 1, "orders": 1, "pieces": 2},
+        "complete": {"products": 1, "orders": 1, "pieces": 1},
+    }
+    # The two received cards are the ones the totals already split.
+    assert (body["total"]["partial"], body["total"]["complete"]) == (1, 1)
+    # Latest scan first, with the pieces of that stage.
+    assert [(i["barcode"], i["stage_qty"], i["qty"]) for i in body["wip"]] == [
+        ("200000202", 2, 2),
+        ("200000201", 3, 8),
+    ]
+    [sent] = body["sent"]
+    assert (sent["barcode"], sent["stage_qty"], sent["so_number"]) == ("200000201", 3, "SO-1")
+
+
+def test_stages_follow_filters_not_the_period(client: TestClient, staged: None) -> None:
+    url = "/api/v1/report/st5?from=2026-01-01&to=2026-01-01&channel=Wholesale"
+    stages = client.get(url, headers=reader()).json()["stages"]
+    assert {name: s["products"] for name, s in stages.items()} == {
+        "wip": 0,
+        "sent": 0,
+        "partial": 0,
+        "complete": 1,
+    }
+
+
+def test_cancelled_send_is_back_at_the_line(client: TestClient, staged: None) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO st5_transfer_corrections (correction_id, transfer_id, kind, qty,"
+                " reason, actor) SELECT gen_random_uuid(), transfer_id, 'CANCEL', qty,"
+                " 'salah kirim', 'leader' FROM st5_transfers"
+            )
+        )
+    stages = client.get(f"/api/v1/report/st5?{DAY}", headers=reader()).json()["stages"]
+    assert stages["sent"]["pieces"] == 0
+    assert stages["wip"]["pieces"] == 8
+
+
+@pytest.mark.parametrize(
+    ("stage", "name", "column", "rows"),
+    [
+        ("wip", "wip-line-", "QTY di line", {("200000201", "WIP", 3), ("200000202", "WIP", 2)}),
+        ("sent", "dikirim-ke-st5-", "QTY dikirim", {("200000201", "Dikirim ke ST5", 3)}),
+        ("partial", "belum-lengkap-", "QTY Diterima", {("200000201", "Belum lengkap", 2)}),
+        ("complete", "done-", "QTY Diterima", {("200000203", "Done", 1)}),
+    ],
+)
+def test_stage_excel(
+    client: TestClient,
+    staged: None,
+    stage: str,
+    name: str,
+    column: str,
+    rows: set[tuple[str, str, int]],
+) -> None:
+    res = client.get(f"/api/v1/report/st5/products.xlsx?{DAY}&stage={stage}", headers=reader())
+    assert res.status_code == 200, res.text
+    assert f'filename="{name}' in res.headers["content-disposition"]
+    sheet = load_workbook(BytesIO(res.content)).active
+    assert sheet is not None
+    found = list(sheet.iter_rows(values_only=True))
+    assert found[0][7] == column
+    assert {(r[9], r[6], r[7]) for r in found[1:]} == rows
 
 
 def test_filters(client: TestClient, received: None) -> None:

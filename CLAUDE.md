@@ -323,8 +323,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
   (`importer.channel_of`). Season is only a code like F26 / S27 (`importer.SEASON_CODE`): Product Family
   'F27 - LUXE' is season F27 + collection LUXE, 'LUXE - CHRISTMAS' is a collection (the user, 2026-12-15;
-  migration `0027` read old rows again; until it runs, the season choices keep only codes, `summary.is_season`). Laporan gudang's cards are Produk lengkap and Produk belum lengkap
-  (to date); no Sudah diterima card, those two already split it (the user, 2026-12-15). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
+  migration `0027` read old rows again; until it runs, the season choices keep only codes, `summary.is_season`). Laporan gudang's cards
+  (the user, 2026-12-23; `stages` of `/api/v1/report/st5`, `summary._stage_pieces`, `report/StageCards.tsx`, `reportStages.ts`)
+  are WIP (at the line: started, not sent, not received), Dikirim ke ST5 (`st5_sent`, not received yet; not every piece sent,
+  as Realtime's card counts) and one card with Belum lengkap (received in part) next to Done (received in full). To date,
+  never the period; every piece is in one card, so a product may be in several. A card opens its products in the list below
+  (`?status=wip|dikirim|belum-lengkap|done`; none = Produk di gudang) and Export Excel follows it (`stage`). The list's card is as tall as its rows (at most
+  the height left) and its columns have set widths, so they stay in place from card to card (the user, 2026-12-23). No Sudah
+  diterima card, Belum lengkap and Done already split it (the user, 2026-12-15). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
   output per line per day, `/api/v1/report/output`, now feeds only the /st5 chart: the Output per line
   tab, moved to Laporan on 2026-12-11 with no number cards, held only the worker report, so
   `/laporan?tab=output` and `/dashboard-laporan?view=output` open `/performa-worker`) are in
