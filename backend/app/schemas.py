@@ -203,6 +203,16 @@ class OrderBrief(BaseModel):
     closed: bool
 
 
+class JobStage(BaseModel):
+    """Pieces of a job at one place of the line (app/stages.py): Layar TV, /scan and /st5."""
+
+    key: str = Field(description="not_started, queue:<process>, work:<process>, to_st5")
+    kind: Literal["not_started", "queue", "work", "to_st5"]
+    label: str = Field(description="'Sedang rajut', 'Antri linking', 'Belum mulai', 'Menunggu ST5'")
+    rank: int = Field(description="Grows along the route; the list is the furthest first")
+    pcs: int
+
+
 class ProductBrief(BaseModel):
     barcode: str
     product_type: str
@@ -239,6 +249,11 @@ class ProductBrief(BaseModel):
     est_shipment: str | None = Field(
         default=None,
         description="Salesforce's Est. Shipment of the SO, as named there ('01-05 FCL')",
+    )
+    stages: list[JobStage] = Field(
+        default_factory=list,
+        description="Where the job's pieces not received are: 'Antri linking', 'Menunggu ST5', the"
+        " furthest first (confirmed scans; none in responses stored before 2026-12-23)",
     )
 
 
@@ -824,6 +839,11 @@ class ItemRow(BaseModel):
     last_scanned_at: datetime | None
     sent_qty: int = Field(description="Pieces the line sent to ST5 (Kirim ke ST5)")
     last_sent_at: datetime | None = Field(description="The line's last Kirim ke ST5 of the job")
+    stages: list[JobStage] = Field(
+        default_factory=list,
+        description="Where the job's pieces not received are ('Antri linking', 'Sedang rajut',"
+        " 'Menunggu ST5'), the furthest first; they and received_qty add up to qty",
+    )
 
 
 class ItemList(BaseModel):
@@ -1773,6 +1793,9 @@ class KanbanJob(BaseModel):
         " every part touched at the furthest step, at least the furthest step (Status Barang)"
     )
     received: int = Field(description="Pieces done at the route's last step (ST5)")
+    stages: list[JobStage] = Field(
+        description="Where its pieces not received are ('Antri linking 3'), the furthest first"
+    )
     state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
     sheet: dict[str, str | None] = Field(
         description="The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang)"
@@ -2510,14 +2533,6 @@ class St5Hourly(BaseModel):
 # ---- Layar TV (app/line_display.py) -------------------------------------------------------------
 
 
-class ClientOrderStage(BaseModel):
-    key: str = Field(description="not_started, queue:<process>, work:<process>, to_st5")
-    kind: Literal["not_started", "queue", "work", "to_st5"]
-    label: str = Field(description="'Sedang rajut', 'Antri linking', 'Belum mulai', 'Menunggu ST5'")
-    rank: int = Field(description="Grows along the route; the list is the furthest first")
-    pcs: int
-
-
 class ClientOrderLine(BaseModel):
     path: list[str] = Field(
         description="The planned line, then each line that scanned the job without being one of"
@@ -2527,7 +2542,7 @@ class ClientOrderLine(BaseModel):
     jobs: int
     qty: int
     received: int
-    stages: list[ClientOrderStage] = Field(description="Where this line's pieces are")
+    stages: list[JobStage] = Field(description="Where this line's pieces are")
 
 
 class ClientOrderTally(BaseModel):
@@ -2539,7 +2554,7 @@ class ClientOrderTally(BaseModel):
     next_due: dt.date | None = Field(description="The first HARI of a job not received yet")
     pct: float = Field(description="received / qty, 0 to 1")
     done: bool
-    stages: list[ClientOrderStage] = Field(
+    stages: list[JobStage] = Field(
         description="Where the pieces not received are on the line, the furthest first"
     )
     lines: list[ClientOrderLine] = Field(

@@ -197,6 +197,21 @@ export interface ProductBrief {
   shipping?: Shipping | null
   /** Salesforce's Est. Shipment of the SO as named there, month first: '01-05 FCL'. */
   est_shipment?: string | null
+  /** Where the job's pieces not received are, the furthest first (app/stages.py); absent in answers saved
+   * before 2026-12-23. */
+  stages?: JobStage[]
+}
+
+/** Pieces of a job at one place of the line, "Sedang rajut", "Antri linking", "Menunggu ST5" (app/stages.py):
+ * Layar TV, and the Produk box of /scan and /st5. */
+export interface JobStage {
+  /** not_started, queue:<process>, work:<process>, to_st5. */
+  key: string
+  kind: 'not_started' | 'queue' | 'work' | 'to_st5'
+  label: string
+  /** Grows along the route; the list comes the furthest first. */
+  rank: number
+  pcs: number
 }
 
 /** FCL (a full sea container) or AIR (the user, 2026-12-22). */
@@ -861,6 +876,9 @@ export interface ItemRow {
   sent_qty: number
   /** The line's last Kirim ke ST5 of the job. */
   last_sent_at: string | null
+  /** Where the job's pieces not received are ("Antri linking 3"), the furthest first; with received_qty they
+   * add up to qty (app/stages.py). */
+  stages: JobStage[]
 }
 
 export interface ItemList {
@@ -1841,6 +1859,8 @@ export interface KanbanJob {
    * every part touched at the furthest step, at least the furthest step; [] before the first scan. */
   working: KanbanWork[]
   received: number
+  /** Where its pieces not received are ("Antri linking 3"), the furthest first (app/stages.py). */
+  stages: JobStage[]
   state: KanbanState
   /** The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang). */
   sheet: Record<string, string | null>
@@ -2071,17 +2091,6 @@ export interface St5HourlyHour {
   average_days: number
 }
 
-/** Layar TV: pieces of an order at one place of the line, "Sedang rajut", "Antri linking". */
-export interface ClientOrderStage {
-  /** not_started, queue:<process>, work:<process>, to_st5. */
-  key: string
-  kind: 'not_started' | 'queue' | 'work' | 'to_st5'
-  label: string
-  /** Grows along the route; the list comes the furthest first. */
-  rank: number
-  pcs: number
-}
-
 /** Layar TV: a line of an order's jobs (the kanban plans a line per style, so an SO may have several); `path` is the
  * planned line, then each other line that scanned a job ("IMA → PARWATI", `moved`); [] for jobs without a line. */
 export interface ClientOrderLine {
@@ -2091,7 +2100,7 @@ export interface ClientOrderLine {
   qty: number
   received: number
   /** Where this line's pieces are. */
-  stages: ClientOrderStage[]
+  stages: JobStage[]
 }
 
 /** Layar TV (app/line_display.py): a client's or an SO's jobs due this week. */
@@ -2109,7 +2118,7 @@ export interface ClientOrderTally {
   pct: number
   done: boolean
   /** Where the pieces not received are on the line, the furthest first. */
-  stages: ClientOrderStage[]
+  stages: JobStage[]
   /** The lines of the jobs: working on them first, then done, then not started. */
   lines: ClientOrderLine[]
 }

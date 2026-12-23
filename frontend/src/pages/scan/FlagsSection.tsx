@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FlagDecision, FlagOut } from '../../lib/api.ts'
 import { dayTime, num } from '../../lib/format.ts'
+import JobStages from '../../components/JobStages.tsx'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 
 interface FlagsSectionProps {
@@ -79,9 +80,16 @@ export default function FlagsSection({ flags, decidedBy, onResolve }: FlagsSecti
                       <strong className="tabular-nums">{num(flag.qty)} pcs</strong> di-scan oleh{' '}
                       {flag.operator_name ?? `ID Karyawan ${flag.operator_badge ?? '-'}`}
                     </p>
-                    <p className="text-body text-muted">
-                      Sudah diterima: {receipts || 'belum ada'}. Status {p.status_text}.
-                    </p>
+                    <p className="text-body text-muted">Sudah diterima: {receipts || 'belum ada'}.</p>
+                    {/* Where the job's pieces are, as the Produk box says it (the user, 2026-12-23). */}
+                    <div className="mt-1">
+                      <JobStages
+                        stages={p.stages}
+                        received={p.steps.at(-1)?.done_qty ?? 0}
+                        align="start"
+                        fallback={<p className="text-body text-muted">Status {p.status_text}.</p>}
+                      />
+                    </div>
                     {error && <p className="text-body font-semibold text-red">✕ {error}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2">

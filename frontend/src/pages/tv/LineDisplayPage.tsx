@@ -7,7 +7,7 @@ import {
   type ClientOrderItem,
   type ClientOrderRow,
   type ClientOrders,
-  type ClientOrderStage,
+  type JobStage,
   type LineDisplay,
   type St5Hourly,
 } from '../../lib/api.ts'
@@ -483,7 +483,7 @@ function Bar({ value, done }: { value: number; done: boolean }) {
 const NOTE_TONE = { done: 'text-kale-ink font-semibold', late: 'text-red font-semibold', due: 'text-muted' } as const
 
 // Where an order's pieces are: the word says it (status is never colour alone), the tone only helps.
-const STAGE_TONE: Record<ClientOrderStage['kind'], string> = {
+const STAGE_TONE: Record<JobStage['kind'], string> = {
   work: 'bg-blue-soft text-blue-hover',
   queue: 'bg-sun-soft text-sun-ink',
   not_started: 'bg-subtle text-ink',
@@ -495,7 +495,7 @@ const CHIP = 'rounded-md px-2 py-0.5 text-[1.125rem] leading-snug font-semibold 
 const PCT = 'w-[3.75rem] shrink-0 text-right text-[1.375rem] font-bold tabular-nums'
 
 /** Where the pieces are ("Sedang rajut 4", "Antri linking 6", …, the furthest first) and what ST5 received. */
-function Stages({ stages, received }: { stages: ClientOrderStage[]; received: number }) {
+function Stages({ stages, received }: { stages: JobStage[]; received: number }) {
   if (stages.length === 0 && received === 0) return null
   return (
     <span className="flex flex-wrap gap-1.5" aria-label="Posisi di line">

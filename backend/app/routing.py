@@ -47,3 +47,20 @@ def load_route(session: Session, product_type: str) -> Route | None:
         return None
     steps = tuple(Step(r.process_code, r.seq, r.label, r.is_optional, r.allow_rescan) for r in rows)
     return Route(product_type, steps)
+
+
+# The step a job is sent to ST5 after is the one before this (the user, 2026-12-16: "kalau dia udah
+# selesai QC aja, jangan QC FINAL"; no line scans QC FINAL).
+SKIPPED_BEFORE_SENDING = "QC_FINAL"
+
+
+def send_step(route: Route) -> Step | None:
+    """The step whose SELESAI can be sent to ST5 (Kirim ke ST5, app/transfers.py): the last
+    production step (the one before the warehouse), or the one before it when that is QC FINAL
+    (QC on a sweater, ATT. HEADER on a swatch). Mirrored by `sendable` in
+    frontend/src/pages/scan/draftText.ts. Here, not in transfers, so app/stages.py (which the
+    summaries read) needs nothing that imports app/summary.py."""
+    steps = route.steps[:-1]  # without the warehouse
+    if steps and steps[-1].process_code == SKIPPED_BEFORE_SENDING and len(steps) >= 2:
+        return steps[-2]
+    return steps[-1] if steps else None

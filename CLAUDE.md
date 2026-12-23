@@ -513,6 +513,22 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   key too): `?line=` repeated, `line_display.tv_lines` (unknown codes dropped; none or all = every line, `lines` null),
   and the board (`st5_hourly` `lines=`) and the week's orders (`on_lines`: a job at any line of its path,
   a kanban text as the lines it stands for, `line_shares`) count those lines only; the date line names them.
+- **Where a job's pieces are** (the user, 2026-12-23: "integrasikan status menunggu dan antri ini ke flow line
+  produksi dan penerimaan ST5", then "terapkan semua": everywhere a job's status shows; `app/stages.py`): from
+  `summary._cum_cte` / `progress.step_values`'s reached and done a job's qty splits into Belum mulai, Sedang <proses>
+  (reached, not done), Antri <next step> (done at one step, not reached at the next non-optional one: after KNIT
+  "Antri linking", a swatch "Antri finishing") and Menunggu ST5 (done at `send_step`, not received); with the
+  received they add up to the qty. Confirmed scans only. `send_step` lives in `app/routing.py` (stages must not import
+  `transfers`, which imports `summary`). As `stages` (`JobStage`, furthest first, `merge_stages`) in: Layar TV, the
+  product brief (`scans.product_brief`; none in answers stored before), Status Barang's jobs (`kanban_today`,
+  `places`), and `ItemRow` (`summary.items_list` for the page's jobs only, `places_of_jobs`, and `item_detail`): the
+  read API's `/api/v1/items` and `/items/{barcode}` (a new field; `status_text` stays for the other dashboards),
+  Pengaturan › Produk and a job's Detail. Drawn by `components/JobStages.tsx` (`lib/stages.ts` `stagePills`,
+  `stagesText`): pills in the Produk box, on /scan under the colour and size with the scanned process card's queue and
+  work outlined plus Diterima ST5 (✓ once nothing is left on the line), on /st5 under the facts without Diterima (its
+  ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
+  choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
+  route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment

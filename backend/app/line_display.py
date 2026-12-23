@@ -10,10 +10,7 @@ Shopify's, a wholesale SO's client is Salesforce's Ship To Name (`sf_shipping.cl
 kanban ACCOUNT when it is not WH0 (SAMPLE WH0, PHOTOSHOOT), else the SO itself.
 
 Each order also says where its pieces not received are on the line (the user, 2026-12-22: "sedang
-rajut / antri linking"): from the cumulative pieces per step every summary uses
-(`summary._cum_cte`), a job's qty splits into pieces not started, being worked on at a step
-(reached, not done there), waiting for the next step (done at one step, not reached at the next)
-and finished at the step the line sends to ST5 but not received yet; they always add up to the qty.
+rajut / antri linking"; `app/stages.py`, which the product brief of /scan and /st5 shares).
 
 And which line works on it (the user, 2026-12-22: "tambahkan line mana yang sedang mengerjakan SO
 tersebut, dan jika ada perpindahan line, ditunjukkan"): the lines whose stations scanned the job
@@ -24,8 +21,8 @@ each such line in the order it first scanned there ("IMA → PARWATI", as Daftar
 """
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -36,32 +33,15 @@ from app import sf_shipping, st5_hourly
 from app.capacity_report import capacity_codes, line_shares
 from app.clock import app_tz
 from app.deps import get_setting
-from app.routing import Route, Step, load_route
+from app.routing import Route, load_route
 from app.shipment import so_key
+from app.stages import Stage, job_stages, merge_stages
 from app.summary import HAS_PROGRESS, NET_SCAN_QTY, _cum_cte, no_progress
-from app.transfers import send_step
 
 SHOPIFY = "Shopify (SY)"
 NO_SO = "Tanpa SO"
 NO_STYLE = "Tanpa style"
 
-# A process as the floor says it (KNIT is "rajut", as Kapasitas line's Rajut); any other: its route
-# label.
-WORDS = {
-    "KNIT": "Rajut",
-    "LINKING": "Linking",
-    "FIN": "Finishing",
-    "QC": "QC",
-    "QC_FINAL": "QC final",
-    "STAMP": "Stamp",
-    "EMBRO": "Embro",
-    "ATTACH_HEADER": "Attach header",
-    "HDR_CREATE": "Buat header",
-    "HDR_PRINT": "Print header",
-    "HDR_RECEIVED": "Header diterima",
-}
-NOT_STARTED = "Belum mulai"
-TO_ST5 = "Menunggu ST5"
 
 _IN_WEEK = "p.target_date BETWEEN :day_from AND :day_to"
 _JOBS_SQL = (
@@ -101,75 +81,6 @@ def client_of(so_number: str | None, channel: str | None, account: str | None) -
     if so_number and so_key(so_number):
         return f"SO {so_key(so_number)}", "so"
     return NO_SO, "none"
-
-
-def word_of(step: Step) -> str:
-    return WORDS.get(step.process_code) or step.label.capitalize()
-
-
-def _after(verb: str, word: str) -> str:
-    """'Antri linking', 'Sedang rajut', 'Antri QC' (an acronym keeps its capitals)."""
-    return f"{verb} {word if word.isupper() else word[:1].lower() + word[1:]}"
-
-
-@dataclass(frozen=True)
-class Stage:
-    """Pieces of a job at one place of the line. `rank` grows along the route (furthest last)."""
-
-    key: str
-    kind: str  # not_started | queue | work | to_st5
-    label: str
-    rank: int
-    pcs: int
-
-
-def job_stages(route: Route, at: Mapping[str, Any], qty: int) -> tuple[list[Stage], int]:
-    """Where a job's pieces are, and how many were received at the route's last step. `at` is its
-    `cum` row per process code (reached and done, cumulative: a piece at a later step counts)."""
-    steps = route.steps
-    final = steps[-1]
-    send = send_step(route) or final
-    main = list(steps[: steps.index(send) + 1])
-
-    def reached(s: Step) -> int:
-        return int(at[s.process_code].reached)
-
-    def done(s: Step) -> int:
-        return int(at[s.process_code].done)
-
-    out: list[Stage] = []
-
-    def add(key: str, kind: str, label: str, rank: int, pcs: int) -> None:
-        if pcs > 0:
-            out.append(Stage(key, kind, label, rank, pcs))
-
-    add("not_started", "not_started", NOT_STARTED, 0, qty - reached(main[0]))
-    for i, s in enumerate(main):
-        add(f"work:{s.process_code}", "work", _after("Sedang", word_of(s)), 2 * i + 2,
-            reached(s) - done(s))  # fmt: skip
-        if i + 1 < len(main):
-            # Waiting for the next step the job must go through (an optional STAMP or EMBRO only
-            # counts where a piece was scanned at it).
-            nxt = next((t for t in main[i + 1 :] if not t.is_optional), main[i + 1])
-            add(f"queue:{nxt.process_code}", "queue", _after("Antri", word_of(nxt)),
-                2 * main.index(nxt) + 1, done(s) - reached(main[i + 1]))  # fmt: skip
-    received = int(at[final.process_code].done)
-    if send is not final:
-        add("to_st5", "to_st5", TO_ST5, 2 * len(main) + 1, done(send) - received)
-    return out, received
-
-
-def merge_stages(groups: Iterable[Iterable[Stage]]) -> list[Stage]:
-    """Stages of several jobs added up by place, the furthest first."""
-    pcs: dict[str, int] = defaultdict(int)
-    first: dict[str, Stage] = {}
-    for stages in groups:
-        for s in stages:
-            pcs[s.key] += s.pcs
-            if s.key not in first or s.rank > first[s.key].rank:
-                first[s.key] = s
-    merged = [Stage(k, s.kind, s.label, s.rank, pcs[k]) for k, s in first.items()]
-    return sorted(merged, key=lambda s: (-s.rank, s.label))
 
 
 def job_line(
