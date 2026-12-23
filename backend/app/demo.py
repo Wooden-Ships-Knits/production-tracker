@@ -449,8 +449,7 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
 
 def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
     """Cancel the job's demo transactions newest first: receipts, then sends, then scans, then its
-    yarn (Terima benang), through the edits a person would make. Real transactions are never
-    touched."""
+    Tambah benang, through the edits a person would make. Real transactions are never touched."""
     code = job_view(session, barcode)["barcode"]
     cancelled = 0
     receipts = (
@@ -518,12 +517,12 @@ def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
             ScanCorrectionIn(correction_id=uuid.uuid4(), kind="CANCEL", reason=RESET_REASON),
         )
         cancelled += 1
-    # Terima benang: the extras first, a yarn's last receipt stays while it has one.
+    # Tambah benang of the job (a batch is of no job, so Reset leaves it).
     entries = (
         session.execute(
             text(
                 "SELECT entry_id FROM yarn_active WHERE barcode = :b AND demo"
-                " ORDER BY (kind = 'EXTRA') DESC, created_at DESC, entry_id"
+                " ORDER BY created_at DESC, entry_id"
             ),
             {"b": code},
         )

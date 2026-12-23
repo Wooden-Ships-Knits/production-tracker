@@ -12,7 +12,16 @@ from app import demo, yarn
 from app.db import get_session
 from app.deps import SessionUser, current_user
 from app.errors import ApiError
-from app.schemas import YarnCancelIn, YarnExtraIn, YarnJob, YarnList, YarnReceiptIn
+from app.schemas import (
+    YarnBatchOut,
+    YarnCancelIn,
+    YarnCancelOut,
+    YarnExtraIn,
+    YarnJob,
+    YarnList,
+    YarnReceiptIn,
+    YarnWorker,
+)
 
 router = APIRouter(prefix="/api/yarn", tags=["yarn"])
 
@@ -31,31 +40,60 @@ def yarn_list(
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """The yarns with an entry in the factory days asked (whole totals) and the period's Tambah
-    benang, newest first; at most 366 days."""
+    """The yarns of batches received in the factory days asked (whole totals) and the period's
+    Tambah benang, newest first; at most 366 days."""
     return yarn.listing(session, user, day_from, day_to, line)
+
+
+@router.get("/names", response_model=list[str])
+def yarn_names(
+    line: str | None = Query(default=None, description="Admin: a line code; none = every line"),
+    user: SessionUser = Depends(yarn_user),
+    session: Session = Depends(get_session),
+) -> list[str]:
+    """Yarn names to choose from: the ones used before and the colours of the line's jobs now."""
+    return yarn.yarn_names(session, user, line)
+
+
+@router.get("/batches/{batch_id}", response_model=YarnBatchOut)
+def yarn_batch(
+    batch_id: uuid.UUID,
+    user: SessionUser = Depends(yarn_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """One delivery to a line: its yarns and every receipt, cancelled ones too."""
+    return yarn.batch(session, user, batch_id)
 
 
 @router.get("/jobs/{code}", response_model=YarnJob)
 def yarn_job(
     code: str,
-    line: str | None = Query(default=None, description="Admin: the receiving line's code"),
+    line: str | None = Query(default=None, description="Admin: the line that takes the yarn"),
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """A job (barcode, or a UPC of exactly one job) at the receiving line."""
+    """A job (barcode, or a UPC of exactly one job) for Tambah benang, with who worked on it."""
     return yarn.job(session, user, code, line)
 
 
-@router.post("/receipts", response_model=YarnJob)
+@router.get("/workers/{badge}", response_model=YarnWorker)
+def yarn_worker(
+    badge: str,
+    _: SessionUser = Depends(yarn_user),
+    session: Session = Depends(get_session),
+) -> dict[str, str]:
+    """An active worker by NIK, also one who never scanned at the line."""
+    return yarn.worker(session, badge)
+
+
+@router.post("/receipts", response_model=YarnBatchOut)
 def yarn_receive(
     body: YarnReceiptIn,
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """The yarns of one job the line received, all or none."""
-    marked = body.demo and demo.environment(session)
-    return yarn.receive(session, user, body, demo=marked)
+    """The yarns of a batch the line received, all or none: a new batch, or the rest of one."""
+    return yarn.receive(session, user, body)
 
 
 @router.post("/extras", response_model=YarnJob)
@@ -64,12 +102,12 @@ def yarn_extra(
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Tambah benang: more of a yarn already received, with a reason."""
+    """Tambah benang: more yarn for a job, with a reason (and whose mistake it was)."""
     marked = body.demo and demo.environment(session)
     return yarn.add_extra(session, user, body, demo=marked)
 
 
-@router.post("/entries/{entry_id}/cancel", response_model=YarnJob)
+@router.post("/entries/{entry_id}/cancel", response_model=YarnCancelOut)
 def yarn_cancel(
     entry_id: uuid.UUID,
     body: YarnCancelIn,

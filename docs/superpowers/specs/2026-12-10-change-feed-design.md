@@ -48,7 +48,7 @@ menjadi sumber kebenaran. Polanya **transactional outbox** di Postgres.
 | `flag` | operator ST5 memutuskan scan yang ditahan | `scan_id`, `barcode`, `decision`, `accepted_scan_id` |
 | `warehouse` | PACK / UNPACK / UNRECEIVE | `event_id`, `kind`, `order_key`, `barcode`, `qty`, `scan_id`, `plan_date` |
 | `transfer` | leader menekan Kirim ke ST5 (satu per scan SELESAI QC FINAL yang dikirim, `st5_transfers`) | `scan_id`, `barcode`, `qty` |
-| `yarn` | benang diterima, ditambah atau dibatalkan di Terima benang (2026-12-23) | `barcode`, `what` |
+| `yarn` | benang diterima, ditambah atau dibatalkan di Terima benang (2026-12-23) | `batch` (nomor batch di line itu) atau `barcode` (Tambah benang), `what` |
 | `shipment` | tanggal shipment ditutup | `plan_date`, `kind = CLOSED` |
 | `import` | import kanban, SO→rep, status awal, rencana shipment (satu per file; baris status awal bukan `scan` sendiri-sendiri) | `what` |
 | `master` | admin mengubah line, stasiun, alur, kartu, operator, target, rencana harian, pengaturan | `what` |

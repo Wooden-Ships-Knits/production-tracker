@@ -2,7 +2,7 @@
 more than 5 months ago goes, once nothing was ever done with it.
 
 A job with any history stays: a scan (scan_events is append-only and keeps its barcode), progress,
-a work lot, a Kirim ke ST5, a warehouse event or yarn received for it. Those are production records
+a work lot, a Kirim ke ST5, a warehouse event or a Tambah benang. Those are production records
 the reports read (Laporan gudang, Rekap bulanan, Performa worker), and the scans could not be
 deleted anyway. A job without HARI is never deleted. The backend prunes once an hour, like the
 change feed.

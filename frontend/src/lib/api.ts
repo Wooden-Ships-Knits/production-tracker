@@ -2392,6 +2392,47 @@ export const demoApi = {
 
 // ---- Terima benang (spec 2026-12-23-yarn-receiving-design.md): whole grams per line + job + yarn ----
 
+export interface YarnCancelled {
+  reason: string
+  actor: string
+  at: string
+}
+
+export interface YarnTotal {
+  yarn: string
+  estimate_g: number
+  received_g: number
+  /** Of the estimate, not received yet. */
+  left_g: number
+}
+
+export interface YarnReceipt {
+  entry_id: string
+  yarn: string
+  estimate_g: number
+  qty_g: number
+  actor: string
+  at: string
+  cancelled: YarnCancelled | null
+}
+
+/** One delivery from the yarn warehouse to a line, for many styles. */
+export interface YarnBatch {
+  batch_id: string
+  /** 1, 2, 3 … per line. */
+  number: number
+  line: string
+  at: string
+  yarns: YarnTotal[]
+  /** Every receipt, cancelled ones too, newest first. */
+  entries: YarnReceipt[]
+}
+
+export interface YarnWorker {
+  badge: string
+  name: string
+}
+
 export interface YarnProduct {
   barcode: string
   product_type: string
@@ -2405,72 +2446,62 @@ export interface YarnProduct {
   image_thumb_url: string | null
 }
 
-export interface YarnTotal {
-  yarn: string
-  estimate_g: number
-  received_g: number
-  /** Tambah benang. */
-  extra_g: number
-  /** Of the estimate, not received yet. */
-  left_g: number
-}
-
-export interface YarnEntry {
-  entry_id: string
-  kind: 'RECEIPT' | 'EXTRA'
-  yarn: string
-  estimate_g: number | null
-  qty_g: number
-  /** EXTRA: the reason's text. */
-  reason: string | null
-  note: string | null
-  actor: string
-  at: string
-  cancelled: { reason: string; actor: string; at: string } | null
-}
-
+/** A job Tambah benang is recorded for. */
 export interface YarnJob {
   product: YarnProduct
-  /** The receiving line. */
+  /** The line that takes the yarn. */
   line: string
   /** The job's colours, one yarn each. */
   suggested: string[]
-  yarns: YarnTotal[]
-  /** Every entry, cancelled ones too, newest first. */
-  entries: YarnEntry[]
-  other_lines: { line: string; total_g: number }[]
+  /** Who scanned this job and with what ("KNIT · Badan depan"), most pieces first. */
+  workers: (YarnWorker & { processes: string[] })[]
+  line_workers: YarnWorker[]
+  /** Already added for it at this line. */
+  extras: { entry_id: string; yarn: string; qty_g: number; reason: string; at: string }[]
 }
 
-export interface YarnJobRef {
+/** One yarn of one batch, with its whole totals. */
+export interface YarnRow {
+  batch_id: string
+  number: number
+  line: string
+  batch_at: string
+  yarn: string
+  estimate_g: number
+  received_g: number
+  left_g: number
+  /** Every receipt of it was cancelled. */
+  cancelled: boolean
+}
+
+/** One Tambah benang. */
+export interface YarnExtraRow {
+  entry_id: string
   barcode: string
   so_number: string | null
   style: string | null
   color: string | null
   size: string | null
-  qty: number
-  /** The line that received it. */
+  /** The line that took the yarn. */
   line: string
   yarn: string
-}
-
-/** A yarn with an entry in the period, with its whole totals. */
-export interface YarnRow extends YarnJobRef {
-  estimate_g: number
-  received_g: number
-  extra_g: number
-  total_g: number
-  last_at: string
-}
-
-/** One Tambah benang. */
-export interface YarnExtraRow extends YarnJobRef {
-  entry_id: string
   qty_g: number
   reason_code: string
   reason: string
   note: string | null
+  /** Whose mistake it was; null = not a worker's. */
+  operator_badge: string | null
+  operator_name: string | null
   actor: string
   at: string
+  cancelled: YarnCancelled | null
+}
+
+export interface YarnReason {
+  code: string
+  label: string
+  /** A worker's mistake by nature, never one, or null = the leader says. */
+  worker: boolean | null
 }
 
 export interface YarnList {
@@ -2478,7 +2509,7 @@ export interface YarnList {
   extras: YarnExtraRow[]
   /** The lines the account may choose. */
   lines: { code: string; name: string }[]
-  reasons: { code: string; label: string }[]
+  reasons: YarnReason[]
 }
 
 export interface YarnReceiptItem {
@@ -2496,6 +2527,7 @@ export interface YarnExtraIn {
   qty_g: number
   reason_code: string
   note: string | null
+  operator_badge: string | null
   demo?: boolean
 }
 
@@ -2503,11 +2535,20 @@ export const yarnApi = {
   /** `line`: an admin's choice, null = every line (a leader always gets their own). */
   list: (dayFrom: string, dayTo: string, line: string | null) =>
     request<YarnList>(`/api/yarn${query({ day_from: dayFrom, day_to: dayTo, line })}`),
+  /** Yarn names to choose from: used before, and the colours of the line's jobs of about now. */
+  names: (line: string | null) => request<string[]>(`/api/yarn/names${query({ line })}`),
+  batch: (batchId: string) => request<YarnBatch>(`/api/yarn/batches/${batchId}`),
   /** `line` null: a leader's own, for an admin the job's planned line. */
   job: (code: string, line: string | null) => request<YarnJob>(`/api/yarn/jobs/${encodeURIComponent(code)}${query({ line })}`),
-  receive: (body: { barcode: string; line: string; items: YarnReceiptItem[]; demo?: boolean }) =>
-    request<YarnJob>('/api/yarn/receipts', { method: 'POST', body }),
+  worker: (badge: string) => request<YarnWorker>(`/api/yarn/workers/${encodeURIComponent(badge)}`),
+  /** `batch_id` made here: a new one is a new batch (of `line`), a known one the rest of it. */
+  receive: (body: { batch_id: string; line: string | null; items: YarnReceiptItem[] }) =>
+    request<YarnBatch>('/api/yarn/receipts', { method: 'POST', body }),
   addExtra: (body: YarnExtraIn) => request<YarnJob>('/api/yarn/extras', { method: 'POST', body }),
+  /** `batch`: the receipt's batch as it is now (null for a Tambah benang). */
   cancel: (entryId: string, reason: string) =>
-    request<YarnJob>(`/api/yarn/entries/${entryId}/cancel`, { method: 'POST', body: { reason } }),
+    request<{ entry_id: string; batch: YarnBatch | null }>(`/api/yarn/entries/${entryId}/cancel`, {
+      method: 'POST',
+      body: { reason },
+    }),
 }

@@ -1,8 +1,10 @@
-"""Terima benang (spec 2026-12-23-yarn-receiving-design.md): yarn a line receives per kanban job.
+"""Terima benang (spec 2026-12-23-yarn-receiving-design.md): yarn a line receives in batches.
 
-`yarn_entries`: grams of one yarn a line received for a job (RECEIPT, with the estimate typed from
-the yarn warehouse's paper) or took on top of it (EXTRA, always with a reason; LAINNYA with an
-explanation). `yarn_cancellations`: a wrong entry taken back, one per entry. Both append-only, like
+`yarn_batches`: one delivery from the yarn warehouse to a line, numbered per line; its yarn is for many
+styles, so it names no job. `yarn_entries`: grams of one yarn received in a batch (RECEIPT, with the
+estimate typed from the warehouse's paper), or taken on top for a job where yarn was spoiled or short
+(EXTRA, always with a reason; LAINNYA with an explanation; `operator_badge` when it was a worker's
+mistake). `yarn_cancellations`: a wrong entry taken back, one per entry. All append-only, like
 scan_events. The view `yarn_active` is every entry not cancelled: all sums read it.
 
 Revision ID: 0036
@@ -17,32 +19,49 @@ down_revision = "0035"
 branch_labels = None
 depends_on = None
 
-TABLES = ("yarn_entries", "yarn_cancellations")
+TABLES = ("yarn_batches", "yarn_entries", "yarn_cancellations")
 
 
 def upgrade() -> None:
     op.execute(
         """
+        CREATE TABLE yarn_batches (
+            batch_id   uuid PRIMARY KEY,
+            line_id    integer NOT NULL REFERENCES lines (id),
+            number     integer NOT NULL CHECK (number > 0),
+            actor      text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            UNIQUE (line_id, number)
+        );
+
         CREATE TABLE yarn_entries (
-            entry_id    uuid PRIMARY KEY,
-            kind        text NOT NULL CHECK (kind IN ('RECEIPT', 'EXTRA')),
-            barcode     text NOT NULL REFERENCES products (barcode),
-            line_id     integer NOT NULL REFERENCES lines (id),
-            yarn        text NOT NULL CHECK (yarn <> ''),
-            estimate_g  integer CHECK (estimate_g > 0),
-            qty_g       integer NOT NULL CHECK (qty_g > 0),
-            reason_code text,
-            note        text,
-            demo        boolean NOT NULL DEFAULT false,
-            actor       text NOT NULL,
-            created_at  timestamptz NOT NULL DEFAULT now(),
-            CONSTRAINT yarn_entries_receipt_has_estimate
-                CHECK ((kind = 'RECEIPT') = (estimate_g IS NOT NULL)),
-            CONSTRAINT yarn_entries_extra_has_reason
-                CHECK ((kind = 'EXTRA') = (reason_code IS NOT NULL)),
+            entry_id       uuid PRIMARY KEY,
+            kind           text NOT NULL CHECK (kind IN ('RECEIPT', 'EXTRA')),
+            line_id        integer NOT NULL REFERENCES lines (id),
+            batch_id       uuid REFERENCES yarn_batches (batch_id),
+            barcode        text REFERENCES products (barcode),
+            yarn           text NOT NULL CHECK (yarn <> ''),
+            estimate_g     integer CHECK (estimate_g > 0),
+            qty_g          integer NOT NULL CHECK (qty_g > 0),
+            reason_code    text,
+            note           text,
+            operator_badge text,
+            demo           boolean NOT NULL DEFAULT false,
+            actor          text NOT NULL,
+            created_at     timestamptz NOT NULL DEFAULT now(),
+            CONSTRAINT yarn_entries_receipt_of_a_batch CHECK (
+                (kind = 'RECEIPT') = (batch_id IS NOT NULL)
+                AND (kind = 'RECEIPT') = (estimate_g IS NOT NULL)
+            ),
+            CONSTRAINT yarn_entries_extra_of_a_job CHECK (
+                (kind = 'EXTRA') = (barcode IS NOT NULL)
+                AND (kind = 'EXTRA') = (reason_code IS NOT NULL)
+                AND (kind = 'EXTRA' OR operator_badge IS NULL)
+            ),
             CONSTRAINT yarn_entries_other_has_note
                 CHECK (reason_code IS DISTINCT FROM 'LAINNYA' OR note IS NOT NULL)
         );
+        CREATE INDEX yarn_entries_batch ON yarn_entries (batch_id);
         CREATE INDEX yarn_entries_barcode ON yarn_entries (barcode);
         CREATE INDEX yarn_entries_created ON yarn_entries (created_at);
 

@@ -4,65 +4,57 @@ import { panel, panelBody, panelFooter, panelHeader, panelThead, panelTitle } fr
 import { usePagination } from '../../components/usePagination.tsx'
 import type { YarnRow } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { dayTime, num, shortSo } from '../../lib/format.ts'
-import { differenceText, grams, totalsOf } from '../../lib/yarn.ts'
+import { hhmm, num } from '../../lib/format.ts'
+import { differenceText, grams, rowStatus, totalsOf } from '../../lib/yarn.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { actionCol, fullDate, right, rowButton, td, th } from './yarnText.ts'
 
+/** A cancelled yarn has no estimate left to compare with. */
+const differenceOf = (r: YarnRow) => (r.cancelled ? '–' : differenceText(r.received_g, r.estimate_g))
 const byNumber = (n: number) => String(n + 10_000_000).padStart(9, '0')
 
 const COLUMNS: FilterColumn<YarnRow>[] = [
-  { key: 'last', label: 'Terakhir', value: (r) => fullDate(r.last_at), sortBy: (r) => r.last_at },
-  { key: 'so', label: 'SO', value: (r) => shortSo(r.so_number) ?? '–' },
-  { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
-  { key: 'color', label: 'Color', value: (r) => r.color ?? '–' },
-  { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
-  { key: 'qty', label: 'Qty', value: (r) => String(r.qty), sortBy: (r) => byNumber(r.qty) },
+  { key: 'date', label: 'Tanggal', value: (r) => fullDate(r.batch_at), sortBy: (r) => r.batch_at },
+  { key: 'batch', label: 'Batch', value: (r) => String(r.number), sortBy: (r) => byNumber(r.number) },
   { key: 'line', label: 'Line', value: (r) => r.line },
   { key: 'yarn', label: 'Benang', value: (r) => r.yarn },
   { key: 'estimate', label: 'Estimasi', value: (r) => num(r.estimate_g), sortBy: (r) => byNumber(r.estimate_g) },
   { key: 'received', label: 'Diterima', value: (r) => num(r.received_g), sortBy: (r) => byNumber(r.received_g) },
-  { key: 'extra', label: 'Tambahan', value: (r) => num(r.extra_g), sortBy: (r) => byNumber(r.extra_g) },
-  { key: 'total', label: 'Total', value: (r) => num(r.total_g), sortBy: (r) => byNumber(r.total_g) },
-  {
-    key: 'difference',
-    label: 'Selisih',
-    value: (r) => differenceText(r.total_g, r.estimate_g),
-    sortBy: (r) => byNumber(r.total_g - r.estimate_g),
-  },
+  { key: 'difference', label: 'Selisih', value: differenceOf, sortBy: (r) => byNumber(r.received_g - r.estimate_g) },
+  { key: 'status', label: 'Status', value: rowStatus },
 ]
 
 const yarnSheet = (rows: YarnRow[]) =>
   sheet<YarnRow>(
     'Penerimaan benang',
     [
-      { header: 'Terakhir', value: (r) => r.last_at, kind: 'datetime' },
-      { header: 'SO', value: (r) => r.so_number },
-      { header: 'Barcode', value: (r) => r.barcode },
-      { header: 'Style', value: (r) => r.style },
-      { header: 'Color', value: (r) => r.color },
-      { header: 'Size', value: (r) => r.size },
-      { header: 'Qty', value: (r) => r.qty, kind: 'number' },
+      { header: 'Waktu batch', value: (r) => r.batch_at, kind: 'datetime' },
+      { header: 'Batch', value: (r) => r.number, kind: 'number' },
       { header: 'Line', value: (r) => r.line },
       { header: 'Benang', value: (r) => r.yarn },
       { header: 'Estimasi (g)', value: (r) => r.estimate_g, kind: 'number' },
       { header: 'Diterima (g)', value: (r) => r.received_g, kind: 'number' },
-      { header: 'Tambahan (g)', value: (r) => r.extra_g, kind: 'number' },
-      { header: 'Total (g)', value: (r) => r.total_g, kind: 'number' },
-      { header: 'Selisih (g)', value: (r) => r.total_g - r.estimate_g, kind: 'number' },
+      { header: 'Selisih (g)', value: (r) => r.received_g - r.estimate_g, kind: 'number' },
+      { header: 'Status', value: rowStatus },
     ],
     rows,
   )
 
-/** Tab Penerimaan: the yarns with an entry in the period, one row per job, line and yarn with its whole totals,
- * the last touched first. Tambah benang and Detail (every entry, and Batalkan) per row. */
+const STATUS = {
+  Lengkap: { glyph: '✓', look: 'font-semibold text-kale-ink' },
+  'Belum lengkap': { glyph: '!', look: 'font-semibold text-sun-ink' },
+  Dibatalkan: { glyph: '–', look: 'text-muted' },
+}
+
+/** Tab Penerimaan: the yarns with a receipt in the period, one row per batch and yarn with its whole totals, the newest
+ * batch first. Terima sisa while some of the estimate is still to come, and Detail (the batch's receipts, Batalkan). */
 export default function YarnList({
   rows: all,
   period,
   loading,
   showLine,
-  onExtra,
+  onRest,
   onDetail,
 }: {
   rows: YarnRow[]
@@ -71,7 +63,7 @@ export default function YarnList({
   loading: boolean
   /** An admin sees every line; a leader only their own, so no column for it. */
   showLine: boolean
-  onExtra: (row: YarnRow) => void
+  onRest: (row: YarnRow) => void
   onDetail: (row: YarnRow) => void
 }) {
   const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(all, COLUMNS)
@@ -102,73 +94,65 @@ export default function YarnList({
             <table className="w-full border-collapse text-body">
               <thead className={panelThead}>
                 <tr>
-                  <th className={th}>{column('last', 'Terakhir')}</th>
-                  <th className={th}>{column('so', 'SO')}</th>
-                  <th className={th}>{column('style', 'Style')}</th>
-                  <th className={th}>{column('color', 'Color')}</th>
-                  <th className={th}>{column('size', 'Size')}</th>
-                  <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
+                  <th className={th}>{column('date', 'Tanggal')}</th>
+                  <th className={`${th} text-right`}>{column('batch', 'Batch')}</th>
                   {showLine && <th className={th}>{column('line', 'Line')}</th>}
                   <th className={th}>{column('yarn', 'Benang')}</th>
                   <th className={`${th} text-right`}>{column('estimate', 'Estimasi')}</th>
                   <th className={`${th} text-right`}>{column('received', 'Diterima')}</th>
-                  <th className={`${th} text-right`}>{column('extra', 'Tambahan')}</th>
-                  <th className={`${th} text-right`}>{column('total', 'Total')}</th>
                   <th className={`${th} text-right`}>{column('difference', 'Selisih')}</th>
+                  <th className={th}>{column('status', 'Status')}</th>
                   <th className={`${th} ${actionCol} bg-snow`}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={14} className={`${td} text-muted`}>
+                    <td colSpan={9} className={`${td} text-muted`}>
                       Tidak ada benang yang cocok dengan filter.
                     </td>
                   </tr>
                 )}
-                {paged.rows.map((r) => (
-                  <tr key={`${r.barcode}|${r.line}|${r.yarn}`} className="border-t border-line">
-                    <td className={`${td} tabular-nums`} title={fullDate(r.last_at)}>
-                      {dayTime(r.last_at)}
-                    </td>
-                    <td className={td} title={r.so_number ?? undefined}>
-                      {shortSo(r.so_number) ?? '–'}
-                    </td>
-                    <td className={td}>{r.style ?? '–'}</td>
-                    <td className={td}>{r.color ?? '–'}</td>
-                    <td className={td}>{r.size ?? '–'}</td>
-                    <td className={`${td} ${right}`}>{num(r.qty)}</td>
-                    {showLine && <td className={td}>{r.line}</td>}
-                    <td className={`${td} font-semibold`}>{r.yarn}</td>
-                    <td className={`${td} ${right}`}>{grams(r.estimate_g)}</td>
-                    <td className={`${td} ${right}`}>{grams(r.received_g)}</td>
-                    <td className={`${td} ${right} ${r.extra_g > 0 ? 'font-semibold' : 'text-muted'}`}>
-                      {r.extra_g > 0 ? `+${grams(r.extra_g)}` : '–'}
-                    </td>
-                    <td className={`${td} ${right} font-semibold`}>{grams(r.total_g)}</td>
-                    <td className={`${td} ${right} ${r.total_g > r.estimate_g ? 'font-semibold text-sun-ink' : 'text-muted'}`}>
-                      {differenceText(r.total_g, r.estimate_g)}
-                    </td>
-                    <td className={`${td} ${actionCol} bg-paper`}>
-                      <span className="flex gap-2">
-                        <button type="button" className={rowButton} onClick={() => onExtra(r)}>
-                          Tambah benang
-                        </button>
-                        <button type="button" className={rowButton} onClick={() => onDetail(r)}>
-                          Detail
-                        </button>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {paged.rows.map((r) => {
+                  const status = rowStatus(r)
+                  const { glyph, look } = STATUS[status]
+                  return (
+                    <tr key={`${r.batch_id}|${r.yarn}`} className={`border-t border-line ${r.cancelled ? 'text-muted' : ''}`}>
+                      <td className={`${td} tabular-nums`}>
+                        {fullDate(r.batch_at)} <span className="text-muted">{hhmm(r.batch_at)}</span>
+                      </td>
+                      <td className={`${td} ${right}`}>{r.number}</td>
+                      {showLine && <td className={td}>{r.line}</td>}
+                      <td className={`${td} font-semibold`}>{r.yarn}</td>
+                      <td className={`${td} ${right}`}>{r.cancelled ? '–' : grams(r.estimate_g)}</td>
+                      <td className={`${td} ${right} font-semibold`}>{r.cancelled ? '–' : grams(r.received_g)}</td>
+                      <td className={`${td} ${right}`}>{differenceOf(r)}</td>
+                      <td className={`${td} ${look}`}>
+                        {glyph} {status}
+                      </td>
+                      <td className={`${td} ${actionCol} bg-paper`}>
+                        <span className="flex gap-2">
+                          <button type="button" className={rowButton} onClick={() => onDetail(r)}>
+                            Detail
+                          </button>
+                          {!r.cancelled && r.left_g > 0 && (
+                            <button type="button" className={rowButton} onClick={() => onRest(r)}>
+                              Terima sisa
+                            </button>
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
           <footer className={panelFooter}>
             <p>
-              Total <strong className="tabular-nums">{grams(totals.total)}</strong>
+              Estimasi <strong className="tabular-nums">{grams(totals.estimate)}</strong>
               {' · '}Diterima <strong className="tabular-nums">{grams(totals.received)}</strong>
-              {' · '}Tambahan <strong className="tabular-nums">{grams(totals.extra)}</strong>
+              {' · '}Belum datang <strong className="tabular-nums">{grams(totals.left)}</strong>
             </p>
             {paged.inlinePager}
           </footer>

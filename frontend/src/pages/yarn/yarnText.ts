@@ -29,6 +29,6 @@ export interface JobName {
 }
 
 /** "MERRY CREW CHUNKY NIGHT NAVY/RED PAPRIKA S/M". */
-export const jobText = (j: JobName) => [j.style, j.color, j.size].filter(Boolean).join(' ')
+export const jobText = (j: Omit<JobName, 'qty'>) => [j.style, j.color, j.size].filter(Boolean).join(' ')
 /** "SO 74124 · 2 pcs". */
 export const jobSub = (j: JobName) => `SO ${shortSo(j.so_number) ?? '–'} · ${j.qty} pcs`

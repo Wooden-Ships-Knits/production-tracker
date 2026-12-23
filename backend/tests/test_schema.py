@@ -120,6 +120,7 @@ def test_rejected_event_needs_a_reason(conn: Connection) -> None:
         models.HourlyTarget,
         models.ApiKey,
         models.SettingRow,
+        models.YarnBatch,
         models.YarnEntry,
         models.YarnCancellation,
     ],

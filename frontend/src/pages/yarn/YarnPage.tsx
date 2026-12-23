@@ -3,31 +3,48 @@ import { useSearchParams } from 'react-router-dom'
 import PageTabs from '../../components/PageTabs.tsx'
 import { pageX, titleRow } from '../../components/page.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
-import { ApiError, readApi, yarnApi, type Change, type YarnList as YarnData } from '../../lib/api.ts'
+import {
+  ApiError,
+  readApi,
+  yarnApi,
+  type Change,
+  type YarnBatch,
+  type YarnExtraRow,
+  type YarnJob,
+  type YarnList as YarnData,
+} from '../../lib/api.ts'
 import { useAuth } from '../../lib/auth.ts'
+import { classifyScan } from '../../lib/classify.ts'
+import { registerDemoPage } from '../../lib/demoPage.ts'
 import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import { grams, totalsOf } from '../../lib/yarn.ts'
+import { extraTotal, grams, totalsOf } from '../../lib/yarn.ts'
 import { Kpi } from '../report/Card.tsx'
 import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
+import { useScanner } from '../scan/useScanner.ts'
+import BatchSheet from './BatchSheet.tsx'
+import CancelForm from './CancelForm.tsx'
+import ExtraCard from './ExtraCard.tsx'
 import ExtraList from './ExtraList.tsx'
-import ExtraSheet, { type ExtraSubject } from './ExtraSheet.tsx'
-import HistorySheet, { type HistorySubject } from './HistorySheet.tsx'
+import ExtraSheet from './ExtraSheet.tsx'
 import ReceiveCard from './ReceiveCard.tsx'
+import YarnDialog from './YarnDialog.tsx'
 import YarnList from './YarnList.tsx'
+import { ghost, jobText } from './yarnText.ts'
 
 const TABS = [
   { key: 'penerimaan', label: 'Penerimaan' },
-  { key: 'tambahan', label: 'Benang tambahan' },
+  { key: 'tambahan', label: 'Tambah benang' },
 ] as const
 type Tab = (typeof TABS)[number]['key']
 
 const EMPTY: YarnData = { rows: [], extras: [], lines: [], reasons: [] }
+const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi')
 
-/** Terima benang (the user, 2026-12-23; spec docs/superpowers/specs/2026-12-23-yarn-receiving-design.md): the yarn
- * a line gets from the yarn warehouse per kanban job, in grams, and every Tambah benang with its reason. Apart
- * from Produksi: nothing here changes a job's processes. A leader records for their own line, an admin for the
- * line chosen in the title bar (every line: the job's own). */
+/** Terima benang (the user, 2026-12-23; spec docs/superpowers/specs/2026-12-23-yarn-receiving-design.md): the yarn a
+ * line gets from the yarn warehouse per batch, in grams, and every Tambah benang with its job, reason and worker.
+ * Apart from Produksi: nothing here changes a job's processes. A leader records for their own line, an admin for the
+ * line chosen in the title bar. A job's barcode scanned on either tab opens Tambah benang. */
 export default function YarnPage() {
   const { user } = useAuth()
   const admin = user?.role === 'admin'
@@ -38,12 +55,17 @@ export default function YarnPage() {
   const tab: Tab = params.get('tab') === 'tambahan' ? 'tambahan' : 'penerimaan'
 
   const [data, setData] = useState<YarnData>(EMPTY)
+  const [names, setNames] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
-  const [extra, setExtra] = useState<{ subject: ExtraSubject; demo: boolean } | null>(null)
-  const [history, setHistory] = useState<HistorySubject | null>(null)
-  const [refresh, setRefresh] = useState<{ barcode: string; seq: number } | null>(null)
+  // The card on screen: a new batch, or the rest of `batch`. `card` counts up for a fresh one after a save.
+  const [batch, setBatch] = useState<YarnBatch | null>(null)
+  const [card, setCard] = useState(0)
+  const [opening, setOpening] = useState(false)
+  const [extra, setExtra] = useState<{ job: YarnJob; demo: boolean } | null>(null)
+  const [detail, setDetail] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState<YarnExtraRow | null>(null)
   // Counts up to load again; the effect below then reads the period and line of that moment. (A timer that kept
   // the `load` it was made with brought back the line shown before.)
   const [again, setAgain] = useState(0)
@@ -81,6 +103,18 @@ export default function YarnPage() {
     return () => clearTimeout(first)
   }, [from, to, line, again])
 
+  // Only a help while typing: without them any name can still be typed.
+  useEffect(() => {
+    let live = true
+    yarnApi
+      .names(line)
+      .then((next) => live && setNames(next))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [line, card])
+
   function scheduleLoad() {
     if (reload.current) clearTimeout(reload.current)
     reload.current = setTimeout(() => setAgain((n) => n + 1), 500)
@@ -91,16 +125,72 @@ export default function YarnPage() {
     },
     [],
   )
+
+  /** Show the card for this batch (null: a new one), with nothing typed. */
+  function showCard(next: YarnBatch | null) {
+    setBatch(next)
+    setCard((n) => n + 1)
+  }
+  async function openRest(batchId: string) {
+    if (dirty) {
+      toast.add({
+        title: 'Benang yang diisi belum disimpan',
+        description: 'Tekan Simpan atau Batal dulu, lalu buka batch lain',
+        type: 'error',
+      })
+      return
+    }
+    try {
+      showCard(await yarnApi.batch(batchId))
+    } catch (e) {
+      toast.add({ title: 'Batch tidak bisa dibuka', description: messageOf(e), type: 'error' })
+    }
+  }
+  // The batch in the card was received or cancelled elsewhere: read it again, unless numbers are being typed (the
+  // server still refuses more than what is left).
+  function rereadBatch() {
+    if (!batch || dirty) return
+    yarnApi
+      .batch(batch.batch_id)
+      .then(showCard)
+      .catch(() => undefined)
+  }
+
   function onChange(change: Change) {
     if (change.type !== 'yarn') return
     scheduleLoad()
-    const { barcode } = change.keys
-    if (typeof barcode === 'string') setRefresh({ barcode, seq: change.seq })
+    if (batch && change.line_code === batch.line && change.keys.batch === batch.number) rereadBatch()
   }
   useEventStream(readApi.streamUrl(null), { change: onChange, reconnect: scheduleLoad })
 
+  const busy = opening || extra !== null || detail !== null || cancelling !== null
+  async function openJob(raw: string, demo = false) {
+    const what = classifyScan(raw)
+    if (what.kind !== 'product') {
+      toast.add({ title: 'Bukan barcode job', description: `${raw}: scan barcode produk dari kanban`, type: 'error' })
+      return
+    }
+    setOpening(true)
+    try {
+      setExtra({ job: await yarnApi.job(what.barcode, line), demo })
+    } catch (e) {
+      toast.add({ title: 'Job tidak bisa dibuka', description: `${what.barcode}: ${messageOf(e)}`, type: 'error' })
+    } finally {
+      setOpening(false)
+    }
+  }
+  useScanner((code) => {
+    if (!busy) void openJob(code)
+  })
+  const scanDemo = useEffectEvent((barcode: string) => void openJob(barcode, true))
+  useEffect(() => {
+    if (busy) return
+    return registerDemoPage({ label: 'Tambah benang', scan: (barcode) => scanDemo(barcode) })
+  }, [busy])
+
   const totals = useMemo(() => totalsOf(data.rows), [data.rows])
-  const share = totals.estimate > 0 ? Math.round((totals.extra / totals.estimate) * 100) : 0
+  const added = useMemo(() => extraTotal(data.extras), [data.extras])
+  const share = totals.estimate > 0 ? Math.round((added / totals.estimate) * 100) : 0
   const period = from === to ? from : `${from} ${to}`
   const showLine = admin && line === null
   const receiving = tab === 'penerimaan'
@@ -115,10 +205,8 @@ export default function YarnPage() {
               Line
               <select
                 aria-label="Line penerima"
-                className="h-10 rounded-lg border border-line bg-paper pl-3 text-body font-semibold text-ink disabled:opacity-50"
+                className="h-10 rounded-lg border border-line bg-paper pl-3 text-body font-semibold text-ink"
                 value={line ?? ''}
-                disabled={dirty}
-                title={dirty ? 'Simpan atau batalkan benang yang sedang diisi dulu' : undefined}
                 onChange={(e) => {
                   // The select keeps no focus, so the scanner's next Enter never changes it.
                   e.target.blur()
@@ -144,18 +232,23 @@ export default function YarnPage() {
       </header>
 
       <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
-        {/* Kept while the other tab is open: numbers typed for a job are not lost. */}
+        {/* Kept while the other tab is open: numbers typed for a batch are not lost. */}
         <div hidden={!receiving} className="min-w-0">
           <ReceiveCard
-            key={line ?? ''}
+            key={card}
             line={line}
-            paused={!receiving || extra !== null || history !== null}
-            refresh={refresh}
+            needLine={showLine}
+            batch={batch}
+            names={names}
             onDirty={setDirty}
-            onSaved={() => void load()}
-            onExtra={(subject, demo) => setExtra({ subject, demo })}
+            onSaved={() => {
+              showCard(null)
+              void load()
+            }}
+            onClose={() => showCard(null)}
           />
         </div>
+        {!receiving && <ExtraCard opening={opening} onOpen={(barcode) => void openJob(barcode)} />}
 
         <div
           className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-md"
@@ -173,14 +266,20 @@ export default function YarnPage() {
         {receiving ? (
           <>
             <div className="grid gap-[0.9375rem] sm:grid-cols-3">
-              <Kpi label="Estimasi" value={num(totals.estimate)} unit="g" hint="Benang yang tercatat di periode ini" />
-              <Kpi label="Diterima" value={num(totals.received)} unit="g" hint="Dari gudang benang, tanpa tambahan" />
+              <Kpi label="Estimasi" value={num(totals.estimate)} unit="g" hint="Batch yang diterima di periode ini" />
+              <Kpi
+                label="Diterima"
+                value={num(totals.received)}
+                unit="g"
+                hint={totals.left > 0 ? `Belum datang ${grams(totals.left)}` : 'Tanpa benang tambahan'}
+              />
               <Kpi
                 label="Tambahan"
-                value={num(totals.extra)}
+                value={num(added)}
                 unit="g"
-                tone={totals.extra > 0 ? 'sun' : 'ink'}
-                hint={totals.extra > 0 ? `${share}% dari estimasi` : 'Tidak ada tambah benang'}
+                tone={added > 0 ? 'sun' : 'ink'}
+                hint={added === 0 ? 'Tidak ada tambah benang' : totals.estimate > 0 ? `${share}% dari estimasi` : 'Di periode ini'}
+                onClick={() => set({ tab: 'tambahan' })}
               />
             </div>
             <YarnList
@@ -188,37 +287,74 @@ export default function YarnPage() {
               period={period}
               loading={loading}
               showLine={showLine}
-              onExtra={(row) => setExtra({ subject: row, demo: false })}
-              onDetail={setHistory}
+              onRest={(row) => void openRest(row.batch_id)}
+              onDetail={(row) => setDetail(row.batch_id)}
             />
           </>
         ) : (
-          <ExtraList rows={data.extras} period={period} loading={loading} showLine={showLine} onDetail={setHistory} />
+          <ExtraList rows={data.extras} period={period} loading={loading} showLine={showLine} onCancel={setCancelling} />
         )}
       </main>
 
       {extra && (
         <ExtraSheet
-          subject={extra.subject}
+          job={extra.job}
           reasons={data.reasons}
+          names={names}
           demo={extra.demo}
           onClose={() => setExtra(null)}
-          onDone={(_job, qty) => {
-            toast.add({ title: `Benang ditambah: ${grams(qty)}`, description: extra.subject.yarn, type: 'success' })
+          onDone={(yarn, qty) => {
+            toast.add({ title: `Benang ditambah: ${grams(qty)}`, description: `${yarn} · ${jobText(extra.job.product)}`, type: 'success' })
             setExtra(null)
             void load()
           }}
         />
       )}
-      {history && (
-        <HistorySheet
-          subject={history}
-          onClose={() => setHistory(null)}
+      {detail && (
+        <BatchSheet
+          batchId={detail}
+          onClose={() => setDetail(null)}
           onChanged={() => {
-            toast.add({ title: 'Catatan benang dibatalkan', type: 'success' })
+            toast.add({ title: 'Penerimaan benang dibatalkan', type: 'success' })
             void load()
           }}
         />
+      )}
+      {cancelling && (
+        <YarnDialog
+          title="Batalkan tambah benang"
+          sub={
+            <p>
+              <strong>
+                {cancelling.yarn} {grams(cancelling.qty_g)}
+              </strong>{' '}
+              untuk {jobText(cancelling)}
+            </p>
+          }
+          onClose={() => setCancelling(null)}
+          footer={
+            <button type="button" className={`${ghost} ml-auto`} onClick={() => setCancelling(null)}>
+              Tutup
+            </button>
+          }
+        >
+          <div className="grid gap-4">
+            <p className="text-body">
+              {cancelling.reason}
+              {cancelling.operator_name && <> · {cancelling.operator_name}</>}
+              {cancelling.note && <> · {cancelling.note}</>}
+            </p>
+            <CancelForm
+              entryId={cancelling.entry_id}
+              onClose={() => setCancelling(null)}
+              onCancelled={() => {
+                toast.add({ title: 'Tambah benang dibatalkan', type: 'success' })
+                setCancelling(null)
+                void load()
+              }}
+            />
+          </div>
+        </YarnDialog>
       )}
     </div>
   )

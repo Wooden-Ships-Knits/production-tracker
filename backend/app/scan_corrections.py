@@ -23,6 +23,7 @@ leader or an admin). A scan already sent to ST5 is not edited here.
 """
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import func, select, text
@@ -374,6 +375,24 @@ def _card(session: Session, code: str | None, product_type: str) -> ProcessCard:
     return card
 
 
+def line_workers(session: Session, line_id: int) -> Sequence[Operator]:
+    """The active workers of a line, by name: whoever scanned at its stations (operators carry no
+    line of their own in practice), or whose line it is."""
+    scanned_here = (
+        select(ScanEvent.operator_badge)
+        .join(Station, Station.id == ScanEvent.station_id)
+        .where(Station.line_id == line_id, ScanEvent.operator_badge.is_not(None))
+    )
+    return session.scalars(
+        select(Operator)
+        .where(
+            Operator.active.is_(True),
+            (Operator.line_id == line_id) | Operator.badge_code.in_(scanned_here),
+        )
+        .order_by(func.coalesce(Operator.nickname, Operator.name))
+    ).all()
+
+
 def edit_choices(session: Session, user: SessionUser, scan_id: uuid.UUID) -> dict[str, Any]:
     """What Ganti pekerja and Ganti proses offer for one scan: the active workers of the scan's
     line (any other active NIK can be typed), and the process cards of its job's route below the
@@ -381,21 +400,7 @@ def edit_choices(session: Session, user: SessionUser, scan_id: uuid.UUID) -> dic
     _, product, station, _ = _line_scan(session, scan_id)
     assert station.line_id is not None
     check_line_access(user, station.line_id)
-    # The workers of the line: whoever scanned at its stations (operators carry no line of their
-    # own in practice), or whose line it is.
-    scanned_here = (
-        select(ScanEvent.operator_badge)
-        .join(Station, Station.id == ScanEvent.station_id)
-        .where(Station.line_id == station.line_id, ScanEvent.operator_badge.is_not(None))
-    )
-    workers = session.scalars(
-        select(Operator)
-        .where(
-            Operator.active.is_(True),
-            (Operator.line_id == station.line_id) | Operator.badge_code.in_(scanned_here),
-        )
-        .order_by(func.coalesce(Operator.nickname, Operator.name))
-    ).all()
+    workers = line_workers(session, station.line_id)
     route = load_route(session, product.product_type)
     steps = {s.process_code: s for s in route.steps if s.seq != route.final_seq} if route else {}
     cards = session.scalars(select(ProcessCard).order_by(ProcessCard.code)).all()

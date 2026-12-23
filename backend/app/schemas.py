@@ -2660,22 +2660,23 @@ class YarnReceiptItem(BaseModel):
     entry_id: uuid.UUID = Field(description="Idempotency key: the same id is stored once")
     yarn: YarnName
     estimate_g: Grams = Field(
-        description="For all the job's pieces; the first receipt's stays when more is received"
+        description="For the whole batch; the first receipt's stays when more is received"
     )
     qty_g: Grams
 
 
 class YarnReceiptIn(BaseModel):
-    """The yarns of one job a line received from the yarn warehouse, all or none."""
+    """The yarns of one batch a line received from the yarn warehouse, all or none."""
 
-    barcode: str = Field(max_length=64)
-    line: str | None = Field(default=None, description="Admin: the receiving line's code")
-    items: list[YarnReceiptItem] = Field(min_length=1, max_length=30)
-    demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
+    batch_id: uuid.UUID = Field(
+        description="Made by the client: a new id is a new batch, a known one the rest of it"
+    )
+    line: str | None = Field(default=None, description="Admin, new batch: the receiving line")
+    items: list[YarnReceiptItem] = Field(min_length=1, max_length=60)
 
 
 class YarnExtraIn(BaseModel):
-    """Tambah benang: more of a yarn the line already received for the job, with a reason."""
+    """Tambah benang: more yarn for a job where some was spoiled or short, with a reason."""
 
     entry_id: uuid.UUID = Field(description="Idempotency key: the same id is stored once")
     barcode: str = Field(max_length=64)
@@ -2686,11 +2687,59 @@ class YarnExtraIn(BaseModel):
     note: str | None = Field(
         default=None, max_length=500, description="Explanation; required for LAINNYA"
     )
+    operator_badge: str | None = Field(
+        default=None, max_length=64, description="Whose mistake it was; none = not a worker's"
+    )
     demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
 
 
 class YarnCancelIn(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=200)]
+
+
+class YarnCancelled(BaseModel):
+    reason: str
+    actor: str
+    at: datetime
+
+
+class YarnTotal(BaseModel):
+    yarn: str
+    estimate_g: int
+    received_g: int
+    left_g: int = Field(description="Of the estimate, not received yet")
+
+
+class YarnReceiptOut(BaseModel):
+    entry_id: uuid.UUID
+    yarn: str
+    estimate_g: int
+    qty_g: int
+    actor: str
+    at: datetime
+    cancelled: YarnCancelled | None
+
+
+class YarnBatchOut(BaseModel):
+    """One delivery to a line."""
+
+    batch_id: uuid.UUID
+    number: int = Field(description="1, 2, 3 … per line")
+    line: str
+    at: datetime
+    yarns: list[YarnTotal]
+    entries: list[YarnReceiptOut] = Field(
+        description="Every receipt, cancelled ones too, newest first"
+    )
+
+
+class YarnWorker(BaseModel):
+    badge: str
+    name: str
+
+
+class YarnJobWorker(YarnWorker):
+    processes: list[str] = Field(description="What they scanned on this job, 'KNIT · Badan depan'")
 
 
 class YarnProduct(BaseModel):
@@ -2705,76 +2754,57 @@ class YarnProduct(BaseModel):
     image_thumb_url: str | None
 
 
-class YarnTotal(BaseModel):
-    yarn: str
-    estimate_g: int
-    received_g: int
-    extra_g: int = Field(description="Tambah benang")
-    left_g: int = Field(description="Of the estimate, not received yet")
-
-
-class YarnCancelled(BaseModel):
-    reason: str
-    actor: str
-    at: datetime
-
-
-class YarnEntryOut(BaseModel):
+class YarnJobExtra(BaseModel):
     entry_id: uuid.UUID
-    kind: Literal["RECEIPT", "EXTRA"]
     yarn: str
-    estimate_g: int | None
     qty_g: int
-    reason: str | None = Field(description="EXTRA: the reason's text")
-    note: str | None
-    actor: str
+    reason: str
     at: datetime
-    cancelled: YarnCancelled | None
-
-
-class YarnOtherLine(BaseModel):
-    line: str
-    total_g: int
 
 
 class YarnJob(BaseModel):
-    """One job's yarn at one line."""
+    """A job Tambah benang is recorded for."""
 
     product: YarnProduct
-    line: str = Field(description="The receiving line")
+    line: str = Field(description="The line that takes the yarn")
     suggested: list[str] = Field(description="The job's colours, one yarn each")
-    yarns: list[YarnTotal]
-    entries: list[YarnEntryOut] = Field(description="Every entry, cancelled ones too, newest first")
-    other_lines: list[YarnOtherLine] = Field(description="Other lines with yarn for this job")
+    workers: list[YarnJobWorker] = Field(description="Who scanned this job, most pieces first")
+    line_workers: list[YarnWorker] = Field(description="The line's active workers")
+    extras: list[YarnJobExtra] = Field(description="Already added for it at this line")
 
 
-class YarnJobRef(BaseModel):
+class YarnRow(BaseModel):
+    """One yarn of one batch."""
+
+    batch_id: uuid.UUID
+    number: int
+    line: str
+    batch_at: datetime
+    yarn: str
+    estimate_g: int
+    received_g: int
+    left_g: int
+    cancelled: bool = Field(description="Every receipt of it was cancelled")
+
+
+class YarnExtraRow(BaseModel):
+    entry_id: uuid.UUID
     barcode: str
     so_number: str | None
     style: str | None
     color: str | None
     size: str | None
-    qty: int
-    line: str = Field(description="The line that received it")
+    line: str = Field(description="The line that took the yarn")
     yarn: str
-
-
-class YarnRow(YarnJobRef):
-    estimate_g: int
-    received_g: int
-    extra_g: int
-    total_g: int
-    last_at: datetime
-
-
-class YarnExtraRow(YarnJobRef):
-    entry_id: uuid.UUID
     qty_g: int
     reason_code: str
     reason: str
     note: str | None
+    operator_badge: str | None = Field(description="Whose mistake it was; none = not a worker's")
+    operator_name: str | None
     actor: str
     at: datetime
+    cancelled: YarnCancelled | None
 
 
 class YarnLine(BaseModel):
@@ -2785,10 +2815,18 @@ class YarnLine(BaseModel):
 class YarnReason(BaseModel):
     code: str
     label: str
+    worker: bool | None = Field(
+        description="A worker's mistake by nature (true), never one (false), or to be asked"
+    )
 
 
 class YarnList(BaseModel):
-    rows: list[YarnRow] = Field(description="Yarns with an entry in the period, whole totals")
-    extras: list[YarnExtraRow] = Field(description="The period's Tambah benang")
+    rows: list[YarnRow] = Field(description="Yarns of batches received in the period, whole totals")
+    extras: list[YarnExtraRow] = Field(description="The period's Tambah benang, cancelled ones too")
     lines: list[YarnLine] = Field(description="The lines the account may choose")
     reasons: list[YarnReason]
+
+
+class YarnCancelOut(BaseModel):
+    entry_id: uuid.UUID
+    batch: YarnBatchOut | None = Field(description="The receipt's batch as it is now")

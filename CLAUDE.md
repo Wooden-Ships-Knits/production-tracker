@@ -119,16 +119,19 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   sends were all cancelled is editable again.
 - **Terima benang** (the user, 2026-12-23; `/terima-benang`, admin and leader, right under Produksi; `app/yarn.py`,
   `routers/yarn.py`, `pages/yarn/`, migration `0036`, spec `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md`):
-  the yarn a line gets from the yarn warehouse per kanban job, in whole grams, apart from Produksi: not a route step,
-  it changes no progress, queue or WIP, and MULAI never asks for it. Counted per receiving line + job + yarn name
-  (`yarn_name`: upper case, single spaces; the form starts with the job's colour split at "/"). `yarn_entries` and
-  `yarn_cancellations` are append-only: a wrong entry is cancelled with a reason and recorded again; every sum reads
-  the view `yarn_active`, never `yarn_entries`. RECEIPT: the estimate is typed with the first receipt and stays that
-  one's; the first may be above it, the rest of a delivery only up to it (`over_estimate`, `yarn_complete`). EXTRA =
-  Tambah benang, only of a yarn received (`yarn_not_received`), always with a reason of `yarn.REASONS` (served by the API,
-  not mirrored in the frontend; LAINNYA needs an explanation of 5 letters, mirrored in `lib/yarn.ts`), no limit and no
-  approval; a yarn's last receipt stays while it has one (`has_extras`). `entry_id` makes a retry idempotent. A job
-  planned for another line is accepted with a warning and counts at the receiving line. Change type `yarn`.
+  the yarn a line gets from the yarn warehouse, in whole grams, apart from Produksi: not a route step, it changes no
+  progress, queue or WIP, and MULAI never asks for it. Received per **batch**, one delivery for many styles (the user,
+  2026-12-23: "terima batch"), which names no job: `yarn_batches` (number per line) and one RECEIPT per yarn. Which
+  styles a batch is for comes later from the yarn warehouse's Excel; don't guess it. The estimate is typed with a
+  yarn's first receipt and stays that one's; the first may be above it, the rest of the batch (Terima sisa) only up to
+  it (`over_estimate`). EXTRA = Tambah benang, for the **job** with the problem (its barcode scanned on either tab opens
+  the pop-up), tied to no batch: always with a reason of `yarn.REASONS` (served by the API, not mirrored in the frontend;
+  LAINNYA needs an explanation of 5 letters, mirrored in `lib/yarn.ts`), whose second value presets "Kesalahan
+  worker?"; Ya needs the worker (`operator_badge`: who scanned the job, an ID card, a NIK). No limit, no approval.
+  `yarn_name`: upper case, single spaces. All tables are append-only: a wrong entry is cancelled with a reason, stays in
+  the lists as Dibatalkan and is recorded again; every sum reads the view `yarn_active`, never `yarn_entries`.
+  `entry_id` / `batch_id` from the browser make a retry idempotent (`already_saved` when it differs). A job planned for
+  another line is accepted with a warning and counts at the receiving line. Change type `yarn` (`batch` or `barcode`).
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
@@ -160,8 +163,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
   target is refused (`demo_backwards`), Reset is the way back. A page that takes a job's barcode alone registers with
-  `lib/demoPage.ts` (Terima benang: "Scan ke Terima benang"); yarn saved from it carries `yarn_entries.demo`, and so
-  does a Tambah benang on a yarn only the demo received; Reset cancels them, extras first. `make dev-demo` runs on `tracker_demo`, a copy of the
+  `lib/demoPage.ts` (Terima benang: "Scan ke Tambah benang"); a Tambah benang saved from it carries
+  `yarn_entries.demo` and Reset cancels it (a batch names no job, so it is never demo). `make dev-demo` runs on `tracker_demo`, a copy of the
   local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
@@ -366,7 +369,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   month of the Bulan filter (the months with a job due, response `months`; `today/kanbanMonths.ts`); the
   filter is titled "Hari" and an earlier day's job not received yet no longer stays on as "Terlambat"
   (the user, 2026-12-15). A job due more than 5 months ago is deleted once nothing was ever done with it
-  (no scan, progress, lot, Kirim ke ST5, warehouse event or yarn; `app/kanban_prune.py`, hourly from the broker
+  (no scan, progress, lot, Kirim ke ST5, warehouse event or Tambah benang; `app/kanban_prune.py`, hourly from the broker
   like the change feed, change `import` `what=kanban_prune`; off with `ENABLE_KANBAN_PRUNE=false`, as on a laptop on the production database; the user, 2026-12-15); a job with history or
   without HARI stays, per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is

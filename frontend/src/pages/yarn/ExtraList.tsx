@@ -4,11 +4,14 @@ import { panel, panelBody, panelFooter, panelHeader, panelThead, panelTitle } fr
 import { usePagination } from '../../components/usePagination.tsx'
 import type { YarnExtraRow } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
-import { hhmm, num, shortSo } from '../../lib/format.ts'
-import { grams } from '../../lib/yarn.ts'
+import { dayTime, hhmm, num, shortSo } from '../../lib/format.ts'
+import { extraTotal, grams } from '../../lib/yarn.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
 import { actionCol, fullDate, right, rowButton, td, th } from './yarnText.ts'
+
+const workerOf = (r: YarnExtraRow) => (r.operator_badge ? (r.operator_name ?? `NIK ${r.operator_badge}`) : '–')
+const statusOf = (r: YarnExtraRow) => (r.cancelled ? 'Dibatalkan' : 'Tercatat')
 
 const COLUMNS: FilterColumn<YarnExtraRow>[] = [
   { key: 'date', label: 'Tanggal', value: (r) => fullDate(r.at), sortBy: (r) => r.at },
@@ -21,6 +24,7 @@ const COLUMNS: FilterColumn<YarnExtraRow>[] = [
   { key: 'yarn', label: 'Benang', value: (r) => r.yarn },
   { key: 'qty', label: 'Jumlah', value: (r) => num(r.qty_g), sortBy: (r) => String(r.qty_g).padStart(8, '0') },
   { key: 'reason', label: 'Alasan', value: (r) => r.reason },
+  { key: 'worker', label: 'Worker', value: workerOf },
   { key: 'note', label: 'Penjelasan', value: (r) => r.note ?? '–' },
   { key: 'actor', label: 'Dicatat oleh', value: (r) => r.actor },
 ]
@@ -39,30 +43,34 @@ const extraSheet = (rows: YarnExtraRow[]) =>
       { header: 'Benang', value: (r) => r.yarn },
       { header: 'Jumlah (g)', value: (r) => r.qty_g, kind: 'number' },
       { header: 'Alasan', value: (r) => r.reason },
+      { header: 'NIK worker', value: (r) => r.operator_badge },
+      { header: 'Worker', value: (r) => r.operator_name },
       { header: 'Penjelasan', value: (r) => r.note },
       { header: 'Dicatat oleh', value: (r) => r.actor },
+      { header: 'Status', value: statusOf },
+      { header: 'Alasan dibatalkan', value: (r) => r.cancelled?.reason },
     ],
     rows,
   )
 
-/** Tab Benang tambahan: every Tambah benang of the period with why, newest first (cancelled ones are left out;
- * Detail still shows them). */
+/** Every Tambah benang of the period, newest first: which job, why, and whose mistake when it was a worker's. A
+ * cancelled one stays in the list, out of the total. */
 export default function ExtraList({
   rows: all,
   period,
   loading,
   showLine,
-  onDetail,
+  onCancel,
 }: {
   rows: YarnExtraRow[]
   period: string
   loading: boolean
   showLine: boolean
-  onDetail: (row: YarnExtraRow) => void
+  onCancel: (row: YarnExtraRow) => void
 }) {
   const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(all, COLUMNS)
   const paged = usePagination(rows, `${period}|${key}`, 'tambahan')
-  const total = useMemo(() => rows.reduce((sum, r) => sum + r.qty_g, 0), [rows])
+  const total = useMemo(() => extraTotal(rows), [rows])
   return (
     <section aria-labelledby="yarn-extras-title" className={panel}>
       <header className={panelHeader}>
@@ -98,6 +106,7 @@ export default function ExtraList({
                   <th className={th}>{column('yarn', 'Benang')}</th>
                   <th className={`${th} text-right`}>{column('qty', 'Jumlah')}</th>
                   <th className={th}>{column('reason', 'Alasan')}</th>
+                  <th className={th}>{column('worker', 'Worker')}</th>
                   <th className={th}>{column('note', 'Penjelasan')}</th>
                   <th className={th}>{column('actor', 'Dicatat oleh')}</th>
                   <th className={`${th} ${actionCol} bg-snow`}>Aksi</th>
@@ -106,13 +115,13 @@ export default function ExtraList({
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={13} className={`${td} text-muted`}>
+                    <td colSpan={14} className={`${td} text-muted`}>
                       Tidak ada tambahan yang cocok dengan filter.
                     </td>
                   </tr>
                 )}
                 {paged.rows.map((r) => (
-                  <tr key={r.entry_id} className="border-t border-line">
+                  <tr key={r.entry_id} className={`border-t border-line ${r.cancelled ? 'text-muted' : ''}`}>
                     <td className={`${td} tabular-nums`}>{fullDate(r.at)}</td>
                     <td className={`${td} tabular-nums`}>{hhmm(r.at)}</td>
                     <td className={td} title={r.so_number ?? undefined}>
@@ -123,8 +132,11 @@ export default function ExtraList({
                     <td className={td}>{r.size ?? '–'}</td>
                     {showLine && <td className={td}>{r.line}</td>}
                     <td className={`${td} font-semibold`}>{r.yarn}</td>
-                    <td className={`${td} ${right} font-semibold`}>+{grams(r.qty_g)}</td>
+                    <td className={`${td} ${right} ${r.cancelled ? 'line-through' : 'font-semibold'}`}>{grams(r.qty_g)}</td>
                     <td className={td}>{r.reason}</td>
+                    <td className={td} title={r.operator_badge ? `NIK ${r.operator_badge}` : 'Bukan kesalahan worker'}>
+                      {workerOf(r)}
+                    </td>
                     <td className={td}>
                       <span className="block max-w-80 truncate" title={r.note ?? undefined}>
                         {r.note ?? '–'}
@@ -132,9 +144,13 @@ export default function ExtraList({
                     </td>
                     <td className={td}>{r.actor}</td>
                     <td className={`${td} ${actionCol} bg-paper`}>
-                      <button type="button" className={rowButton} onClick={() => onDetail(r)}>
-                        Detail
-                      </button>
+                      {r.cancelled ? (
+                        <span title={`${r.cancelled.reason} (${r.cancelled.actor}, ${dayTime(r.cancelled.at)})`}>– Dibatalkan</span>
+                      ) : (
+                        <button type="button" className={rowButton} onClick={() => onCancel(r)}>
+                          Batalkan
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
