@@ -1770,6 +1770,8 @@ export const readApi = {
     return request<LineDisplay>(`/api/v1/report/line-display${s ? `?${s}` : ''}`, { apiKey })
   },
   shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
+  shipmentPivot: (params: { from: string | null; to: string | null }) =>
+    request<ShipmentPivot>(`/api/v1/report/shipment-pivot${query(params)}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
   performanceShipment: (params: Record<string, string | null>) =>
     request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
@@ -2083,6 +2085,40 @@ export interface ShipmentToday {
     size: string
     review: string
   })[]
+}
+
+/** Shipment, the screen (app/shipment_pivot.py): pieces complete (received at ST5) and WIP per line. */
+export interface ShipmentPivotCell {
+  complete: number
+  wip: number
+}
+
+export interface ShipmentPivotRow {
+  ship_date: string
+  /** null: the Shopify orders of that ship date. */
+  so: string | null
+  /** WH0: the Salesforce order type; Shopify: SY. */
+  status: string
+  /** Per line code; BELUM KANBAN = no job yet. */
+  cells: Record<string, ShipmentPivotCell>
+}
+
+export interface ShipmentPivotSource {
+  key: 'wholesale' | 'shopify'
+  label: string
+  read_at: string | null
+  checked_at: string | null
+  error: string | null
+}
+
+export interface ShipmentPivot {
+  from: string
+  to: string
+  /** Column order. */
+  lines: string[]
+  rows: ShipmentPivotRow[]
+  /** The sources set up. */
+  sources: ShipmentPivotSource[]
 }
 
 export interface St5HourlyHour {

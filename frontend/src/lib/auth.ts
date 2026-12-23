@@ -18,6 +18,7 @@ export const SCREENS = [
   // Two menu entries since the user's 2026-12-14 ask (one /laporan with grouped tabs before).
   { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO, analisis, output, efisiensi, WIP, balance shipment', roles: ['admin'] },
   { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },
+  { to: '/shipment', label: 'Shipment', note: 'WH0 dan Shopify per line: complete dan WIP tiap tanggal kirim', roles: ['admin', 'warehouse'] },
   { to: '/performa-worker', label: 'Performa worker', note: 'Waktu kerja dan proses tiap worker', roles: ['admin', 'warehouse'] },
   // Every account, its own scope: admin every line and ST5, a leader their line, gudang ST5 (the user, 2026-12-18).
   { to: '/transaksi', label: 'Transaksi', note: 'Semua scan dan kiriman ST5, edit dan log-nya', roles: ['admin', 'leader', 'warehouse'] },

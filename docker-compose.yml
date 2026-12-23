@@ -40,11 +40,23 @@ services:
       DROPBOX_REFRESH_TOKEN: ${DROPBOX_REFRESH_TOKEN:-}
       DROPBOX_PHOTOS_ROOT: ${DROPBOX_PHOTOS_ROOT:-}
       SHIPMENT_SHEET_ID: ${SHIPMENT_SHEET_ID:-}
+      # Shipment (app/shipment_sources.py): wholesale-dashboard's export and the Shopify xlsx on Drive.
+      ENABLE_SHIPMENT_SOURCES: ${ENABLE_SHIPMENT_SOURCES:-true}
+      WHOLESALE_API_URL: ${WHOLESALE_API_URL:-}
+      WHOLESALE_API_KEY: ${WHOLESALE_API_KEY:-}
+      WH0_SHEET_ID: ${WH0_SHEET_ID:-}
+      WH0_SHEET_TAB: ${WH0_SHEET_TAB:-Shipment Plan}
+      SHOPIFY_DRIVE_FILE_ID: ${SHOPIFY_DRIVE_FILE_ID:-}
+      GOOGLE_CREDENTIALS_PATH: ${GOOGLE_CREDENTIALS_PATH:-}
       # FCL / AIR on /st5: web-apps' Salesforce copy, read only (app/sf_shipping.py). On reports-vm
       # deploy/update.sh adds docker-compose.warehouse.yml, the network it is on, when this is set.
       SALESFORCE_DATABASE_URL: ${SALESFORCE_DATABASE_URL:-}
       # The demo bar (spec 2026-12-21-demo-bar-design.md): staging's .env only. Also needs the database marker.
       DEMO_TOOLS: ${DEMO_TOOLS:-false}
+    # The Google service account key (GOOGLE_CREDENTIALS_PATH=/run/credentials/<file>.json); never in git.
+    # Outside /app: the dev stack mounts ./backend on /app.
+    volumes:
+      - ./credentials:/run/credentials:ro
     depends_on:
       db:
         condition: service_healthy

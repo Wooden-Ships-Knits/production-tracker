@@ -628,8 +628,29 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   A UPC used by exactly one job counts as that job. Packing and receipt corrections are append-only
   `warehouse_events` (corrections need a reason, never below packed); a closed shipment date
   (`shipment_closings`, only when every order is fully packed) locks receiving, packing and corrections.
-  There is no /shipment screen any more (the user, 2026-12-11; `/shipment` redirects to the first
-  screen): the board is Admin > Shipment, and /laporan "Sisa shipment" shows what a date still needs.
+  The board is Admin > Shipment, and /laporan "Sisa shipment" shows what a date still needs.
+- **Shipment** (the screen; the user, 2026-12-22, spec `docs/superpowers/specs/2026-12-22-shipment-pivot-design.md`):
+  `/shipment` in the sidebar's Laporan group, admin and gudang (a logged-in leader gets 403), the shipment pivot (ship
+  date > SO > status x line, complete / WIP) in the user's mockup A, for what ships today (the user, 2026-12-23: opens
+  on today; the Per SO table has the pivot's per line Complete and WIP, Total complete, Total WIP, Grand total). Two sources read every `SHIPMENT_PIVOT_MINUTES`
+  into memory (`app/shipment_sources.py`, last good read kept, like `shipment_feed`; off with `ENABLE_SHIPMENT_SOURCES=false` (`docker-compose.prod-db.yml`)): **WH0** for now = the reps'
+  PROBLEM LIST sheet, tab Shipment Plan (`WH0_SHEET_ID`, read with the Shopify service account; the user, 2026-12-23:
+  a released order leaves Paid Open Orders on its ship day), blocks of SHIP DATE > SO rows (`parse_wh0_plan`, the year
+  by weekday, `plan_day`; `#N/A` QTY = 0), else wholesale-dashboard's
+  `GET /api/export/paid-orders` (what its Paid Open Orders shows: PPIC's choice; `WHOLESALE_API_URL` / `_KEY` = its
+  `EXPORT_API_KEY`), ship date = its ship by, status = the job's kanban STOCK? (`stock_status`: ASAP…, PRE PRODUCE… → ASAP,
+  PREPRODUCE, empty WH0; an SO with both is a row each; the user, 2026-12-23: "untuk sekarang pakai STOCK? tapi di masa
+  depan itu bakal akan diotomasikan", not Salesforce's order type, which is Season Opening Order on nearly every SO); **Shopify** = the Drive xlsx LIST SHIPMENT
+  SHOPIFY, sheet MASTER (`SHOPIFY_DRIVE_FILE_ID`, service account key in `./credentials`, mounted read-only on
+  `/run/credentials`, so `GOOGLE_CREDENTIALS_PATH=/run/credentials/<file>.json`; drive.readonly), every row with an
+  ACTUAL SHIP, status SY. Complete = pieces received at ST5 (last step, net of corrections), WIP = the rest
+  (`app/shipment_pivot.py`): WH0 per SO from its jobs (`so_key`), units without a job in BELUM KANBAN, a job or row
+  without a line in TANPA LINE; Shopify per SKU + TARGET HARI (= the job's HARI, never a Wholesale job), receipts to the
+  oldest ship first over every row of the sheet (then the range is cut, so a filter never moves pieces), per the
+  sheet's LINE. A LINE with a note after a line's code is that line (`base_line`; the user, 2026-12-22: 'DEV (1LINE)',
+  'SRI - PO #304525' → DEV, SRI), one naming two lines ('ASTIN - RUPI') stays as written. A source value that cannot be read keeps that source's last good read with its reason. `GET
+  /api/v1/report/shipment-pivot?from=&to=` (default today, at most 92 days); totals in the browser
+  (`pages/shipment/shipmentPivot.ts`). Not Admin › Shipment's `shipment.shipment_board`.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
   processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`; the STAMP /

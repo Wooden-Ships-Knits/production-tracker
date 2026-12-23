@@ -15,6 +15,7 @@ import { capacityLink } from './pages/report/capacityLink.ts'
 const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage.tsx'))
 const AdminApp = lazy(() => import('./pages/admin/AdminApp.tsx'))
 const ReportPage = lazy(() => import('./pages/report/ReportPage.tsx'))
+const ShipmentPage = lazy(() => import('./pages/shipment/ShipmentPage.tsx'))
 const LaporanProduksiPage = lazy(() => import('./pages/report/LaporanPage.tsx'))
 const LaporanRedirect = lazy(() => import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.LaporanRedirect })))
 const PerformaProduksiRedirect = lazy(() =>
@@ -168,8 +169,14 @@ export default function App() {
             </RequireRole>
           }
         />
-        {/* The Shipment screen is gone (the user, 2026-12-11): an old bookmark lands on the user's first screen. */}
-        <Route path="/shipment" element={<Navigate to="/" replace />} />
+        <Route
+          path="/shipment"
+          element={
+            <RequireRole screen="/shipment">
+              <ShipmentPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="/admin/*"
           element={
