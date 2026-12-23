@@ -526,7 +526,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
-  account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
+  account is re-read on every request, so deactivating it logs it out. The page's session check asks again when the request got
+  no answer (`lib/session.ts`): only a 401 or a server that stays unreachable leads to /login. Three roles: `admin` opens
   everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
   /st5, /hp, /dashboard, /laporan-gudang and only ST5 stations (`default_action = SELESAI`), and
