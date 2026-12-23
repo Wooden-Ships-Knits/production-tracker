@@ -64,6 +64,15 @@ def test_a_job_gets_its_so_by_key_and_never_for_sy() -> None:
     assert sf_shipping.of(None, "Wholesale") == sf_shipping.NONE
 
 
+def test_a_client_is_the_sos_ship_to_name_and_never_for_sy() -> None:
+    sf_shipping.set_for_tests({}, {"74124": "Boutique A"})
+    assert sf_shipping.client_of("74124", "Wholesale") == "Boutique A"
+    assert sf_shipping.client_of("SO-261119-0074124", None) == "Boutique A"
+    assert sf_shipping.client_of("#74124", "SY") is None
+    assert sf_shipping.client_of("74200", "Wholesale") is None
+    assert sf_shipping.client_of(None, "Wholesale") is None
+
+
 def test_brief_and_receipts_carry_stock_and_shipping(client: TestClient, st: Stations) -> None:
     sf_shipping.set_for_tests({"74124": "01-05 FCL", "74200": "Fall 27 booking"})
     brief = product(client, st, WH)
@@ -93,24 +102,29 @@ def test_a_failed_read_keeps_the_last_good_one(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         get_settings(), "salesforce_database_url", "postgresql://reader:secret@warehouse/shopify"
     )
-    monkeypatch.setattr(sf_shipping, "_read", lambda: {"74124": "02-01 AIR"})
+    monkeypatch.setattr(
+        sf_shipping,
+        "_read",
+        lambda: sf_shipping.Read(orders={"74124": "02-01 AIR"}, clients={"74124": "Boutique A"}),
+    )
     assert sf_shipping.refresh() is True
     assert sf_shipping.refresh() is False  # the same read changes nothing
 
-    def down() -> dict[str, str]:
+    def down() -> sf_shipping.Read:
         raise psycopg.OperationalError("connection refused for reader:secret")
 
     monkeypatch.setattr(sf_shipping, "_read", down)
     assert sf_shipping.refresh() is False
     assert sf_shipping.of("74124", "Wholesale")["shipping"] == "AIR"
+    assert sf_shipping.client_of("SO-261119-0074124", "Wholesale") == "Boutique A"
     status = sf_shipping.status()
-    assert (status["configured"], status["orders"]) == (True, 1)
+    assert (status["configured"], status["orders"], status["clients"]) == (True, 1, 1)
     assert status["error"] == "Salesforce tidak bisa dibaca (OperationalError)"
     assert "secret" not in str(status)
 
 
 def test_not_configured_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    def never() -> dict[str, str]:
+    def never() -> sf_shipping.Read:
         raise AssertionError("read without an address")
 
     monkeypatch.setattr(sf_shipping, "_read", never)

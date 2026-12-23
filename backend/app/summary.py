@@ -16,6 +16,7 @@ from app.deps import get_setting
 from app.importer import SEASON_CODE
 from app.progress import load_progress, step_values
 from app.routing import load_route
+from app.stages import brief_stages, places_of_jobs
 
 
 def local_day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -794,7 +795,10 @@ def items_list(
         rows = session.execute(
             text(_ITEM_COLUMNS + _ITEMS_FROM.replace("products p", picked, 1) + order), page
         ).all()
-    return {"as_of": now_utc(), "total": total, "rows": [_item_row(r) for r in rows]}
+    # Where each job's pieces are ("Antri linking 3"; app/stages.py), for the page's jobs only.
+    at = places_of_jobs(session, ((r.barcode, r.product_type, int(r.qty)) for r in rows))
+    items = [{**_item_row(r), "stages": at.get(r.barcode, [])} for r in rows]
+    return {"as_of": now_utc(), "total": total, "rows": items}
 
 
 def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
@@ -809,8 +813,9 @@ def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
         text(_FEED_SQL + " WHERE e.barcode = :b ORDER BY e.scanned_at, e.received_at"),
         {"b": barcode},
     ).all()
+    item = {**_item_row(row), "stages": brief_stages(route, steps, row.qty) if route else []}
     return {
-        "item": _item_row(row),
+        "item": item,
         "steps": steps,
         "open_lots": open_lots_view(session, barcode=barcode),
         "events": [_feed_row(e) for e in events],

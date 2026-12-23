@@ -28,6 +28,8 @@ function SettingsForm({ initial }: { initial: Settings }) {
   )
   const [start, setStart] = useState(initial.work_start)
   const [breaks, setBreaks] = useState(() => breaksText(initial.work_breaks))
+  const [boxClose, setBoxClose] = useState(initial.box_close_at)
+  const [shipment, setShipment] = useState(initial.shipment_at)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const save = async () => {
     const parsed = Object.fromEntries(DIVISORS.map(([key]) => [key, asNumber(divisors[key])])) as Record<DivisorKey, number>
@@ -46,11 +48,26 @@ function SettingsForm({ initial }: { initial: Settings }) {
       setMessage({ tone: 'error', text: workBreaks.error })
       return
     }
+    const boxCloseAt = timeOfDay(boxClose)
+    const shipmentAt = timeOfDay(shipment)
+    if (!boxCloseAt || !shipmentAt) {
+      setMessage({ tone: 'error', text: `${boxCloseAt ? 'Target DHL/shipment' : 'Target tutup box'} harus jam seperti 15:00` })
+      return
+    }
     try {
-      const saved = await adminApi.saveSettings({ ...values, ...parsed, work_start: workStart, work_breaks: workBreaks.breaks })
+      const saved = await adminApi.saveSettings({
+        ...values,
+        ...parsed,
+        work_start: workStart,
+        work_breaks: workBreaks.breaks,
+        box_close_at: boxCloseAt,
+        shipment_at: shipmentAt,
+      })
       setValues(saved)
       setStart(saved.work_start)
       setBreaks(breaksText(saved.work_breaks))
+      setBoxClose(saved.box_close_at)
+      setShipment(saved.shipment_at)
       setDivisors(Object.fromEntries(DIVISORS.map(([key]) => [key, asText(saved[key])])) as Record<DivisorKey, string>)
       setMessage({ tone: 'ok', text: 'Pengaturan tersimpan' })
     } catch (e) {
@@ -141,6 +158,17 @@ function SettingsForm({ initial }: { initial: Settings }) {
           </Field>
           <Field label="Istirahat" hint="Contoh 12:00-13:00, 18:00-18:30. Kosongkan bila tidak ada.">
             <input className={input} value={breaks} onChange={(e) => setBreaks(e.target.value)} />
+          </Field>
+        </div>
+      </Section>
+      {/* The day's two deadlines on Layar TV (the user, 2026-12-23). */}
+      <Section title="Layar TV" intro="Target jam yang tampil di atas Output per line di Layar TV.">
+        <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
+          <Field label="Target tutup box" hint="Contoh 15:00.">
+            <input className={input} inputMode="numeric" value={boxClose} onChange={(e) => setBoxClose(e.target.value)} />
+          </Field>
+          <Field label="Target DHL/shipment" hint="Contoh 16:30.">
+            <input className={input} inputMode="numeric" value={shipment} onChange={(e) => setShipment(e.target.value)} />
           </Field>
         </div>
       </Section>

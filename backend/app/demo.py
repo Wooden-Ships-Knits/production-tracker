@@ -27,7 +27,7 @@ from app.errors import ApiError
 from app.kanban_today import AT_QC, AT_SEND, IN_PROGRESS, NOT_STARTED, RECEIVED
 from app.models import Operator, OperatorEvent, Product, ScanEvent, Station
 from app.routers.station import notify_station
-from app.routing import Route, Step, load_route
+from app.routing import Route, Step, load_route, send_step
 from app.scan_corrections import correct_scan
 from app.scans import process_scan
 from app.schemas import (
@@ -37,7 +37,7 @@ from app.schemas import (
     ScanRequest,
     TransferCorrectionIn,
 )
-from app.transfers import correct_transfer, send_step, send_to_st5, sent_qty, unsent_qty
+from app.transfers import correct_transfer, send_to_st5, sent_qty, unsent_qty
 
 MARKER = "demo_database"
 DEMO_SENDER = "demo"  # sent_by of a demo send

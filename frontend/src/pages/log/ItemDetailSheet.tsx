@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ActionChip } from '../../components/ActionChip.tsx'
+import JobStages from '../../components/JobStages.tsx'
 import { cellX, panelThead } from '../../components/panel.ts'
 import { ApiError, logApi, type JobDetail, type LogRow } from '../../lib/api.ts'
 import { dayTime, num, productTypeLabel } from '../../lib/format.ts'
@@ -110,7 +111,7 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
             {sub && <span className="font-sans text-body-lg font-normal text-muted">{sub}</span>}
           </h2>
           {item && (
-            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-body text-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-muted">
               <span>
                 SO <span className="text-ink">{item.so_number ?? '–'}</span>
               </span>
@@ -120,14 +121,21 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
               <span>
                 {productTypeLabel(item.product_type)}, {num(item.qty)} pcs, line {item.line_code ?? '–'}
               </span>
-              <span>
-                Sekarang <span className="text-ink">{item.status_text}</span>
+              {/* Where its pieces are, as Status Barang and the kiosks say it (the user, 2026-12-23). */}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                Sekarang
+                <JobStages
+                  stages={item.stages}
+                  received={item.received_qty}
+                  align="start"
+                  fallback={<span className="text-ink">{item.status_text}</span>}
+                />
               </span>
               <span>
                 Dikirim ke ST5 <span className="tabular-nums text-ink">{num(item.sent_qty)}/{num(item.qty)}</span>, diterima{' '}
                 <span className="tabular-nums text-ink">{num(item.received_qty)}/{num(item.qty)}</span>
               </span>
-            </p>
+            </div>
           )}
         </header>
         <div className="min-h-0 overflow-y-auto px-6 pt-1 pb-5">
