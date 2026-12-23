@@ -18,6 +18,7 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, KpiGroup } from '../report/Card.tsx'
 import { cellX, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
+import ChannelCards from './ChannelCards.tsx'
 import ProblemList from './ProblemList.tsx'
 import St5HourlySection, { ProjectionCard } from './St5HourlySection.tsx'
 import { ReceivedCard, TargetCard } from './HeadlineCards.tsx'
@@ -105,6 +106,10 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
     ['Kirim ke ST5', orZero(t.sent)],
     [`Diterima ${data.stages.at(-1)?.label ?? 'ST5'}`, orZero(t.received)],
     ['% diterima dari target', pct(t.received, t.target)],
+    ...(data.channels ?? []).flatMap((c): [string, number][] => [
+      [`${c.channel} target kanban`, orZero(c.target)],
+      [`${c.channel} diterima`, orZero(c.received)],
+    ]),
     ['Masalah', orZero(t.problems)],
   ]
   return [
@@ -443,6 +448,8 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
             </div>
           </section>
         )}
+
+        {data?.channels && <ChannelCards channels={data.channels} today={hariToday} />}
 
         {/* Output per jam (the user, 2026-12-21: one tab with Realtime). A session only: a TV on a read key
             cannot read its reports. */}
