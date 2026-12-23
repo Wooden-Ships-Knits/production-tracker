@@ -29,6 +29,7 @@ from app.routers import (
     scans,
     station,
     stream,
+    yarn,
 )
 from app.routers import log as transaction_log
 
@@ -146,6 +147,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_style_parts.router)
     app.include_router(capacity.router)
     app.include_router(photos.router)
+    app.include_router(yarn.router)
     app.include_router(demo.router)
     return app
 

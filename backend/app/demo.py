@@ -38,6 +38,7 @@ from app.schemas import (
     TransferCorrectionIn,
 )
 from app.transfers import correct_transfer, send_step, send_to_st5, sent_qty, unsent_qty
+from app.yarn import cancel as cancel_yarn
 
 MARKER = "demo_database"
 DEMO_SENDER = "demo"  # sent_by of a demo send
@@ -176,6 +177,7 @@ def demo_rows(session: Session, barcode: str) -> int:
                 "                            WHERE w.scan_id = e.scan_id AND w.kind = 'UNRECEIVE'))"
                 "     + (SELECT count(*) FROM st5_sent t"
                 f"         WHERE t.barcode = :b AND {DEMO_SEND} AND t.qty > 0)"
+                "     + (SELECT count(*) FROM yarn_active y WHERE y.barcode = :b AND y.demo)"
             ),
             {"b": barcode, "d": DEMO_SENDER},
         )
@@ -446,8 +448,9 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
 
 
 def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
-    """Cancel the job's demo transactions newest first: receipts, then sends, then scans, through
-    the edits a person would make. Real transactions are never touched."""
+    """Cancel the job's demo transactions newest first: receipts, then sends, then scans, then its
+    yarn (Terima benang), through the edits a person would make. Real transactions are never
+    touched."""
     code = job_view(session, barcode)["barcode"]
     cancelled = 0
     receipts = (
@@ -514,6 +517,21 @@ def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
             scan_id,
             ScanCorrectionIn(correction_id=uuid.uuid4(), kind="CANCEL", reason=RESET_REASON),
         )
+        cancelled += 1
+    # Terima benang: the extras first, a yarn's last receipt stays while it has one.
+    entries = (
+        session.execute(
+            text(
+                "SELECT entry_id FROM yarn_active WHERE barcode = :b AND demo"
+                " ORDER BY (kind = 'EXTRA') DESC, created_at DESC, entry_id"
+            ),
+            {"b": code},
+        )
+        .scalars()
+        .all()
+    )
+    for entry_id in entries:
+        cancel_yarn(session, user, entry_id, RESET_REASON)
         cancelled += 1
     session.expire_all()
     return {"cancelled": cancelled, "job": job_view(session, code)}

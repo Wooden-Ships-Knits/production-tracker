@@ -120,6 +120,8 @@ def test_rejected_event_needs_a_reason(conn: Connection) -> None:
         models.HourlyTarget,
         models.ApiKey,
         models.SettingRow,
+        models.YarnEntry,
+        models.YarnCancellation,
     ],
 )
 def test_models_match_tables(model: type[models.Base]) -> None:

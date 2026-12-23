@@ -393,3 +393,37 @@ class St5TransferCorrection(Base):
     reason: Mapped[str] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class YarnEntry(Base):
+    """Terima benang (migration 0036): grams of one yarn a line received for a job (RECEIPT) or
+    took on top of it with a reason (EXTRA). Append-only; the view yarn_active leaves out the
+    cancelled ones."""
+
+    __tablename__ = "yarn_entries"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
+    line_id: Mapped[int] = mapped_column(Integer, ForeignKey("lines.id"))
+    yarn: Mapped[str] = mapped_column(Text)
+    estimate_g: Mapped[int | None] = mapped_column(Integer)
+    qty_g: Mapped[int] = mapped_column(Integer)
+    reason_code: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class YarnCancellation(Base):
+    """A wrong yarn entry taken back (migration 0036), one per entry. Append-only."""
+
+    __tablename__ = "yarn_cancellations"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("yarn_entries.entry_id"), primary_key=True
+    )
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
