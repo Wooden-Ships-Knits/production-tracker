@@ -3,14 +3,16 @@ import type { ClientOrderItem, ClientOrderRow, St5Hourly, St5HourlyHour, St5Hour
 import {
   boardRows,
   clientNote,
+  countdown,
   dueNote,
   hourCell,
   itemSo,
   lineLabels,
+  parseTvLines,
   percent,
   scrollLoop,
-  styleList,
   targetNowNote,
+  tvLinesToKeep,
   weekText,
 } from '../pages/tv/tvBoard.ts'
 
@@ -192,8 +194,6 @@ describe('client texts', () => {
 })
 
 describe('style rows', () => {
-  const stage = (key: string, label: string, rank: number, pcs: number) =>
-    ({ key, kind: key === 'not_started' ? 'not_started' : 'work', label, rank, pcs }) as const
   const line = (path: string[], moved = false) => ({ path, moved, jobs: 1, qty: 2, received: 0, stages: [] })
 
   it('names the line working on a style, a move with the word and the way it went', () => {
@@ -205,22 +205,6 @@ describe('style rows', () => {
       more: 2,
     })
     expect(lineLabels([line([])]).chips[0]?.text).toBe('Tanpa line')
-  })
-
-  it('shows a client’s first styles and adds up the rest', () => {
-    const items = ['A', 'B', 'C', 'D'].map((style, i) =>
-      item('SO 1', style, { qty: 2, received: 1, stages: [stage('not_started', 'Belum mulai', 0, i + 1), stage('work:KNIT', 'Sedang rajut', 2, 1)] }),
-    )
-    expect(styleList(items, 4)).toEqual({ shown: items, rest: null })
-    const { shown, rest } = styleList(items, 3)
-    expect(shown.map((i) => i.style)).toEqual(['A', 'B'])
-    // C and D: 3 + 4 not started, 1 + 1 knitting, the furthest first.
-    expect(rest).toEqual({
-      count: 2,
-      qty: 4,
-      received: 2,
-      stages: [stage('work:KNIT', 'Sedang rajut', 2, 2), stage('not_started', 'Belum mulai', 0, 7)],
-    })
   })
 })
 
@@ -240,5 +224,41 @@ describe('targetNowNote', () => {
     expect(targetNowNote({ today: true, effective_hours: 3.5, in_break: false })).toBe('3,5 jam efektif sejak mulai kerja')
     expect(targetNowNote({ today: true, effective_hours: 5, in_break: true })).toBe('5,0 jam efektif · Istirahat')
     expect(targetNowNote({ today: false, effective_hours: 8, in_break: false })).toBe('8,0 jam efektif · hari penuh')
+  })
+})
+
+describe('the lines a TV shows', () => {
+  const choices = ['VERA', 'IMA', 'PARWATI', 'SRI']
+
+  it('reads the device’s choice, anything unreadable or empty as every line', () => {
+    expect(parseTvLines('["VERA"," ima ","VERA"]')).toEqual(['VERA', 'IMA'])
+    expect(parseTvLines(null)).toBeNull()
+    expect(parseTvLines('')).toBeNull()
+    expect(parseTvLines('[]')).toBeNull()
+    expect(parseTvLines('"VERA"')).toBeNull()
+    expect(parseTvLines('{"lines":["VERA"]}')).toBeNull()
+    expect(parseTvLines('[1, "", "SRI"]')).toEqual(['SRI'])
+  })
+
+  it('keeps the ticked lines in the list’s order, every one ticked as every line', () => {
+    expect(tvLinesToKeep(new Set(['SRI', 'VERA']), choices)).toEqual(['VERA', 'SRI'])
+    expect(tvLinesToKeep(new Set(choices), choices)).toBeNull()
+    expect(tvLinesToKeep(new Set(), choices)).toBeNull()
+    expect(tvLinesToKeep(new Set(['BALI', 'IMA']), choices)).toEqual(['IMA'])
+  })
+})
+
+describe('countdown', () => {
+  // Factory time is UTC+8: 09.19 WITA = 01.19 UTC.
+  const wita = (hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, 23, hh - 8, mm, ss))
+  it('counts the time left by the second, in factory time', () => {
+    expect(countdown('15:00', wita(9, 19))).toEqual({ passed: false, text: '5:41:00' })
+    expect(countdown('16:30', wita(9, 19, 48))).toEqual({ passed: false, text: '7:10:12' })
+    expect(countdown('15:00', wita(14, 59, 59))).toEqual({ passed: false, text: '0:00:01' })
+  })
+  it('says how long ago once it has gone', () => {
+    expect(countdown('15:00', wita(15, 0))).toEqual({ passed: true, text: 'Lewat 0:00:00' })
+    expect(countdown('15:00', wita(15, 25, 10))).toEqual({ passed: true, text: 'Lewat 0:25:10' })
+    expect(countdown('15:00', wita(17, 5))).toEqual({ passed: true, text: 'Lewat 2:05:00' })
   })
 })

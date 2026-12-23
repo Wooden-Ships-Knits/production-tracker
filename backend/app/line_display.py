@@ -33,8 +33,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import sf_shipping, st5_hourly
-from app.capacity_report import line_shares
+from app.capacity_report import capacity_codes, line_shares
 from app.clock import app_tz
+from app.deps import get_setting
 from app.routing import Route, Step, load_route
 from app.shipment import so_key
 from app.summary import HAS_PROGRESS, NET_SCAN_QTY, _cum_cte, no_progress
@@ -187,6 +188,17 @@ def job_line(
     return (plan, *away), True
 
 
+def on_lines(path: Sequence[str], lines: Collection[str], codes: Collection[str]) -> bool:
+    """Whether a job whose line is `path` belongs on a TV showing `lines` (the user, 2026-12-23):
+    one of its path's lines is, a kanban text as the lines of Kapasitas line it stands for (ASTIN
+    (1 LINE) is ASTIN, a tandem both), a moved job at each line it went through."""
+    return any(
+        code in lines
+        for part in path
+        for code in ([c for c, _ in line_shares(part, codes)] or [part.upper()])
+    )
+
+
 def _pct(received: int, qty: int) -> float:
     return received / qty if qty else 0.0
 
@@ -289,14 +301,17 @@ def _progress(session: Session, day_from: date, day_to: date) -> dict[str, dict[
     return per_job
 
 
-def client_orders(session: Session, today: date) -> dict[str, Any]:
+def client_orders(
+    session: Session, today: date, lines: Collection[str] | None = None
+) -> dict[str, Any]:
     """The week's jobs per client and, inside, per style of an SO (the user, 2026-12-22: "tampilkan
     per style nya saja": which line works on the style of that SO and what it is doing now; the
     kanban plans a line per style): pieces ordered and received, what is late (due before today and
     not received), the first day a job still open is due, the line and where the pieces not
     received are; a style at one line each (the kanban's plan, a style another line took apart).
     Shopify's orders are a piece each: its styles are counted over the orders, per line. Open
-    clients first (`_open_first`), a client's styles as `_working_first`."""
+    clients first (`_open_first`), a client's styles as `_working_first`. With `lines`, only the
+    jobs on one of them (`on_lines`)."""
     week_from, week_to = week_of(today)
     progress = _progress(session, week_from, week_to)
     days = {"day_from": week_from, "day_to": week_to}
@@ -304,6 +319,7 @@ def client_orders(session: Session, today: date) -> dict[str, Any]:
     for r in session.execute(text(_SCAN_LINES_SQL), days):
         worked[r.barcode].append(r.line)
     codes = set(session.scalars(text("SELECT code FROM lines")))
+    sheet = capacity_codes(session) if lines else set()
     routes: dict[str, Route | None] = {}
     clients: dict[str, dict[str, Any]] = {}
     items: dict[str, dict[tuple[str, str, tuple[str, ...]], dict[str, Any]]] = defaultdict(dict)
@@ -313,6 +329,9 @@ def client_orders(session: Session, today: date) -> dict[str, Any]:
             routes[job.product_type] = load_route(session, job.product_type)
         route = routes[job.product_type]
         if route is None:  # a product type without a route is on no line
+            continue
+        line = job_line(job.planned, worked.get(job.barcode, []), codes)
+        if lines and not on_lines(line[0], lines, sheet):
             continue
         at = progress.get(job.barcode) or no_progress(s.process_code for s in route.steps)
         qty = int(job.qty)
@@ -326,7 +345,6 @@ def client_orders(session: Session, today: date) -> dict[str, Any]:
         sos[key].add(so)
         style = " ".join((job.style or "").split()) or NO_STYLE
         one = None if kind == "sy" else so  # a Shopify style over its orders
-        line = job_line(job.planned, worked.get(job.barcode, []), codes)
         # A style of an SO at one line: the kanban plans a line per style, so this is the style
         # (a Shopify style is on several lines, one row each; so is a style another line took).
         item = items[key].setdefault(
@@ -363,11 +381,32 @@ def client_orders(session: Session, today: date) -> dict[str, Any]:
     }
 
 
-def line_display(session: Session, now: datetime) -> dict[str, Any]:
-    """GET /api/v1/report/line-display: today's lines and hours, and the week's clients."""
+def tv_lines(session: Session, wanted: Iterable[str] | None) -> tuple[list[str], list[str] | None]:
+    """Every line of Kapasitas line in its order, and those of `wanted` among them (a TV's choice,
+    kept on the TV; the user, 2026-12-23), None for every line: an unknown code is left out, and
+    none left (or all) is every line."""
+    choices = list(
+        session.scalars(text("SELECT code FROM capacity_lines ORDER BY sort_order, code"))
+    )
+    asked = {" ".join(w.split()).upper() for w in wanted or ()}
+    picked = [code for code in choices if code in asked]
+    return choices, picked if picked and len(picked) < len(choices) else None
+
+
+def line_display(
+    session: Session, now: datetime, wanted: Iterable[str] | None = None
+) -> dict[str, Any]:
+    """GET /api/v1/report/line-display: today's lines and hours, and the week's clients; with
+    `wanted`, of those lines only (the cards, the board and the orders)."""
     today = now.astimezone(app_tz()).date()
+    choices, lines = tv_lines(session, wanted)
     return {
         "as_of": now,
-        "hourly": st5_hourly.st5_hourly(session, today, None, now),
-        "clients": client_orders(session, today),
+        "lines": lines,
+        "line_choices": choices,
+        # The day's deadlines above the board (the user, 2026-12-23), the settings.
+        "box_close_at": get_setting(session, "box_close_at"),
+        "shipment_at": get_setting(session, "shipment_at"),
+        "hourly": st5_hourly.st5_hourly(session, today, None, now, lines=lines),
+        "clients": client_orders(session, today, lines),
     }

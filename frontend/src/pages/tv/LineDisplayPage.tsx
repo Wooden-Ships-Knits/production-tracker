@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import logo from '../../assets/pt-in-fashion-logo.png'
 import {
   ApiError,
@@ -14,19 +14,20 @@ import {
 import { useAuth } from '../../lib/auth.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import { pcs, pill, pillTone, projectionNote } from '../production/st5Hourly.ts'
+import { pcs } from '../production/st5Hourly.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import AutoScroll from './AutoScroll.tsx'
+import TvSettingsSheet from './TvSettingsSheet.tsx'
 import {
   boardRows,
   clientNote,
+  countdown,
   itemSo,
   lineLabels,
-  styleList,
+  parseTvLines,
   percent,
-  ratio,
-  targetNowNote,
+  TV_LINES_KEY,
   weekText,
   type BoardRow,
   type HourCell,
@@ -46,7 +47,6 @@ const text = {
   body: 'text-[1.375rem] leading-snug',
   cell: 'text-[1.5rem] leading-none tabular-nums',
   strong: 'text-[1.75rem] font-bold leading-none tabular-nums',
-  kpi: 'font-display text-[3.25rem] font-bold leading-none tracking-tight tabular-nums',
 }
 
 const clockFormat = dateFormat({ hour: '2-digit', minute: '2-digit', timeZone: TZ })
@@ -106,19 +106,28 @@ export default function LineDisplayPage() {
   const [problem, setProblem] = useState<string | null>(null)
   const [awake, wake] = useAwake(4000)
   const [full, toggleFull] = useFullscreen()
+  // The lines this TV shows (Pengaturan, the user, 2026-12-23), kept on the device; null = every line.
+  const [lines, setLines] = useState<string[] | null>(() => parseTvLines(localStorage.getItem(TV_LINES_KEY)))
+  const [settings, setSettings] = useState(false)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Only the latest read lands: an answer for the lines before a change never overwrites the new one.
+  const latest = useRef(0)
 
   async function load() {
+    const mine = ++latest.current
     try {
-      setData(await readApi.lineDisplay(apiKey))
+      const next = await readApi.lineDisplay(lines, apiKey)
+      if (mine !== latest.current) return
+      setData(next)
       setProblem(null)
     } catch (e) {
+      if (mine !== latest.current) return
       if (e instanceof ApiError && e.status === 401) askForKey()
       else setProblem(e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi')
     }
   }
   const loadNow = useEffectEvent(() => void load())
-  // On open, when the key changes, and every minute: Target saat ini moves with the clock.
+  // On open, when the key or the lines change, and every minute: Target saat ini moves with the clock.
   useEffect(() => {
     const first = setTimeout(loadNow, 0)
     const timer = setInterval(loadNow, RELOAD_MS)
@@ -126,7 +135,14 @@ export default function LineDisplayPage() {
       clearTimeout(first)
       clearInterval(timer)
     }
-  }, [apiKey])
+  }, [apiKey, lines])
+
+  const saveLines = (next: string[] | null) => {
+    if (next) localStorage.setItem(TV_LINES_KEY, JSON.stringify(next))
+    else localStorage.removeItem(TV_LINES_KEY)
+    setLines(next)
+    setSettings(false)
+  }
   useEffect(() => () => void (reload.current && clearTimeout(reload.current)), [])
 
   // A receipt at ST5, an edit, a Kapasitas line cell or a kanban import: read again, once for a burst.
@@ -153,14 +169,10 @@ export default function LineDisplayPage() {
         data={data}
         stream={stream}
         problem={problem}
-        menu={
-          user && (
-            <Link to="/" aria-label="Ke menu" title="Ke menu" className={`${TITLE_BUTTON} w-12 justify-center px-0`}>
-              <TitleIcon d="M4 6h16M4 12h16M4 18h16" />
-            </Link>
-          )
-        }
+        back={user && <BackButton />}
       >
+        {/* Every account and a TV on a read key: the choice is the device's own. */}
+        <TitleButton icon={GEAR} label="Pengaturan" onClick={() => setSettings(true)} disabled={!data} />
         <TitleButton
           icon={full ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}
           onClick={toggleFull}
@@ -172,21 +184,27 @@ export default function LineDisplayPage() {
         <p className={`m-auto ${text.body} text-muted`}>{problem ? `Belum bisa dimuat: ${problem}` : 'Memuat data produksi…'}</p>
       ) : (
         <>
-          <Kpis data={data.hourly} />
+          {/* No number cards above the board for now (the user, 2026-12-23). */}
           <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_31rem] gap-5">
-            <LineBoard data={data.hourly} />
+            <div className="flex min-h-0 flex-col gap-5">
+              <Deadlines boxClose={data.box_close_at} shipment={data.shipment_at} />
+              <LineBoard data={data.hourly} />
+            </div>
             <ClientPanel orders={data.clients} today={data.hourly.date} />
           </main>
         </>
+      )}
+      {settings && data && (
+        <TvSettingsSheet choices={data.line_choices} value={lines} onSave={saveLines} onClose={() => setSettings(false)} />
       )}
     </div>
   )
 }
 
-// The title bar's buttons (the user, 2026-12-22: "pindahkan ke title bar"), always shown and quiet: Ke menu first,
-// left of the logo, its icon alone (named for a screen reader and on hover; the user, 2026-12-22), Layar penuh at the
-// end after the clock; a click blurs Layar penuh so a key
-// on the TV's remote never presses it again.
+// The title bar's buttons (the user, 2026-12-22: "pindahkan ke title bar"), always shown and quiet: Kembali first,
+// left of the logo, its icon alone (named for a screen reader and on hover; the user, 2026-12-22), Pengaturan (the
+// user, 2026-12-23: a gear, its icon alone too) and Layar penuh at the end after the clock; a click blurs them so a
+// key on the TV's remote never presses one again.
 const TITLE_BUTTON =
   'inline-flex h-12 items-center gap-2.5 rounded-lg border border-line-strong bg-paper px-4 text-[1.125rem] font-semibold whitespace-nowrap text-ink hover:bg-subtle'
 
@@ -198,15 +216,53 @@ function TitleIcon({ d }: { d: string }) {
   )
 }
 
-function TitleButton({ icon, onClick, children }: { icon: string; onClick: () => void; children: ReactNode }) {
+/** Back to the page before (the user, 2026-12-23: the menu button became Kembali); the first screen when the board
+ * was opened directly (a new tab, the TV's start page). Full screen ends with it: it was for the board. */
+function BackButton() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const back = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    if (location.key === 'default') void navigate('/')
+    else void navigate(-1)
+  }
+  return (
+    <button type="button" onClick={back} aria-label="Kembali" title="Kembali" className={`${TITLE_BUTTON} w-12 justify-center px-0`}>
+      <TitleIcon d="M19 12H5M12 19l-7-7 7-7" />
+    </button>
+  )
+}
+
+/** A gear (the cog's outline and its hub). */
+const GEAR =
+  'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z'
+
+/** A title bar button: its icon and words, or with `label` its icon alone (the label named for a screen reader and
+ * on hover). */
+function TitleButton({
+  icon,
+  onClick,
+  disabled = false,
+  label,
+  children,
+}: {
+  icon: string
+  onClick: () => void
+  disabled?: boolean
+  label?: string
+  children?: ReactNode
+}) {
   return (
     <button
       type="button"
+      disabled={disabled}
+      aria-label={label}
+      title={label}
       onClick={(e) => {
         e.currentTarget.blur()
         onClick()
       }}
-      className={TITLE_BUTTON}
+      className={`${TITLE_BUTTON} ${label ? 'w-12 justify-center px-0' : ''} disabled:cursor-not-allowed disabled:opacity-50`}
     >
       <TitleIcon d={icon} />
       {children}
@@ -218,15 +274,15 @@ function Header({
   data,
   stream,
   problem,
-  menu,
+  back,
   children,
 }: {
   data: LineDisplay | null
   stream: 'live' | 'connecting' | 'down'
   problem: string | null
-  /** Left of the logo: Ke menu, for a logged-in account. */
-  menu: ReactNode
-  /** After the clock: Layar penuh. */
+  /** Left of the logo: Kembali, for a logged-in account. */
+  back: ReactNode
+  /** After the clock: Pengaturan, Layar penuh. */
   children: ReactNode
 }) {
   const now = useNow(1000)
@@ -236,11 +292,14 @@ function Header({
   return (
     <header className="flex items-center justify-between gap-8 border-b border-line pb-4">
       <div className="flex min-w-0 items-center gap-6">
-        {menu}
+        {back}
         <img src={logo} alt="PT In Fashion" width={960} height={241} className="h-auto w-[11rem] shrink-0" />
         <div className="min-w-0 border-l border-line pl-6">
           <h1 className="font-display text-[2.125rem] leading-tight font-bold tracking-tight">Produksi hari ini</h1>
-          <p className={`${text.small} text-muted`}>{data ? longDay.format(new Date(`${data.hourly.date}T00:00:00Z`)) : ' '}</p>
+          <p className={`${text.small} text-muted`}>
+            {data ? longDay.format(new Date(`${data.hourly.date}T00:00:00Z`)) : ' '}
+            {data?.lines && <span className="font-semibold text-ink"> · Line {data.lines.join(', ')}</span>}
+          </p>
         </div>
       </div>
       <div className="flex items-center gap-8">
@@ -260,60 +319,6 @@ function Header({
   )
 }
 
-function Kpi({ label, value, aside, foot }: { label: string; value: string; aside?: ReactNode; foot: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm">
-      <span className={text.label}>{label}</span>
-      <span className="flex items-baseline gap-3">
-        <span className={text.kpi}>{value}</span>
-        {aside}
-      </span>
-      <span className={`${text.small} truncate text-muted`}>{foot}</span>
-    </div>
-  )
-}
-
-const TONE_TEXT = { good: 'bg-kale-soft text-kale-ink', short: 'bg-sun-soft text-sun-ink', plain: 'bg-subtle text-ink' } as const
-
-function Pill({ value }: { value: number | null }) {
-  const { glyph, tone } = pillTone(value)
-  return (
-    <span className={`rounded-lg px-2.5 py-1 text-[1.375rem] font-bold tabular-nums ${TONE_TEXT[tone]}`}>
-      {glyph}
-      {pill(value)}
-    </span>
-  )
-}
-
-function Kpis({ data }: { data: St5Hourly }) {
-  const filled = data.lines.filter((l) => l.capacity !== null).length
-  const achievement = ratio(data.received_capacity_lines, data.target_now)
-  const projected = ratio(data.projection, data.target_day)
-  return (
-    <section aria-label="Ringkasan hari ini" className="grid grid-cols-5 gap-5">
-      <Kpi
-        label="Target hari ini"
-        value={pcs(data.target_day)}
-        foot={data.target_day === null ? 'Kapasitas line belum diisi' : `Kapasitas line, ${filled} line`}
-      />
-      <Kpi label="Target saat ini" value={pcs(data.target_now)} foot={targetNowNote(data)} />
-      <Kpi
-        label="Diterima ST5"
-        value={pcs(data.received)}
-        aside={achievement !== null && <Pill value={achievement} />}
-        foot="Capaian dari target saat ini"
-      />
-      <Kpi label="Efisiensi" value={data.efficiency === null ? '—' : pill(data.efficiency)} foot="Menit produksi ÷ menit tersedia" />
-      <Kpi
-        label="Proyeksi akhir hari"
-        value={pcs(data.projection)}
-        aside={projected !== null && <Pill value={projected} />}
-        foot={projectionNote(data)}
-      />
-    </section>
-  )
-}
-
 const CELL_TONE: Record<HourCell['tone'], string> = {
   future: 'text-line-strong',
   running: 'bg-blue-soft font-bold',
@@ -323,84 +328,100 @@ const CELL_TONE: Record<HourCell['tone'], string> = {
   idle: 'text-muted',
 }
 
-function Progress({ row }: { row: BoardRow }) {
-  if (row.progress === null) return null
-  const width = (v: number | null) => `${Math.min(100, Math.max(0, (v ?? 0) * 100))}%`
-  return (
-    <span className="relative mt-2 block h-2.5 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
-      <span className="absolute inset-y-0 left-0 rounded-full bg-blue" style={{ width: width(row.progress) }} />
-      {row.nowShare !== null && <span className="absolute inset-y-0 w-1 bg-ink" style={{ left: width(row.nowShare) }} />}
-    </span>
-  )
-}
-
-function BoardLine({ row, hours }: { row: BoardRow; hours: St5Hourly['hours'] }) {
+function BoardLine({ row, hours, tall }: { row: BoardRow; hours: St5Hourly['hours']; tall: string }) {
   const total = row.kind === 'total'
-  const { glyph, tone } = pillTone(row.achievement)
-  const achieveTone = tone === 'good' ? 'text-kale-ink' : tone === 'short' ? 'text-sun-ink' : ''
-  const rowTone = total ? 'border-t-2 border-line-strong bg-snow' : 'border-t border-line'
+  const sub = row.kind === 'others' ? 'Line di luar Kapasitas line' : row.mp !== null ? `${pcs(row.mp)} MP` : null
+  // The lines between rows are shadows on the cells (the table's borders are separate: collapsed ones spill 2px
+  // past the scroll box): a line under each line row but the last before TOTAL, two pixels above TOTAL.
+  const line = total
+    ? 'shadow-[inset_0_2px_0_var(--color-line-strong)]'
+    : 'shadow-[inset_0_-1px_0_var(--color-line)] [tr:last-child>&]:shadow-none'
   return (
-    <tr className={rowTone}>
-      <th scope="row" className="px-4 text-left align-middle">
+    <tr className={total ? 'h-[4.5rem] bg-snow' : tall}>
+      <th scope="row" className={`px-4 text-left align-middle ${line}`}>
         <span className="block truncate font-display text-[1.625rem] leading-tight font-bold">{row.line}</span>
-        <span className={`block ${text.small} text-muted`}>
-          {row.kind === 'others' ? 'Line di luar Kapasitas line' : row.mp !== null ? `${pcs(row.mp)} MP` : total ? ' ' : 'Belum diisi'}
-        </span>
+        {/* No "Belum diisi" under a line not filled in (the user, 2026-12-23): its name alone, centred. */}
+        {sub && <span className={`block ${text.small} text-muted`}>{sub}</span>}
       </th>
       {row.cells.map((c, i) => (
         <td
           key={c.hour}
-          className={`px-1 text-center align-middle ${text.cell} ${total ? 'font-bold' : ''} ${CELL_TONE[c.tone]} ${
+          className={`px-1 text-center align-middle ${line} ${text.cell} ${total ? 'font-bold' : ''} ${CELL_TONE[c.tone]} ${
             hours[i]?.running && c.tone !== 'running' ? 'bg-blue-soft' : ''
           }`}
         >
           {c.text}
         </td>
       ))}
-      <td className={`px-3 text-right align-middle ${text.strong}`}>{pcs(row.actual)}</td>
-      <td className="px-3 text-right align-middle">
-        <span className={`block ${text.strong} ${total ? '' : 'font-semibold'}`}>{pcs(row.targetNow)}</span>
-        <span className={`block ${text.small} text-muted`}>
-          {row.targetDay === null ? ' ' : row.targetDay <= 0 ? 'target ≤ 0' : `dari ${pcs(row.targetDay)}`}
-        </span>
-      </td>
-      <td className="px-3 text-right align-middle">
-        <span className={`block ${text.strong} ${achieveTone}`}>
-          {row.achievement === null ? '—' : `${glyph}${percent(row.achievement)}`}
-        </span>
-        <Progress row={row} />
-      </td>
-      <td className={`px-4 text-right align-middle ${text.strong} ${total ? '' : 'font-semibold'}`}>
-        {row.efficiency === null ? '—' : percent(row.efficiency)}
-      </td>
+      <td className={`px-4 text-right align-middle ${line} ${text.strong}`}>{pcs(row.actual)}</td>
     </tr>
+  )
+}
+
+// Rows the table stretches to fill the panel from: fewer (a TV showing a few lines, Pengaturan) keep a row's
+// height, instead of rows a quarter of the screen tall, and an empty row under the lines takes the rest, so
+// TOTAL always sits at the bottom of the panel (the user, 2026-12-23). More lines than the panel holds scroll
+// inside it, the hours pinned on top and TOTAL at the bottom (the user, 2026-12-23).
+const FILL_FROM_ROWS = 8
+
+// The day's two deadlines on top of Output per line (the user, 2026-12-23), the settings of Pengaturan › Layar TV,
+// written the way the floor writes a time: 15.00, with the time left counting down under the label.
+function Deadlines({ boxClose, shipment }: { boxClose: string; shipment: string }) {
+  const now = useNow(1000)
+  return (
+    <section aria-label="Target jam hari ini" className="grid shrink-0 grid-cols-2 gap-5">
+      {(
+        [
+          ['Target tutup box', boxClose],
+          ['Target DHL/shipment', shipment],
+        ] as const
+      ).map(([label, at]) => {
+        const left = countdown(at, now)
+        return (
+          <div
+            key={label}
+            className="flex items-center justify-between gap-4 rounded-xl border border-line bg-paper px-5 py-3 shadow-md"
+          >
+            <span className="flex min-w-0 flex-col gap-1.5">
+              <span className={text.label}>{label}</span>
+              {/* Gone: red, and the word says so too. */}
+              <span className={`${text.strong} ${left.passed ? 'text-red' : ''}`}>{left.text}</span>
+            </span>
+            <span className="font-display text-[2.5rem] leading-none font-bold tabular-nums">{at.replace(':', '.')}</span>
+          </div>
+        )
+      })}
+    </section>
   )
 }
 
 function LineBoard({ data }: { data: St5Hourly }) {
   const { rows, total } = boardRows(data)
-  const th = `${text.label} py-3 align-bottom`
+  // The line under the hours is a shadow too: the header stays pinned while the lines scroll.
+  const th = `${text.label} py-3 align-bottom shadow-[inset_0_-1px_0_var(--color-line)]`
+  const fill = rows.length + 1 >= FILL_FROM_ROWS
+  const tall = fill ? '' : 'h-[4.5rem]'
   return (
-    <section aria-labelledby="board-title" className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
+    <section
+      aria-labelledby="board-title"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-md"
+    >
       <header className="flex items-baseline justify-between gap-4 border-b border-line px-5 py-3">
         <h2 id="board-title" className="font-display text-[1.625rem] font-bold">
-          Output per jam &amp; progress per line
+          Output per line
         </h2>
         <p className={`${text.small} text-muted`}>Diterima ST5 per jam, pcs</p>
       </header>
-      <div className="min-h-0 flex-1">
-        <table className="h-full w-full table-fixed border-collapse">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <table className="h-full w-full table-fixed border-separate border-spacing-0">
           <colgroup>
             <col className="w-[10rem]" />
             {data.hours.map((h) => (
               <col key={h.hour} />
             ))}
-            <col className="w-[6.5rem]" />
-            <col className="w-[7.5rem]" />
-            <col className="w-[8.5rem]" />
             <col className="w-[7.5rem]" />
           </colgroup>
-          <thead className="bg-subtle">
+          <thead className="sticky top-0 z-10 bg-subtle">
             <tr>
               <th scope="col" className={`${th} px-4 text-left`}>
                 Line
@@ -416,32 +437,34 @@ function LineBoard({ data }: { data: St5Hourly }) {
                   {String(h.hour).padStart(2, '0')}
                 </th>
               ))}
-              <th scope="col" className={`${th} px-3 text-right`}>
-                Actual
-              </th>
-              <th scope="col" className={`${th} px-3 text-right`}>
-                Target
-              </th>
-              <th scope="col" className={`${th} px-3 text-right`}>
-                Capaian
-              </th>
+              {/* No Target, Capaian or Efisiensi columns (the user, 2026-12-23): the cards above have the day's. */}
+              {/* Selesai: the day's pieces received at ST5 ("Actual" until the user's 2026-12-23 ask). */}
               <th scope="col" className={`${th} px-4 text-right`}>
-                Efisiensi
+                Selesai
               </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <BoardLine key={r.key} row={r} hours={data.hours} />
+              <BoardLine key={r.key} row={r} hours={data.hours} tall={tall} />
             ))}
-            <BoardLine row={total} hours={data.hours} />
+            {!fill && (
+              // The spare height, the running hour's column still marked through it.
+              <tr aria-hidden="true" className="h-full">
+                <td />
+                {data.hours.map((h) => (
+                  <td key={h.hour} className={h.running ? 'bg-blue-soft' : ''} />
+                ))}
+                <td />
+              </tr>
+            )}
           </tbody>
+          <tfoot className="sticky bottom-0 z-10">
+            <BoardLine row={total} hours={data.hours} tall={tall} />
+          </tfoot>
         </table>
       </div>
-      <p className={`border-t border-line px-5 py-2.5 ${text.small} text-muted`}>
-        <span className="font-semibold text-sun-ink">▼</span> di bawah target jam itu, sejak penerimaan pertama ·{' '}
-        <span aria-hidden="true">●</span> jam berjalan · – istirahat / di luar jam kerja · Target saat ini, dari harian
-      </p>
+      {/* No legend under the table (the user, 2026-12-23). */}
     </section>
   )
 }
@@ -528,7 +551,6 @@ function StyleLine({ item, client }: { item: ClientOrderItem; client: string }) 
 /** A client: its share received, what is late or due, then its styles. */
 function ClientBlock({ row, today }: { row: ClientOrderRow; today: string }) {
   const note = clientNote(row, today)
-  const { shown, rest } = styleList(row.items)
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-2 border-b border-line px-5 py-3">
       <span className="flex items-baseline justify-between gap-4">
@@ -545,55 +567,24 @@ function ClientBlock({ row, today }: { row: ClientOrderRow; today: string }) {
         </span>
       </span>
       <ul className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-3 border-l-4 border-line pl-3" aria-label="Per style">
-        {shown.map((i) => (
+        {row.items.map((i) => (
           <StyleLine key={`${i.so ?? ''}|${i.style}|${i.lines.map((l) => l.path.join('>')).join(',')}`} item={i} client={row.client} />
         ))}
-        {rest && (
-          <li className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-            <span className={`flex items-baseline gap-3 ${text.small}`}>
-              <span className="min-w-0 flex-1 truncate text-[1.25rem] font-bold text-muted">+{rest.count} style lain</span>
-              <span className="shrink-0 text-muted tabular-nums">
-                {pcs(rest.received)}/{pcs(rest.qty)}
-              </span>
-            </span>
-            <Stages stages={rest.stages} received={rest.received} />
-          </li>
-        )}
       </ul>
     </li>
   )
 }
 
 function ClientPanel({ orders, today }: { orders: ClientOrders; today: string }) {
-  const t = orders.total
   const sf = orders.salesforce
   return (
-    <section aria-labelledby="clients-title" className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
+    <section aria-labelledby="clients-title" className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-md">
       <header className="flex items-baseline justify-between gap-4 border-b border-line px-5 py-3">
         <h2 id="clients-title" className="font-display text-[1.625rem] font-bold">
-          Order klien minggu ini
+          Progress order minggu ini
         </h2>
-        <p className={`${text.small} text-muted tabular-nums`}>HARI {weekText(orders.week_from, orders.week_to)}</p>
+        <p className={`${text.small} text-muted tabular-nums`}>{weekText(orders.week_from, orders.week_to)}</p>
       </header>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 border-b border-line bg-snow px-5 py-3.5">
-        <span className="flex items-baseline justify-between gap-4">
-          <span className={`${text.body} font-semibold`}>
-            {t.done_clients} dari {t.clients} klien selesai
-          </span>
-          <span className={`font-display text-[2.25rem] leading-none font-bold tabular-nums ${t.qty > 0 && t.left === 0 ? 'text-kale-ink' : ''}`}>
-            {t.qty ? percent(t.pct) : '—'}
-          </span>
-        </span>
-        <Bar value={t.pct} done={t.qty > 0 && t.left === 0} />
-        <span className={`flex justify-between gap-4 ${text.small}`}>
-          <span className={t.late > 0 ? 'font-semibold text-red' : 'text-muted'}>
-            {t.late > 0 ? `! Terlambat ${pcs(t.late)} pcs` : 'Tidak ada yang terlambat'}
-          </span>
-          <span className="text-muted tabular-nums">
-            {pcs(t.received)} / {pcs(t.qty)} pcs
-          </span>
-        </span>
-      </div>
       {orders.rows.length === 0 ? (
         <p className={`m-auto px-6 text-center ${text.body} text-muted`}>Tidak ada job dengan HARI minggu ini.</p>
       ) : (
@@ -605,16 +596,14 @@ function ClientPanel({ orders, today }: { orders: ClientOrders; today: string })
           </ul>
         </AutoScroll>
       )}
-      <p className={`flex justify-between gap-4 border-t border-line px-5 py-2.5 ${text.small} text-muted`}>
-        <span className="truncate">
+      {/* Centred, its words breathing and not the line above them (the user, 2026-12-23). */}
+      <p className={`border-t border-line px-5 py-2.5 text-center ${text.small} text-muted`}>
+        <span className="tv-breathe block truncate">
           {!sf.configured
             ? 'Salesforce belum tersambung: per SO'
             : sf.error
               ? `! ${sf.error}`
               : `Nama klien dari Salesforce${sf.read_at ? ` · ${timeOnly.format(new Date(sf.read_at))}` : ''}`}
-        </span>
-        <span className="shrink-0 tabular-nums">
-          {orders.rows.length} klien · {t.jobs} job
         </span>
       </p>
     </section>

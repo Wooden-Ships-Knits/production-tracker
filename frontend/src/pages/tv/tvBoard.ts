@@ -5,7 +5,6 @@ import type {
   ClientOrderItem,
   ClientOrderLine,
   ClientOrderRow,
-  ClientOrderStage,
   ClientOrderTally,
   St5Hourly,
   St5HourlyHour,
@@ -189,16 +188,6 @@ export function weekText(from: string, to: string): string {
   return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}–${short.format(b)}` : `${short.format(a)} – ${short.format(b)}`
 }
 
-/** Stages of several lines added up by place, the furthest first (as the server merges a job's). */
-export function mergeStages(groups: ClientOrderStage[][]): ClientOrderStage[] {
-  const byKey = new Map<string, ClientOrderStage>()
-  for (const s of groups.flat()) {
-    const had = byKey.get(s.key)
-    byKey.set(s.key, had ? { ...had, pcs: had.pcs + s.pcs, rank: Math.max(had.rank, s.rank) } : { ...s })
-  }
-  return [...byKey.values()].sort((a, b) => b.rank - a.rank || a.label.localeCompare(b.label))
-}
-
 /** The line chips of a style (the user, 2026-12-22: which line works on it, a move shown): "Line VERA", "Pindah line
  * IMA → PARWATI", "Tanpa line"; at most `max` (a style is on one line but a few), the rest counted. */
 export function lineLabels(lines: ClientOrderLine[], max = 2): { chips: { key: string; text: string; moved: boolean }[]; more: number } {
@@ -210,23 +199,27 @@ export function lineLabels(lines: ClientOrderLine[], max = 2): { chips: { key: s
   return { chips, more: Math.max(0, lines.length - max) }
 }
 
-/** A client's styles on the TV: at most `max`, the rest added up in one row ("+5 style lain") so one client with
- * dozens of styles does not hold the list. */
-export function styleList(
-  items: ClientOrderItem[],
-  max = 8,
-): { shown: ClientOrderItem[]; rest: { count: number; qty: number; received: number; stages: ClientOrderStage[] } | null } {
-  if (items.length <= max) return { shown: items, rest: null }
-  const more = items.slice(max - 1)
-  return {
-    shown: items.slice(0, max - 1),
-    rest: {
-      count: more.length,
-      qty: more.reduce((n, i) => n + i.qty, 0),
-      received: more.reduce((n, i) => n + i.received, 0),
-      stages: mergeStages(more.map((i) => i.stages)),
-    },
+/** Which lines this TV shows (Pengaturan, the user, 2026-12-23), kept on the device: each TV on the
+ * floor may show its own lines, a TV on a read key too. Absent = every line. */
+export const TV_LINES_KEY = 'pt.tv.lines'
+
+/** The lines kept on the device; anything unreadable, or no line, is every line (null). */
+export function parseTvLines(raw: string | null): string[] | null {
+  try {
+    const kept: unknown = JSON.parse(raw ?? '')
+    if (!Array.isArray(kept)) return null
+    const lines = [...new Set(kept.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim().toUpperCase()))]
+    return lines.length ? lines : null
+  } catch {
+    return null
   }
+}
+
+/** What Simpan keeps: every line ticked (or none) is every line, so a line added to Kapasitas line later
+ * shows too; else the ticked ones in the list's order. */
+export function tvLinesToKeep(ticked: ReadonlySet<string>, choices: readonly string[]): string[] | null {
+  const lines = choices.filter((c) => ticked.has(c))
+  return lines.length === 0 || lines.length === choices.length ? null : lines
 }
 
 /** How far the client list scrolls by itself: rem per second (24px at 1080p), slow enough to read. */
@@ -237,4 +230,35 @@ export const SCROLL_REM_PER_SECOND = 1.5
 export function scrollLoop(content: number, view: number, rem: number, speed = SCROLL_REM_PER_SECOND): { distance: number; seconds: number } | null {
   if (content <= view || rem <= 0) return null
   return { distance: content, seconds: content / (speed * rem) }
+}
+
+// The factory's clock, whatever the TV's own time zone (Asia/Makassar, like the board).
+const factoryClock = dateFormat(
+  { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Makassar' },
+  'en-GB',
+)
+
+/** Seconds since the factory's midnight. */
+function factorySeconds(now: Date): number {
+  const parts = factoryClock.formatToParts(now)
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0)
+  return part('hour') * 3600 + part('minute') * 60 + part('second')
+}
+
+export interface Countdown {
+  passed: boolean
+  text: string
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** The time left to one of the day's deadlines ("15:00", factory time), by the second (the user, 2026-12-23):
+ * "5:41:12", no word before it (the user, 2026-12-23: remove "Sisa"); once it has gone, how long ago:
+ * "Lewat 0:25:10". */
+export function countdown(at: string, now: Date): Countdown {
+  const [h = 0, m = 0] = at.split(':').map(Number)
+  const left = (h * 60 + m) * 60 - factorySeconds(now)
+  const s = Math.abs(left)
+  const text = `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`
+  return left > 0 ? { passed: false, text } : { passed: true, text: `Lewat ${text}` }
 }

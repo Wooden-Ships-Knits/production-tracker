@@ -1735,7 +1735,13 @@ export const readApi = {
     request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
   st5Hourly: (params: { date: string; line: string | null }) =>
     request<St5Hourly>(`/api/v1/report/st5-hourly${query(params)}`),
-  lineDisplay: (apiKey?: string) => request<LineDisplay>('/api/v1/report/line-display', { apiKey }),
+  /** Layar TV; `lines` = the lines this TV shows (`line`, repeated), null = every line. */
+  lineDisplay: (lines: string[] | null, apiKey?: string) => {
+    const q = new URLSearchParams()
+    for (const line of lines ?? []) q.append('line', line)
+    const s = q.toString()
+    return request<LineDisplay>(`/api/v1/report/line-display${s ? `?${s}` : ''}`, { apiKey })
+  },
   shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
   performanceShipment: (params: Record<string, string | null>) =>
@@ -2147,6 +2153,13 @@ export interface ClientOrders {
 
 export interface LineDisplay {
   as_of: string
+  /** The lines shown (this TV's choice, of `line_choices`); null = every line. */
+  lines: string[] | null
+  /** Every line of Kapasitas line, in its order. */
+  line_choices: string[]
+  /** Target tutup box and Target DHL/shipment, the settings ("HH:MM"). */
+  box_close_at: string
+  shipment_at: string
   hourly: St5Hourly
   clients: ClientOrders
 }
@@ -2196,6 +2209,9 @@ export interface Settings {
   work_breaks: [string, string][]
   /** Kapasitas line: a worker who scans PULANG with fewer hours than this counts in Tidak full time. */
   full_day_hours: number
+  /** Layar TV: Target tutup box and Target DHL/shipment ("HH:MM"). */
+  box_close_at: string
+  shipment_at: string
 }
 
 export interface ProductImportReport {

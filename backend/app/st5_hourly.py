@@ -12,7 +12,7 @@ filled in. Receipts are `output_report.receipt_rows` (net of corrections, by the
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -105,8 +105,16 @@ def _ratio(a: float | None, b: float | None) -> float | None:
     return a / b if a is not None and b else None
 
 
-def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> dict[str, Any]:
-    """GET /api/v1/report/st5-hourly: the cards and the hours of one factory date, at `now`."""
+def st5_hourly(
+    session: Session,
+    day: date,
+    line: str | None,
+    now: datetime,
+    lines: Collection[str] | None = None,
+) -> dict[str, Any]:
+    """GET /api/v1/report/st5-hourly: the cards and the hours of one factory date, at `now`. One
+    `line`, or several `lines` (Layar TV's choice, the user, 2026-12-23); neither = every line."""
+    only = {line} if line is not None else (set(lines) if lines else None)
     tz = app_tz()
     local_now = now.astimezone(tz)
     today = local_now.date()
@@ -121,12 +129,12 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
 
     # Work hours of every filled line and day in the range, in this report's scope.
     _, days, _ = capacity_report.capacity_days(session, day, day)
-    rows = [r for r in days[day] if line is None or r["line"] == line]
+    rows = [r for r in days[day] if only is None or r["line"] in only]
     known = {r["line"] for r in days[day]}
     hours_of = {
         key: h
         for key, h in capacity_report.filled_hours(session, first, day).items()
-        if (line is None or key[1] == line) and key[1] in known
+        if (only is None or key[1] in only) and key[1] in known
     }
     ends: dict[date, float] = {}
     for (d, _code), h in hours_of.items():
@@ -146,8 +154,8 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
         shares = capacity_report.line_shares(r.line_code, codes) or [
             (str(r.line_code or EMPTY_GROUP), 1.0)
         ]
-        if line is not None:
-            shares = [(code, share) for code, share in shares if code == line]
+        if only is not None:
+            shares = [(code, share) for code, share in shares if code in only]
             if not shares:
                 continue
         local = r.at.astimezone(tz)

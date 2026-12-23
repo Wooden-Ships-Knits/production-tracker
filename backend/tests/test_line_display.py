@@ -12,8 +12,17 @@ from sqlalchemy.orm import Session
 
 from app import sf_shipping
 from app.db import get_engine
-from app.line_display import SHOPIFY, client_of, client_orders, job_line, week_of
+from app.line_display import (
+    SHOPIFY,
+    client_of,
+    client_orders,
+    job_line,
+    line_display,
+    on_lines,
+    week_of,
+)
 from tests.factories import (
+    CSRF,
     USER_PASSWORD,
     Stations,
     login,
@@ -25,7 +34,7 @@ from tests.factories import (
     set_progress,
     t,
 )
-from tests.test_st5_hourly import DAY, VERA, capacity_of, put_cells, receive, report, wita
+from tests.test_st5_hourly import DAY, VERA, capacity_of, hour, put_cells, receive, report, wita
 
 TUESDAY = date(2026, 12, 8)  # DAY's week: Monday 7 to Sunday 13 December
 
@@ -338,3 +347,88 @@ def test_the_tv_reads_it_with_a_read_key(client: TestClient) -> None:
     assert body["hourly"]["today"] is True
     assert {"by_hour", "hour_targets"} <= set(body["hourly"]["lines"][0])
     assert body["clients"]["rows"] == []
+    assert body["lines"] is None and body["line_choices"][0] == "VERA"
+    # The TV's lines travel as `line`, repeated.
+    res = client.get(
+        "/api/v1/report/line-display", params=[("line", "IMA"), ("line", "VERA")], headers=reader()
+    )
+    assert res.json()["lines"] == ["VERA", "IMA"]  # in Kapasitas line's order
+    assert [x["line"] for x in res.json()["hourly"]["lines"]] == ["VERA", "IMA"]
+
+
+def test_the_deadlines_above_the_board_are_settings(client: TestClient) -> None:
+    """The user, 2026-12-23: Target tutup box 15.00 and Target DHL/shipment 16.30 on top of
+    Output per line; an admin changes them on Pengaturan."""
+    body = client.get("/api/v1/report/line-display", headers=reader()).json()
+    assert (body["box_close_at"], body["shipment_at"]) == ("15:00", "16:30")
+    admin = login(client)
+    res = admin.patch(
+        "/api/admin/settings", json={"box_close_at": "14:30", "shipment_at": "17:00"}, headers=CSRF
+    )
+    assert res.status_code == 200, res.text
+    body = client.get("/api/v1/report/line-display", headers=reader()).json()
+    assert (body["box_close_at"], body["shipment_at"]) == ("14:30", "17:00")
+    for bad in ({"box_close_at": "15.00"}, {"shipment_at": "25:00"}):
+        assert admin.patch("/api/admin/settings", json=bad, headers=CSRF).status_code == 422
+
+
+def test_a_tv_shows_only_its_lines(gudang: TestClient) -> None:
+    """The user, 2026-12-23: Pengaturan on Layar TV sets which lines this TV shows, and the cards
+    and the board count those lines only."""
+    put_cells(gudang, DAY, "VERA", **VERA)
+    receive(gudang, 3, wita(DAY, 9, 10))
+    receive(gudang, 4, wita(DAY, 9, 20), kanban_line="IMA")
+    receive(gudang, 2, wita(DAY, 9, 30), kanban_line="VERA - SRI")  # a tandem: 1 each
+    now = wita(DAY, 10, 30)
+    with Session(get_engine()) as session:
+        every = line_display(session, now)
+        tv = line_display(session, now, ["sri", " vera ", "BALI"])  # BALI: no line of the sheet
+        choices = every["line_choices"]
+        assert line_display(session, now, ["BALI"])["lines"] is None  # nothing known: every line
+        assert line_display(session, now, choices)["lines"] is None  # all of them: every line
+    assert tv["lines"] == ["VERA", "SRI"] and tv["line_choices"] == choices
+    assert every["lines"] is None and len(every["hourly"]["lines"]) == len(choices)
+    assert [x["line"] for x in tv["hourly"]["lines"]] == ["VERA", "SRI"]
+    assert (every["hourly"]["received"], tv["hourly"]["received"]) == (9, 5)  # not IMA's 4
+    assert [hour(tv["hourly"], 9)["actual"], hour(every["hourly"], 9)["actual"]] == [5, 9]
+    assert tv["hourly"]["no_capacity"] == [{"line": "SRI", "received": 1}]
+    assert tv["hourly"]["target_day"] == every["hourly"]["target_day"]  # VERA's, the one filled
+
+
+def test_a_tv_s_orders_are_the_jobs_of_its_lines(client: TestClient, st: Stations) -> None:
+    """A job is on a line's TV when one of its lines is that line: a kanban text as the lines of
+    Kapasitas line it stands for, a job another line took on both lines' TVs, no line on none."""
+    for barcode, line, so in (
+        ("3000000061", "ASTIN (1 LINE)", "74701"),
+        ("3000000062", "ASTIN - RUPI", "74702"),
+        ("3000000063", "IMA", "74703"),
+        ("3000000064", None, "74704"),
+        ("3000000065", "IMA", "74705"),
+    ):
+        make_product(barcode, qty=2, so_number=so, channel="Wholesale", account="WH0", line=None,
+                     kanban_line=line)  # fmt: skip
+        due(barcode, DAY)
+    scan(client, st["RAJUT"], "3000000065", "MULAI", at=t(0), qty=2, extra={"other_line_ok": True})
+
+    def clients(lines: list[str] | None) -> list[str]:
+        with Session(get_engine()) as session:
+            return sorted(r["client"] for r in client_orders(session, DAY, lines)["rows"])
+
+    assert clients(None) == [f"SO 7470{n}" for n in range(1, 6)]
+    assert clients(["ASTIN"]) == ["SO 74701", "SO 74702"]
+    assert clients(["RUPI"]) == ["SO 74702"]
+    assert clients(["IMA"]) == ["SO 74703", "SO 74705"]
+    assert clients(["PARWATI"]) == ["SO 74705"]  # PARWATI took it from IMA
+    with Session(get_engine()) as session:
+        total = client_orders(session, DAY, ["IMA"])["total"]
+    assert (total["clients"], total["qty"]) == (2, 4)
+
+
+def test_on_lines() -> None:
+    sheet = {"VERA", "IMA", "PARWATI", "ASTIN", "RUPI"}
+    assert on_lines(("ASTIN (1 LINE)",), {"ASTIN"}, sheet)
+    assert on_lines(("ASTIN - RUPI",), {"RUPI"}, sheet)
+    assert on_lines(("RUPIASIH",), {"RUPI"}, sheet)
+    assert on_lines(("IMA", "PARWATI"), {"PARWATI"}, sheet)
+    assert not on_lines(("BALI",), {"VERA"}, sheet)
+    assert not on_lines((), {"VERA"}, sheet)

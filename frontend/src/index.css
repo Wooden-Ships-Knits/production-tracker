@@ -126,6 +126,25 @@ html.tv-scale {
   }
 }
 
+/* Layar TV's note under the client list breathes: it fades out and back in, slowly (the user, 2026-12-23). */
+@keyframes tv-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.tv-breathe {
+  animation: tv-breathe 3s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-breathe {
+    animation: none !important;
+  }
+}
+
 /* The demo bar (staging, make dev-demo) runs the whole width above the sidebar and stays pinned at the
    top of the window while the page scrolls (the user, 2026-12-21). It writes its height here
    (DemoBar.tsx); 0 everywhere else. Whatever is pinned to the window sits under it (top-page; the

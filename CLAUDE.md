@@ -495,7 +495,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Layar TV** (the user, 2026-12-22: the 50-inch TV on the floor; `/layar-tv`, sidebar after Kapasitas line, every
   role and a TV on a read key; `pages/tv/`, `app/line_display.py`, `GET /api/v1/report/line-display`): today's Output
   per jam ST5 (its lines carry `by_hour` and `hour_targets`, the capacity's share of each hour) as one board of lines x
-  hours with Actual, Target, Capaian, Efisiensi, and the jobs due this week (HARI) per client: SY "Shopify (SY)", else
+  hours with Selesai (the user, 2026-12-23: no number cards above it for now, no Target, Capaian or Efisiensi columns,
+  no legend; TOTAL pinned at the panel's bottom, the lines scrolling when they do not fit) under two deadlines, Target
+  tutup box and Target DHL/shipment (the user, 2026-12-23: 15.00 and 16.30; settings `box_close_at` / `shipment_at`,
+  Pengaturan › Layar TV, read with those defaults, no migration) each with its countdown by the second in factory
+  time ("5:41:12", then "Lewat 0:25:10" in red; `countdown` in `tv/tvBoard.ts`), and the jobs due this week
+  (HARI) per client in "Progress order minggu ini" (every style, no week's total): SY "Shopify (SY)", else
   Salesforce's Ship To Name of the SO (`sf_shipping.client_of`, read with the Est. Shipment), else the ACCOUNT when not
   WH0, else the SO; under each client a row per style of an SO at one line (the user, 2026-12-22: "tampilkan per
   style nya saja"; the kanban plans a line per style, so an SO may be on several; a Shopify style over its orders):
@@ -503,7 +508,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   pieces are, the furthest first ("Sedang rajut 4", "Antri linking 6", "Menunggu ST5", from `summary._cum_cte`), the
   list scrolling up by itself (`tv/AutoScroll.tsx`). It covers the window and its root font size follows it (`html.tv-scale`, 16px at 1920 x 1080): the
   one screen tied to the window's size, so a 1080p and a 4K TV show the same board. A gone hour under its rounded
-  target is ▼, from the row's first receipt of the day on (the andon's rule).
+  target is ▼, from the row's first receipt of the day on (the andon's rule). Pengaturan (the user, 2026-12-23) picks
+  the lines a TV shows, kept on the device (`pt.tv.lines`, `tv/TvSettingsSheet.tsx`; each TV its own, a TV on a read
+  key too): `?line=` repeated, `line_display.tv_lines` (unknown codes dropped; none or all = every line, `lines` null),
+  and the board (`st5_hourly` `lines=`) and the week's orders (`on_lines`: a job at any line of its path,
+  a kanban text as the lines it stands for, `line_shares`) count those lines only; the date line names them.
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment

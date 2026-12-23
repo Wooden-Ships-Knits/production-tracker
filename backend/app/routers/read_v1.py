@@ -583,10 +583,14 @@ def report_st5_hourly(
 
 
 @router.get("/report/line-display", response_model=LineDisplay)
-def report_line_display(session: Session = Depends(get_session)) -> dict[str, Any]:
+def report_line_display(
+    line: list[str] | None = Query(default=None),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
     """Layar TV (the 50-inch TV on the floor): today's Output per jam ST5 with each line's receipts
-    and target per hour, and per client the pieces of the week's jobs (HARI this week) received."""
-    return line_display.line_display(session, now_utc())
+    and target per hour, and per client the pieces of the week's jobs (HARI this week) received.
+    `line` (repeated) keeps the lines a TV shows; none, or only unknown ones, every line."""
+    return line_display.line_display(session, now_utc(), line)
 
 
 @router.get("/report/shipment-today", response_model=ShipmentToday)

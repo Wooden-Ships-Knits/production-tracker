@@ -1192,6 +1192,9 @@ class SettingsOut(BaseModel):
     work_breaks: list[tuple[str, str]]
     # Kapasitas line: PULANG with fewer hours than this = Tidak full time.
     full_day_hours: float
+    # Layar TV: Target tutup box and Target DHL/shipment ("HH:MM").
+    box_close_at: str
+    shipment_at: str
 
 
 # A time of day as the factory writes it, "07:00".
@@ -1212,6 +1215,8 @@ class SettingsPatch(BaseModel):
     work_start: TimeOfDay | None = None
     work_breaks: list[tuple[TimeOfDay, TimeOfDay]] | None = Field(default=None, max_length=6)
     full_day_hours: float | None = Field(default=None, gt=0, le=24)
+    box_close_at: TimeOfDay | None = None
+    shipment_at: TimeOfDay | None = None
 
     @model_validator(mode="after")
     def _breaks_in_order(self) -> "SettingsPatch":
@@ -2591,6 +2596,12 @@ class LineDisplay(BaseModel):
     """Layar TV: today's Output per jam ST5 with every line's hours, and the week's clients."""
 
     as_of: datetime
+    lines: list[str] | None = Field(
+        description="The lines shown (the TV's choice, of line_choices); null = every line"
+    )
+    line_choices: list[str] = Field(description="Every line of Kapasitas line, in its order")
+    box_close_at: str = Field(description='Target tutup box, the setting ("HH:MM")')
+    shipment_at: str = Field(description='Target DHL/shipment, the setting ("HH:MM")')
     hourly: St5Hourly
     clients: ClientOrders
 

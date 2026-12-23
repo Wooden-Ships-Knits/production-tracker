@@ -14,21 +14,47 @@ due this week by HARI (A).
   sets the root font size to `min(0.8333vw, 1.4815vh)`, 16px at 1920 x 1080, so the same 16:9 layout fills a 1080p or a
   4K TV and never scrolls. The opposite of the app's fixed 90% rule, on this screen only. Everything in rem; nothing
   under 18px at 1080p. Both buttons sit in the title bar, always shown (the user, 2026-12-22: "pindahkan ... ke title bar"; they floated
-  bottom right on a mouse move before): Ke menu left of the logo, a menu icon alone (the user, 2026-12-22), Layar penuh (browser full
+  bottom right on a mouse move before): Kembali left of the logo, a back arrow alone (the user, 2026-12-22; a menu icon to `/` until
+  2026-12-23: the page before, the first screen when there is none, ending full screen), Layar penuh (browser full
   screen) at the end after the clock; the pointer hides 4 s after the mouse stops.
 - Header: logo, "Produksi hari ini", the day, Live / Terputus, the last ST5 receipt, the factory clock (WITA).
-- Cards: Target hari ini, Target saat ini, Diterima ST5 (+ capaian vs target saat ini), Efisiensi, Proyeksi akhir hari
-  (+ vs Target hari ini): Output per jam ST5's own numbers.
-- **Output per jam & progress per line**: a row per line of Kapasitas line (its order), "Lainnya" for receipts of
+- **Pengaturan** (the user, 2026-12-23: "add the settings to set which line are showing in this tv screen"): a title
+  bar button before Layar penuh (a gear, its icon alone, "Pengaturan" on hover; the user, 2026-12-23) opens a dialog: "Line yang ditampilkan", a tick box per
+  line of Kapasitas line (`line_choices`, its order) and "Semua line"; Simpan needs one line. Kept on the TV itself
+  (`localStorage` `pt.tv.lines`, `parseTvLines` / `tvLinesToKeep`): each TV on the floor its own lines, a TV on a read
+  key too; every line ticked is every line (nothing kept), so a line added later shows. Sent as `line` (repeated);
+  `line_display.tv_lines` keeps the known ones (none or all = every line, `lines` null). The whole screen follows:
+  the board (`st5_hourly(..., lines=)`, receipts by `line_shares` as always) and Progress order minggu
+  ini (`on_lines`: a job whose path has one of the lines, a kanban text as the lines it stands for, a moved job on
+  every line it went through, no line on none). The date line reads "· Line VERA, IMA" while limited. Fewer than
+  8 rows (lines + TOTAL) keep their 4.5rem height instead of stretching over the panel, and an empty row (the
+  running hour's column still marked) takes the rest: TOTAL always sits at the bottom of the panel (the user,
+  2026-12-23). More rows than the panel holds scroll inside it (the user, 2026-12-23), the hours pinned on top and
+  TOTAL (4.5rem) at the bottom (`sticky` thead / tfoot); the table's borders are separate and the lines between rows
+  shadows on the cells, as collapsed borders spill 2px past the scroll box and a pinned row's border stays behind.
+- No number cards for now (the user, 2026-12-23: "let's remove this section for now"; they were Target hari ini,
+  Target saat ini, Diterima ST5 (+ capaian vs target saat ini), Efisiensi, Proyeksi akhir hari (+ vs Target hari
+  ini), Output per jam ST5's own numbers, `Kpis` in commit 0dcbf6b; the API still gives them in `hourly`).
+- **Deadlines** (the user, 2026-12-23: "target tutup box 15.00, target DHL/shipment 16.30 ... on top of the Output
+  per Line container"): two cards in a row above Output per line, the label and the time written the floor's way
+  (15.00). They are the settings `box_close_at` and `shipment_at` ("HH:MM", Pengaturan › Layar TV, read with the
+  defaults 15:00 and 16:30, no migration), given in the response as `box_close_at` / `shipment_at`; the same on
+  every TV. Under each label the time left counts down by the second (the user, 2026-12-23: "add the countdown"), in
+  factory time whatever the TV's zone: "5:41:12" (no "Sisa" before it, the user, 2026-12-23), and once the time has gone "Lewat 0:25:10" in red (the word
+  says it too); `countdown` in `tvBoard.ts`.
+- **Output per line** ("Output per jam & progress per line" until the user's 2026-12-23 ask): a row per line of Kapasitas line (its order), "Lainnya" for receipts of
   kanban lines outside it (only when there are some), TOTAL. Columns: the hours of Output per jam (running hour ●
-  highlighted, later hours ·), Actual, Target (saat ini, "dari" harian), Capaian (actual ÷ target saat ini, ↑ ≥ 100%, ↓
-  < 90%, with a bar of actual ÷ harian and a mark at target saat ini), Efisiensi. An hour's cell is the line's receipts;
+  highlighted, later hours ·), Selesai (the day's receipts; "Actual" until the user's 2026-12-23 ask. Target, Capaian and Efisiensi per line were columns after it until the user's
+  2026-12-23 ask; `BoardRow` still carries them). An hour's cell is the line's receipts;
   a gone hour under its rounded share of the target reads ▼n, from the row's first receipt of the day on (before it the
-  morning would be a row of ▼0, as the andon's rule); a break or an hour after the line's day with nothing is –. A target
-  of 0 or less (debt over capacity) gives no capaian (—, "target ≤ 0").
-- **Order klien minggu ini** (HARI Monday–Sunday): the week's total (clients done, %, pcs late), then every client:
-  name, % (never 100% before done), bar, "! Terlambat n pcs" / "Jatuh tempo …" / "✓ Selesai", received / qty. Footer:
-  where names come from, clients and jobs.
+  morning would be a row of ▼0, as the andon's rule); a break or an hour after the line's day with nothing is –. No legend under the table (▼, ● and – were explained
+  there until the user's 2026-12-23 ask).
+- **Progress order minggu ini** ("Order klien minggu ini" until the user's 2026-12-23 ask; HARI Monday–Sunday,
+  the dates beside it without the word HARI): every client (no week's total above them, nor a count of clients and
+  jobs under them since the user's 2026-12-23 ask; the API still gives `total`): name, % (never 100% before done), bar,
+  "! Terlambat n pcs" / "Jatuh tempo …" / "✓ Selesai", received / qty. Footer: where names come from, centred,
+  its words breathing (opacity 1 → 0.35 → 1 every 3 s, `.tv-breathe` in index.css, still under reduced motion; the user,
+  2026-12-23).
 - **Per style** (the user, 2026-12-22: "misalnya untuk SO 73747 tampilkan proses terakhir yang sedang dikerjakan oleh
   line", then "tambahkan line mana yang sedang mengerjakan SO tersebut, dan jika ada perpindahan line, ditunjukkan", then
   "tampilkan per style nya saja, misalnya style dengan SO sekian sedang dikerjakan oleh Line siapa, dan saat ini
@@ -40,8 +66,8 @@ due this week by HARI (A).
   have one line), which is why an SO is not one line. A line is the planned one (`coalesce(lines.code,
   products.kanban_line)`) until another line's stations scan the job: "Pindah line IMA → PARWATI" (warning tone and
   the word). Shopify's orders are a piece each: its rows are a style over its orders ("7 order"), per line. Rows: open
-  first, those a line works on first, then by due day and pieces left; done last; past eight a client's rest is one
-  "+n style lain" row. Words by process: KNIT Rajut, LINKING Linking, FIN Finishing, QC, QC FINAL, else the route label
+  first, those a line works on first, then by due day and pieces left; done last; every style is listed (the user,
+  2026-12-23: past eight a client's rest was one "+n style lain" row before). Words by process: KNIT Rajut, LINKING Linking, FIN Finishing, QC, QC FINAL, else the route label
   (`WORDS`); status never colour alone (each label says it).
 - **It scrolls by itself** (the user, 2026-12-22: "seolah-olah bagian order ini scroll dengan sendirinya"; the pages of
   five every 10 s before): while the list is taller than its box it moves up at 1.5 rem a second (24px at 1080p) in an
