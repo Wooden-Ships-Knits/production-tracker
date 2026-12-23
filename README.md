@@ -248,6 +248,15 @@ rm deploy_key deploy_key.pub
 - **Rollback**: isi `DEPLOY_PIN=<commit>` di `.env` lalu `sh deploy/update.sh` di VM (migrasi tidak dibalik: kembali ke
   sebelum migrasi = restore `backups/pre-deploy-*.dump`); hapus baris itu dan jalankan lagi untuk ikut `main`.
 - Di VM tidak ada `--build` dan tidak ada edit kode: checkout-nya diatur `update.sh`. Jangan `make seed`.
+- **Layar Shipment**: isi di `.env` `WH0_SHEET_ID` (ID sheet PROBLEM LIST - REPS dari URL-nya, tab Shipment Plan:
+  WH0 untuk sekarang), `SHOPIFY_DRIVE_FILE_ID` (file LIST SHIPMENT SHOPIFY) dan
+  `GOOGLE_CREDENTIALS_PATH=/run/credentials/<file>.json`. Taruh key service account Google (yang dipakai web-apps,
+  dialy-report-bot) di `~/production-tracker/credentials/`; sheet dan file itu harus dibagikan ke service account itu
+  (`client_email` di file key-nya). Lalu `docker compose up -d backend`. Kosong = layar Shipment menulis "Sumber data
+  shipment belum disetel." Tanpa `WH0_SHEET_ID` WH0 dibaca dari export paid-orders wholesale-dashboard
+  (`WHOLESALE_API_URL` = alamat wholesale-dashboard, `WHOLESALE_API_KEY` = `EXPORT_API_KEY` di sana; perlu branch
+  `feat/paid-open-orders-exclude` lalu `feat/paid-orders-export` terdeploy, kalau tidak layar menulis
+  "wholesale-dashboard menjawab 404").
 - **FCL / AIR di /st5** dibaca dari salinan Salesforce milik web-apps (database `shopify` di container
   `warehouse-postgres`, yang juga dibaca wholesale dashboard), hanya tabel `salesforce.sales_order`. Sekali di
   VM: buat role read-only, isi alamatnya di `.env`, lalu deploy ulang. `update.sh` menambah
@@ -290,6 +299,8 @@ Produksi dan staging tidak pernah deploy bersamaan (satu lock `~/.production-tra
   tunnel SSH ke port 5463 VM (psql di 127.0.0.1:15463), tanpa migrasi (staging bermigrasi lewat deploy `dev`).
 - Dropbox, sinkron kanban dan Google Sheet mati di staging selama `.env`-nya tidak berisi link / key; isi
   kalau perlu (semuanya hanya membaca dari luar, menulis ke database staging saja).
+- **Layar Shipment** di staging: setelan yang sama seperti produksi di `~/production-tracker-dev/.env`, key di
+  `~/production-tracker-dev/credentials/`.
 
 Sekali di VM (`ai_automation`):
 

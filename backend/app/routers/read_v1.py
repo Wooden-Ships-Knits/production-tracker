@@ -12,6 +12,7 @@ from app import (
     line_display,
     performance_report,
     shipment_feed,
+    shipment_pivot,
     st5_hourly,
 )
 from app.analysis_report import (
@@ -61,6 +62,7 @@ from app.schemas import (
     Report,
     ShipmentBalance,
     ShipmentBoard,
+    ShipmentPivot,
     ShipmentToday,
     St5Hourly,
     StageSummary,
@@ -600,6 +602,26 @@ def report_shipment_today(
     """Shipment hari ini: target, settled and pending pieces of today's shipment per line and
     priority and per date basis, from the factory's Google Sheet (tab ST5 Live Feed)."""
     return shipment_feed.shipment_today(session, line or None)
+
+
+@router.get("/report/shipment-pivot", response_model=ShipmentPivot)
+def report_shipment_pivot(
+    request: Request,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Shipment (the screen): WH0 and Shopify orders shipping from `from` to `to` (default today:
+    the screen is for what ships today, the user, 2026-12-23) per line, complete and WIP. Admin,
+    the warehouse account and API keys; a logged-in leader is refused."""
+    user = session_user(session, request)
+    if user is not None and user.role == "leader":
+        raise ApiError(403, "forbidden", "Shipment hanya untuk admin dan akun gudang")
+    today = today_local()
+    start, end = from_ or today, to or today
+    if start > end or (end - start).days > 92:
+        raise ApiError(422, "bad_range", "from must not be after to, at most 92 days apart")
+    return shipment_pivot.pivot(session, start, end)
 
 
 @router.get("/report/capacity/lines", response_model=list[CapacityLine])

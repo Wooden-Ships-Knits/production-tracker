@@ -2483,6 +2483,38 @@ class ShipmentToday(BaseModel):
     rows: list[ShipmentTodayRow]
 
 
+class ShipmentPivotCell(BaseModel):
+    complete: int
+    wip: int
+
+
+class ShipmentPivotRow(BaseModel):
+    ship_date: dt.date
+    so: str | None = Field(description="Empty: the Shopify orders of that ship date")
+    status: str = Field(description="WH0: Salesforce order type; Shopify: SY")
+    cells: dict[str, ShipmentPivotCell] = Field(
+        description="Per line code; BELUM KANBAN = no job yet"
+    )
+
+
+class ShipmentPivotSource(BaseModel):
+    key: Literal["wholesale", "shopify"]
+    label: str
+    read_at: datetime | None = Field(description="The last good read")
+    checked_at: datetime | None
+    error: str | None = Field(description="Why the latest read failed; the rows are from read_at")
+
+
+class ShipmentPivot(BaseModel):
+    """Shipment, the screen (app/shipment_pivot.py). Totals are worked out by the browser."""
+
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    lines: list[str] = Field(description="Column order")
+    rows: list[ShipmentPivotRow]
+    sources: list[ShipmentPivotSource] = Field(description="The sources set up")
+
+
 class St5HourlyNoCapacity(BaseModel):
     line: str
     received: float
