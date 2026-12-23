@@ -84,6 +84,16 @@ export function percent(part: number | null | undefined, whole: number | null | 
   return w ? Math.round((orZero(part) * 100) / w) : 0
 }
 
+/** What a channel's card (SY, WH0) says under "received / target": "50% · sisa 122 pcs". Never 100% while a
+ * piece is left. */
+export function channelNote({ target, received }: { target: number; received: number }): string {
+  const whole = orZero(target)
+  const got = orZero(received)
+  if (!whole) return 'Tidak ada job'
+  if (got >= whole) return '✓ Semua sudah diterima'
+  return `${Math.min(99, percent(got, whole))}% · sisa ${idNumber(whole - got)} pcs`
+}
+
 /** "STYLE · COLOUR · SIZE" (production_report's product text) as the Detail pop-up's subject. */
 export function subjectOf(p: ProductionProblem): DetailSubject {
   const [style = null, color = null, size = null] = p.product.split(' · ').map((s) => s || null)

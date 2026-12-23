@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   agoText,
+  channelNote,
   hariChange,
   hariRange,
   hariText,
@@ -119,5 +120,19 @@ describe('subjectOf', () => {
       size: 'M/L',
     })
     expect(subjectOf({ ...problem, product: '' })).toEqual({ barcode: '471177354412', style: null, color: null, size: null })
+  })
+})
+
+describe('channelNote', () => {
+  it('says how far a channel is and what is left', () => {
+    expect(channelNote({ target: 242, received: 120 })).toBe('50% · sisa 122 pcs')
+    expect(channelNote({ target: 1500, received: 0 })).toBe('0% · sisa 1.500 pcs')
+  })
+  it('never rounds up to 100% while a piece is left', () => {
+    expect(channelNote({ target: 1000, received: 999 })).toBe('99% · sisa 1 pcs')
+  })
+  it('says so when all are received or no job is due', () => {
+    expect(channelNote({ target: 20, received: 20 })).toBe('✓ Semua sudah diterima')
+    expect(channelNote({ target: 0, received: 0 })).toBe('Tidak ada job')
   })
 })

@@ -1502,6 +1502,13 @@ export interface ProductionProblem {
   since: string | null
 }
 
+/** Received at ST5 out of the kanban's qty, per channel (WH0 = Wholesale, SAMPLE WH0 included). */
+export interface ProductionChannel {
+  channel: 'SY' | 'WH0'
+  target: number
+  received: number
+}
+
 export interface ProductionReport {
   as_of: string
   product_type: string
@@ -1513,6 +1520,8 @@ export interface ProductionReport {
   operators: { badge: string; name: string }[]
   /** sent: pieces of Kirim ke ST5, received or still on their way. */
   totals: { target: number; not_started: number; in_line: number; sent: number; received: number; problems: number }
+  /** SY and WH0, always both; jobs of any other ACCOUNT are only in totals. */
+  channels: ProductionChannel[]
   stages: ProductionStage[]
   sos: ProductionSo[]
   problems: ProductionProblem[]
