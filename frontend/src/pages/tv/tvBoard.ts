@@ -1,0 +1,264 @@
+// Layar TV (the user, 2026-12-22): the rows, cells and texts of the board on the 50-inch TV, kept apart
+// from the drawing so they can be tested. Numbers come from GET /api/v1/report/line-display: today's
+// Output per jam ST5 (every line's receipts and target per hour) and the week's orders per client.
+import type {
+  ClientOrderItem,
+  ClientOrderLine,
+  ClientOrderRow,
+  ClientOrderTally,
+  St5Hourly,
+  St5HourlyHour,
+} from '../../lib/api.ts'
+import { dateFormat, numberFormat } from '../../lib/intl.ts'
+import { pcs } from '../production/st5Hourly.ts'
+
+/** How an hour's cell reads: still to come, running, under its target (▼), at least its target, no target. */
+export type CellTone = 'future' | 'running' | 'short' | 'met' | 'plain' | 'idle'
+
+export interface HourCell {
+  hour: number
+  value: number | null
+  target: number | null
+  tone: CellTone
+  /** What the cell shows: never colour alone, an hour under its target has ▼. */
+  text: string
+}
+
+export interface BoardRow {
+  key: string
+  line: string
+  /** Kapasitas line's Total MP; null while the line's row is not filled in. */
+  mp: number | null
+  cells: HourCell[]
+  actual: number
+  targetNow: number | null
+  targetDay: number | null
+  /** actual ÷ target now (on track at 1). */
+  achievement: number | null
+  /** actual and target now as shares of the day's target, for the bar (actual unclamped). */
+  progress: number | null
+  nowShare: number | null
+  efficiency: number | null
+  projection: number | null
+  kind: 'line' | 'others' | 'total'
+}
+
+/** a ÷ b, only against a positive b: a line whose debt is more than its capacity has a target of 0 or less,
+ * and a share of that means nothing ("−2400%"). */
+export const ratio = (a: number | null, b: number | null) => (a !== null && b !== null && b > 0 ? a / b : null)
+
+/** One hour of a row: the hour's receipts against its share of the target. A gone hour under its target
+ * (rounded, as the cell shows whole pieces) is short; an hour without work time (a break, after the line's
+ * day) with nothing received is idle. The running hour is never judged: it is not over. Nor is an hour before
+ * the row's first receipt of the day (`judged` false), as the andon's board: garments reach ST5 some hours
+ * after the line starts, so the morning would be a row of ▼0. */
+export function hourCell(hour: St5HourlyHour, value: number | null, target: number | null, judged = true): HourCell {
+  const base = { hour: hour.hour, value, target }
+  if (!hour.gone && !hour.running) return { ...base, tone: 'future', text: '·' }
+  const got = value ?? 0
+  if (hour.running) return { ...base, tone: 'running', text: pcs(got) }
+  if (target === null) return { ...base, tone: 'plain', text: pcs(got) }
+  if (!judged && target > 0) return { ...base, tone: 'idle', text: pcs(got) }
+  if (target <= 0) return got > 0 ? { ...base, tone: 'plain', text: pcs(got) } : { ...base, tone: 'idle', text: '–' }
+  if (Math.round(got) < Math.round(target)) return { ...base, tone: 'short', text: `▼${pcs(got)}` }
+  return { ...base, tone: 'met', text: pcs(got) }
+}
+
+/** A row's cells: judged from the hour of its first receipt of the day on (none: no hour is). */
+function rowCells(hours: St5HourlyHour[], values: (number | null)[], targets: (number | null)[]): HourCell[] {
+  const first = values.findIndex((v) => (v ?? 0) > 0)
+  return hours.map((h, i) => hourCell(h, values[i] ?? null, targets[i] ?? null, first !== -1 && i >= first))
+}
+
+/** The board: every line of Kapasitas line in its order, "Lainnya" for receipts of kanban lines outside it
+ * (only when there are some), and the TOTAL row, which adds up to the rows above. */
+export function boardRows(data: St5Hourly): { rows: BoardRow[]; total: BoardRow } {
+  const rows: BoardRow[] = data.lines.map((l) => ({
+    key: l.line,
+    line: l.line,
+    mp: l.mp,
+    cells: rowCells(data.hours, l.by_hour, l.hour_targets),
+    actual: l.received,
+    targetNow: l.target_now,
+    targetDay: l.capacity,
+    achievement: ratio(l.received, l.target_now),
+    progress: ratio(l.received, l.capacity),
+    nowShare: ratio(l.target_now, l.capacity),
+    efficiency: l.efficiency,
+    projection: l.projection,
+    kind: 'line',
+  }))
+  const outside = data.no_capacity.filter((o) => !data.lines.some((l) => l.line === o.line))
+  const othersTotal = outside.reduce((n, o) => n + o.received, 0)
+  if (othersTotal > 0) {
+    rows.push({
+      key: 'others',
+      line: 'Lainnya',
+      mp: null,
+      cells: data.hours.map((h, i) => {
+        const inLines = data.lines.reduce((n, l) => n + (l.by_hour[i] ?? 0), 0)
+        const value = h.actual === null ? null : Math.max(0, h.actual - inLines)
+        return hourCell(h, value, null)
+      }),
+      actual: othersTotal,
+      targetNow: null,
+      targetDay: null,
+      achievement: null,
+      progress: null,
+      nowShare: null,
+      efficiency: null,
+      projection: null,
+      kind: 'others',
+    })
+  }
+  const hourTarget = (i: number) => {
+    const values = data.lines.map((l) => l.hour_targets[i]).filter((v): v is number => v !== null && v !== undefined)
+    return values.length ? values.reduce((a, b) => a + b, 0) : null
+  }
+  const total: BoardRow = {
+    key: 'total',
+    line: 'TOTAL',
+    mp: data.lines.some((l) => l.mp !== null) ? data.lines.reduce((n, l) => n + (l.mp ?? 0), 0) : null,
+    cells: rowCells(
+      data.hours,
+      data.hours.map((h) => h.actual),
+      data.hours.map((_, i) => hourTarget(i)),
+    ),
+    actual: data.received,
+    targetNow: data.target_now,
+    targetDay: data.target_day,
+    // The cards' achievement: receipts of the lines with a capacity over the target now.
+    achievement: ratio(data.received_capacity_lines, data.target_now),
+    progress: ratio(data.received_capacity_lines, data.target_day),
+    nowShare: ratio(data.target_now, data.target_day),
+    efficiency: data.efficiency,
+    projection: data.projection,
+    kind: 'total',
+  }
+  return { rows, total }
+}
+
+const oneDecimal = numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** Under Target saat ini, short enough for the TV's card: the effective hours so far, or the break. */
+export function targetNowNote(data: Pick<St5Hourly, 'today' | 'effective_hours' | 'in_break'>): string {
+  const hours = `${oneDecimal.format(data.effective_hours)} jam efektif`
+  if (!data.today) return `${hours} · hari penuh`
+  return data.in_break ? `${hours} · Istirahat` : `${hours} sejak mulai kerja`
+}
+
+/** A whole percentage, "87%"; null as "—". Rounded down near 100 so an unfinished order never reads 100%. */
+export function percent(value: number | null): string {
+  if (value === null) return '—'
+  const n = value * 100
+  const shown = n >= 99 && n < 100 ? 99 : Math.round(n)
+  return `${shown}%`
+}
+
+const dueDay = dateFormat({ weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const day = (iso: string) => dueDay.format(new Date(`${iso}T00:00:00Z`))
+
+/** Done, late with how much, or the first day an open job is due (a client's or an SO's). */
+export function dueNote(t: ClientOrderTally, today: string): { text: string; tone: 'done' | 'late' | 'due' } {
+  if (t.done) return { text: '✓ Selesai', tone: 'done' }
+  if (t.late > 0) return { text: `! Terlambat ${pcs(t.late)} pcs`, tone: 'late' }
+  const when = t.next_due === today ? 'hari ini' : t.next_due ? day(t.next_due) : '—'
+  return { text: `Jatuh tempo ${when}`, tone: 'due' }
+}
+
+/** Under a client's name: `dueNote`, and how many orders it has when more than one (Shopify's own orders, #265964,
+ * or SOs). */
+export function clientNote(row: ClientOrderRow, today: string): { text: string; tone: 'done' | 'late' | 'due' } {
+  const note = dueNote(row, today)
+  if (row.sos <= 1) return note
+  return { ...note, text: `${note.text} · ${row.sos} ${row.kind === 'sy' ? 'order' : 'SO'}` }
+}
+
+/** Under a style: its SO, unless the client is known by that SO; a Shopify style its orders. */
+export function itemSo(item: ClientOrderItem, client: string): string | null {
+  if (item.so === null) return `${item.sos} order`
+  return item.so === client ? null : item.so
+}
+
+/** "21–27 Des": the week the client list counts. */
+export function weekText(from: string, to: string): string {
+  const short = dateFormat({ day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const a = new Date(`${from}T00:00:00Z`)
+  const b = new Date(`${to}T00:00:00Z`)
+  return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}–${short.format(b)}` : `${short.format(a)} – ${short.format(b)}`
+}
+
+/** The line chips of a style (the user, 2026-12-22: which line works on it, a move shown): "Line VERA", "Pindah line
+ * IMA → PARWATI", "Tanpa line"; at most `max` (a style is on one line but a few), the rest counted. */
+export function lineLabels(lines: ClientOrderLine[], max = 2): { chips: { key: string; text: string; moved: boolean }[]; more: number } {
+  const chips = lines.slice(0, max).map((l) => {
+    const path = l.path.join(' → ')
+    const text = l.path.length === 0 ? 'Tanpa line' : l.moved ? `Pindah line ${path}` : `Line ${path}`
+    return { key: path || '—', text, moved: l.moved }
+  })
+  return { chips, more: Math.max(0, lines.length - max) }
+}
+
+/** Which lines this TV shows (Pengaturan, the user, 2026-12-23), kept on the device: each TV on the
+ * floor may show its own lines, a TV on a read key too. Absent = every line. */
+export const TV_LINES_KEY = 'pt.tv.lines'
+
+/** The lines kept on the device; anything unreadable, or no line, is every line (null). */
+export function parseTvLines(raw: string | null): string[] | null {
+  try {
+    const kept: unknown = JSON.parse(raw ?? '')
+    if (!Array.isArray(kept)) return null
+    const lines = [...new Set(kept.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim().toUpperCase()))]
+    return lines.length ? lines : null
+  } catch {
+    return null
+  }
+}
+
+/** What Simpan keeps: every line ticked (or none) is every line, so a line added to Kapasitas line later
+ * shows too; else the ticked ones in the list's order. */
+export function tvLinesToKeep(ticked: ReadonlySet<string>, choices: readonly string[]): string[] | null {
+  const lines = choices.filter((c) => ticked.has(c))
+  return lines.length === 0 || lines.length === choices.length ? null : lines
+}
+
+/** How far the client list scrolls by itself: rem per second (24px at 1080p), slow enough to read. */
+export const SCROLL_REM_PER_SECOND = 1.5
+
+/** The scroll of a list `content` px tall in a box `view` px tall: none while it fits; else the loop moves
+ * one copy's height (two copies one under the other) at `speed` rem a second. */
+export function scrollLoop(content: number, view: number, rem: number, speed = SCROLL_REM_PER_SECOND): { distance: number; seconds: number } | null {
+  if (content <= view || rem <= 0) return null
+  return { distance: content, seconds: content / (speed * rem) }
+}
+
+// The factory's clock, whatever the TV's own time zone (Asia/Makassar, like the board).
+const factoryClock = dateFormat(
+  { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Makassar' },
+  'en-GB',
+)
+
+/** Seconds since the factory's midnight. */
+function factorySeconds(now: Date): number {
+  const parts = factoryClock.formatToParts(now)
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0)
+  return part('hour') * 3600 + part('minute') * 60 + part('second')
+}
+
+export interface Countdown {
+  passed: boolean
+  text: string
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** The time left to one of the day's deadlines ("15:00", factory time), by the second (the user, 2026-12-23):
+ * "5:41:12", no word before it (the user, 2026-12-23: remove "Sisa"); once it has gone, how long ago:
+ * "Lewat 0:25:10". */
+export function countdown(at: string, now: Date): Countdown {
+  const [h = 0, m = 0] = at.split(':').map(Number)
+  const left = (h * 60 + m) * 60 - factorySeconds(now)
+  const s = Math.abs(left)
+  const text = `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`
+  return left > 0 ? { passed: false, text } : { passed: true, text: `Lewat ${text}` }
+}

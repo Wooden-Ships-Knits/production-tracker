@@ -47,7 +47,7 @@ describe('Output per jam ST5', () => {
   })
 
   it('measures the work day against the longest line', () => {
-    const line = { line: 'X', capacity: 1, effective_hours: 0, target_now: 0, received: 0, projection: null, mp: null, efficiency: null }
+    const line = { line: 'X', capacity: 1, effective_hours: 0, target_now: 0, received: 0, projection: null, mp: null, efficiency: null, by_hour: [], hour_targets: [] }
     expect(dayProgress({ effective_hours: 3, lines: [] })).toBeNull()
     expect(dayProgress({ effective_hours: 3, lines: [{ ...line, hours: 6 }, { ...line, hours: null }] })).toBe(0.5)
     expect(dayProgress({ effective_hours: 9, lines: [{ ...line, hours: 8 }] })).toBe(1)

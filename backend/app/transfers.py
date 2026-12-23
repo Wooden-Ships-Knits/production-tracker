@@ -22,25 +22,10 @@ from app.deps import SessionUser, check_line_access
 from app.errors import ApiError
 from app.models import Product, ScanEvent, St5Transfer, St5TransferCorrection, Station
 from app.reasons import warning
-from app.routing import Route, Step, load_route
+from app.routing import load_route, send_step
 from app.schemas import TransferCorrectionIn
 from app.shipment import find_product
 from app.summary import local_day_bounds
-
-# The step a job is sent to ST5 after is the one before this (the user, 2026-12-16: "kalau dia udah
-# selesai QC aja, jangan QC FINAL"; no line scans QC FINAL).
-SKIPPED_BEFORE_SENDING = "QC_FINAL"
-
-
-def send_step(route: Route) -> Step | None:
-    """The step whose SELESAI can be sent to ST5: the last production step (the one before the
-    warehouse), or the one before it when that is QC FINAL (QC on a sweater, ATT. HEADER on a
-    swatch). Mirrored by `sendable` in frontend/src/pages/scan/draftText.ts."""
-    steps = route.steps[:-1]  # without the warehouse
-    if steps and steps[-1].process_code == SKIPPED_BEFORE_SENDING and len(steps) >= 2:
-        return steps[-2]
-    return steps[-1] if steps else None
-
 
 # One row per send, with the job it sent: Daftar Produksi's list "Sudah dikirim ke ST5" shows them
 # (the user, 2026-12-16). The SO is the one typed on the scan (CompleteSheet), else the kanban's;

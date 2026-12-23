@@ -11,7 +11,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
 `docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has,
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
-`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5.
+`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
+`docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -491,6 +492,43 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Sisa per line x priority (1 Asap Sample … 5 Pre-container <season>) and per date basis (T = Actual Shipment, else
   Target Complete). Kept in memory, nothing stored (one backend process); a read that does not add up or is not today's
   keeps the last good one with its reason; a new read records `import` what=shipment_feed. Tests blank the id.
+- **Layar TV** (the user, 2026-12-22: the 50-inch TV on the floor; `/layar-tv`, sidebar after Kapasitas line, every
+  role and a TV on a read key; `pages/tv/`, `app/line_display.py`, `GET /api/v1/report/line-display`): today's Output
+  per jam ST5 (its lines carry `by_hour` and `hour_targets`, the capacity's share of each hour) as one board of lines x
+  hours with Selesai (the user, 2026-12-23: no number cards above it for now, no Target, Capaian or Efisiensi columns,
+  no legend; TOTAL pinned at the panel's bottom, the lines scrolling when they do not fit) under two deadlines, Target
+  tutup box and Target DHL/shipment (the user, 2026-12-23: 15.00 and 16.30; settings `box_close_at` / `shipment_at`,
+  Pengaturan › Layar TV, read with those defaults, no migration) each with its countdown by the second in factory
+  time ("5:41:12", then "Lewat 0:25:10" in red; `countdown` in `tv/tvBoard.ts`), and the jobs due this week
+  (HARI) per client in "Progress order minggu ini" (every style, no week's total): SY "Shopify (SY)", else
+  Salesforce's Ship To Name of the SO (`sf_shipping.client_of`, read with the Est. Shipment), else the ACCOUNT when not
+  WH0, else the SO; under each client a row per style of an SO at one line (the user, 2026-12-22: "tampilkan per
+  style nya saja"; the kanban plans a line per style, so an SO may be on several; a Shopify style over its orders):
+  the style, the line ("Pindah line IMA → PARWATI" once another line's stations scanned a job), the SO, and where its
+  pieces are, the furthest first ("Sedang rajut 4", "Antri linking 6", "Menunggu ST5", from `summary._cum_cte`), the
+  list scrolling up by itself (`tv/AutoScroll.tsx`). It covers the window and its root font size follows it (`html.tv-scale`, 16px at 1920 x 1080): the
+  one screen tied to the window's size, so a 1080p and a 4K TV show the same board. A gone hour under its rounded
+  target is ▼, from the row's first receipt of the day on (the andon's rule). Pengaturan (the user, 2026-12-23) picks
+  the lines a TV shows, kept on the device (`pt.tv.lines`, `tv/TvSettingsSheet.tsx`; each TV its own, a TV on a read
+  key too): `?line=` repeated, `line_display.tv_lines` (unknown codes dropped; none or all = every line, `lines` null),
+  and the board (`st5_hourly` `lines=`) and the week's orders (`on_lines`: a job at any line of its path,
+  a kanban text as the lines it stands for, `line_shares`) count those lines only; the date line names them.
+- **Where a job's pieces are** (the user, 2026-12-23: "integrasikan status menunggu dan antri ini ke flow line
+  produksi dan penerimaan ST5", then "terapkan semua": everywhere a job's status shows; `app/stages.py`): from
+  `summary._cum_cte` / `progress.step_values`'s reached and done a job's qty splits into Belum mulai, Sedang <proses>
+  (reached, not done), Antri <next step> (done at one step, not reached at the next non-optional one: after KNIT
+  "Antri linking", a swatch "Antri finishing") and Menunggu ST5 (done at `send_step`, not received); with the
+  received they add up to the qty. Confirmed scans only. `send_step` lives in `app/routing.py` (stages must not import
+  `transfers`, which imports `summary`). As `stages` (`JobStage`, furthest first, `merge_stages`) in: Layar TV, the
+  product brief (`scans.product_brief`; none in answers stored before), Status Barang's jobs (`kanban_today`,
+  `places`), and `ItemRow` (`summary.items_list` for the page's jobs only, `places_of_jobs`, and `item_detail`): the
+  read API's `/api/v1/items` and `/items/{barcode}` (a new field; `status_text` stays for the other dashboards),
+  Pengaturan › Produk and a job's Detail. Drawn by `components/JobStages.tsx` (`lib/stages.ts` `stagePills`,
+  `stagesText`): pills in the Produk box, on /scan under the colour and size with the scanned process card's queue and
+  work outlined plus Diterima ST5 (✓ once nothing is left on the line), on /st5 under the facts without Diterima (its
+  ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
+  choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
+  route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
@@ -697,7 +735,7 @@ action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Displa
 Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
 2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
-`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%; 2026-12-22: the same at every window size and on every screen, as their /st5 screenshot on the MacBook: 90%; 95% was tried the same day and taken back): with a mouse the root font size is a fixed 90% (`index.css`, `14.4px` under `pointer: fine`, never tied to the window's width: a wider window showed a bigger UI; phones and tablets 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
+`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%; 2026-12-22: the same at every window size and on every screen, as their /st5 screenshot on the MacBook: 90%; 95% was tried the same day and taken back): with a mouse the root font size is a fixed 90% (`index.css`, `14.4px` under `pointer: fine`, never tied to the window's width: a wider window showed a bigger UI; phones and tablets 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted; Layar TV alone scales with the window, `html.tv-scale`); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
 Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page

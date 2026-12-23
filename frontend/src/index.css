@@ -98,6 +98,53 @@ body,
   }
 }
 
+/* Layar TV (the user, 2026-12-22, the 50-inch TV on the floor): the one screen whose size follows the
+   window, the opposite of the rule above. While it is open (LineDisplayPage adds the class) 1rem is 16px
+   at 1920 x 1080 and grows or shrinks with the window, keeping 16:9's proportions, so the board fills a
+   1080p and a 4K TV alike and never scrolls. */
+html.tv-scale {
+  font-size: min(0.8333vw, 1.4815vh);
+}
+
+/* Layar TV's client list scrolls up by itself (tv/AutoScroll.tsx): two copies of the list move up by one
+   copy's height and start again, so the loop has no seam. The distance and time come from the list. */
+@keyframes tv-scroll {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-1 * var(--tv-scroll-distance)));
+  }
+}
+.tv-scroll {
+  animation: tv-scroll var(--tv-scroll-seconds) linear infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-scroll {
+    animation: none !important;
+  }
+}
+
+/* Layar TV's note under the client list breathes: it fades out and back in, slowly (the user, 2026-12-23). */
+@keyframes tv-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.tv-breathe {
+  animation: tv-breathe 3s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-breathe {
+    animation: none !important;
+  }
+}
+
 /* The demo bar (staging, make dev-demo) runs the whole width above the sidebar and stays pinned at the
    top of the window while the page scrolls (the user, 2026-12-21). It writes its height here
    (DemoBar.tsx); 0 everywhere else. Whatever is pinned to the window sits under it (top-page; the

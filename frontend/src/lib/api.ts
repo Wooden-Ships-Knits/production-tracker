@@ -197,6 +197,21 @@ export interface ProductBrief {
   shipping?: Shipping | null
   /** Salesforce's Est. Shipment of the SO as named there, month first: '01-05 FCL'. */
   est_shipment?: string | null
+  /** Where the job's pieces not received are, the furthest first (app/stages.py); absent in answers saved
+   * before 2026-12-23. */
+  stages?: JobStage[]
+}
+
+/** Pieces of a job at one place of the line, "Sedang rajut", "Antri linking", "Menunggu ST5" (app/stages.py):
+ * Layar TV, and the Produk box of /scan and /st5. */
+export interface JobStage {
+  /** not_started, queue:<process>, work:<process>, to_st5. */
+  key: string
+  kind: 'not_started' | 'queue' | 'work' | 'to_st5'
+  label: string
+  /** Grows along the route; the list comes the furthest first. */
+  rank: number
+  pcs: number
 }
 
 /** FCL (a full sea container) or AIR (the user, 2026-12-22). */
@@ -861,6 +876,9 @@ export interface ItemRow {
   sent_qty: number
   /** The line's last Kirim ke ST5 of the job. */
   last_sent_at: string | null
+  /** Where the job's pieces not received are ("Antri linking 3"), the furthest first; with received_qty they
+   * add up to qty (app/stages.py). */
+  stages: JobStage[]
 }
 
 export interface ItemList {
@@ -1735,6 +1753,13 @@ export const readApi = {
     request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
   st5Hourly: (params: { date: string; line: string | null }) =>
     request<St5Hourly>(`/api/v1/report/st5-hourly${query(params)}`),
+  /** Layar TV; `lines` = the lines this TV shows (`line`, repeated), null = every line. */
+  lineDisplay: (lines: string[] | null, apiKey?: string) => {
+    const q = new URLSearchParams()
+    for (const line of lines ?? []) q.append('line', line)
+    const s = q.toString()
+    return request<LineDisplay>(`/api/v1/report/line-display${s ? `?${s}` : ''}`, { apiKey })
+  },
   shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
   performanceShipment: (params: Record<string, string | null>) =>
@@ -1834,6 +1859,8 @@ export interface KanbanJob {
    * every part touched at the furthest step, at least the furthest step; [] before the first scan. */
   working: KanbanWork[]
   received: number
+  /** Where its pieces not received are ("Antri linking 3"), the furthest first (app/stages.py). */
+  stages: JobStage[]
   state: KanbanState
   /** The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang). */
   sheet: Record<string, string | null>
@@ -2010,6 +2037,10 @@ export interface St5HourlyLine {
   mp: number | null
   /** MINUTE PRODUCE minutes / (MP x effective hours x 60), as the card. */
   efficiency: number | null
+  /** The line's receipts in each hour of `hours` (null: an hour still to come). */
+  by_hour: (number | null)[]
+  /** The capacity's share of each hour of `hours`: 0 in a break or after the line's day, null without capacity. */
+  hour_targets: (number | null)[]
 }
 
 /** Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py). */
@@ -2060,6 +2091,88 @@ export interface St5HourlyHour {
   average_days: number
 }
 
+/** Layar TV: a line of an order's jobs (the kanban plans a line per style, so an SO may have several); `path` is the
+ * planned line, then each other line that scanned a job ("IMA → PARWATI", `moved`); [] for jobs without a line. */
+export interface ClientOrderLine {
+  path: string[]
+  moved: boolean
+  jobs: number
+  qty: number
+  received: number
+  /** Where this line's pieces are. */
+  stages: JobStage[]
+}
+
+/** Layar TV (app/line_display.py): a client's or an SO's jobs due this week. */
+export interface ClientOrderTally {
+  jobs: number
+  qty: number
+  /** Received at the route's last step, at most each job's qty. */
+  received: number
+  left: number
+  /** Pieces not received of jobs due before today. */
+  late: number
+  /** The first HARI of a job not received yet. */
+  next_due: string | null
+  /** received / qty, 0 to 1. */
+  pct: number
+  done: boolean
+  /** Where the pieces not received are on the line, the furthest first. */
+  stages: JobStage[]
+  /** The lines of the jobs: working on them first, then done, then not started. */
+  lines: ClientOrderLine[]
+}
+
+/** A style of an SO (the user, 2026-12-22: "tampilkan per style nya saja"). */
+export interface ClientOrderItem extends ClientOrderTally {
+  /** "SO 73747" (the SO's key), "Tanpa SO"; null for a Shopify style over its orders. */
+  so: string | null
+  /** The kanban's style, or "Tanpa style". */
+  style: string
+  /** Orders (SOs) of the style: 1, or a Shopify style's orders. */
+  sos: number
+}
+
+export interface ClientOrderRow extends ClientOrderTally {
+  /** Salesforce's Ship To Name, "Shopify (SY)", the kanban ACCOUNT, or "SO 74124". */
+  client: string
+  kind: 'sy' | 'salesforce' | 'account' | 'so' | 'none'
+  sos: number
+  /** The client's styles per SO: open first, those a line works on first. */
+  items: ClientOrderItem[]
+}
+
+export interface ClientOrders {
+  week_from: string
+  week_to: string
+  /** configured false: no Salesforce copy on the server, clients are SOs. */
+  salesforce: { configured: boolean; read_at: string | null; error: string | null }
+  total: {
+    clients: number
+    done_clients: number
+    jobs: number
+    qty: number
+    received: number
+    left: number
+    late: number
+    pct: number
+  }
+  rows: ClientOrderRow[]
+}
+
+export interface LineDisplay {
+  as_of: string
+  /** The lines shown (this TV's choice, of `line_choices`); null = every line. */
+  lines: string[] | null
+  /** Every line of Kapasitas line, in its order. */
+  line_choices: string[]
+  /** Target tutup box and Target DHL/shipment, the settings ("HH:MM"). */
+  box_close_at: string
+  shipment_at: string
+  hourly: St5Hourly
+  clients: ClientOrders
+}
+
 export interface St5Hourly {
   as_of: string
   date: string
@@ -2105,6 +2218,9 @@ export interface Settings {
   work_breaks: [string, string][]
   /** Kapasitas line: a worker who scans PULANG with fewer hours than this counts in Tidak full time. */
   full_day_hours: number
+  /** Layar TV: Target tutup box and Target DHL/shipment ("HH:MM"). */
+  box_close_at: string
+  shipment_at: string
 }
 
 export interface ProductImportReport {

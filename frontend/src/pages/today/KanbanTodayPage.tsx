@@ -6,6 +6,7 @@ import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import { cellX, panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { StageLines } from '../../components/JobStages.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters } from '../scan/useColumnFilters.tsx'
@@ -306,6 +307,8 @@ function JobList({
         </span>
       )
     }
+    // Posisi: one place per line, the furthest first (the user, 2026-12-23).
+    if (status && c.key === 'posisi') return <StageLines stages={r.stages} />
     // Proses and Progres: one line per process being worked on, side by side, 3px apart (the user, 2026-12-16).
     if (status && (c.key === 'proses' || c.key === 'progres') && r.working.length) {
       return (

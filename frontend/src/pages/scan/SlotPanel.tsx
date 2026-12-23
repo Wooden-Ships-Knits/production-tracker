@@ -3,6 +3,7 @@ import type { ProductBrief, StationConfig } from '../../lib/api.ts'
 import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
 import { productTypeLabel, shortSo } from '../../lib/format.ts'
 import { jobLine } from '../../lib/receiving.ts'
+import JobStages from '../../components/JobStages.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { ShipPills } from './ShipInfo.tsx'
 
@@ -640,6 +641,8 @@ export default function SlotPanel(props: SlotPanelProps) {
                 {/* The kanban's STOCK? and FCL / AIR from Salesforce, right under the name (the user, 2026-12-22). */}
                 {product && <ShipPills stock={product.stock} shipping={product.shipping} est={product.est_shipment} />}
                 {product && <ProductFacts product={product} />}
+                {/* Where the job's pieces are, ST5's own place first: what is still to come (the user, 2026-12-23). */}
+                {product && <JobStages stages={product.stages} />}
                 {slot.lookup?.state === 'loading' && <Loading text="Memuat produk…" size="sm" />}
                 {slot.lookup?.state === 'offline' && (
                   <p className="text-body text-sun-ink">
@@ -664,6 +667,15 @@ export default function SlotPanel(props: SlotPanelProps) {
                   )}
                   {product && <ProductQty total={product.qty} status={status} />}
                   {facts.length > 0 && <p className="text-body text-muted">{facts.join(', ')}</p>}
+                  {/* Where the job's pieces are ("Antri linking 6"), the scanned process's places outlined
+                      (the user, 2026-12-23). */}
+                  {product && (
+                    <JobStages
+                      stages={product.stages}
+                      process={status.process?.code ?? null}
+                      received={product.steps.at(-1)?.done_qty ?? 0}
+                    />
+                  )}
                   {slot.lookup?.state === 'loading' && (
                     <Loading text="Memuat produk…" size="sm" className="justify-self-center" />
                   )}

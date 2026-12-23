@@ -18,6 +18,7 @@ const job = (over: Partial<KanbanJob> = {}): KanbanJob => ({
   current: null,
   working: [],
   received: 0,
+  stages: [],
   state: 'not_started',
   sheet: {},
   ...over,
@@ -28,7 +29,7 @@ const column = (key: string) => STATUS_COLUMNS.find((c) => c.key === key)!
 describe('Status Barang', () => {
   it('has a few columns of the job and its progress', () => {
     expect(STATUS_COLUMNS.map((c) => c.label)).toEqual([
-      'SO', 'Style', 'Warna', 'Size', 'Qty', 'Line', 'HARI', 'Proses', 'Progres', 'Diterima', 'Status',
+      'SO', 'Style', 'Warna', 'Size', 'Qty', 'Line', 'HARI', 'Proses', 'Progres', 'Posisi', 'Diterima', 'Status',
     ])
   })
 
@@ -87,5 +88,29 @@ describe('Status Barang', () => {
     expect(by(tenth) < by(half)).toBe(true)
     expect(by(job())).toBe('')
     expect(column('qty').sortBy!(job({ qty: 9 })) < column('qty').sortBy!(job({ qty: 10 }))).toBe(true)
+  })
+})
+
+// Posisi (the user, 2026-12-23): where the pieces not received are, as Layar TV and the kiosks say it.
+describe('Status Barang Posisi', () => {
+  const posisi = column('posisi')
+  const moving = job({
+    received: 1,
+    stages: [
+      { key: 'queue:LINKING', kind: 'queue', label: 'Antri linking', rank: 5, pcs: 3 },
+      { key: 'work:KNIT', kind: 'work', label: 'Sedang rajut', rank: 2, pcs: 6 },
+    ],
+  })
+
+  it('lists every place with its pieces, each its own filter choice', () => {
+    expect(posisi.value(moving)).toBe('Antri linking 3, Sedang rajut 6')
+    expect(posisi.parts?.(moving)).toEqual(['Antri linking', 'Sedang rajut'])
+  })
+
+  it('shows a dash when nothing is left on the line, sorted after the furthest place', () => {
+    const done = job({ received: 10, state: 'received' })
+    expect(posisi.value(done)).toBe(EMPTY)
+    expect(posisi.parts?.(done)).toEqual([EMPTY])
+    expect(posisi.sortBy!(done) > posisi.sortBy!(moving)).toBe(true)
   })
 })

@@ -12,6 +12,8 @@ const line = (over: Partial<St5HourlyLine>): St5HourlyLine => ({
   projection: 80,
   mp: 14,
   efficiency: 0.5,
+  by_hour: [],
+  hour_targets: [],
   ...over,
 })
 

@@ -1,0 +1,73 @@
+import type { ReactNode } from 'react'
+import type { JobStage } from '../lib/api.ts'
+import { idNumber } from '../lib/intl.ts'
+import { stagePills, type StagePill } from '../lib/stages.ts'
+
+// The tones of Layar TV's places: the word says it (status is never colour alone), the tone only helps.
+const TONE: Record<StagePill['kind'], string> = {
+  work: 'border-blue/30 bg-blue-soft text-blue-hover',
+  queue: 'border-sun/40 bg-sun-soft text-sun-ink',
+  not_started: 'border-line bg-subtle text-ink',
+  to_st5: 'border-kale/40 bg-kale-soft text-kale-ink',
+  received: 'border-kale/40 bg-kale-soft text-kale-ink',
+}
+
+const pillTitle = (p: StagePill) => `${p.label.replace('✓ ', '')}: ${idNumber(p.pcs)} pcs`
+
+function Pill({ pill, shape }: { pill: StagePill; shape: string }) {
+  return (
+    <span
+      title={pillTitle(pill)}
+      className={`${shape} border text-body-sm font-semibold whitespace-nowrap ${TONE[pill.kind]} ${
+        pill.current ? 'ring-2 ring-blue ring-offset-1' : ''
+      }`}
+    >
+      {pill.label} <span className="tabular-nums">{idNumber(pill.pcs)}</span>
+    </span>
+  )
+}
+
+/** Where a job's pieces are, a pill each, the furthest first ("Antri linking 6", "Sedang rajut 4"); the places
+ * of the scanned process outlined (/scan). Shows `fallback` when there is no place to show (a job without a
+ * route, an answer saved before the stages). */
+export default function JobStages({
+  stages,
+  received = 0,
+  process = null,
+  align = 'center',
+  fallback = null,
+}: {
+  stages: readonly JobStage[] | undefined
+  received?: number
+  process?: string | null
+  align?: 'center' | 'start'
+  fallback?: ReactNode
+}) {
+  const pills = stagePills(stages, { process, received })
+  if (pills.length === 0) return <>{fallback}</>
+  return (
+    <ul
+      className={`flex flex-wrap gap-1.5 ${align === 'center' ? 'justify-center' : 'justify-start'}`}
+      aria-label="Posisi barang di line"
+    >
+      {pills.map((p) => (
+        <li key={p.key} className="flex">
+          <Pill pill={p} shape="rounded-full px-2.5 py-0.5" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** A list's cell (Kanban › Status Barang): one place per line, like Proses and Progres next to it. */
+export function StageLines({ stages, received = 0 }: { stages: readonly JobStage[] | undefined; received?: number }) {
+  const pills = stagePills(stages, { received })
+  if (pills.length === 0) return <span className="text-muted">–</span>
+  return (
+    <div className="grid justify-items-start gap-[0.1875rem]">
+      {pills.map((p) => (
+        <Pill key={p.key} pill={p} shape="rounded-md px-2 py-px" />
+      ))}
+    </div>
+  )
+}

@@ -84,7 +84,7 @@ export function workTimes(item: ScanItem, items: ScanItem[]): { start: string | 
 
 /** The step a job is sent to ST5 after: the last production step (the route step before ST5), or
  * the one before it when that is QC FINAL (QC on a sweater; the user, 2026-12-16: the lines never
- * scan QC FINAL). Same rule as the server's transfers.send_step. */
+ * scan QC FINAL). Same rule as the server's routing.send_step. */
 export function sendStep(steps: readonly { process_code: string }[]): string | undefined {
   const production = steps.slice(0, -1)
   const last = production.at(-1)
