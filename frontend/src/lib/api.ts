@@ -727,7 +727,7 @@ export interface StationStatus {
 }
 
 /** Kinds of stored change (spec 2026-12-10); `scan` arrives on the stream as a FeedItem. */
-export type ChangeType = 'scan' | 'flag' | 'warehouse' | 'transfer' | 'shipment' | 'import' | 'master'
+export type ChangeType = 'scan' | 'flag' | 'warehouse' | 'transfer' | 'yarn' | 'shipment' | 'import' | 'master'
 
 /** One committed change: a signal to fetch the affected data again. */
 export interface Change {
@@ -2388,4 +2388,126 @@ export const demoApi = {
       method: 'POST',
       body: {},
     }),
+}
+
+// ---- Terima benang (spec 2026-12-23-yarn-receiving-design.md): whole grams per line + job + yarn ----
+
+export interface YarnProduct {
+  barcode: string
+  product_type: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  /** The line the kanban planned the job for. */
+  planned_line: string | null
+  image_thumb_url: string | null
+}
+
+export interface YarnTotal {
+  yarn: string
+  estimate_g: number
+  received_g: number
+  /** Tambah benang. */
+  extra_g: number
+  /** Of the estimate, not received yet. */
+  left_g: number
+}
+
+export interface YarnEntry {
+  entry_id: string
+  kind: 'RECEIPT' | 'EXTRA'
+  yarn: string
+  estimate_g: number | null
+  qty_g: number
+  /** EXTRA: the reason's text. */
+  reason: string | null
+  note: string | null
+  actor: string
+  at: string
+  cancelled: { reason: string; actor: string; at: string } | null
+}
+
+export interface YarnJob {
+  product: YarnProduct
+  /** The receiving line. */
+  line: string
+  /** The job's colours, one yarn each. */
+  suggested: string[]
+  yarns: YarnTotal[]
+  /** Every entry, cancelled ones too, newest first. */
+  entries: YarnEntry[]
+  other_lines: { line: string; total_g: number }[]
+}
+
+export interface YarnJobRef {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  /** The line that received it. */
+  line: string
+  yarn: string
+}
+
+/** A yarn with an entry in the period, with its whole totals. */
+export interface YarnRow extends YarnJobRef {
+  estimate_g: number
+  received_g: number
+  extra_g: number
+  total_g: number
+  last_at: string
+}
+
+/** One Tambah benang. */
+export interface YarnExtraRow extends YarnJobRef {
+  entry_id: string
+  qty_g: number
+  reason_code: string
+  reason: string
+  note: string | null
+  actor: string
+  at: string
+}
+
+export interface YarnList {
+  rows: YarnRow[]
+  extras: YarnExtraRow[]
+  /** The lines the account may choose. */
+  lines: { code: string; name: string }[]
+  reasons: { code: string; label: string }[]
+}
+
+export interface YarnReceiptItem {
+  entry_id: string
+  yarn: string
+  estimate_g: number
+  qty_g: number
+}
+
+export interface YarnExtraIn {
+  entry_id: string
+  barcode: string
+  line: string
+  yarn: string
+  qty_g: number
+  reason_code: string
+  note: string | null
+  demo?: boolean
+}
+
+export const yarnApi = {
+  /** `line`: an admin's choice, null = every line (a leader always gets their own). */
+  list: (dayFrom: string, dayTo: string, line: string | null) =>
+    request<YarnList>(`/api/yarn${query({ day_from: dayFrom, day_to: dayTo, line })}`),
+  /** `line` null: a leader's own, for an admin the job's planned line. */
+  job: (code: string, line: string | null) => request<YarnJob>(`/api/yarn/jobs/${encodeURIComponent(code)}${query({ line })}`),
+  receive: (body: { barcode: string; line: string; items: YarnReceiptItem[]; demo?: boolean }) =>
+    request<YarnJob>('/api/yarn/receipts', { method: 'POST', body }),
+  addExtra: (body: YarnExtraIn) => request<YarnJob>('/api/yarn/extras', { method: 'POST', body }),
+  cancel: (entryId: string, reason: string) =>
+    request<YarnJob>(`/api/yarn/entries/${entryId}/cancel`, { method: 'POST', body: { reason } }),
 }

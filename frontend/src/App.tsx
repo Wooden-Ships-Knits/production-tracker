@@ -27,6 +27,7 @@ const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.ts
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
 const CapacityLinePage = lazy(() => import('./pages/report/capacity/CapacityLinePage.tsx'))
 const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
+const YarnPage = lazy(() => import('./pages/yarn/YarnPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
 function FirstScreen() {
@@ -65,6 +66,14 @@ export default function App() {
               {/* A key per screen: going from /st5 to /scan in the menu starts a fresh kiosk (its own
                   station and outbox), not the warehouse one with its state. */}
               <ScanPage key="line" />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/terima-benang"
+          element={
+            <RequireRole screen="/terima-benang">
+              <YarnPage />
             </RequireRole>
           }
         />

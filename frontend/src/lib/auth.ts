@@ -6,6 +6,8 @@ import type { AuthUser, UserRole } from './api.ts'
  * ST5: only ST5). The backend enforces the same split (admin API: admin only; stations: check_station_access). */
 export const SCREENS = [
   { to: '/scan', label: 'Produksi', note: 'Scan worker dan konfirmasi leader', roles: ['admin', 'leader'] },
+  // Right under Produksi and apart from it (the user, 2026-12-23): yarn from the yarn warehouse, in grams.
+  { to: '/terima-benang', label: 'Terima benang', note: 'Benang dari gudang benang per job, dan tambahannya', roles: ['admin', 'leader'] },
   { to: '/st5', label: 'Penerimaan ST5', note: 'Gudang: terima barang, 1 scan = 1 qty', roles: ['admin', 'warehouse'] },
   { to: '/hari-ini', label: 'Kanban', note: 'Yang harus selesai hari ini per line', roles: ['admin', 'leader', 'warehouse'] },
   // Its own entry (the user, 2026-12-22; a Kanban tab from 2026-12-14): a leader fills in their own line.

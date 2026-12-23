@@ -11,7 +11,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
 `docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has,
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
-`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5.
+`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
+`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -116,6 +117,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
+- **Terima benang** (the user, 2026-12-23; `/terima-benang`, admin and leader, right under Produksi; `app/yarn.py`,
+  `routers/yarn.py`, `pages/yarn/`, migration `0036`, spec `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md`):
+  the yarn a line gets from the yarn warehouse per kanban job, in whole grams, apart from Produksi: not a route step,
+  it changes no progress, queue or WIP, and MULAI never asks for it. Counted per receiving line + job + yarn name
+  (`yarn_name`: upper case, single spaces; the form starts with the job's colour split at "/"). `yarn_entries` and
+  `yarn_cancellations` are append-only: a wrong entry is cancelled with a reason and recorded again; every sum reads
+  the view `yarn_active`, never `yarn_entries`. RECEIPT: the estimate is typed with the first receipt and stays that
+  one's; the first may be above it, the rest of a delivery only up to it (`over_estimate`, `yarn_complete`). EXTRA =
+  Tambah benang, only of a yarn received (`yarn_not_received`), always with a reason of `yarn.REASONS` (served by the API,
+  not mirrored in the frontend; LAINNYA needs an explanation of 5 letters, mirrored in `lib/yarn.ts`), no limit and no
+  approval; a yarn's last receipt stays while it has one (`has_extras`). `entry_id` makes a retry idempotent. A job
+  planned for another line is accepted with a warning and counts at the receiving line. Change type `yarn`.
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
@@ -146,7 +159,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
-  target is refused (`demo_backwards`), Reset is the way back. `make dev-demo` runs on `tracker_demo`, a copy of the
+  target is refused (`demo_backwards`), Reset is the way back. A page that takes a job's barcode alone registers with
+  `lib/demoPage.ts` (Terima benang: "Scan ke Terima benang"); yarn saved from it carries `yarn_entries.demo`, and so
+  does a Tambah benang on a yarn only the demo received; Reset cancels them, extras first. `make dev-demo` runs on `tracker_demo`, a copy of the
   local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
@@ -283,7 +298,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   rows scrolling inside under a pinned header row.
 - **Every write records a change** (`app/changes.py`, migration `0012`, `change_events`): call
   `changes.record(session, type, line_id=..., **keys)` before the commit (`scan` via
-  `scans.record_scan`; `flag`, `warehouse`, `transfer`, `shipment`, `import`, `master`); a `before_commit` hook
+  `scans.record_scan`; `flag`, `warehouse`, `transfer`, `yarn`, `shipment`, `import`, `master`); a `before_commit` hook
   writes the row under one advisory lock and `pg_notify('change')`, so `seq` follows commit order
   and a rollback drops it. Don't `pg_notify` by hand (except live `station_status`). `seq` is the
   SSE `id:` and the cursor of `/api/v1/changes?after=`; the stream replays from `Last-Event-ID`
@@ -351,7 +366,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   month of the Bulan filter (the months with a job due, response `months`; `today/kanbanMonths.ts`); the
   filter is titled "Hari" and an earlier day's job not received yet no longer stays on as "Terlambat"
   (the user, 2026-12-15). A job due more than 5 months ago is deleted once nothing was ever done with it
-  (no scan, progress, lot, Kirim ke ST5 or warehouse event; `app/kanban_prune.py`, hourly from the broker
+  (no scan, progress, lot, Kirim ke ST5, warehouse event or yarn; `app/kanban_prune.py`, hourly from the broker
   like the change feed, change `import` `what=kanban_prune`; off with `ENABLE_KANBAN_PRUNE=false`, as on a laptop on the production database; the user, 2026-12-15); a job with history or
   without HARI stays, per
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
@@ -620,7 +635,7 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
   account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
-  everything; `leader` (has a `line_id`) opens /scan, /hp, /dashboard and only the line
+  everything; `leader` (has a `line_id`) opens /scan, /terima-benang, /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
   /st5, /hp, /dashboard, /laporan-gudang and only ST5 stations (`default_action = SELESAI`), and
   edits receipts. Stations go through `check_station_access` (choices, claim, remote-scan, receipt

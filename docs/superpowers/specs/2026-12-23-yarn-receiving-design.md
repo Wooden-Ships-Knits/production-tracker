@@ -90,7 +90,8 @@ with a message, so nothing typed is lost.
 
 On this screen the bar has "Scan ke Terima benang", which gives the chosen job to the screen as a scanner would. What
 is saved from it carries `demo` (kept only where the demo is on), counts in the bar's Reset number, and Reset job ini
-cancels it (extras before receipts).
+cancels it (extras before receipts). A Tambah benang on a yarn only the demo received is demo too, also when it is
+added from the list.
 
 ## Order of work
 

@@ -9,6 +9,10 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   `/scan` komputer itu, qty dan konfirmasi tetap di komputer. Worker scan ID Karyawan, barcode, kartu MULAI/SELESAI,
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
+- **Terima benang** `/terima-benang` (admin dan leader line-nya sendiri): benang dari gudang benang per job kanban, dalam
+  gram. Scan barcode job, isi estimasi dan jumlah yang diterima per benang; kiriman berikutnya scan job yang sama.
+  Kalau kurang, **Tambah benang** dengan alasan (daftar pilihan atau Lainnya) dan penjelasan. Tab Benang tambahan
+  berisi semua tambahan dan alasannya; kedua daftar bisa diekspor ke Excel. Terpisah dari alur Produksi.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan produksi** `/laporan-produksi` (admin): Realtime dan Analisis, lihat di bawah.
 - **Laporan gudang** `/laporan-gudang` (admin dan gudang): barang yang diterima ST5 dibanding kanban, per kanal SY dan

@@ -35,6 +35,13 @@ describe('who opens which screen', () => {
     expect(firstScreen(warehouse)).toBe('/st5')
   })
 
+  it('Terima benang is right under Produksi, for the leader and the admin only (the user, 2026-12-23)', () => {
+    for (const role of ['admin', 'leader'] as const) {
+      expect(screensFor(user(role)).map((s) => s.to).slice(0, 2)).toEqual(['/scan', '/terima-benang'])
+    }
+    expect(canOpen(user('warehouse'), '/terima-benang')).toBe(false)
+  })
+
   it('every role opens Kanban', () => {
     for (const role of ['admin', 'leader', 'warehouse'] as const) expect(canOpen(user(role), '/hari-ini')).toBe(true)
   })
