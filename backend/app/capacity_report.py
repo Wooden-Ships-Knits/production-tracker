@@ -1292,6 +1292,15 @@ def capacity_workers(session: Session, day: date, line: str | None = None) -> di
 def set_hr(session: Session, line: str, values: Mapping[str, float | None], actor: str) -> None:
     """Data HR of a line (one or more of HR_FIELDS). The caller commits."""
     code = _check_line(session, line)
+    fields = upsert_hr(session, code, values, actor)
+    changes.record(session, "master", what="capacity_hr", line=code, fields=fields)
+
+
+def upsert_hr(
+    session: Session, code: str, values: Mapping[str, float | None], actor: str
+) -> list[str]:
+    """Write Data HR cells of a known line (`code` as in capacity_lines) without a change record:
+    set_hr and Upload Data HR (`hr_import`) record their own. Returns the fields written."""
     fields = [f for f in HR_FIELDS if f in values]
     if not fields:
         raise ApiError(422, "nothing_to_save", "Tidak ada sel yang diisi")
@@ -1307,7 +1316,7 @@ def set_hr(session: Session, line: str, values: Mapping[str, float | None], acto
         ),
         params,
     )
-    changes.record(session, "master", what="capacity_hr", line=code, fields=fields)
+    return fields
 
 
 def set_line(session: Session, line: str, values: Mapping[str, Any]) -> None:

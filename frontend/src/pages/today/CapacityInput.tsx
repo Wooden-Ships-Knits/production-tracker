@@ -25,7 +25,7 @@ interface Props {
   /** Admin and the warehouse account: also what was Laporan Line, the day's Actual / Kapasitas / Variance,
    * Data HR and QC samples. */
   full: boolean
-  /** Admin: also the divisors per line and the MINUTE PRODUCE import. */
+  /** Admin: also Upload Data HR, the divisors per line and the MINUTE PRODUCE import. */
   isAdmin: boolean
 }
 
@@ -137,7 +137,7 @@ export default function CapacityInput({ dayText, today, day, line, ownLine, tick
       {full && data && ready && (
         <>
           <OtherLines data={data} />
-          <HrAndQc data={data} edit={saved} />
+          <HrAndQc data={data} edit={saved} upload={isAdmin} />
           {isAdmin && <DivisorsCard data={data} saved={saved} />}
           {isAdmin && <MinutesImport onImported={() => void load()} />}
         </>

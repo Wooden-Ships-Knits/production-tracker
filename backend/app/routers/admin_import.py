@@ -3,13 +3,17 @@ from typing import Any
 from fastapi import APIRouter, Depends, Form, UploadFile
 from sqlalchemy.orm import Session
 
-from app import capacity_report, dropbox_source, kanban_import, kanban_sync
+from app import capacity_report, dropbox_source, hr_import, kanban_import, kanban_sync
 from app.config import get_settings
 from app.db import get_session
 from app.deps import SessionUser, admin_required
 from app.errors import ApiError
 from app.importer import import_initial_status, import_products_file, import_so_reps
 from app.schemas import (
+    CapacityDay,
+    HrImportIn,
+    HrPasteIn,
+    HrPreview,
     ImportReport,
     InitialStatusReport,
     KanbanDropboxStatus,
@@ -138,3 +142,34 @@ def standard_minutes_status(session: Session = Depends(get_session)) -> dict[str
         **capacity_report.minutes_status(session),
         "products": capacity_report.product_match(session),
     }
+
+
+@router.post("/data-hr/preview", response_model=HrPreview)
+def data_hr_preview(file: UploadFile, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Upload Data HR, step 1 (the user, 2026-12-23): Data HR's table (sheet Menu of OutputFinal,
+    or Kapasitas line's own export) as rows to check. Nothing is written."""
+    return hr_import.preview(session, _read(file))
+
+
+@router.post("/data-hr/preview-text", response_model=HrPreview)
+def data_hr_preview_text(
+    body: HrPasteIn, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Upload Data HR, step 1 from cells copied in Excel and pasted: with the title row, or in the
+    sheet's column order. Nothing is written."""
+    return hr_import.preview_text(session, body.text)
+
+
+@router.post("/data-hr", response_model=CapacityDay)
+def data_hr(
+    body: HrImportIn,
+    user: SessionUser = Depends(admin_required),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload Data HR, step 2: the lines confirmed in the pop-up (all or nothing); returns the
+    sheet of `date`, whose Data HR variance compares that day's entries with it."""
+    day = hr_import.import_rows(
+        session, body.date, [r.model_dump(exclude_unset=True) for r in body.rows], user.username
+    )
+    session.commit()
+    return day

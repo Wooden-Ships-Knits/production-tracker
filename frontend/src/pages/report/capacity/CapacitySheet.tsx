@@ -1,6 +1,7 @@
 // The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all in the Kanban
 // page's tab Kapasitas line: the sheet Menu of a day and its four extra groups, Data HR and QC samples
 // (admin and gudang).
+import { useState } from 'react'
 import {
   capacityApi,
   type CapacityDay,
@@ -12,6 +13,7 @@ import {
 import { num } from '../../../lib/format.ts'
 import { panelBody } from '../../../components/panel.ts'
 import { Card } from '../Card.tsx'
+import HrUpload from './HrUpload.tsx'
 import SheetGrid from './SheetGrid.tsx'
 import {
   CAPACITY_COLUMNS,
@@ -216,11 +218,33 @@ export function ExtraTables({
   )
 }
 
-/** Data HR and QC samples, side by side on a wide screen. */
-export function HrAndQc({ data, edit }: { data: CapacityDay; edit?: Saved }) {
+/** Data HR and QC samples, side by side on a wide screen. `upload` (admin): Upload Data HR in Data HR's header,
+ * the HR manpower per line from an Excel file or pasted cells (the user, 2026-12-23). */
+export function HrAndQc({ data, edit, upload = false }: { data: CapacityDay; edit?: Saved; upload?: boolean }) {
+  const [uploading, setUploading] = useState(false)
   return (
     <div className="grid shrink-0 gap-[15px] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <Card title="Data HR">
+      {uploading && edit && (
+        <HrUpload day={data.date} current={data.hr} edit={edit} onClose={() => setUploading(false)} />
+      )}
+      <Card
+        title="Data HR"
+        aside={
+          upload &&
+          edit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur()
+                setUploading(true)
+              }}
+              className="inline-flex h-10 items-center rounded-lg border border-blue bg-paper px-4 font-semibold text-blue shadow-sm hover:bg-blue-soft"
+            >
+              Upload Data HR
+            </button>
+          )
+        }
+      >
         <SheetGrid<CapacityHrRow, CapacityHrKey>
           label="Data HR per line"
           head="Line"

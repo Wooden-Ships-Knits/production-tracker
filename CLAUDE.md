@@ -405,6 +405,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   come from the same receipts, and the sheet's formulas
   (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
   variance, typed over if needed). Rekap bulanan and /st5 (totals, its ST 5 chart) read it too.
+  Upload Data HR (the user, 2026-12-23; admin only, a button in Data HR's header; `app/hr_import.py`,
+  `POST /api/admin/import/data-hr/preview`, `.../preview-text`, `.../data-hr`; `capacity/HrUpload.tsx`, rules in
+  `hrImport.ts`): Data HR's numbers per line from an Excel file (the table whose title row is LINE followed only by
+  Data HR titles, so sheet Menu AB19 of OutputFinal and not Menu's daily table; or Kapasitas line's own export) or
+  from its cells pasted (with the title row by name, without it in the sheet's order, VARIANCE read past). The
+  pop-up shows each line before → after and writes only the lines that change and the file's columns (an empty
+  cell empties it, a column not in the file stays); a line outside the list (SAROFA) is left out; a cell that is
+  not a number or a line twice blocks it; all or nothing, change `import` `what=capacity_hr`. Not the Data HRD
+  roster: the numbers are the table's, typed in Excel.
   Performa worker is its own screen, `/performa-worker` in the menu's
   Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
   gudang like /laporan), built on `app/worker_report.py`

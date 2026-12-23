@@ -340,6 +340,167 @@ def test_data_hr_and_its_variance(gudang: TestClient) -> None:
     assert bad.status_code == 422
 
 
+def hr_workbook() -> bytes:
+    """Sheet Menu as OutputFinal has it: the daily table's titles in row 7 (LINE ... RAJUT, not side
+    by side) and Data HR at AB19 (LINE, RAJUT, LINKING, FINSHING, QC+LEADER, TOTAL, VARIANCE,
+    Mechanic), its VARIANCE a formula; a roster sheet before it."""
+    book = Workbook()
+    roster = book.active
+    assert roster is not None
+    roster.title = "Data HRD"
+    roster.append(["NIK", "Station", "NAME", " POSITION"])
+    roster.append([10, "IF - KADEK VERA", "Ayu", "Prod - Linker"])
+    menu = book.create_sheet("Menu")
+    menu.cell(7, 22, "LINE")
+    menu.cell(7, 23, "SERVICE")
+    menu.cell(7, 29, "RAJUT")
+    menu.cell(8, 22, "VERA")
+    menu.cell(8, 29, 99)
+    menu.cell(18, 29, "Data HR")
+    titles: list[Any] = ["LINE", "RAJUT", "LINKING", "FINSHING", "QC+LEADER", "TOTAL"]
+    titles += ["VARIANCE", "Mechanic"]
+    lines: list[list[Any]] = [
+        ["VERA", 17, 4, 4, 4, 26, "=AG20-26", 1],
+        ["RUPIASIH", 14, 4, "4", 3, 24, None, None],
+        ["SAROFA", None, None, None, None, None, None, None],
+        ["DEV", None, None, None, None, None, None, None],
+    ]
+    for r, values in enumerate([titles, *lines], start=19):
+        for c, value in enumerate(values, start=28):
+            menu.cell(r, c, value)
+    menu.cell(24, 28, None)
+    menu.cell(25, 28, "IMA")  # under the empty row: not part of the table
+    menu.cell(25, 29, 50)
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def hr_of(body: dict[str, Any], line: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(h for h in body["hr"] if h["line"] == line)
+    return found
+
+
+def test_data_hr_upload_from_a_file(client: TestClient) -> None:
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    files = {"file": ("output.xlsm", hr_workbook(), "application/vnd.ms-excel")}
+    url = "/api/admin/import/data-hr"
+    assert client.post(f"{url}/preview", files=files, headers=CSRF).status_code == 403
+    login(client)  # admin only
+
+    res = client.post(f"{url}/preview", files=files, headers=CSRF)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["source"], body["sheet"]) == ("file", "Menu")
+    assert body["columns"] == ["rajut", "linking", "finishing", "qc_leader", "total", "mechanic"]
+    lines = [(r["row"], r["line_text"], r["line"]) for r in body["rows"]]
+    assert lines == [
+        (20, "VERA", "VERA"),
+        (21, "RUPIASIH", "RUPI"),
+        (22, "SAROFA", None),
+        (23, "DEV", "DEV"),
+    ]
+    vera = body["rows"][0]
+    assert {k: vera[k] for k in ("rajut", "total", "mechanic", "problems")} == {
+        "rajut": 17,
+        "total": 26,
+        "mechanic": 1,
+        "problems": [],
+    }
+    assert body["rows"][1]["finishing"] == 4  # a number written as text
+
+    bad = client.post(
+        f"{url}/preview",
+        files={"file": ("x.xlsx", b"not an excel file", "application/vnd.ms-excel")},
+        headers=CSRF,
+    )
+    assert (bad.status_code, bad.json()["error"]["code"]) == (422, "bad_file")
+    other = minutes_file([(None, "LAIN", None, 90)])
+    none = client.post(
+        f"{url}/preview", files={"file": ("m.xlsx", other, "application/x")}, headers=CSRF
+    )
+    assert (none.status_code, none.json()["error"]["code"]) == (422, "no_hr_table")
+
+
+def test_data_hr_upload_from_pasted_cells(client: TestClient) -> None:
+    login(client)
+    url = "/api/admin/import/data-hr/preview-text"
+    # The title row (with the sheet's "Data HR" above it) names the columns, in any order.
+    titled = (
+        "Data HR\nLine\tTotal\tRajut\tQC + leader\nVERA\t26\t17\t4\nIMA\t20\t-\tx\nVERA\t1\t1\t1\n"
+    )
+    res = client.post(url, json={"text": titled}, headers=CSRF)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["columns"] == ["rajut", "qc_leader", "total"]
+    assert [r["row"] for r in body["rows"]] == [3, 4, 5]
+    ima = body["rows"][1]
+    assert (ima["rajut"], ima["problems"]) == (0, ["QC + leader bukan angka (x)"])
+    assert body["rows"][0]["problems"] == ["Line VERA ada 2 kali"]
+    # Without it: the sheet's order, VARIANCE read past.
+    plain = client.post(url, json={"text": "VERA\t17\t4\t4\t4\t26\t-25\t1\n"}, headers=CSRF).json()
+    assert plain["columns"] == ["rajut", "linking", "finishing", "qc_leader", "total", "mechanic"]
+    assert (plain["rows"][0]["total"], plain["rows"][0]["mechanic"]) == (26, 1)
+    big = client.post(url, json={"text": "VERA\t1001\n"}, headers=CSRF).json()
+    assert big["rows"][0]["problems"] == ["Rajut harus 0 sampai 1000"]
+    numbers_only = client.post(url, json={"text": "17\t4\n13\t3\n"}, headers=CSRF)
+    assert numbers_only.json()["error"]["code"] == "no_lines"
+    assert client.post(url, json={"text": "VERA\n"}, headers=CSRF).status_code == 422
+
+
+def test_data_hr_import(client: TestClient) -> None:
+    login(client)
+    client.put(
+        "/api/capacity/hr/IMA",
+        params={"date": DAY_A},
+        json={"rajut": 5, "total": 9, "mechanic": 2},
+        headers=CSRF,
+    )
+    before = len(changes("import"))
+    res = client.post(
+        "/api/admin/import/data-hr",
+        json={
+            "date": DAY_A,
+            "rows": [
+                {"line": "VERA", "rajut": 17, "linking": 4, "total": 26, "mechanic": None},
+                {"line": "ima", "rajut": 13, "mechanic": None},  # total not sent: kept
+            ],
+        },
+        headers=CSRF,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["date"] == DAY_A
+    vera, ima = hr_of(body, "VERA"), hr_of(body, "IMA")
+    assert (vera["rajut"], vera["total"], vera["mechanic"], vera["updated_by"]) == (
+        17,
+        26,
+        None,
+        "admin",
+    )
+    assert (ima["rajut"], ima["total"], ima["mechanic"]) == (13, 9, None)
+    feed = changes("import")[before:]
+    assert [c["keys"] for c in feed] == [{"what": "capacity_hr", "lines": ["IMA", "VERA"]}]
+
+    # All or nothing: a line outside the list, or twice, writes nothing.
+    for rows, code in (
+        ([{"line": "VERA", "rajut": 1}, {"line": "SAROFA", "rajut": 1}], "unknown_line"),
+        ([{"line": "VERA", "rajut": 1}, {"line": "VERA", "rajut": 2}], "line_twice"),
+    ):
+        bad = client.post(
+            "/api/admin/import/data-hr", json={"date": DAY_A, "rows": rows}, headers=CSRF
+        )
+        assert bad.json()["error"]["code"] == code
+    assert hr_of(sheet(client, DAY_A), "VERA")["rajut"] == 17
+    bad = client.post(
+        "/api/admin/import/data-hr",
+        json={"date": DAY_A, "rows": [{"line": "VERA", "rajut": -1}]},
+        headers=CSRF,
+    )
+    assert bad.status_code == 422
+
+
 def test_minutes_import(client: TestClient) -> None:
     make_product("500000001", product_code="K1", style="MERRY CREW CHUNKY")
     make_product("500000002", product_code="KX", style="ZEBRA CREW")

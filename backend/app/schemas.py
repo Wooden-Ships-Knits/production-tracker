@@ -1961,6 +1961,48 @@ class CapacityHrIn(BaseModel):
     mechanic: float | None = _mp()
 
 
+CapacityHrField = Literal["rajut", "linking", "finishing", "qc_leader", "total", "mechanic"]
+
+
+class HrPreviewRow(BaseModel):
+    """A row of Upload Data HR's table as read (app/hr_import.py)."""
+
+    row: int = Field(description="Excel row (a file) or pasted line, title row included")
+    line_text: str = Field(description="The LINE cell as written")
+    line: str | None = Field(description="The line of Kapasitas line; null = not in it, left out")
+    rajut: float | None
+    linking: float | None
+    finishing: float | None
+    qc_leader: float | None
+    total: float | None
+    mechanic: float | None
+    problems: list[str] = Field(description="What blocks the import (not a number, a line twice)")
+
+
+class HrPreview(BaseModel):
+    source: Literal["file", "paste"]
+    sheet: str
+    columns: list[CapacityHrField] = Field(
+        description="The Data HR columns found: only these are imported"
+    )
+    rows: list[HrPreviewRow]
+
+
+class HrPasteIn(BaseModel):
+    text: str = Field(max_length=1024 * 1024, description="Cells copied from Excel")
+
+
+class HrImportLine(CapacityHrIn):
+    """A line to import: the cells sent are set (null empties one), the rest stay."""
+
+    line: str = Field(min_length=1, max_length=40)
+
+
+class HrImportIn(BaseModel):
+    date: dt.date = Field(description="The day whose sheet is returned")
+    rows: list[HrImportLine] = Field(min_length=1, max_length=100)
+
+
 class CapacityLineIn(BaseModel):
     """PATCH /api/capacity/lines/{line} (admin): short code and divisors; null = the setting."""
 

@@ -1154,6 +1154,29 @@ export interface MinutesStatus {
   imported_by: string | null
 }
 
+/** A row of Upload Data HR's table as read (mirrors HrPreviewRow in app/schemas.py). */
+export type HrPreviewRow = {
+  /** file: the Excel row; paste: the line of the pasted block (title row included). */
+  row: number
+  /** The LINE cell as written. */
+  line_text: string
+  /** The line of Kapasitas line; null = not in its list (SAROFA), left out. */
+  line: string | null
+  /** What blocks the import: a cell that is not a number, a line twice. */
+  problems: string[]
+} & Record<CapacityHrKey, number | null>
+
+export interface HrPreview {
+  source: 'file' | 'paste'
+  sheet: string
+  /** The Data HR columns found: only these are imported, the others stay as they are. */
+  columns: CapacityHrKey[]
+  rows: HrPreviewRow[]
+}
+
+/** A line to import: the cells sent are set (null empties one), the ones left out stay. */
+export type HrImportRow = { line: string } & Partial<Record<CapacityHrKey, number | null>>
+
 export interface CapacityDay {
   as_of: string
   date: string
@@ -1272,6 +1295,14 @@ export const capacityApi = {
   /** Admin: a line's divisors (null = the setting). */
   setLine: (line: string, body: Partial<Record<CapacityLineDivisorKey, number | null>>) =>
     request<CapacityLine>(`/api/capacity/lines/${encodeURIComponent(line)}`, { method: 'PATCH', body }),
+  /** Admin: Upload Data HR, step 1 from an Excel file (sheet Menu of OutputFinal); nothing is written. */
+  hrPreview: (file: File) => upload<HrPreview>('/api/admin/import/data-hr/preview', file),
+  /** The same from cells copied in Excel and pasted (with or without the title row). */
+  hrPreviewText: (text: string) =>
+    request<HrPreview>('/api/admin/import/data-hr/preview-text', { method: 'POST', body: { text } }),
+  /** Upload Data HR, step 2: the lines confirmed (all or nothing); the sheet of `day` worked out again. */
+  importHr: (day: string, rows: HrImportRow[]) =>
+    request<CapacityDay>('/api/admin/import/data-hr', { method: 'POST', body: { date: day, rows } }),
   /** Admin: sheet MINUTE PRODUCE of the OutputFinal workbook. */
   importMinutes: (file: File) => upload<MinutesImportReport>('/api/admin/import/standard-minutes', file),
   minutesStatus: () => request<MinutesAdminStatus>('/api/admin/import/standard-minutes'),
