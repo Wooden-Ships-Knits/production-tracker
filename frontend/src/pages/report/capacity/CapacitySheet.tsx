@@ -144,7 +144,9 @@ export function CapacitySheet({
           di line dan bagian scan pertamanya hari itu (scan berikutnya di proses lain tidak mengubahnya). Jam kerja
           terisi dari scan juga: rata-rata pekerja itu, dari scan pertamanya (kartu ID atau produk) sampai scan
           PULANG, atau sampai scan terakhirnya bila belum PULANG, dikurangi jam istirahat. Operator yang scan
-          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya. Tabel Finishing mengikuti
+          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya. Operator yang scan MULAI job
+          sample (Account SAMPLE) pindah ke Sample rep / dev sampai scan SELESAI-nya; jam sisanya masuk bagian
+          biasanya. Tabel Finishing mengikuti
           kolom Finishing dan Jam kerja Manpower selama tidak diketik.
           {edit &&
             ' Bagian dan jam kerja tiap operator bisa diubah di Detail operator. Angka yang diketik menggantikan semuanya; kosongkan sel untuk kembali ke hasil scan.'}
@@ -160,8 +162,8 @@ export function CapacitySheet({
   )
 }
 
-/** NOT FULL TIME, FINISHING, SPECIAL PROJECT and SAMPLE REP/DEV: four tables of their own, as in the
- * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's, except Finishing's. MP tersedia
+/** NOT FULL TIME, FINISHING and SAMPLE REP/DEV: three tables of their own, as in the sheet (EXTRA_TABLES;
+ * the user, 2026-12-14; SPECIAL PROJECT left out on 2026-12-23). Their capacity adds to the line's, except Finishing's. MP tersedia
  * and Jam kerja are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their
  * own); Finishing's follow Manpower until typed over (the user, 2026-12-22). */
 export function ExtraTables({
@@ -208,9 +210,9 @@ export function ExtraTables({
     )
   })
   return inPanel ? (
-    <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
+    <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 xl:grid-cols-3">{tables}</div>
   ) : (
-    <div className="grid gap-[15px] md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
+    <div className="grid gap-[15px] md:grid-cols-2 xl:grid-cols-3">{tables}</div>
   )
 }
 

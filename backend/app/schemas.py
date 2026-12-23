@@ -2030,19 +2030,30 @@ class CapacityComputed(BaseModel):
 
 
 CapacityScannedField = Literal[
-    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "hours", "nft_mp", "nft_hours"
+    "mp_rajut",
+    "mp_linking",
+    "mp_finishing",
+    "mp_qc_leader",
+    "hours",
+    "nft_mp",
+    "nft_hours",
+    "rep_mp",
+    "rep_hours",
 ]
 
 
 class CapacityScannedMp(BaseModel):
-    """Workers counted from the scans: each once a day, in the column of their first scan, or in
-    Tidak full time (nft_mp) when gone home early; after the leader's edits (Detail operator)."""
+    """Workers counted from the scans: in the column of their first scan, in Sample rep / dev
+    (rep_mp) from MULAI to SELESAI of a job with ACCOUNT SAMPLE (a day gone by: in both, each with
+    its hours), or in Tidak full time (nft_mp) when gone home early; after the leader's edits
+    (Detail operator)."""
 
     mp_rajut: int
     mp_linking: int
     mp_finishing: int
     mp_qc_leader: int
     nft_mp: int
+    rep_mp: int
 
 
 class CapacityRow(CapacityComputed):
@@ -2064,9 +2075,12 @@ class CapacityRow(CapacityComputed):
     scanned_nft_hours: float | None = Field(
         description="The average Jam kerja of the workers gone home early (Tidak full time)"
     )
+    scanned_rep_hours: float | None = Field(
+        description="The average Jam kerja of the workers on sample jobs (Sample rep / dev)"
+    )
     scanned_fields: list[CapacityScannedField] = Field(
-        description="Manpower, hours and Tidak full time cells shown from the scans (nothing typed"
-        " over them)"
+        description="Manpower, hours, Tidak full time and Sample rep / dev cells shown from the"
+        " scans (nothing typed over them)"
     )
     updated_at: datetime | None
     updated_by: str | None
@@ -2078,7 +2092,7 @@ class CapacityTotal(CapacityComputed):
 
 
 CapacityWorkerGroup = Literal[
-    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "nft", "none"
+    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "nft", "rep", "none"
 ]
 
 
@@ -2090,6 +2104,10 @@ class CapacityWorker(BaseModel):
     line: str
     process_code: str = Field(description="Process of their first scan of the day: their column")
     process_name: str | None
+    sample: bool = Field(
+        description="Worked on a job whose kanban ACCOUNT is SAMPLE that day (MULAI to SELESAI)"
+    )
+    sample_hours: float = Field(description="The part of auto_hours on those sample jobs")
     first_at: datetime | None = Field(description="First activity: ID card or scan")
     last_at: datetime | None = Field(description="Last activity, PULANG included")
     pulang_at: datetime | None = Field(description="PULANG, when it is their last activity")

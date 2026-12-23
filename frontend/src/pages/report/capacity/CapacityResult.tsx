@@ -31,7 +31,6 @@ const DIVISOR_COLUMNS: SheetColumn<DivisorRow, CapacityLineDivisorKey>[] = (
     ['divisor', 'Line', 'main'],
     ['nft_divisor', 'Tidak full time', 'not_full_time'],
     ['fin_divisor', 'Finishing', 'finishing'],
-    ['sp_divisor', 'Special project', 'special_project'],
     ['rep_divisor', 'Sample rep / dev', 'sample_rep'],
     ['rep_factor', 'Faktor sample rep', 'sample_rep_factor'],
   ] as const

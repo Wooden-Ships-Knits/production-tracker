@@ -19,9 +19,11 @@ The formulas are the sheet's (Menu row 8, VERA):
 Manpower per process and hours also come from the scans (the user, 2026-12-19, `scanned_mp`): a
 worker counts once a factory date, on the line and in the column of their first scan that day, for
 the hours from that scan to PULANG (else their last scan) without breaks; one who went home before
-Jam kerja penuh counts in NOT FULL TIME instead (the user, 2026-12-21). FINISHING is Manpower's
-Finishing column at the line's Jam kerja unless typed over (the user, 2026-12-22). A leader may move
-a worker or change their hours (Detail operator, `capacity_workers`); a cell typed in wins over all.
+Jam kerja penuh counts in NOT FULL TIME instead (the user, 2026-12-21), and one working on a kanban
+job with ACCOUNT SAMPLE in SAMPLE REP/DEV from MULAI to SELESAI (the user, 2026-12-23). FINISHING is
+Manpower's Finishing column at the line's Jam kerja unless typed over (the user, 2026-12-22). A
+leader may move a worker or change their hours (Detail operator, `capacity_workers`); a cell typed
+in wins over all.
 The divisors are per line (SELMA / SRI / ASTIN /190 and /180, DEV /212 and x0.8 in the workbook):
 `capacity_lines`, NULL = the settings capacity_divisor / capacity_rep_divisor.
 """
@@ -76,14 +78,18 @@ MP_FIELDS = ("mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader")
 SCANNED_FIELDS = (*MP_FIELDS, "hours")
 # Tidak full time from the scans too (the user, 2026-12-21): workers gone home early.
 NFT_FIELDS = ("nft_mp", "nft_hours")
-AUTO_FIELDS = (*SCANNED_FIELDS, *NFT_FIELDS)
+# Sample rep / dev from the scans too (the user, 2026-12-23): workers on the kanban's sample jobs.
+REP_FIELDS = ("rep_mp", "rep_hours")
+AUTO_FIELDS = (*SCANNED_FIELDS, *NFT_FIELDS, *REP_FIELDS)
 # The FINISHING group follows Manpower (the user, 2026-12-22): its MP tersedia is the Finishing
 # column (the operators whose first scan of the day was at a finishing process, or what is typed
 # there) and its hours the line's Jam kerja, while nothing is typed in it; a number typed in wins
 # (the user, 2026-12-22, later), emptied it follows Manpower again.
 FOLLOWS = {"fin_mp": "mp_finishing", "fin_hours": "hours"}
-# Where a worker of the day counts: a manpower column, Tidak full time, or nowhere.
-WORKER_GROUPS = (*MP_FIELDS, "nft", "none")
+# Where a worker of the day counts: a manpower column, Tidak full time, Sample rep / dev, or
+# nowhere. The groups outside Manpower and the cells of their MP and hours:
+WORKER_GROUPS = (*MP_FIELDS, "nft", "rep", "none")
+GROUP_CELLS = {"nft": NFT_FIELDS, "rep": REP_FIELDS}
 # The extra groups: prefix of their inputs, Divisors field.
 EXTRA_GROUPS = (
     ("nft", "not_full_time"),
@@ -241,6 +247,9 @@ def compute_line(
     )
     avail = mp * _n(hours) * 60 if _works(mp, hours) else None
     mp_all = mp + sum(_n(values.get(f"{prefix}_mp")) for prefix, _ in ADDED_GROUPS)
+    # A worker with sample and ordinary hours that day is one person in two places.
+    shared = _n(values.get("mp_shared"))
+    mp_all -= shared
     return {
         "inputs": {f: values.get(f) for f in INPUT_FIELDS},
         "filled": filled,
@@ -265,6 +274,7 @@ def compute_line(
         "variance": actual - capacity if capacity is not None else None,
         "variance_base": actual - base if base is not None else None,
         "total_mp_all": mp_all,
+        "mp_shared": shared,
         "qty_as_per_mp": (
             mp_all * _n(hours) * 60 / divisors.qty_mp * divisors.qty_mp_factor if hours else None
         ),
@@ -278,7 +288,7 @@ def hr_variance(values: Inputs, hr_total: float | None) -> float | None:
         return None
     entered = total_mp(values) + _n(values.get("mp_absent"))
     entered += sum(_n(values.get(f"{prefix}_mp")) for prefix, _ in ADDED_GROUPS)
-    return entered - hr_total
+    return entered - _n(values.get("mp_shared")) - hr_total
 
 
 _SUMMED = (
@@ -401,8 +411,18 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # Pulang awal (the user, 2026-12-21: "operator pulang awal masuk Tidak Full Time"): a worker whose
 # PULANG is their last activity and who worked fewer hours than the setting full_day_hours (Jam
 # kerja penuh) counts in NOT FULL TIME (nft_mp, nft_hours = their average), today and on a day gone
-# by, not in their column. The leader may put any worker of the day in another column or nowhere,
-# or give them other hours (Detail operator; `capacity_workers`, migration 0033): the cells follow.
+# by, not in their column. Sample rep / dev (the user, 2026-12-23): from MULAI to SELESAI of a job
+# whose kanban ACCOUNT says SAMPLE (SAMPLE WH0) a worker works on samples: "bertambah 1 ... jika
+# telah selesai (scan selesai) MP yang tersedia berkurang 1", and "bikin sample hanya 5 jam kita
+# input hanya 5 jam, sisanya masuk ke produksi biasa". The time comes from the worker's work_lots of
+# those jobs (`_sample_days`), so an edited scan moves it. Today shows who is where right now: in
+# SAMPLE REP/DEV (rep_mp, rep_hours up to now) while such a job is open, else in their column with
+# the hours left over. A day gone by keeps both parts: the sample hours in SAMPLE REP/DEV, the rest
+# in their column (or NOT FULL TIME), one person in two places (`mp_shared`, counted once in Total
+# MP of every group). Their column is the process of their first scan on another job, if any. The
+# leader may put any worker of the day in another column, Tidak full time, Sample rep / dev or
+# nowhere, or give them other hours (Detail operator; `capacity_workers`, migrations 0033, 0034):
+# the cells follow.
 
 # Processes outside the line's manpower: PPIC's header steps and the warehouse.
 _NO_MP_PROCESSES = ("ST5", "HDR_CREATE", "HDR_PRINT", "HDR_RECEIVED")
@@ -423,21 +443,50 @@ def mp_field_of(process_code: str) -> str | None:
     return _MP_OF_PROCESS.get(process_code, "mp_finishing")
 
 
+# A kanban job for samples: its ACCOUNT says SAMPLE (the kanban writes SAMPLE WH0). Not the
+# report's SAMPLE category (`output_report.category`), which is every account but SY and WH0.
+SAMPLE_ACCOUNT_SQL = "strpos(upper(coalesce(p.account, '')), 'SAMPLE') > 0"
+
+
+# The scan that gives a worker's line and column: their first of the day, a sample job's only when
+# they scanned nothing else (that time counts in Sample rep / dev).
 _FIRST_SCANS_SQL = f"""
 SELECT DISTINCT ON (x.day, x.badge) x.day, x.badge, x.line, x.process_code
 FROM (
   SELECT CAST(e.scanned_at AT TIME ZONE :tz AS date) AS day, e.operator_badge AS badge,
-         l.code AS line, e.process_code, e.scanned_at, e.received_at, e.scan_id
+         l.code AS line, e.process_code, {SAMPLE_ACCOUNT_SQL} AS sample, e.scanned_at,
+         e.received_at, e.scan_id
   FROM scan_events e
   JOIN stations s ON s.id = e.station_id
   JOIN lines l ON l.id = s.line_id
+  LEFT JOIN products p ON p.barcode = e.barcode
   WHERE e.status = 'ACCEPTED' AND s.default_action IS NULL
     AND coalesce(e.operator_badge, '') <> '' AND e.process_code IS NOT NULL
     AND e.process_code <> ALL(:skip)
     AND e.scanned_at >= :start AND e.scanned_at < :end
     AND (e.qty IS NULL OR {NET_SCAN_QTY} > 0)
 ) x
-ORDER BY x.day, x.badge, x.scanned_at, x.received_at, x.scan_id
+ORDER BY x.day, x.badge, x.sample, x.scanned_at, x.received_at, x.scan_id
+"""
+
+
+# The work on sample jobs: the lots MULAI opened (or a SELESAI with a typed Jam Mulai recorded),
+# until the SELESAI that finished them, with the MULAI scans that continued one on a later day.
+_SAMPLE_LOTS_SQL = f"""
+SELECT w.operator_badge AS badge, w.started_at, w.finished_at,
+       ARRAY(SELECT e.scanned_at FROM scan_events e
+             WHERE e.barcode = w.barcode AND e.process_code = w.process_code
+               AND e.operator_badge = w.operator_badge AND e.part IS NOT DISTINCT FROM w.part
+               AND e.action = 'MULAI' AND e.status = 'ACCEPTED' AND e.scanned_at > w.started_at
+               AND (w.finished_at IS NULL OR e.scanned_at < w.finished_at)
+             ORDER BY e.scanned_at) AS continued
+FROM work_lots w
+JOIN products p ON p.barcode = w.barcode
+JOIN stations s ON s.id = w.station_id
+WHERE {SAMPLE_ACCOUNT_SQL} AND s.default_action IS NULL AND w.qty > 0
+  AND (w.open_qty > 0 OR w.finished_at IS NOT NULL)
+  AND coalesce(w.operator_badge, '') <> '' AND w.process_code <> ALL(:skip)
+  AND w.started_at < :end AND (w.finished_at IS NULL OR w.finished_at >= :start)
 """
 
 
@@ -492,14 +541,18 @@ class Worker:
     day: date
     badge: str
     line: str
-    process_code: str  # of their first scan, which gives their column
+    process_code: str  # of their first scan (not on a sample job, if any): their column
     first_at: datetime | None
     last_at: datetime | None
     pulang_at: datetime | None  # their PULANG when it is their last activity (gone home)
+    early: bool  # gone home before Jam kerja penuh
+    sample: bool  # worked on a sample job (ACCOUNT SAMPLE) that day
+    sample_hours: float  # the part of auto_hours on sample jobs
     auto_group: str  # as the scans say (WORKER_GROUPS)
-    auto_hours: float
+    auto_hours: float  # the whole day, sample jobs included
     group: str  # after the leader's edit
     hours: float
+    places: tuple[tuple[str, float], ...]  # (group, hours) they count in: none, one or two
     edited: bool
     updated_at: datetime | None = None
     updated_by: str | None = None
@@ -507,30 +560,100 @@ class Worker:
     @property
     def status(self) -> str:
         """working (no PULANG after their last scan), home, or home_early (fewer hours than Jam
-        kerja penuh: `auto_group` nft)."""
+        kerja penuh)."""
         if self.pulang_at is None:
             return "working"
-        return "home_early" if self.auto_group == "nft" else "home"
+        return "home_early" if self.early else "home"
 
 
-def _auto_group(
-    process_code: str, gone: bool, worked: float, full_day: float, today: bool
-) -> str | None:
-    """Where the scans put a worker: None outside the manpower (ST5, header steps)."""
-    field = mp_field_of(process_code)
-    if field is None:
-        return None
-    if gone and worked < full_day:
-        return "nft"
-    if gone and today:
-        return "none"
-    return field
+# A day gone by with less than this left over besides the sample jobs (an ID card before the first
+# MULAI, the minutes between two jobs) was all sample work.
+SAMPLE_REST_HOURS = 0.25
+
+
+@dataclass
+class SampleDay:
+    """A worker's work on sample jobs on one factory date: from MULAI to SELESAI, None while it is
+    not finished that day."""
+
+    spans: list[tuple[datetime, datetime | None]]
+
+    @property
+    def open(self) -> bool:
+        return any(end is None for _, end in self.spans)
+
+    @property
+    def start(self) -> datetime:
+        return min(start for start, _ in self.spans)
+
+    def hours(self, day_end: datetime, breaks: Collection[Iterable[str]]) -> float:
+        """Without the breaks; work on several sample jobs at the same time counts once."""
+        total = 0.0
+        reached: datetime | None = None
+        for start, end in sorted((a, min(b or day_end, day_end)) for a, b in self.spans):
+            a = start if reached is None else max(start, reached)
+            if end > a:
+                total += worked_hours(a, end, breaks)
+                reached = end
+        return total
+
+
+def _sample_days(
+    session: Session, params: Mapping[str, Any], days: Mapping[tuple[date, str], Any]
+) -> dict[tuple[date, str], SampleDay]:
+    """Per (factory date, badge) of `days` the work on sample jobs. A job not finished on the day it
+    was started counts again on a later day from the MULAI that continues it, or on the day of its
+    SELESAI from the worker's first activity; a forgotten one never counts by itself."""
+    tz = app_tz()
+    out: dict[tuple[date, str], SampleDay] = {}
+    rows = session.execute(text(_SAMPLE_LOTS_SQL), {**params, "skip": list(_NO_MP_PROCESSES)})
+    for lot in rows:
+        starts: dict[date, datetime] = {}
+        for at in (lot.started_at, *lot.continued):
+            starts.setdefault(at.astimezone(tz).date(), at)
+        finished = lot.finished_at.astimezone(tz).date() if lot.finished_at else None
+        if finished is not None and finished not in starts and (finished, lot.badge) in days:
+            starts[finished] = min(days[(finished, lot.badge)].first_at, lot.finished_at)
+        for day, start in starts.items():
+            if (day, lot.badge) in days:
+                end = lot.finished_at if day == finished else None
+                out.setdefault((day, lot.badge), SampleDay([])).spans.append((start, end))
+    return out
+
+
+def _places(
+    field: str,
+    hours: float,
+    sample: float | None,
+    *,
+    on_sample: bool,
+    early: bool,
+    gone: bool,
+    today: bool,
+) -> tuple[tuple[str, float], ...]:
+    """Where the scans put a worker with `hours` that day, `sample` of them on sample jobs (None =
+    none scanned): the first place is the one Detail operator shows."""
+    column = "nft" if early else field
+    if today:
+        if on_sample:
+            return (("rep", min(sample or 0.0, hours)),)
+        rest = max(0.0, hours - (sample or 0.0))
+        if gone and (not early or (sample is not None and rest < SAMPLE_REST_HOURS)):
+            return ()
+        return ((column, rest),)
+    if sample is None:
+        return ((column, hours),)
+    rest = hours - sample
+    if rest < SAMPLE_REST_HOURS:
+        return (("rep", hours),)
+    return ((column, rest), ("rep", sample)) if sample > 0 else ((column, rest),)
 
 
 def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
     """Every worker of the line stations on each factory date in [first, last], with where they
-    count (their first scan's column; Tidak full time when gone home early; nowhere today once
-    gone home) and their hours, after the leader's edits."""
+    count (their first scan's column; Sample rep / dev for the time on sample jobs; Tidak full time
+    when gone home early; nowhere today once gone home) and their hours, after the leader's edits. A
+    worker the leader put somewhere counts there alone, for the whole day."""
     start, _ = local_day_bounds(first)
     _, end = local_day_bounds(last)
     params = {"tz": app_tz().key, "start": start, "end": end}
@@ -546,7 +669,8 @@ def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
             {"a": first, "b": last},
         ).all()
     }
-    today = today_local()
+    samples = _sample_days(session, params, days)
+    today, now = today_local(), now_utc()
     full_day = full_day_hours(session)
     breaks = [tuple(b) for b in get_setting(session, "work_breaks") or []]
     out = []
@@ -557,13 +681,34 @@ def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
             and span.pulang_at is not None
             and (span.worked_at is None or span.pulang_at >= span.worked_at)
         )
-        worked = worked_hours(span.first_at, span.last_at, breaks) if span else 0.0
-        auto = _auto_group(r.process_code, gone, worked, full_day, r.day == today)
-        if auto is None:
+        field = mp_field_of(r.process_code)
+        if field is None:
             continue
+        is_today = r.day == today
+        sample = samples.get((r.day, r.badge))
+        on_sample = sample is not None and sample.open and is_today and not gone
+        worked, sample_hours = 0.0, 0.0
+        if span is not None:
+            # A sample job is worked on until now, not until the last scan; a typed Jam Mulai may
+            # be earlier than the first one.
+            end = max(span.last_at, now) if on_sample else span.last_at
+            begin = min(span.first_at, sample.start) if sample else span.first_at
+            worked = worked_hours(begin, end, breaks)
+            sample_hours = sample.hours(end, breaks) if sample else 0.0
+        early = gone and worked < full_day
         edit = edits.get((r.day, r.badge))
-        group = edit.grp if edit is not None and edit.grp is not None else auto
         hours = float(edit.hours) if edit is not None and edit.hours is not None else worked
+
+        known = sample_hours if sample is not None else None
+        facts = {"on_sample": on_sample, "early": early, "gone": gone, "today": is_today}
+        by_scans = _places(field, worked, known, **facts)
+        auto = by_scans[0][0] if by_scans else "none"
+        if edit is None or edit.grp is None:
+            counted = _places(field, hours, known, **facts)
+            group = counted[0][0] if counted else "none"
+        else:
+            group = edit.grp
+            counted = () if group == "none" else ((group, hours),)
         out.append(
             Worker(
                 day=r.day,
@@ -573,10 +718,14 @@ def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
                 first_at=span.first_at if span else None,
                 last_at=span.last_at if span else None,
                 pulang_at=span.pulang_at if gone and span else None,
+                early=early,
+                sample=sample is not None,
+                sample_hours=sample_hours,
                 auto_group=auto,
                 auto_hours=worked,
                 group=group,
                 hours=hours,
+                places=counted,
                 edited=edit is not None,
                 updated_at=edit.updated_at if edit is not None else None,
                 updated_by=edit.updated_by if edit is not None else None,
@@ -589,21 +738,22 @@ def scanned_mp(
     session: Session, first: date, last: date
 ) -> dict[tuple[date, str], dict[str, float]]:
     """Per (factory date, line code) in [first, last]: the workers per manpower column and
-    `hours`, their average Jam kerja; the workers gone home early in `nft_mp` and `nft_hours`
-    (`scanned_workers`). A worker counted nowhere (today, gone home) leaves their column at 0."""
+    `hours`, their average Jam kerja; the workers gone home early in `nft_mp` and `nft_hours`,
+    those on sample jobs in `rep_mp` and `rep_hours` (`scanned_workers`). A worker counted nowhere
+    (today, gone home) leaves their column at 0; `mp_shared` = those counted in two places."""
     out: dict[tuple[date, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
     hours: dict[tuple[date, str, str], list[float]] = defaultdict(list)
     for w in scanned_workers(session, first, last):
         key = (w.day, w.line)
         counts = out[key]  # a line whose workers all went home still has its day
-        if w.group == "none":
-            continue
-        if w.group == "nft":
-            counts["nft_mp"] += 1
-            hours[(*key, "nft_hours")].append(w.hours)
-        else:
-            counts[w.group] += 1
-            hours[(*key, "hours")].append(w.hours)
+        if w.sample:
+            counts["rep_mp"] += 0  # finished today: 0, not an empty cell
+        if len(w.places) > 1:
+            counts["mp_shared"] += len(w.places) - 1
+        for group, worked_there in w.places:
+            mp_cell, hours_cell = GROUP_CELLS.get(group, (group, "hours"))
+            counts[mp_cell] += 1
+            hours[(*key, hours_cell)].append(worked_there)
     for (day, line, field), worked in hours.items():
         out[(day, line)][field] = round(sum(worked) / len(worked), 2)
     return {key: dict(counts) for key, counts in out.items()}
@@ -625,10 +775,12 @@ class DayInput:
         the FINISHING group, when not typed, Manpower's Finishing and Jam kerja (FOLLOWS)."""
         out = {f: self.typed.get(f) for f in INPUT_FIELDS}
         for f, n in self.scanned.items():
-            # A manpower column counted 0 (today, every worker of it went home) shows 0; hours
-            # only when someone worked some.
-            if out.get(f) is None and (n or (f in MP_FIELDS and n == 0)):
+            # A manpower column (or Sample rep / dev) counted 0 (today, every worker of it went
+            # home or finished) shows 0; hours only when someone worked some.
+            if out.get(f) is None and (n or f in (*MP_FIELDS, "rep_mp")):
                 out[f] = float(n)
+        if self.typed.get("rep_mp") is not None:
+            out.pop("mp_shared", None)  # the leader's own count
         # Nobody scanned and nothing typed: 0, not an empty cell (the user, 2026-12-19). A line
         # with 0 manpower or hours stays "belum diisi" (no capacity), as an empty one was.
         for f in SCANNED_FIELDS:
@@ -821,9 +973,12 @@ def capacity_days(
                     **computed,
                     "debt_source": source,
                     "debt_from": debt_from,
-                    "scanned_mp": {f: int(row.scanned.get(f, 0)) for f in (*MP_FIELDS, "nft_mp")},
+                    "scanned_mp": {
+                        f: int(row.scanned.get(f, 0)) for f in (*MP_FIELDS, "nft_mp", "rep_mp")
+                    },
                     "scanned_hours": row.scanned.get("hours"),
                     "scanned_nft_hours": row.scanned.get("nft_hours"),
+                    "scanned_rep_hours": row.scanned.get("rep_hours"),
                     "scanned_fields": row.scanned_fields,
                     "updated_at": row.updated_at,
                     "updated_by": row.updated_by,
@@ -883,7 +1038,8 @@ def capacity_day(session: Session, day: date) -> dict[str, Any]:
                 "line": r["line"],
                 **{f: _float(getattr(hr.get(r["line"]), f, None)) for f in HR_FIELDS},
                 "variance": hr_variance(
-                    r["inputs"], _float(getattr(hr.get(r["line"]), "total", None))
+                    {**r["inputs"], "mp_shared": r["mp_shared"]},
+                    _float(getattr(hr.get(r["line"]), "total", None)),
                 ),
                 "updated_at": getattr(hr.get(r["line"]), "updated_at", None),
                 "updated_by": getattr(hr.get(r["line"]), "updated_by", None),
@@ -1000,8 +1156,8 @@ def copy_previous(
     """Salin dari hari sebelumnya: for every line with nothing of COPIED_FIELDS typed on `day`,
     the manpower and hours typed on its last day before it (within DEBT_LOOKBACK_DAYS); `only` =
     just that line. A line whose workers scan (that day or today) gets its manpower per process,
-    its hours and Tidak full time from the scans, so those are not copied over them. The caller
-    commits. Returns [{line, from}] of the lines copied."""
+    its hours, Tidak full time and Sample rep / dev from the scans, so those are not copied over
+    them. The caller commits. Returns [{line, from}] of the lines copied."""
     inputs = day_inputs(session, day - timedelta(days=DEBT_LOOKBACK_DAYS), day)
     copied = []
     for line in capacity_lines(session):
@@ -1080,7 +1236,7 @@ def set_worker(
     return worker.line
 
 
-_GROUP_ORDER = {g: i for i, g in enumerate(("nft", *MP_FIELDS, "none"))}
+_GROUP_ORDER = {g: i for i, g in enumerate(("nft", *MP_FIELDS, "rep", "none"))}
 
 
 def capacity_workers(session: Session, day: date, line: str | None = None) -> dict[str, Any]:
@@ -1114,6 +1270,8 @@ def capacity_workers(session: Session, day: date, line: str | None = None) -> di
                 "line": w.line,
                 "process_code": w.process_code,
                 "process_name": processes.get(w.process_code),
+                "sample": w.sample,
+                "sample_hours": round(w.sample_hours, 2),
                 "first_at": w.first_at,
                 "last_at": w.last_at,
                 "pulang_at": w.pulang_at,

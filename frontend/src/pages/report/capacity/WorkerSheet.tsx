@@ -32,7 +32,7 @@ interface Props {
 }
 
 /** Detail operator (the user, 2026-12-21): every worker of the day as Kapasitas line counts them in one list,
- * those in Tidak full time first and labelled so. The leader changes a worker's Bagian or Jam kerja here; a value equal to
+ * those in Tidak full time first and labelled so, Sample rep / dev labelled too (the user, 2026-12-23). The leader changes a worker's Bagian or Jam kerja here; a value equal to
  * the scans' follows the scans again. Escape, Tutup or a click outside closes it. */
 export default function WorkerSheet({ day, dayText, today, line, version, edit, onClose }: Props) {
   const [data, setData] = useState<CapacityWorkers | null>(null)
@@ -197,10 +197,15 @@ function WorkerRow({
               Tidak full time
             </span>
           )}
+          {w.group === 'rep' && (
+            <span className="rounded-full bg-subtle px-2 py-0.5 text-caption font-semibold">Sample rep / dev</span>
+          )}
         </span>
       </td>
       {showLine && <td className={`${cellX} py-2.5`}>{w.line}</td>}
-      <td className={`${cellX} py-2.5`}>{w.process_name ?? w.process_code}</td>
+      <td className={`${cellX} py-2.5`}>
+        {w.process_name ?? w.process_code}
+      </td>
       <td className={`${cellX} py-2.5 tabular-nums`}>{w.first_at ? factoryTime(w.first_at) : '–'}</td>
       <td className={`${cellX} py-2.5 tabular-nums`}>{w.pulang_at ? factoryTime(w.pulang_at) : '–'}</td>
       <td className={`${cellX} py-2.5`}>
@@ -226,6 +231,10 @@ function WorkerRow({
           }`}
         />
         {bad && <span className="mt-1 block text-caption text-red">0–24 jam</span>}
+        {/* The hours of the day on sample jobs, which count in Sample rep / dev (the user, 2026-12-23). */}
+        {!bad && w.sample && (
+          <span className="mt-1 block text-caption text-muted">sample: {hoursText(w.sample_hours)} jam</span>
+        )}
         {!bad && Math.abs(w.hours - w.auto_hours) >= 0.005 && (
           <span className="mt-1 block text-caption text-muted">scan: {hoursText(w.auto_hours)} jam</span>
         )}

@@ -338,7 +338,8 @@ def _debt_from(r: dict[str, Any]) -> str | None:
     return f"variance {r['debt_from']:%d/%m/%Y}" if r.get("debt_from") else None
 
 
-# (group above, header as in sheet Menu, value, number format)
+# (group above, header as in sheet Menu, value, number format). SPECIAL PROJECT is
+# left out, here and in the daily log below (the user, 2026-12-23), as on the screen.
 MENU_COLUMNS: list[tuple[str, str, Getter, str | None]] = [
     ("", "LINE", _key("line"), None),
     ("", "KODE", _key("short_code"), None),
@@ -373,9 +374,6 @@ MENU_COLUMNS: list[tuple[str, str, Getter, str | None]] = [
     ("FINISHING", "MENPOWER AVAIL", _input("fin_mp"), "0.##"),
     ("FINISHING", "WORKING HOUR", _input("fin_hours"), "0.##"),
     ("FINISHING", "CAPACITY", _key("fin_capacity"), "0.0"),
-    ("SPECIAL PROJECT", "MENPOWER AVAIL", _input("sp_mp"), "0.##"),
-    ("SPECIAL PROJECT", "WORKING HOUR", _input("sp_hours"), "0.##"),
-    ("SPECIAL PROJECT", "CAPACITY", _key("sp_capacity"), "0.0"),
     ("SAMPLE REP/DEV", "MENPOWER AVAIL", _input("rep_mp"), "0.##"),
     ("SAMPLE REP/DEV", "WORKING HOUR", _input("rep_hours"), "0.##"),
     ("SAMPLE REP/DEV", "CAPACITY", _key("rep_capacity"), "0.0"),
@@ -423,9 +421,6 @@ MANPOWER_COLUMNS: list[tuple[str, Getter, str | None]] = [
     ("MENPOWER FINISHING", _input("fin_mp"), "0.##"),
     ("HOUR FINISHING", _input("fin_hours"), "0.##"),
     ("CAPACITY FINISHING", _key("fin_capacity"), "0.0"),
-    ("MENPOWER SPECIAL PROJECT", _input("sp_mp"), "0.##"),
-    ("HOUR SPECIAL PROJECT", _input("sp_hours"), "0.##"),
-    ("CAPACITY SPECIAL PROJECT", _key("sp_capacity"), "0.0"),
     ("MENPOWER SAMPLE REP", _input("rep_mp"), "0.##"),
     ("HOUR SAMPLE REP", _input("rep_hours"), "0.##"),
     ("CAPACITY SAMPLE REP", _key("rep_capacity"), "0.0"),

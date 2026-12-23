@@ -1105,9 +1105,9 @@ export interface CapacityComputed {
 
 export const CAPACITY_MP_KEYS = ['mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader'] as const
 export type CapacityMpKey = (typeof CAPACITY_MP_KEYS)[number]
-/** The cells the scans fill in while nothing is typed: manpower, Jam kerja and Tidak full time (workers gone
- * home early, the user, 2026-12-21). */
-export type CapacityScannedKey = CapacityMpKey | 'hours' | 'nft_mp' | 'nft_hours'
+/** The cells the scans fill in while nothing is typed: manpower, Jam kerja, Tidak full time (workers gone
+ * home early, the user, 2026-12-21) and Sample rep / dev (workers on sample jobs, the user, 2026-12-23). */
+export type CapacityScannedKey = CapacityMpKey | 'hours' | 'nft_mp' | 'nft_hours' | 'rep_mp' | 'rep_hours'
 
 export interface CapacityRow extends CapacityComputed {
   line: string
@@ -1118,14 +1118,17 @@ export interface CapacityRow extends CapacityComputed {
   /** auto: the variance of debt_from without its own debt; manual: typed; null: no earlier report. */
   debt_source: 'auto' | 'manual' | null
   debt_from: string | null
-  /** Workers from the scans (the user, 2026-12-19): each once a day, in the column of their first scan, or in
-   * Tidak full time (nft_mp) when gone home early; after the leader's edits in Detail operator. */
-  scanned_mp: Record<CapacityMpKey | 'nft_mp', number>
+  /** Workers from the scans (the user, 2026-12-19): in the column of their first scan, in Sample rep / dev
+   * (rep_mp) from MULAI to SELESAI of a job with ACCOUNT SAMPLE (a day gone by: in both, each with its hours),
+   * or in Tidak full time (nft_mp) when gone home early; after the leader's edits in Detail operator. */
+  scanned_mp: Record<CapacityMpKey | 'nft_mp' | 'rep_mp', number>
   /** The average Jam kerja of those workers: first scan to PULANG (else their last scan), breaks left out. */
   scanned_hours: number | null
   /** The average Jam kerja of the workers gone home early (Tidak full time). */
   scanned_nft_hours: number | null
-  /** Manpower, hours and Tidak full time cells shown from the scans (nothing typed over them). */
+  /** The average Jam kerja of the workers on sample jobs (Sample rep / dev). */
+  scanned_rep_hours: number | null
+  /** Manpower, hours, Tidak full time and Sample rep / dev cells shown from the scans (nothing typed over them). */
   scanned_fields: CapacityScannedKey[]
   updated_at: string | null
   updated_by: string | null
@@ -1207,8 +1210,9 @@ export interface MinutesAdminStatus extends MinutesStatus {
   products: MinutesMatch
 }
 
-/** Where a worker of the day counts in Kapasitas line: a manpower column, Tidak full time, or nowhere. */
-export type CapacityWorkerGroup = CapacityMpKey | 'nft' | 'none'
+/** Where a worker of the day counts in Kapasitas line: a manpower column, Tidak full time, Sample rep / dev, or
+ * nowhere. */
+export type CapacityWorkerGroup = CapacityMpKey | 'nft' | 'rep' | 'none'
 
 /** Detail operator (the user, 2026-12-21): a worker's day at the line stations as Kapasitas line counts it. */
 export interface CapacityWorker {
@@ -1218,6 +1222,10 @@ export interface CapacityWorker {
   /** Process of their first scan of the day: their column. */
   process_code: string
   process_name: string | null
+  /** Worked on a job whose kanban ACCOUNT is SAMPLE that day, from MULAI to SELESAI (the user, 2026-12-23). */
+  sample: boolean
+  /** The part of auto_hours on those sample jobs. */
+  sample_hours: number
   /** First activity (ID card or scan) and last (PULANG included). */
   first_at: string | null
   last_at: string | null

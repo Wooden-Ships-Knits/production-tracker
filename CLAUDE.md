@@ -356,6 +356,17 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the setting `full_day_hours` (Jam kerja penuh, 7, Pengaturan › Kapasitas line; read with its default) counts in
   Tidak full time instead (`nft_mp`, `nft_hours` = their average), today and on a day gone by
   (`capacity_report.scanned_workers`); a line that scans gets no Tidak full time from Salin dari hari sebelumnya.
+  Sample rep / dev (the user, 2026-12-23): a worker is there (`rep_mp` +1, not in their column) from the MULAI to the
+  SELESAI of a job whose kanban ACCOUNT says SAMPLE (`SAMPLE_ACCOUNT_SQL`, the kanban's SAMPLE WH0, not the report's
+  SAMPLE category, so PHOTOSHOOT is not), read from their `work_lots` (`_sample_days`); SELESAI of its last piece takes
+  them out again. Only the sample hours are its `rep_hours` ("bikin sample hanya 5 jam kita input hanya 5 jam lalu
+  sisanya masuk ke produksi biasa"). Today shows where each worker is right now (an open sample job counts up to now);
+  a day gone by keeps both parts, the sample hours there and the rest in their column or Tidak full time (under 15
+  minutes left: all sample), one person in two places counted once in Semua MP and Data HR's variance (`mp_shared`).
+  Their column is the process of their first scan on another job, if any. A job left open counts on a later day only
+  from the MULAI that continues it, or on its SELESAI's day. A SELESAI without MULAI or Jam Mulai has no sample hours.
+  Its capacity (÷ 230, DEV × 0,8) and MP add to the line's as before; a line that scans gets none of it from Salin dari
+  hari sebelumnya. A worker the leader moved counts there alone, for the whole day.
   Finishing (the user, 2026-12-22): the table Finishing is Manpower's Finishing column at the line's Jam kerja
   (`capacity_report.FOLLOWS`) until a number is typed in it, which wins (emptied it follows again); its Kapasitas is
   shown but not added to the line's again, nor to Semua MP or Data HR's variance (`ADDED_GROUPS`): those operators are
@@ -364,8 +375,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
   time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
   (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
-  gudang) changes a worker's Bagian (a column, Tidak full time, Tidak dihitung) or Jam kerja
-  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0033`, change `master` `what=capacity_worker`; the
+  gudang) changes a worker's Bagian (a column, Tidak full time, Sample rep / dev, Tidak dihitung) or Jam kerja
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0033`, `0034` adds `rep`, change `master` `what=capacity_worker`; the
   scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
   Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
   such a line stays "belum diisi" (no capacity).

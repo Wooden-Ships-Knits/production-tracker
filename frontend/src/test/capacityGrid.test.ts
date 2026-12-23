@@ -120,9 +120,9 @@ describe('the Menu columns', () => {
     expect(labels.at(-1)).toBe('Qty sesuai MP') // the main table ends there, as the sheet's does
   })
 
-  it('has the four extra groups as their own tables, as the sheet does (the user, 2026-12-14)', () => {
-    expect(EXTRA_TABLES.map((t) => t.title)).toEqual(['Tidak full time', 'Finishing', 'Special project', 'Sample rep / dev'])
-    for (const [t, prefix] of EXTRA_TABLES.map((t, i) => [t, ['nft', 'fin', 'sp', 'rep'][i]] as const)) {
+  it('has the extra groups but Special project as their own tables, as the sheet does (the user, 2026-12-14; 2026-12-23)', () => {
+    expect(EXTRA_TABLES.map((t) => t.title)).toEqual(['Tidak full time', 'Finishing', 'Sample rep / dev'])
+    for (const [t, prefix] of EXTRA_TABLES.map((t, i) => [t, ['nft', 'fin', 'rep'][i]] as const)) {
       expect(t.columns.map((c) => c.label)).toEqual(['MP tersedia', 'Jam kerja', 'Kapasitas'])
       // Finishing too: it follows Manpower until typed over (the user, 2026-12-22)
       expect(t.columns.filter((c) => c.input).map((c) => c.input!.field)).toEqual([`${prefix}_mp`, `${prefix}_hours`])
