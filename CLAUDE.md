@@ -398,7 +398,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   and `/laporan?tab=kapasitas` redirect to `/hari-ini?tab=kapasitas&day=`, `capacityLink`): for admin and gudang
   the tab shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
   `capacity/CapacityResult.tsx`) above the typed cells, and under them receipts of lines outside the list, Data
-  HR and QC samples (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import. The typed
+  HR (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import (the QC samples card and
+  QC SAMPLE DEV in Export Excel were removed, the user, 2026-12-23; `qc_sample_dev` stays in the database and the
+  API). The typed
   table has only the typed cells plus Total MP and Kapasitas (`fillColumns`; a leader, who gets no totals, also
   Actual and Variance); the sheet's per-line result table is not shown (the user, 2026-12-14). Export Excel
   (`/report/capacity.xlsx`, sheets Menu, Manpower and Data HR) is left of "Salin dari hari sebelumnya". Actuals

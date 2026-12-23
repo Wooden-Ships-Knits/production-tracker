@@ -560,6 +560,11 @@ def test_excel_export(gudang: TestClient, received: None) -> None:
     header = next(r for r in values if r[0] == "LINE")
     assert vera[header.index("ACTUAL OUTPUT")] == 9
     assert vera[header.index("CAPACITY")] == pytest.approx(VERA_CAPACITY)
+    hr = [[c.value for c in r] for r in book["Data HR"].iter_rows()]
+    assert hr[0][0] == "LINE" and len(hr) == 1 + len(sheet(gudang, DAY_A)["hr"])  # Data HR alone
+    # QC SAMPLE DEV is gone from the export (the user, 2026-12-23).
+    everywhere = [c for name in book.sheetnames for r in book[name].iter_rows() for c in r]
+    assert not any("QC SAMPLE" in str(c.value or "").upper() for c in everywhere)
     manpower = [[c.value for c in r] for r in book["Manpower"].iter_rows()]
     assert manpower[0][:3] == ["TANGGAL", "LINE", "SERVICE"]
     assert {r[1] for r in manpower[1:]} == {"VERA", "IMA", "PARWATI"}  # a row typed or received

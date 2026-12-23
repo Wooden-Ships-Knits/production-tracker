@@ -1,6 +1,6 @@
 // The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all in the Kanban
-// page's tab Kapasitas line: the sheet Menu of a day and its four extra groups, Data HR and QC samples
-// (admin and gudang).
+// page's tab Kapasitas line: the sheet Menu of a day and its four extra groups, and Data HR (admin and
+// gudang). QC samples' card is gone (the user, 2026-12-23): QC SAMPLE DEV is no longer typed in here.
 import { useState } from 'react'
 import {
   capacityApi,
@@ -54,16 +54,6 @@ const HR_COLUMNS: SheetColumn<CapacityHrRow, CapacityHrKey>[] = [
     note: (r) => (r.variance === null ? null : r.variance === 0 ? 'sesuai' : r.variance > 0 ? 'lebih' : 'kurang'),
   },
   { key: 'mechanic', label: 'Mekanik', group: '', input: { field: 'mechanic', max: 1000 }, value: (r) => r.mechanic },
-]
-
-const QC_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
-  {
-    key: 'qc_sample_dev',
-    label: 'QC sample dev',
-    group: '',
-    input: { field: 'qc_sample_dev', max: 100000 },
-    value: (r) => r.inputs.qc_sample_dev,
-  },
 ]
 
 function LineHead({ row }: { row: CapacityRow }) {
@@ -218,17 +208,18 @@ export function ExtraTables({
   )
 }
 
-/** Data HR and QC samples, side by side on a wide screen. `upload` (admin): Upload Data HR in Data HR's header,
- * the HR manpower per line from an Excel file or pasted cells (the user, 2026-12-23). */
-export function HrAndQc({ data, edit, upload = false }: { data: CapacityDay; edit?: Saved; upload?: boolean }) {
+/** Data HR, the whole width. `upload` (admin): Upload Data HR in its header, the HR manpower per line from an
+ * Excel file or pasted cells (the user, 2026-12-23). */
+export function DataHr({ data, edit, upload = false }: { data: CapacityDay; edit?: Saved; upload?: boolean }) {
   const [uploading, setUploading] = useState(false)
   return (
-    <div className="grid shrink-0 gap-[15px] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <>
       {uploading && edit && (
         <HrUpload day={data.date} current={data.hr} edit={edit} onClose={() => setUploading(false)} />
       )}
       <Card
         title="Data HR"
+        className="shrink-0"
         aside={
           upload &&
           edit && (
@@ -262,21 +253,6 @@ export function HrAndQc({ data, edit, upload = false }: { data: CapacityDay; edi
           kelompok tambahan selain Finishing) dikurangi total HR.
         </p>
       </Card>
-      <Card title="QC samples">
-        <SheetGrid<MenuRow & Partial<CapacityRow>, CapacityInputKey>
-          label="QC samples per line"
-          head="Line"
-          columns={QC_COLUMNS}
-          rows={data.rows}
-          rowKey={(r) => r.line ?? ''}
-          rowHead={(r) => r.line}
-          total={{ head: 'TOTAL', row: data.total }}
-          canEdit={edit !== undefined}
-          onSave={(r, field, value) =>
-            edit ? edit(capacityApi.setCells(data.date, r.line!, { [field]: value })) : notEditable()
-          }
-        />
-      </Card>
-    </div>
+    </>
   )
 }

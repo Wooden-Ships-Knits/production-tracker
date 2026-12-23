@@ -377,7 +377,7 @@ MENU_COLUMNS: list[tuple[str, str, Getter, str | None]] = [
     ("SAMPLE REP/DEV", "MENPOWER AVAIL", _input("rep_mp"), "0.##"),
     ("SAMPLE REP/DEV", "WORKING HOUR", _input("rep_hours"), "0.##"),
     ("SAMPLE REP/DEV", "CAPACITY", _key("rep_capacity"), "0.0"),
-    ("QC SAMPLES", "QC SAMPLE DEV", _input("qc_sample_dev"), "0.##"),
+    # No QC SAMPLES / QC SAMPLE DEV (the user, 2026-12-23: its card is gone from Kapasitas line).
 ]
 
 
@@ -500,19 +500,13 @@ def _manpower_sheet(sheet: Worksheet, rows: list[dict[str, Any]]) -> None:
 
 
 def _hr_sheet(sheet: Worksheet, day: dict[str, Any]) -> None:
+    """Data HR alone: the QC SAMPLE DEV table that stood under it was removed (the user,
+    2026-12-23), so it has the filter buttons of the other sheets again."""
     sheet.title = "Data HR"
     sheet.append([name for name, _ in HR_COLUMNS])
     for r in day["hr"]:
         sheet.append([r[key] for _, key in HR_COLUMNS])
-    sheet.append([])
-    start = sheet.max_row + 1
-    sheet.append(["LINE", "QC SAMPLE DEV"])
-    _bold_row(sheet, start)
-    for r in day["rows"]:
-        sheet.append([r["line"], r["inputs"]["qc_sample_dev"]])
-    sheet.append(["TOTAL", day["total"]["inputs"]["qc_sample_dev"]])
     _style(sheet, [(name, 12) for name, _ in HR_COLUMNS])
-    sheet.auto_filter.ref = None
 
 
 def capacity_xlsx(day: dict[str, Any] | None, rows: list[dict[str, Any]]) -> bytes:
