@@ -1,82 +1,88 @@
-import { panel, panelHeader } from '../../components/panel.ts'
+import type { CSSProperties } from 'react'
 import type { WipProcess } from '../../lib/api.ts'
+import { panelBody } from '../../components/panel.ts'
+import DashboardCard from './DashboardCard.tsx'
 import { num } from './format.ts'
-import { waitingText } from './queueText.ts'
+import { barShare, totalQueue, waitingText } from './queueText.ts'
 
-/** The route drawn as one thread through every process, each with its queue: the pieces done at the process
- * before and not taken up here (the user, 2026-12-24). The longest queue is the bottleneck and turns amber. A
- * number opens the jobs behind it. */
+/** Antrean per proses: each process with its queue, the pieces done at the process before and not taken up here (the
+ * user, 2026-12-24), and a bar next to the longest one, which is the bottleneck and turns amber. Rajut (not started
+ * yet) and ST5 (left the line) queue for no process of the line: quieter, without a bar. A cell opens its jobs. */
 export default function ProcessStrip({ processes, onOpen }: { processes: WipProcess[]; onOpen: (p: WipProcess) => void }) {
-  if (processes.length === 0) return <p className="text-xl text-muted">Belum ada stasiun di line ini.</p>
-  const inset = `calc(100% / ${processes.length * 2})`
   return (
-    <section aria-labelledby="flow-title" className={panel}>
-      <header className={panelHeader}>
-        <h2 id="flow-title" className="font-display text-3xl font-bold">
-          Antrean per proses
-        </h2>
-        <p className="text-base text-muted">
-          Pcs yang selesai di proses sebelumnya dan belum dikerjakan. Klik angkanya untuk melihat barangnya.
-        </p>
-      </header>
-      {/* Narrow screens scroll sideways instead of squeezing the nodes. */}
-      <div className="overflow-x-auto px-5 pt-5 pb-4">
-        <ol className="relative grid" style={{ gridTemplateColumns: `repeat(${processes.length}, minmax(9.5rem, 1fr))` }}>
-          <span className="absolute top-[0.5625rem] h-0.5 bg-line-strong" style={{ left: inset, right: inset }} aria-hidden="true" />
-          {processes.map((p) => {
-            const busy = p.waiting_qty + p.in_progress_qty > 0
-            const extraLabels = [...new Set(Object.values(p.labels))].filter((l) => l.toLowerCase() !== p.name.toLowerCase())
-            const queue = (
-              <>
-                <span className="block font-display text-5xl leading-none font-bold tabular-nums">{num(p.waiting_qty)}</span>
-                <span className="mt-1 block text-base">
-                  {waitingText(p)}
-                  {p.waiting_jobs > 0 && `, ${num(p.waiting_jobs)} job`}
-                </span>
-              </>
-            )
-            return (
-              <li key={p.process_code} className="relative flex flex-col items-center px-2 text-center">
-                <span
-                  className={`relative z-10 size-5 rounded-full border-2 ${
-                    p.is_bottleneck ? 'border-sun bg-sun' : busy ? 'border-blue bg-blue' : 'border-line-strong bg-paper'
-                  }`}
-                  aria-hidden="true"
-                />
-                {/* Two lines for every name, so the numbers stay level (ATTACH HEADER). */}
-                <h3 className="mt-2 flex min-h-[3.75rem] flex-col justify-center font-display text-3xl leading-none font-bold">
-                  {p.name}
-                  {extraLabels.length > 0 && <span className="mt-1 font-sans text-sm font-normal text-muted">{extraLabels.join(' / ')}</span>}
-                </h3>
-                {p.waiting_qty > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpen(p)}
-                    className={`mt-1 cursor-pointer rounded-lg px-3 py-1.5 ${
-                      p.is_bottleneck ? 'bg-sun-soft text-sun-ink hover:ring-2 hover:ring-sun' : 'text-ink hover:bg-blue-soft hover:text-blue'
+    <DashboardCard
+      title="Antrean per proses"
+      aside={<span className="text-body-sm text-muted tabular-nums">Total antrean {num(totalQueue(processes))} pcs</span>}
+    >
+      {processes.length === 0 ? (
+        <p className={`${panelBody} text-body text-muted`}>Belum ada stasiun di line ini.</p>
+      ) : (
+        // One row where the card is wide enough, else two even ones, else two cells to a row; the last cells' lines
+        // hide under the card's edge.
+        <div className="@container flex flex-1 flex-col">
+          <ol
+            style={{ '--row': processes.length, '--half': Math.ceil(processes.length / 2) } as CSSProperties}
+            className="-mr-px -mb-px grid flex-1 grid-cols-2 @xl:grid-cols-[repeat(var(--half),minmax(0,1fr))] @5xl:grid-cols-[repeat(var(--row),minmax(0,1fr))]"
+          >
+            {processes.map((p) => {
+              const share = barShare(p, processes)
+              const amber = p.is_bottleneck
+              const quiet = amber ? 'text-sun-ink' : 'text-muted'
+              const cell = (
+                <>
+                  <span className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="text-body font-semibold">{p.word}</span>
+                    {amber && (
+                      <span className="rounded-md bg-sun/15 px-1.5 py-0.5 text-caption font-bold whitespace-nowrap text-sun-ink">▲ Bottleneck</span>
+                    )}
+                  </span>
+                  <span
+                    className={`mt-3 block font-display text-[2rem] leading-none font-bold tabular-nums ${
+                      amber ? 'text-sun-ink' : share === null || p.waiting_qty === 0 ? 'text-muted' : ''
                     }`}
                   >
-                    {queue}
-                    {p.is_bottleneck && <span className="mt-1 block text-base font-bold">▲ Bottleneck</span>}
-                  </button>
-                ) : (
-                  <p className="mt-1 px-3 py-1.5 text-muted">{queue}</p>
-                )}
-                {/* Nobody works on a piece at ST5: it is received or it waits. */}
-                {p.waiting_kind !== 'to_st5' && (
-                  <p className="mt-1.5 text-base text-muted tabular-nums">{num(p.in_progress_qty)} sedang dikerjakan</p>
-                )}
-                {p.paused_qty > 0 && (
-                  <p className="text-base font-semibold text-blue tabular-nums">❚❚ {num(p.paused_qty)} dijeda dari kemarin</p>
-                )}
-                {p.avg_minutes_today !== null && (
-                  <p className="text-base text-muted tabular-nums">rata-rata {num(p.avg_minutes_today)} menit</p>
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      </div>
-    </section>
+                    {num(p.waiting_qty)}
+                  </span>
+                  <span className={`mt-1 block text-body-sm ${quiet}`}>
+                    {waitingText(p)}
+                    {p.waiting_jobs > 0 && `, ${num(p.waiting_jobs)} job`}
+                  </span>
+                  <span className={`mt-3 block h-1.5 overflow-hidden rounded-full ${share === null ? '' : amber ? 'bg-sun/20' : 'bg-subtle'}`} aria-hidden="true">
+                    {share !== null && share > 0 && (
+                      <span className={`block h-full rounded-full ${amber ? 'bg-sun' : 'bg-blue'}`} style={{ width: `max(${share * 100}%, 0.375rem)` }} />
+                    )}
+                  </span>
+                  {/* Nobody works on a piece at ST5: it is received or it waits. */}
+                  <span className={`mt-1.5 block text-body-sm tabular-nums ${quiet}`}>
+                    {p.waiting_kind === 'to_st5' ? 'sudah selesai di line' : `${num(p.in_progress_qty)} dikerjakan`}
+                  </span>
+                  {p.paused_qty > 0 && (
+                    <span className="block text-body-sm font-semibold text-blue tabular-nums">❚❚ {num(p.paused_qty)} dijeda dari kemarin</span>
+                  )}
+                  {p.avg_minutes_today !== null && (
+                    <span className={`block text-body-sm tabular-nums ${quiet}`}>rata-rata {num(p.avg_minutes_today)} menit</span>
+                  )}
+                </>
+              )
+              return (
+                <li key={p.process_code} className={`border-r border-b border-line ${amber ? 'bg-sun-soft' : ''}`}>
+                  {p.waiting_qty > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpen(p)}
+                      className={`flex h-full w-full flex-col items-stretch justify-start px-5 py-4 text-left ${amber ? 'hover:bg-sun-soft' : 'hover:bg-blue-soft'}`}
+                    >
+                      {cell}
+                    </button>
+                  ) : (
+                    <div className="h-full px-5 py-4">{cell}</div>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      )}
+    </DashboardCard>
   )
 }

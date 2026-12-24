@@ -36,13 +36,18 @@ WORDS = {
     "HDR_CREATE": "Buat header",
     "HDR_PRINT": "Print header",
     "HDR_RECEIVED": "Header diterima",
+    "ST5": "ST5",
 }
 NOT_STARTED = "Belum mulai"
 TO_ST5 = "Menunggu ST5"
 
 
 def word_of(step: Step) -> str:
-    return WORDS.get(step.process_code) or step.label.capitalize()
+    return process_word(step.process_code, step.label)
+
+
+def process_word(code: str, name: str) -> str:
+    return WORDS.get(code) or name.capitalize()
 
 
 def _after(verb: str, word: str) -> str:

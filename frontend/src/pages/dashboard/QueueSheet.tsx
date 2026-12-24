@@ -1,12 +1,13 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import { cellX, panelThead } from '../../components/panel.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
-import { ApiError, readApi, type WipJob, type WipProcess } from '../../lib/api.ts'
+import type { WipJob, WipProcess } from '../../lib/api.ts'
 import { shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { num } from './format.ts'
-import { queueSum, queueTitle } from './queueText.ts'
+import { lineName, queueSum, queueTitle, waitedLong, waitedText } from './queueText.ts'
+import { useQueueJobs } from './useQueueJobs.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const td = `${cellX} py-2.5 whitespace-nowrap`
@@ -15,38 +16,30 @@ const hari = (iso: string | null) => (iso ? HARI.format(new Date(`${iso}T00:00:0
 const NO_JOBS: WipJob[] = []
 
 /** The jobs behind a process's number (the user, 2026-12-24: which pieces wait for linking), the one due
- * first on top. Read again with the dashboard (`asOf`), so it follows the scans while it is open. */
+ * first on top; `ofLine` (Bottleneck per line) keeps one line's, null those without a line. Read again with the
+ * dashboard (`asOf`), so it follows the scans while it is open. */
 export default function QueueSheet({
   process,
   line,
+  ofLine,
   apiKey,
   asOf,
+  now,
   onClose,
 }: {
   process: WipProcess
+  /** The page's Line filter. */
   line: string | null
+  ofLine?: string | null
   apiKey?: string
   asOf: string
+  now: Date
   onClose: () => void
 }) {
-  const [rows, setRows] = useState<WipJob[] | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
   const code = process.process_code
-
-  useEffect(() => {
-    let live = true
-    readApi
-      .wipJobs(code, line, apiKey)
-      .then((data) => {
-        if (!live) return
-        setRows(data.rows)
-        setProblem(null)
-      })
-      .catch((e: unknown) => live && setProblem(e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi, coba lagi'))
-    return () => {
-      live = false
-    }
-  }, [code, line, apiKey, asOf])
+  const { rows: read, problem } = useQueueJobs({ code, line, apiKey, asOf })
+  const rows = useMemo(() => (ofLine === undefined ? read : (read?.filter((r) => r.line === ofLine) ?? null)), [read, ofLine])
+  const where = ofLine === null ? 'tanpa line' : (ofLine ?? line) ? `line ${ofLine ?? line}` : 'semua line'
 
   const close = useEffectEvent(onClose)
   useEffect(() => {
@@ -74,7 +67,7 @@ export default function QueueSheet({
             {queueTitle(process)}
             <span className="font-sans text-body font-normal text-muted tabular-nums">
               {rows && `${num(queueSum(rows))} pcs dari ${num(rows.length)} job, `}
-              {line ? `line ${line}` : 'semua line'}
+              {where}
             </span>
           </h2>
           <button
@@ -107,6 +100,7 @@ export default function QueueSheet({
                     <th className={th}>Size</th>
                     <th className={th}>Line</th>
                     <th className={th}>HARI</th>
+                    <th className={th}>Lama menunggu</th>
                     <th className={`${th} text-right`}>Menunggu / qty</th>
                   </tr>
                 </thead>
@@ -119,8 +113,11 @@ export default function QueueSheet({
                       <td className={td}>{r.style ?? '–'}</td>
                       <td className={td}>{r.color ?? '–'}</td>
                       <td className={td}>{r.size ?? '–'}</td>
-                      <td className={td}>{r.line ?? '–'}</td>
+                      <td className={td}>{lineName(r.line)}</td>
                       <td className={td}>{hari(r.target_date)}</td>
+                      <td className={`${td} ${waitedLong(r.waiting_since, now) ? 'font-semibold text-sun-ink' : ''}`}>
+                        {waitedText(r.waiting_since, now)}
+                      </td>
                       <td className={`${td} text-right tabular-nums`}>
                         <span className="font-semibold">{num(r.waiting_qty)}</span>
                         <span className="text-muted"> / {num(r.qty)}</span>

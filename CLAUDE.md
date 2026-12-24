@@ -13,6 +13,7 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
 `docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
+`docs/superpowers/specs/2026-12-24-dashboard-line-design.md` for Dashboard line's cards,
 `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
@@ -601,6 +602,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A number opens its
   jobs, the one due first on top (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`); the Line filter is `?line=`.
   Every started job counts, also without HARI, so a number may be higher than Status Barang's list of a HARI range.
+- **Dashboard line's cards** (the user, 2026-12-24: "buat jadi editable per part2nya", "line2 mana aja yg bottleneck";
+  designed in Stitch; spec `docs/superpowers/specs/2026-12-24-dashboard-line-design.md`): eight cards on 12 columns
+  (`pages/dashboard/layout.ts` `CARD_NAMES` / `DEFAULT_LAYOUT`, drawn by `CardGrid.tsx` in `DashboardCard.tsx`), in the
+  app's type sizes (Layar TV is the TV's screen). Atur tampilan moves (handle or arrow keys), widens (Kecil, Sedang,
+  Lebar, Penuh) and hides them, kept per device (`pt.dashboard.tampilan`; the default keeps nothing); Rep sample and Belum
+  lengkap di gudang are hidden by default and read only while shown. A new card goes in `layout.ts` and the page's
+  `card` switch. **Bottleneck per line** (`LineQueues.tsx`, `wip.lines`, `summary._line_queues`): each line's longest
+  `queue`, worst line first, a job at its kanban line also when another line works on it. Barang di antrean
+  (`QueueJobs.tsx`) lists the bottleneck's jobs by `waiting_since`, the last SELESAI at a step before it.
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment

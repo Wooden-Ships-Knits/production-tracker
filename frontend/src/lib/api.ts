@@ -767,6 +767,8 @@ export interface ChangeList {
 export interface WipProcess {
   process_code: string
   name: string
+  /** As the floor says it: Rajut, Linking, Attach header. */
+  word: string
   labels: Record<string, string>
   /** What waiting here means: not started yet (the first process), done at the process before (a queue),
    * or done at the line and not received (ST5). */
@@ -793,6 +795,8 @@ export interface WipJob {
   target_date: string | null
   qty: number
   waiting_qty: number
+  /** The job's last SELESAI at a step before the process; null when not started. */
+  waiting_since: string | null
 }
 
 export interface WipJobs {
@@ -802,10 +806,25 @@ export interface WipJobs {
   rows: WipJob[]
 }
 
+/** Where one line is held up: its queues and the longest of them. */
+export interface WipLineQueue {
+  /** Planned line, else the kanban's LINE text; null = neither. */
+  line: string | null
+  /** Started jobs not fully received yet. */
+  jobs: number
+  /** Pieces waiting per process code (no zeros). */
+  waiting: Record<string, number>
+  /** The process of its longest queue; null = no queue. */
+  bottleneck: string | null
+  queue_qty: number
+}
+
 export interface WipSummary {
   as_of: string
   line: string | null
   processes: WipProcess[]
+  /** Per line, the longest queue first. */
+  lines: WipLineQueue[]
 }
 
 export interface OutputProcess {

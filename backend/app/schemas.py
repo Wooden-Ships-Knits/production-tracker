@@ -884,6 +884,7 @@ class JobDetail(BaseModel):
 class WipProcess(BaseModel):
     process_code: str
     name: str
+    word: str = Field(description="As the floor says it: Rajut, Linking, Attach header")
     labels: dict[str, str] = Field(description="Label per product type (STATUS Persection)")
     waiting_kind: Literal["not_started", "queue", "to_st5"] = Field(
         description="What waiting here means: a job begun whose pieces are not started yet (the"
@@ -897,10 +898,19 @@ class WipProcess(BaseModel):
     is_bottleneck: bool = Field(description="The longest queue of the line's processes")
 
 
+class WipLineQueue(BaseModel):
+    line: str | None = Field(description="Planned line, else the kanban's LINE text")
+    jobs: int = Field(description="Started jobs not fully received yet")
+    waiting: dict[str, int] = Field(description="Pieces waiting per process code, no zeros")
+    bottleneck: str | None = Field(description="The process of its longest queue; null = no queue")
+    queue_qty: int = Field(description="The pieces of that queue")
+
+
 class WipSummary(BaseModel):
     as_of: datetime
     line: str | None
     processes: list[WipProcess]
+    lines: list[WipLineQueue] = Field(description="Per line, the longest queue first")
 
 
 class WipJob(BaseModel):
@@ -913,6 +923,9 @@ class WipJob(BaseModel):
     target_date: dt.date | None = Field(description="HARI")
     qty: int
     waiting_qty: int = Field(description="Its pieces waiting for the process")
+    waiting_since: datetime | None = Field(
+        description="Its last SELESAI at a step before the process; null when not started"
+    )
 
 
 class WipJobs(BaseModel):

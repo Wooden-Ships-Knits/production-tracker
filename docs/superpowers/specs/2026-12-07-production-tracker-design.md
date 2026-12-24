@@ -320,6 +320,8 @@ Import:
 - Antrean per proses: angka besar = pcs selesai di proses sebelumnya dan belum dikerjakan di sini, di bawahnya yang
   sedang dikerjakan dan durasi rata-rata; antrean terpanjang = bottleneck, disorot; klik angka = daftar jobnya
   (2026-12-24). Filter Line di kanan atas (`?line=`).
+- Sejak 2026-12-24 tiap bagian adalah kartu yang bisa diatur, ditambah Bottleneck per line dan Barang di antrean:
+  lihat `2026-12-24-dashboard-line-design.md`.
 - Tabel output per jam per proses vs target (sel hijau/merah).
 - Ringkasan rep sample F27: tabel koleksi sweater + funnel swatch (data sama dengan API v1).
 - Feed scan terbaru (termasuk yang ditolak beserta alasan) dan status stasiun online/offline.

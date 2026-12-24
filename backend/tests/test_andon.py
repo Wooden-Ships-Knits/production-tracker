@@ -156,6 +156,98 @@ def test_a_queue_lists_its_jobs(client: TestClient) -> None:
     assert client.get("/api/v1/wip/NOPE/jobs", headers=reader()).status_code == 404
 
 
+def test_each_line_with_its_queues_and_its_bottleneck(client: TestClient) -> None:
+    queues()  # PARWATI: 5 wait for linking, 9 for ST5; a job without a line: 4 for QC
+    make_product("Q-IMA", qty=7, line=None, kanban_line="IMA")  # a line without stations here
+    set_progress("Q-IMA", "LINKING", finished=6)  # one is still to be knitted
+    lines = client.get("/api/v1/wip", headers=reader()).json()["lines"]
+    # The longest queue first; pieces that left the line (ST5) or are not started hold nobody up.
+    assert lines == [
+        {
+            "line": "IMA",
+            "jobs": 1,
+            "waiting": {"KNIT": 1, "FIN": 6},
+            "bottleneck": "FIN",
+            "queue_qty": 6,
+        },
+        {
+            "line": "PARWATI",
+            "jobs": 3,
+            "waiting": {"KNIT": 6, "LINKING": 5, "ST5": 9},
+            "bottleneck": "LINKING",
+            "queue_qty": 5,
+        },
+        {"line": None, "jobs": 1, "waiting": {"QC": 4}, "bottleneck": "QC", "queue_qty": 4},
+    ]
+    only = client.get("/api/v1/wip?line=PARWATI", headers=reader()).json()["lines"]
+    assert [(r["line"], r["bottleneck"]) for r in only] == [("PARWATI", "LINKING")]
+
+
+def test_the_lines_add_up_to_the_queue_of_a_process(client: TestClient) -> None:
+    queues()
+    make_product("Q-IMA", qty=7, line=None, kanban_line="IMA")
+    set_progress("Q-IMA", "KNIT", finished=7)
+    body = client.get("/api/v1/wip", headers=reader()).json()
+    for p in body["processes"]:
+        by_line = sum(r["waiting"].get(p["process_code"], 0) for r in body["lines"])
+        assert by_line == p["waiting_qty"], p["process_code"]
+
+
+def test_a_line_without_a_queue_has_no_bottleneck(client: TestClient) -> None:
+    make_product("Q-SENT", qty=9)
+    set_progress("Q-SENT", "QC", finished=9)
+    lines = client.get("/api/v1/wip", headers=reader()).json()["lines"]
+    assert lines == [
+        {
+            "line": "PARWATI",
+            "jobs": 1,
+            "waiting": {"ST5": 9},
+            "bottleneck": None,
+            "queue_qty": 0,
+        }
+    ]
+
+
+def test_a_line_with_nothing_on_the_way_is_still_listed(client: TestClient) -> None:
+    lines = client.get("/api/v1/wip", headers=reader()).json()["lines"]
+    assert lines == [
+        {"line": "PARWATI", "jobs": 0, "waiting": {}, "bottleneck": None, "queue_qty": 0}
+    ]
+
+
+def test_a_queued_job_says_since_when_it_waits(client: TestClient) -> None:
+    make_product("Q-WAIT", qty=4)
+    set_progress("Q-WAIT", "KNIT", finished=4, at=today_at(8) - timedelta(days=2))
+    set_progress("Q-WAIT", "LINKING", finished=3, at=today_at(9))
+    since = {
+        code: client.get(f"/api/v1/wip/{code}/jobs", headers=reader()).json()["rows"]
+        for code in ("KNIT", "LINKING", "FIN")
+    }
+    assert since["KNIT"] == []
+    # Its last SELESAI at a step before the queue: linking waits since knitting ended.
+    waited = datetime.fromisoformat(since["LINKING"][0]["waiting_since"])
+    assert waited == today_at(8) - timedelta(days=2)
+    assert datetime.fromisoformat(since["FIN"][0]["waiting_since"]) == today_at(9)
+
+
+def test_a_job_not_started_waits_for_no_process_before(client: TestClient) -> None:
+    queues()
+    rows = client.get("/api/v1/wip/KNIT/jobs", headers=reader()).json()["rows"]
+    assert [(r["barcode"], r["waiting_since"]) for r in rows] == [("Q-START", None)]
+
+
+def test_a_process_has_its_word_of_the_floor(client: TestClient) -> None:
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    words = {code: procs[code]["word"] for code in ("KNIT", "FIN", "QC", "ATTACH_HEADER", "ST5")}
+    assert words == {
+        "KNIT": "Rajut",
+        "FIN": "Finishing",
+        "QC": "QC",
+        "ATTACH_HEADER": "Attach header",
+        "ST5": "ST5",
+    }
+
+
 def test_average_minutes_today(client: TestClient, st: Stations) -> None:
     make_product("SAVG-001")
     scan(client, st["RAJUT"], "SAVG-001", "MULAI", at=today_at(8, 0))
