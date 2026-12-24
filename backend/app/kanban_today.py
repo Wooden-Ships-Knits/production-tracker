@@ -10,6 +10,7 @@ summary (summary._cum_cte): after the leader confirms, the list moves on the lin
 
 import re
 from collections import defaultdict
+from collections.abc import Collection, Mapping
 from datetime import date
 from typing import Any
 
@@ -18,8 +19,10 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.importer import _header, _split_family, kanban_day
+from app.progress import Counts, part_details
 from app.routing import load_route, send_step
 from app.stages import places
+from app.style_parts import required_by_style
 from app.summary import HAS_PROGRESS, _cum_cte, no_progress
 
 # Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
@@ -91,42 +94,50 @@ def _sheet_row(job: Any) -> dict[str, str | None]:
 
 
 def _working(
-    barcode: str,
     qty: int,
     steps: Any,
     at: dict[str, Any],
     current: dict[str, Any] | None,
-    lanes: dict[tuple[str, str], list[Any]],
+    lanes: Mapping[str, Mapping[str, Counts]],
+    required: Mapping[str, Collection[str]],
 ) -> list[dict[str, Any]]:
     """What a job is being worked on, in route order (Status Barang's Proses; the user, 2026-12-16):
-    every part with pieces started and not finished at any step (RAJUT Badan depan and Badan
-    belakang at once are two), and every part touched at the furthest step; at least the furthest
-    step itself (the last step, ST5, or a step without lanes) with its pieces done. A part left open
-    at a step every piece has passed (cumulative `done`, a MULAI never closed) is not worked on."""
+    every part of its style at the furthest step, one not scanned yet too (the user, 2026-12-24:
+    `progress.part_details`), at least the furthest step itself (the last step, ST5, or a step whose
+    cards name no part); and at a step not every piece has passed, the parts behind the pieces begun
+    there (RAJUT Badan belakang still open or missing while LINKING goes on). A part left open at a
+    step every piece has passed (cumulative `done`, a MULAI never closed) is not worked on. Pieces
+    are cumulative, as everywhere."""
     if current is None:
         return []
     furthest = current["process_code"]
-    working = [
-        {
-            "process_code": s.process_code,
-            "label": s.label,
-            "part": lane.part or None,
-            "started": int(lane.started_qty),
-            "finished": int(lane.finished_qty),
-        }
-        for s in steps[:-1]
-        for lane in lanes.get((barcode, s.process_code), [])
-        if s.process_code == furthest
-        or (lane.started_qty > lane.finished_qty and int(at[s.process_code].done) < qty)
-    ]
-    if not any(w["process_code"] == furthest for w in working):
-        r = at[furthest]
+    working = []
+    for s in steps[:-1]:
+        code = s.process_code
+        reached, done = int(at[code].reached), int(at[code].done)
+        if code != furthest and reached <= done:
+            continue
+        parts = part_details(lanes.get(code, {}), required.get(code, ()), qty, done)
+        for part in parts or [{"part": "", "reached_qty": reached, "done_qty": done}]:
+            # A card without part beside the parts is behind only while its own pieces are open.
+            begun = reached if part["part"] else part["reached_qty"]
+            if code == furthest or part["done_qty"] < begun:
+                working.append(
+                    {
+                        "process_code": code,
+                        "label": s.label,
+                        "part": part["part"] or None,
+                        "started": part["reached_qty"],
+                        "finished": part["done_qty"],
+                    }
+                )
+    if furthest == steps[-1].process_code:
         working.append(
             {
                 "process_code": furthest,
                 "label": current["label"],
                 "part": None,
-                "started": int(r.st),
+                "started": int(at[furthest].reached),
                 "finished": current["done"],
             }
         )
@@ -173,7 +184,7 @@ def kanban_today(
         per_job[r.barcode].append(r)
     # The lanes (process and part, part_progress) with any piece: what Status Barang lists as being
     # worked on (`_working`). Few rows: only scanned jobs have lanes.
-    lanes: dict[tuple[str, str], list[Any]] = defaultdict(list)
+    lanes: dict[str, dict[str, dict[str, Counts]]] = defaultdict(lambda: defaultdict(dict))
     for r in session.execute(
         text(
             "SELECT pp.barcode, pp.process_code, pp.part, pp.started_qty, pp.finished_qty"
@@ -182,15 +193,19 @@ def kanban_today(
             " WHERE p.target_date BETWEEN :day_from AND :day_to"
             + (" AND coalesce(l.code, p.kanban_line) = :planned" if line else "")
             + " AND (pp.started_qty > 0 OR pp.finished_qty > 0)"
-            " ORDER BY pp.part"
         ),
         params,
     ):
-        lanes[(r.barcode, r.process_code)].append(r)
+        lanes[r.barcode][r.process_code][r.part] = Counts(r.started_qty, r.finished_qty)
+    # The parts of each style (style_parts), per process.
+    required: dict[tuple[str, str], dict[str, frozenset[str]]] = defaultdict(dict)
+    for (product_type, style, code), parts in required_by_style(session).items():
+        required[(product_type, style)][code] = parts
 
     jobs = session.execute(
         text(
             "SELECT p.barcode, p.product_type, p.so_number, p.sku, p.style, p.color, p.size,"
+            " norm_text(p.style) AS style_key,"
             " p.account, coalesce(l.code, p.kanban_line) AS line, p.qty, p.kanban_date,"
             " p.target_date, p.upc, p.product_code, p.season, p.collection, p.note,"
             " p.kanban_line, p.kanban_cells"
@@ -254,7 +269,14 @@ def kanban_today(
                 "kanban_date": job.kanban_date,
                 "target_date": job.target_date,
                 "current": current,
-                "working": _working(job.barcode, job.qty, steps, at, current, lanes),
+                "working": _working(
+                    job.qty,
+                    steps,
+                    at,
+                    current,
+                    lanes.get(job.barcode, {}),
+                    required.get((job.product_type, job.style_key), {}),
+                ),
                 # Where its pieces are, "Antri linking 3" (app/stages.py; the user, 2026-12-23).
                 "stages": places(route, at, job.qty),
                 "received": received,

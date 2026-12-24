@@ -1,9 +1,10 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ActionChip } from '../../components/ActionChip.tsx'
 import JobStages from '../../components/JobStages.tsx'
 import { cellX, panelThead } from '../../components/panel.ts'
 import { ApiError, logApi, type JobDetail, type LogRow } from '../../lib/api.ts'
 import { dayTime, num, productTypeLabel } from '../../lib/format.ts'
+import { partName } from '../../lib/parts.ts'
 import EditedQty from './EditedQty.tsx'
 import { rowSubject, stepRows } from './itemDetail.ts'
 import { KIND_LABEL, processText, statusText, workerText } from './logText.ts'
@@ -19,6 +20,7 @@ export interface DetailSubject {
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2 whitespace-nowrap`
+const partTd = `${cellX} py-1 whitespace-nowrap`
 const right = 'text-right tabular-nums'
 const at = (iso: string | null) => (iso ? dayTime(iso) : '–')
 const isAction = (a: string | null): a is 'MULAI' | 'SELESAI' => a === 'MULAI' || a === 'SELESAI'
@@ -54,7 +56,8 @@ function Status({ row }: { row: LogRow }) {
 
 /** Detail of a job (the user, 2026-12-19, like the wholesale dashboard's pop-up), opened from Data
  * transaksi and from Status Barang: what it is, per step of its route how many pieces started,
- * finished and passed it, when and by whom, what the line sent to ST5 and every scan and receipt.
+ * finished and passed it, when and by whom, under a step each of its parts the same (badan depan, lengan, …; the user,
+ * 2026-12-24: "detailed data dari mainnya"), what the line sent to ST5 and every scan and receipt.
  * The job and its steps are every account's; the transactions only those of the account's scope.
  * Read only: an edited transaction is marked ✎ and opens its timeline; edits stay in Data transaksi. */
 export default function ItemDetailSheet({ subject, onClose }: { subject: DetailSubject; onClose: () => void }) {
@@ -167,21 +170,39 @@ export default function ItemDetailSheet({ subject, onClose }: { subject: DetailS
                     </thead>
                     <tbody>
                       {steps.map((s) => (
-                        <tr key={s.process_code} className="border-t border-line">
-                          <td className={`${td} font-semibold`}>
-                            {s.label}
-                            {s.is_optional && <span className="ml-1 font-normal text-muted">(opsional)</span>}
-                          </td>
-                          <td className={`${td} ${right}`}>{num(s.started_qty)}</td>
-                          <td className={`${td} ${right}`}>{num(s.finished_qty)}</td>
-                          <td className={`${td} ${right} ${s.working > 0 ? 'font-semibold text-sun-ink' : ''}`}>{num(s.working)}</td>
-                          <td className={`${td} ${right}`}>
-                            {num(s.done_qty)}/{num(detail.item.qty)}
-                          </td>
-                          <td className={`${td} tabular-nums`}>{at(s.first_start)}</td>
-                          <td className={`${td} tabular-nums`}>{at(s.last_finish)}</td>
-                          <td className={`${cellX} py-2`}>{s.workers.join(', ') || '–'}</td>
-                        </tr>
+                        <Fragment key={s.process_code}>
+                          <tr className="border-t border-line">
+                            <td className={`${td} font-semibold`}>
+                              {s.label}
+                              {s.is_optional && <span className="ml-1 font-normal text-muted">(opsional)</span>}
+                            </td>
+                            <td className={`${td} ${right}`}>{num(s.started_qty)}</td>
+                            <td className={`${td} ${right}`}>{num(s.finished_qty)}</td>
+                            <td className={`${td} ${right} ${s.working > 0 ? 'font-semibold text-sun-ink' : ''}`}>{num(s.working)}</td>
+                            <td className={`${td} ${right}`}>
+                              {num(s.done_qty)}/{num(detail.item.qty)}
+                            </td>
+                            <td className={`${td} tabular-nums`}>{at(s.first_start)}</td>
+                            <td className={`${td} tabular-nums`}>{at(s.last_finish)}</td>
+                            <td className={`${cellX} py-2`}>{s.workers.join(', ') || '–'}</td>
+                          </tr>
+                          {s.parts.map((p) => (
+                            <tr key={p.part} className="text-body-sm">
+                              <td className={partTd}>
+                                <span className="pl-4">{partName(p.part)}</span>
+                              </td>
+                              <td className={`${partTd} ${right}`}>{num(p.started_qty)}</td>
+                              <td className={`${partTd} ${right}`}>{num(p.finished_qty)}</td>
+                              <td className={`${partTd} ${right} ${p.working > 0 ? 'font-semibold text-sun-ink' : ''}`}>{num(p.working)}</td>
+                              <td className={`${partTd} ${right}`}>
+                                {num(p.done_qty)}/{num(detail.item.qty)}
+                              </td>
+                              <td className={`${partTd} tabular-nums`}>{at(p.first_start)}</td>
+                              <td className={`${partTd} tabular-nums`}>{at(p.last_finish)}</td>
+                              <td className={`${cellX} py-1`}>{p.workers.join(', ') || '–'}</td>
+                            </tr>
+                          ))}
+                        </Fragment>
                       ))}
                     </tbody>
                   </table>

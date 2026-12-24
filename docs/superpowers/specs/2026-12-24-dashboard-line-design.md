@@ -33,6 +33,32 @@ in /st5's words: Account (the kanban's ACCOUNT; a job kept without one: SY or WH
 and FCL/AIR from Salesforce, an FCL order's container by its day under it; an SY job has none. Style over colour and size
 is one cell, as in Barang di antrean: with a column each, Dikerjakan and Qty fell out of a laptop's window.
 
+### Per bagian
+
+The user, 2026-12-24: "data rajut depan belakang dan lain2 yang subpart2 itu belum ditampilkan dimana2 ya?", then "aku ingin
+semua proses2 sub part itu muncul semua as detailed data dari mainnya". A process's number says how many garments are there,
+not which part they lack: five badan depan done and no badan belakang reads "5 dikerjakan" at Rajut.
+
+First built as cards over the list and chips under each job; the user, the same day: "tampilannya berantakan, redesign dengan
+stitch", then "pakai yg a", of two designs in the same Stitch project (B: a job opened at a time).
+
+- Where a process's cards name a part, its list is a matrix: a row per job, a column per part under one heading Bagian, in
+  the order of the plant's cards. A column's title has its pieces done of the jobs listed that have the part, and a bar.
+- A cell is "✓ 8/8" (done), "5/8" with "3 dikerjakan" under it, "0/4" in grey (not begun), or "–" (the style has no such
+  part). "▲ 0/8" on amber is the job's slowest part while another has more pieces done: what the job waits for. A job just
+  begun lacks every part, so none is marked. "▲ paling ditunggu" is the column most pieces wait for.
+- Jadi: the pieces that have every part (`done_qty`), of the job's qty. A job scanned with a card without part has one cell,
+  "Tanpa rincian bagian, 2 dikerjakan".
+- Every process's list starts the same: Barang (style, under it colour, size and SO), Info (account, Stock?, FCL / AIR, the
+  container under them), Line, HARI (its year only when not this one). Without parts then Lama menunggu, Menunggu,
+  Dikerjakan and Qty. A process with a queue and parts keeps Menunggu, the wait under it.
+- More than four parts: the window gets wider, Info wraps; past that the list scrolls sideways with Barang pinned, as on a phone.
+- Every part of the style's list (Bagian per style) shows, one not scanned yet too. Pieces are cumulative like the process's
+  own: one already at a later process has passed each part, scanned or not. Repairs add no pieces, so they are no part here.
+- The same detail under its step in Detail of a job, and in Status Barang's Proses / Progres.
+- Server: `progress.part_details` and `part_order`; `by_part` in `/wip/{process}/jobs` (with `parts` and `done_qty`),
+  `/items/{barcode}` and `/api/log/job/{barcode}`. No migration.
+
 ## Antrean per proses
 
 Redesigned in the same Stitch project the same day (the user: "redesign pakai stitch"; two designs, "pakai yang A", the
@@ -89,5 +115,5 @@ a job not started, and for one only in work there. Shown as "< 1 jam", "3 jam", 
 
 ## Tests
 
-`backend/tests/test_andon.py` (lines, their sum, the wait), `frontend/src/test/dashboardLayout.test.ts` and
-`processQueue.test.ts`; dragging, the keys, saving and the screen sizes in a real browser.
+`backend/tests/test_andon.py` (lines, their sum, the wait), `test_part_details.py`,
+`frontend/src/test/dashboardLayout.test.ts`, `processQueue.test.ts` and `parts.test.ts`; dragging, the keys, saving and the screen sizes in a real browser.

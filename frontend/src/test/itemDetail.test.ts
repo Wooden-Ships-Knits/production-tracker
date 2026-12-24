@@ -51,6 +51,31 @@ describe('stepRows', () => {
   })
 })
 
+describe('stepRows, per part', () => {
+  it('puts every part under its process with its own times and workers', () => {
+    const part = (name: string, started: number, finished: number) => ({
+      part: name, started_qty: started, finished_qty: finished, reached_qty: started, done_qty: finished,
+    })
+    const [knit] = stepRows(
+      [{ ...step('KNIT', 5, 0), by_part: [part('Badan depan', 5, 3), part('Lengan', 0, 0)] }],
+      [
+        row({ part: 'Badan depan', at: '2026-12-18T01:00:00Z', operator_name: 'Ani' }),
+        row({ part: 'Badan depan', action: 'SELESAI', at: '2026-12-18T03:00:00Z', operator_name: 'Ani' }),
+        row({ part: null, at: '2026-12-18T00:00:00Z', operator_name: 'Budi' }),
+      ],
+    )
+    expect(knit!.workers).toEqual(['Budi', 'Ani'])
+    expect(knit!.parts).toEqual([
+      {
+        ...part('Badan depan', 5, 3), working: 2,
+        first_start: '2026-12-18T01:00:00Z', last_finish: '2026-12-18T03:00:00Z', workers: ['Ani'],
+      },
+      { ...part('Lengan', 0, 0), working: 0, first_start: null, last_finish: null, workers: [] },
+    ])
+    expect(stepRows([step('LINK', 0, 0)], [])[0]!.parts).toEqual([])
+  })
+})
+
 describe('editedTitle', () => {
   it('says the pieces first and now, and how often it was edited', () => {
     expect(editedTitle({ qty: 2, original_qty: 3, edits: 1 })).toBe('Awal 3 pcs, sekarang 2 pcs, diedit 1×. Lihat riwayat')

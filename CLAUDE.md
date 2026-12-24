@@ -45,6 +45,17 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `master` change `what=style_parts`), under a style advisory lock (`progress.style_lock`:
   exclusive for list changes, shared in `add_to_lane` and `take_from_lane`). Analisis (`_step_finished`, `_timed`) uses
   the list as it is now (`progress.garments`).
+- **Parts as the detail of their process** (the user, 2026-12-24: "aku ingin semua proses2 sub part itu muncul semua as
+  detailed data dari mainnya"): `progress.part_details` gives every part of the job's style at a step, one not scanned yet
+  too (0), without a list the parts scanned so far, none where only cards without part were scanned; pieces cumulative like
+  the step's (`reached_qty`, `done_qty`), a card without part beside the parts last as ''. As `by_part` in
+  `/api/v1/wip/{process}/jobs`, `/api/v1/items/{barcode}` and `/api/log/job/{barcode}` (the brief's `parts` for the kiosk stay
+  the scanned lanes), in `progress.part_order`: the plant's process cards' (badan depan, badan belakang, lengan, …), never the
+  alphabet. A process's jobs on Dashboard line show them as a matrix (`QueueTable.tsx`, Stitch's "Pilihan A"; chips under each
+  row were "berantakan", the user, 2026-12-24): a column per part (`parts` of the response) with its pieces done of every job
+  listed, each job's cells (`lib/parts.ts`: ✓ done; ▲ on amber = its slowest part while another has more pieces done; "–" =
+  its style has no such part) and Jadi = `done_qty`, the pieces with every part. Also under its step in Detail (`stepRows`)
+  and in Status Barang's Proses. A part nobody ever scanned for a style nor added in Bagian per style is not known.
 - **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
   ID card, process card, MULAI/SELESAI card and the product barcode last (the order the kiosk asks
   and lays out its boxes; any order is still accepted), every time, at every station (ST5 too): a
@@ -382,8 +393,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   2026-12-16: "lebih simple"), every role, the same jobs, filters and search in a few columns (SO, Style, Warna,
   Size, Qty, Line (not for a leader, who sees only their own line; the user, 2026-12-16), HARI) with the
   progress Data Barang leaves out: Proses (the user, 2026-12-16: every process and part being worked on at
-  once, one per line, from `working` in the API: parts with pieces started and not finished at a step not every
-  piece has passed, every part touched at the furthest step, at least the furthest step; `kanban_today._working`),
+  once, one per line, from `working` in the API: every part of the style at the furthest step, one not scanned yet too
+  (the user, 2026-12-24), at least the furthest step, and at a step not every piece has passed the parts behind the pieces
+  begun there; `kanban_today._working`),
   Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`; Di QC = a piece reached QC, Selesai QC =
   every piece finished `send_step`, the user, 2026-12-18; both lists are `JobList` in
   `KanbanTodayPage.tsx`, each tab its own column filters). Kapasitas line was a third tab until the user's
@@ -602,8 +614,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A process with
   pieces opens its jobs, waiting and in work each their column, the waiting ones on top, then the one due first
   (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`; the user, 2026-12-24: Embro, 0 waiting and 4 in work, opened
-  nothing); each job with its Account (SY, WH0), Stock? and FCL/AIR, an FCL order's container under it, named and read as
-  on /st5 (`sf_shipping`, `ShipInfo.tsx`; the user, 2026-12-24); the Line filter is `?line=`.
+  nothing); each job with its Account (SY, WH0), Stock? and FCL/AIR in one column Info ("WH0 · ASAP · FCL"), an FCL order's
+  container under it, named and read as on /st5 (`sf_shipping`, `ShipInfo.tsx`; the user, 2026-12-24); the Line filter is `?line=`.
   Its look is Stitch's "Pilihan A" (the user, 2026-12-24): arrows in route order, queue and pieces in work side by side and
   as big, one bar of both on the line's scale (`barParts` in `queueText.ts`), "… belum dilanjutkan hari ini" = `paused_qty`. Atur tampilan switches
   processes off on the device (`off` of the card in `layout.ts`; the user, 2026-12-24: not every process is in use all the

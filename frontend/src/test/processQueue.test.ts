@@ -3,6 +3,7 @@ import type { WipJob, WipLineQueue, WipProcess } from '../lib/api.ts'
 import {
   barParts,
   heldText,
+  hariText,
   hiddenText,
   lineColumns,
   lineName,
@@ -134,15 +135,24 @@ const job = (barcode: string, waiting: number, working = 0): WipJob => ({
   qty: 10,
   waiting_qty: waiting,
   in_progress_qty: working,
+  done_qty: 0,
   waiting_since: null,
   account: null,
   stock: null,
   shipping: null,
   est_shipment: null,
+  by_part: [],
 })
 
 // "kenapa embro ngga bisa dilihat detailnya?" (the user, 2026-12-24): nothing waited there, 4 were in work.
 describe("a process's jobs", () => {
+  it('says the HARI short, its year only when it is another one', () => {
+    const today = new Date('2026-12-24T03:00:00Z')
+    expect(hariText('2026-12-16', today)).toBe('16 Des')
+    expect(hariText('2027-01-05', today)).toBe('5 Jan 2027')
+    expect(hariText(null, today)).toBe('–')
+  })
+
   it('counts what waits and what is in work, each with its jobs', () => {
     const rows = [job('a', 3), job('b', 2, 1), job('c', 0, 4)]
     expect(sheetText(process(), rows)).toBe('5 pcs menunggu dari 2 job, 5 pcs dikerjakan dari 2 job')

@@ -19,6 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
+from app.master_data import PROCESS_CARDS
 from app.models import PartProgress, ProcessProgress, Product
 from app.routing import Route
 
@@ -72,6 +73,52 @@ def combine(lanes: Mapping[str, Counts], required: Collection[str] = ()) -> Coun
     return Counts(max(c.started for c in lanes.values()), garments(finished, required))
 
 
+# The parts as the floor lists them, by the plant's process cards: badan depan, badan belakang,
+# lengan, …
+_PART_ORDER = {
+    part: i for i, part in enumerate(dict.fromkeys(part for *_, part in PROCESS_CARDS if part))
+}
+
+
+def part_order(part: str) -> tuple[int, str]:
+    """Sorts parts in that order; one no card there names after them, '' (without part) last."""
+    if not part:
+        return (len(PROCESS_CARDS) + 1, "")
+    return (_PART_ORDER.get(part, len(PROCESS_CARDS)), part)
+
+
+def part_details(
+    lanes: Mapping[str, Counts], required: Collection[str], qty: int, done: int
+) -> list[dict[str, Any]]:
+    """A step's parts as the detail of its pieces (the user, 2026-12-24: "semua proses2 sub part
+    itu muncul semua as detailed data dari mainnya"): every part of the job's style there
+    (`required`; one not scanned yet is 0, one the admin took off the list is left out), without a
+    list the parts scanned so far; none for a step whose cards name no part, nor for a job
+    scanned there with such a card alone (KNITTING: whole garments). Cumulative like the
+    step itself: `done` = the pieces that passed the step, so a piece already further on is not
+    missing a part nobody scanned. In `part_order`; pieces of a card without part last, ''."""
+    named = sorted(required or (part for part in lanes if part), key=part_order)
+    whole = lanes.get("", Counts())
+    if not any(lanes[part].activity for part in named if part in lanes) and whole.activity:
+        return []  # scanned with the whole card alone
+    rows = []
+    for part in named:
+        c = lanes.get(part, Counts())
+        rows.append((part, c, min(qty, max(c.activity, done)), min(qty, max(c.finished, done))))
+    if whole.activity:
+        rows.append(("", whole, min(qty, whole.activity), min(qty, whole.finished)))
+    return [
+        {
+            "part": part,
+            "started_qty": c.started,
+            "finished_qty": c.finished,
+            "reached_qty": reached,
+            "done_qty": passed,
+        }
+        for part, c, reached, passed in rows
+    ]
+
+
 def style_lock(
     session: Session, product_type: str, style: str | None, process_code: str, *, shared: bool
 ) -> None:
@@ -97,6 +144,22 @@ def required_parts(
         {"t": product_type, "s": style, "p": process_code},
     ).scalars()
     return frozenset(rows)
+
+
+def required_of_style(
+    session: Session, product_type: str, style: str | None
+) -> dict[str, frozenset[str]]:
+    """The parts of a style at every process that has a list."""
+    out: dict[str, set[str]] = {}
+    for r in session.execute(
+        text(
+            "SELECT process_code, part FROM style_parts WHERE product_type = :t"
+            " AND style = norm_text(:s) AND NOT removed"
+        ),
+        {"t": product_type, "s": style},
+    ):
+        out.setdefault(r.process_code, set()).add(r.part)
+    return {code: frozenset(parts) for code, parts in out.items()}
 
 
 def load_lanes(session: Session, barcode: str, process_code: str) -> dict[str, Counts]:
