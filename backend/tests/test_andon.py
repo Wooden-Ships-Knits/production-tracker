@@ -5,9 +5,11 @@ from typing import Any
 
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.clock import app_tz, now_utc, today_local
 from app.db import get_engine
+from app.summary import wip_of_lines, wip_summary
 from tests.factories import Stations, auth, make_product, reader, scan, set_progress
 
 
@@ -390,3 +392,15 @@ def test_work_left_overnight_shows_as_paused(client: TestClient, st: Stations) -
     procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
     assert procs["KNIT"]["in_progress_qty"] == 8
     assert procs["KNIT"]["paused_qty"] == 8
+
+
+def test_the_queue_of_some_lines_counts_as_one_line_s(client: TestClient) -> None:
+    """Layar TV's Antrean per proses (the user, 2026-12-24) counts the TV's lines by Dashboard
+    line's rules: for one line linked by code the same processes, numbers and bottleneck as
+    `?line=`, for every line as without."""
+    queues()
+    with Session(get_engine()) as session:
+        one = wip_summary(session, "PARWATI")["processes"]
+        assert wip_of_lines(session, ["PARWATI"], lambda t: [t]) == one
+        assert wip_of_lines(session, None, lambda t: [t]) == wip_summary(session)["processes"]
+        assert not any(p["waiting_qty"] for p in wip_of_lines(session, ["VERA"], lambda t: [t]))
