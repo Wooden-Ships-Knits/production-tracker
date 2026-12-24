@@ -42,6 +42,7 @@
 | Total MP / Qty as per MP | semua MP (dengan tambahan); (Total MP × jam × 60) ÷ 212 × 0,9 |
 | Kapasitas tambahan | NOT FULL TIME, FINISHING, SPECIAL PROJECT: ROUNDUP(MP × jam × 60) ÷ 212,5; SAMPLE REP/DEV ÷ 230 |
 | FINISHING (user 2026-12-22) | MP = kolom Finishing Manpower, jam = Jam kerja line, selama tidak diketik (angka diketik menang, dikosongkan ikut lagi); kapasitasnya ditampilkan tetapi tidak ditambahkan lagi ke CAPACITY, Total MP semua kelompok dan variance Data HR (sudah di TOTAL MP) |
+| RAJUT / LINKING / FINSHING / QC+LEADER (user 2026-12-24) | tiap operator dihitung sekali sehari di kolom bagiannya menurut data HR, walaupun di lapangan ia mengerjakan bagian lain; tanpa bagian di data HR: kolom proses scan pertamanya hari itu. Line = line scan pertamanya. Tabel FINISHING mengikuti kolom Finishing |
 | DEBT | otomatis: VARIANCE laporan sebelumnya dari line itu, tanpa debt-nya sendiri (SOP: "kolom debt harus sama dengan variance yang ada di report terakhir"; sheet Monhtly); bisa diketik menimpa |
 
 Kekurangan kemarin (variance negatif) menaikkan kapasitas hari ini. Line tanpa manpower atau jam di hari itu
@@ -70,6 +71,14 @@ disembunyikan.
   (user 2026-12-14). Semua
   line sekaligus tetap tabel seperti sheet, Enter turun ke line berikutnya. Di bawah Debt hanya "diubah manual" bila
   diketik; debt otomatis tanpa label (user, 2026-12-19: label "dari variance …" dihapus).
+- **Bagian operator menurut HR** (user 2026-12-24): POSITION dari daftar operator HR (sheet Data HRD di OutputFinal
+  atau EMPLOYE di file line) disimpan apa adanya di `operators.position` dan dibaca jadi kolom: Knitter = Rajut, Linker =
+  Linking, Finisher / Steamer / Stamper / Label = Finishing, QC / Team Leader = QC + leader. Posisi gabungan
+  ("Team Leader Asst / Knitter") ikut yang disebut pertama. Posisi lain (Cek Pola, Mechanic, Staff, …) tidak menyebut
+  bagian: ikut scan pertama. Diisi lewat Upload Data HR (file atau tempelan, dicek dulu) atau import file line;
+  POSITION kosong tidak menghapus yang sudah ada. Admin bisa memilih bagian lain per operator di Pengaturan ›
+  Operator (`operators.specialty`), dan pilihan itu tidak ditimpa upload. Detail operator menampilkan Bagian HR di
+  samping Scan pertama; ubahan leader di sana dan angka yang diketik tetap menang.
 - **Rekap bulanan**: kapasitas, actual dan variance per line per bulan (sheet Monhtly).
 - **/st5**: Actual / Capacity / Variance hari ini, tanda kapasitas per line di grafik "Output ST5 hari ini",
   dan link "Isi manpower" ke halaman Kanban.

@@ -21,7 +21,7 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
   bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
 - **Kapasitas line** `/kapasitas-line`, menu sendiri di bawah Kanban: sheet Menu, per line per hari. Manpower dan jam terisi
-  dari scan dan bisa diketik di sel kuning seperti di Excel (admin dan gudang semua line, leader line-nya sendiri); actual
+  dari scan (tiap operator di bagiannya menurut data HR, atau bagian scan pertamanya bila data HR tidak menyebutnya) dan bisa diketik di sel kuning seperti di Excel (admin dan gudang semua line, leader line-nya sendiri); actual
   dari ST5, capacity, variance dan debt dihitung. Admin dan gudang juga melihat total Actual / Kapasitas / Variance dan
   mengisi Data HR di halaman yang sama.
 - **Laporan produksi › Realtime** (dulu `/dashboard-laporan` dan `/laporan`, sekarang dialihkan ke `/laporan-produksi`): target
@@ -105,7 +105,8 @@ Mode pengembangan dengan hot reload: `make dev` (Vite di :5190, API di :8040).
 1. **Produk dan operator**: Admin > Produk dan import > upload file kerja `.xlsm` line. Sheet
    `DATABARANG` menjadi produk (barcode = GENERATE CODE, kode `SWATCH…` menjadi hanging swatch,
    Product Family `F27 - LUXE` menjadi season F27 koleksi LUXE, ACCOUNT `SY` / `SAMPLE WH0` / `WH0`
-   menjadi kanal SY / Wholesale); sheet `EMPLOYE` menjadi operator. Isi "Hanya Product Family"
+   menjadi kanal SY / Wholesale); sheet `EMPLOYE` menjadi operator, dengan
+   `POSITION` sebagai bagiannya di Kapasitas line (juga bisa lewat Upload Data HR di sana). Isi "Hanya Product Family"
    dengan `F27` untuk rep sample saja.
 2. **Rep per SO** (opsional, untuk ringkasan per rep): upload CSV `so_number,rep_name`.
 3. **Produk yang sudah di tengah proses**: upload CSV `barcode,process_code,action,qty` di "Status

@@ -60,6 +60,20 @@ STATION_FOR = {
     "ST5": ("ST5", "GUDANG"),
 }
 OVERNIGHT_BADGE = "1009"
+# HR's POSITION of operators 1001-1010 (their column in Kapasitas line); None, or one without a
+# section (Cek Pola): the column of their first scan of the day.
+DEMO_POSITIONS = (
+    "Prod - Knitter Regular",
+    "Prod - Knitter Brother",
+    "Prod - Linker",
+    "Prod - Finisher",
+    "Prod - QC CC",
+    "Prod - Team Leader Asst / Knitter Brother",
+    "Prod - Steamer",
+    "Prod - Cek Pola",
+    None,
+    None,
+)
 # Demo login of the PARWATI line leader (local walkthrough only; real accounts: Admin > Pengguna).
 DEMO_LEADER_USERNAME = "parwati"
 DEMO_LEADER_PASSWORD = "parwati-demo"
@@ -83,7 +97,14 @@ def seed_demo() -> None:
         for i in range(1, 11):
             badge = str(1000 + i)
             if session.scalar(select(Operator).where(Operator.badge_code == badge)) is None:
-                session.add(Operator(badge_code=badge, name=f"Operator {i}", line_id=line.id))
+                session.add(
+                    Operator(
+                        badge_code=badge,
+                        name=f"Operator {i}",
+                        line_id=line.id,
+                        position=DEMO_POSITIONS[i - 1],
+                    )
+                )
 
         products: list[Product] = []
         n = 0

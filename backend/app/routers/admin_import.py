@@ -147,7 +147,8 @@ def standard_minutes_status(session: Session = Depends(get_session)) -> dict[str
 @router.post("/data-hr/preview", response_model=HrPreview)
 def data_hr_preview(file: UploadFile, session: Session = Depends(get_session)) -> dict[str, Any]:
     """Upload Data HR, step 1 (the user, 2026-12-23): Data HR's table (sheet Menu of OutputFinal,
-    or Kapasitas line's own export) as rows to check. Nothing is written."""
+    or Kapasitas line's own export) as rows to check, with the operators' sections of HR's list in
+    the same file (sheet Data HRD or EMPLOYE; the user, 2026-12-24). Nothing is written."""
     return hr_import.preview(session, _read(file))
 
 
@@ -166,10 +167,14 @@ def data_hr(
     user: SessionUser = Depends(admin_required),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Upload Data HR, step 2: the lines confirmed in the pop-up (all or nothing); returns the
-    sheet of `date`, whose Data HR variance compares that day's entries with it."""
+    """Upload Data HR, step 2: the lines and operators confirmed in the pop-up (all or nothing);
+    returns the sheet of `date`, whose Data HR variance compares that day's entries with it."""
     day = hr_import.import_rows(
-        session, body.date, [r.model_dump(exclude_unset=True) for r in body.rows], user.username
+        session,
+        body.date,
+        [r.model_dump(exclude_unset=True) for r in body.rows],
+        user.username,
+        [o.model_dump() for o in body.operators],
     )
     session.commit()
     return day

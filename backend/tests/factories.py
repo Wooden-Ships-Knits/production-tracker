@@ -187,11 +187,16 @@ def make_product(
         )
 
 
-def make_operator(badge: str = "1001", name: str = "Operator Satu") -> int:
+def make_operator(
+    badge: str = "1001", name: str = "Operator Satu", position: str | None = None
+) -> int:
     with get_engine().begin() as conn:
         oid = conn.scalar(
-            sa.text("INSERT INTO operators (badge_code, name) VALUES (:b, :n) RETURNING id"),
-            {"b": badge, "n": name},
+            sa.text(
+                "INSERT INTO operators (badge_code, name, position)"
+                " VALUES (:b, :n, :p) RETURNING id"
+            ),
+            {"b": badge, "n": name, "p": position},
         )
     return int(oid)
 

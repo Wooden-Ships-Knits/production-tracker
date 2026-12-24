@@ -314,3 +314,23 @@ def test_a_season_is_a_code_luxe_is_a_collection() -> None:
     assert _split_family("LUXE - CHRISTMAS") == (None, "LUXE - CHRISTMAS")
     assert _split_family("YR") == (None, "YR")
     assert _split_family(None) == (None, None)
+
+
+def test_employe_position_is_the_operators_section(admin: TestClient) -> None:
+    """The user, 2026-12-24. A workbook whose POSITION is empty (some lines') erases nothing."""
+
+    def send(position: str | None) -> Any:
+        wb = Workbook()
+        ws = wb.active
+        assert ws is not None
+        ws.title = "EMPLOYE"
+        ws.append(["NIK", "Station", "NAME", "NICK NAME", " POSITION"])
+        ws.append([2450, "IF - PARWATI", "Operator Contoh", "Contoh", position])
+        out = io.BytesIO()
+        wb.save(out)
+        upload(admin, "/api/admin/import/products", "Line.xlsx", out.getvalue())
+        return admin.get("/api/admin/operators").json()[0]["position"]
+
+    assert send("Prod - Linker") == "Prod - Linker"
+    assert send(None) == "Prod - Linker"
+    assert send("Prod - Finisher") == "Prod - Finisher"

@@ -9,7 +9,11 @@ Its title row is a LINE cell followed by Data HR's titles only, in any order (th
 Menu also has LINE and RAJUT, with SERVICE, SY, ... between them); VARIANCE is worked out here, so
 it is never read. Pasted cells
 without that title row are taken in the sheet's column order. A line the sheet does not have
-(SAROFA) is shown and left out."""
+(SAROFA) is shown and left out.
+
+The same upload takes HR's list of people (NIK, NAME, POSITION: sheet Data HRD, or EMPLOYE of a line
+workbook) for the operators' sections (the user, 2026-12-24; `hr_operators`). A file or a paste may
+hold the table per line, the list of people, or both."""
 
 import csv
 import io
@@ -22,7 +26,7 @@ from typing import Any
 from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
-from app import capacity_report, changes
+from app import capacity_report, changes, hr_operators
 from app.errors import ApiError
 from app.shipment import norm_text
 
@@ -182,56 +186,74 @@ def _fields_of(columns: dict[int, str]) -> list[str]:
     return fields
 
 
+def _line_table(session: Session, book: Any) -> dict[str, Any] | None:
+    """Data HR's table, looked for in sheet Data HR, then Menu, then every other sheet."""
+    names = book.sheetnames
+    first = [n for n in ("Data HR", "Menu") if n in names]
+    for name in [*first, *(n for n in names if n not in first)]:
+        rows: Iterator[tuple[Any, ...]] = book[name].iter_rows(values_only=True)
+        for row_no, cells in enumerate(rows, start=1):
+            if row_no > HEADER_ROWS:
+                break
+            columns = _columns(cells)
+            if columns is None:
+                continue
+            fields = _fields_of(columns)
+            line_at = next(i for i, f in columns.items() if f == "line")
+            data: list[tuple[int, Sequence[Any]]] = []
+            # The table ends at the first row without a LINE cell.
+            for below, values in enumerate(rows, start=row_no + 1):
+                if line_at >= len(values) or values[line_at] in (None, ""):
+                    break
+                data.append((below, values))
+            return {"sheet": name, "columns": fields, "rows": _rows(session, columns, data)}
+    return None
+
+
+def _only_operators(session: Session, sheet: str, people: list[dict[str, Any]]) -> dict[str, Any]:
+    """HR's list of people without the table per line."""
+    operators = hr_operators.preview(session, sheet, people)
+    return {"sheet": sheet, "columns": [], "rows": [], "operators": operators}
+
+
 def preview(session: Session, content: bytes) -> dict[str, Any]:
-    """Step 1 from an Excel file: Data HR's table, looked for in sheet Data HR, then Menu, then
-    every other sheet. Nothing is written."""
+    """Step 1 from an Excel file: Data HR's table per line and HR's list of people, whichever the
+    file has. Nothing is written."""
     try:
         book = load_workbook(BytesIO(content), read_only=True, data_only=True)
     except Exception as e:  # not an Excel file
         raise ApiError(422, "bad_file", "File harus Excel (.xlsx / .xlsm)") from e
     try:
-        names = book.sheetnames
-        first = [n for n in ("Data HR", "Menu") if n in names]
-        for name in [*first, *(n for n in names if n not in first)]:
-            rows: Iterator[tuple[Any, ...]] = book[name].iter_rows(values_only=True)
-            for row_no, cells in enumerate(rows, start=1):
-                if row_no > HEADER_ROWS:
-                    break
-                columns = _columns(cells)
-                if columns is None:
-                    continue
-                fields = _fields_of(columns)
-                line_at = next(i for i, f in columns.items() if f == "line")
-                data: list[tuple[int, Sequence[Any]]] = []
-                # The table ends at the first row without a LINE cell.
-                for below, values in enumerate(rows, start=row_no + 1):
-                    if line_at >= len(values) or values[line_at] in (None, ""):
-                        break
-                    data.append((below, values))
-                return {
-                    "source": "file",
-                    "sheet": name,
-                    "columns": fields,
-                    "rows": _rows(session, columns, data),
-                }
+        table = _line_table(session, book)
+        people = hr_operators.read_book(book)
     finally:
         book.close()
-    raise ApiError(
-        422,
-        "no_hr_table",
-        "Tabel Data HR tidak ditemukan: perlu baris judul LINE, RAJUT, LINKING, … (sheet Menu)",
-    )
+    if table is None:
+        if people is None:
+            raise ApiError(
+                422,
+                "no_hr_table",
+                "Tabel Data HR tidak ditemukan: perlu baris judul LINE, RAJUT, LINKING, … (sheet "
+                "Menu) atau daftar operator dengan judul NIK, NAME, POSITION (sheet Data HRD)",
+            )
+        return {"source": "file", **_only_operators(session, *people)}
+    operators = hr_operators.preview(session, *people) if people else None
+    return {"source": "file", **table, "operators": operators}
 
 
 def preview_text(session: Session, pasted: str) -> dict[str, Any]:
     """Step 1 from cells copied in Excel and pasted (tab-separated): with the title row the columns
     are found by name, without it they are the sheet's order (LINE, RAJUT, LINKING, FINSHING,
-    QC+LEADER, TOTAL, VARIANCE, Mechanic). `row` counts the pasted lines. Nothing is written."""
+    QC+LEADER, TOTAL, VARIANCE, Mechanic). `row` counts the pasted lines. A list of people pasted
+    with its title row (NIK ... POSITION) gives the operators. Nothing is written."""
     lines = list(csv.reader(io.StringIO(pasted.replace("\r\n", "\n")), delimiter="\t"))
     while lines and not any(cell.strip() for cell in lines[-1]):
         lines.pop()
     if not lines:
         raise ApiError(422, "nothing_pasted", "Belum ada data yang ditempel")
+    people = hr_operators.read_rows(iter(lines))
+    if people:
+        return {"source": "paste", **_only_operators(session, "Tempelan", people)}
     for at, cells in enumerate(lines[:HEADER_ROWS]):
         columns = _columns(cells)
         if columns is not None:
@@ -247,16 +269,22 @@ def preview_text(session: Session, pasted: str) -> dict[str, Any]:
         "sheet": "Tempelan",
         "columns": fields,
         "rows": _rows(session, columns, enumerate(data, start=start)),
+        "operators": None,
     }
 
 
 def import_rows(
-    session: Session, day: date, rows: list[dict[str, Any]], actor: str
+    session: Session,
+    day: date,
+    rows: list[dict[str, Any]],
+    actor: str,
+    operators: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Step 2: the lines confirmed in the pop-up, each with the cells to set (a cell sent as null
-    is emptied, one not sent stays as it is); all or nothing. Returns the sheet of `day`."""
-    if not rows:
-        raise ApiError(422, "no_rows", "Tidak ada line yang diimport")
+    is emptied, one not sent stays as it is), and the operators' positions; all or nothing.
+    Returns the sheet of `day`."""
+    if not rows and not operators:
+        raise ApiError(422, "no_rows", "Tidak ada line atau operator yang diimport")
     codes = {line["code"] for line in capacity_report.capacity_lines(session)}
     seen: set[str] = set()
     for row in rows:
@@ -270,6 +298,9 @@ def import_rows(
         values = {f: row[f] for f in FIELDS if f in row}
         if values:
             capacity_report.upsert_hr(session, norm_text(row["line"]), values, actor)
-    changes.record(session, "import", what="capacity_hr", lines=sorted(seen))
+    keys: dict[str, Any] = {"what": "capacity_hr", "lines": sorted(seen)}
+    if operators:
+        keys["operators"] = hr_operators.import_positions(session, operators)
+    changes.record(session, "import", **keys)
     session.flush()
     return capacity_report.capacity_day(session, day)

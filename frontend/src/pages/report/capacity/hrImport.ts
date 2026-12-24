@@ -5,7 +5,9 @@ import {
   CAPACITY_HR_KEYS,
   type CapacityHrKey,
   type CapacityHrRow,
+  type HrImportOperator,
   type HrImportRow,
+  type HrOperatorRow,
   type HrPreview,
   type HrPreviewRow,
 } from '../../../lib/api.ts'
@@ -79,4 +81,17 @@ export function hrImportRows(plan: readonly HrPlanRow[]): HrImportRow[] {
 export function untouchedLines(plan: readonly HrPlanRow[], current: readonly CapacityHrRow[]): string[] {
   const read = new Set(plan.map((r) => r.read.line))
   return current.map((h) => h.line).filter((line) => !read.has(line))
+}
+
+/** HR's list of people (the user, 2026-12-24): the operators an upload adds or changes. */
+export const operatorChanges = (preview: HrPreview): HrOperatorRow[] =>
+  preview.operators?.rows.filter((o) => o.state !== 'same') ?? []
+
+export const operatorImport = (changes: readonly HrOperatorRow[]): HrImportOperator[] =>
+  changes.map(({ badge, name, nickname, position }) => ({ badge, name, nickname, position }))
+
+/** How many people HR's list puts in each column; null = no section, so their first scan's. */
+export function operatorCounts(rows: readonly HrOperatorRow[]): { group: HrOperatorRow['group']; count: number }[] {
+  const groups: HrOperatorRow['group'][] = ['mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader', null]
+  return groups.map((group) => ({ group, count: rows.filter((o) => o.group === group).length }))
 }

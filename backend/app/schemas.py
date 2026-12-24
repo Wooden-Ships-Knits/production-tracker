@@ -1179,10 +1179,16 @@ class OperatorIn(BaseModel):
     active: bool = True
 
 
+OperatorGroup = Literal["mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader"]
+
+
 class OperatorPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     nickname: str | None = Field(default=None, max_length=60)
     active: bool | None = None
+    specialty: OperatorGroup | Literal["scan"] | None = Field(
+        default=None, description="Chosen instead of HR's; scan: the first scan; null: as HR says"
+    )
 
 
 class OperatorAdmin(BaseModel):
@@ -1191,6 +1197,14 @@ class OperatorAdmin(BaseModel):
     name: str
     nickname: str | None
     active: bool
+    position: str | None = Field(description="HR's POSITION as written (app/hr_operators.py)")
+    position_group: OperatorGroup | None = Field(description="The section it stands for")
+    specialty: OperatorGroup | Literal["scan"] | None = Field(
+        description="The admin's choice instead of HR's; null = as HR says"
+    )
+    group: OperatorGroup | None = Field(
+        description="The manpower column of Kapasitas line; null = the first scan's of the day"
+    )
 
 
 class TargetIn(BaseModel):
@@ -2070,6 +2084,27 @@ class HrPreviewRow(BaseModel):
     problems: list[str] = Field(description="What blocks the import (not a number, a line twice)")
 
 
+class HrOperatorRow(BaseModel):
+    """A person of HR's list with a POSITION (app/hr_operators.py)."""
+
+    badge: str
+    name: str
+    nickname: str | None
+    position: str
+    group: OperatorGroup | None = Field(description="The section; null = the first scan's")
+    before_position: str | None
+    before_group: OperatorGroup | None
+    chosen: OperatorGroup | Literal["scan"] | None = Field(
+        description="The admin's choice for this operator: it stays"
+    )
+    state: Literal["new", "changed", "same"]
+
+
+class HrOperators(BaseModel):
+    sheet: str
+    rows: list[HrOperatorRow]
+
+
 class HrPreview(BaseModel):
     source: Literal["file", "paste"]
     sheet: str
@@ -2077,6 +2112,9 @@ class HrPreview(BaseModel):
         description="The Data HR columns found: only these are imported"
     )
     rows: list[HrPreviewRow]
+    operators: HrOperators | None = Field(
+        description="HR's list of people (NIK, NAME, POSITION) of the same file; null = none in it"
+    )
 
 
 class HrPasteIn(BaseModel):
@@ -2089,9 +2127,21 @@ class HrImportLine(CapacityHrIn):
     line: str = Field(min_length=1, max_length=40)
 
 
+class HrImportOperator(BaseModel):
+    """An operator to import: their position (one not registered yet is added)."""
+
+    model_config = {"extra": "forbid"}
+
+    badge: str = Field(pattern=r"^\d{1,6}$")
+    name: str = Field(min_length=1, max_length=100)
+    nickname: str | None = Field(default=None, max_length=100)
+    position: str = Field(min_length=1, max_length=100)
+
+
 class HrImportIn(BaseModel):
     date: dt.date = Field(description="The day whose sheet is returned")
-    rows: list[HrImportLine] = Field(min_length=1, max_length=100)
+    rows: list[HrImportLine] = Field(default_factory=list, max_length=100)
+    operators: list[HrImportOperator] = Field(default_factory=list, max_length=5000)
 
 
 class CapacityLineIn(BaseModel):
@@ -2235,8 +2285,12 @@ class CapacityWorker(BaseModel):
     badge: str
     name: str | None
     line: str
-    process_code: str = Field(description="Process of their first scan of the day: their column")
+    process_code: str = Field(description="Process of their first scan of the day")
     process_name: str | None
+    position: str | None = Field(description="HR's POSITION as written")
+    specialty: OperatorGroup | None = Field(
+        description="Their section in the HR data: their column; null = their first scan's"
+    )
     sample: bool = Field(
         description="Worked on a job whose kanban ACCOUNT is SAMPLE that day (MULAI to SELESAI)"
     )
@@ -2248,7 +2302,7 @@ class CapacityWorker(BaseModel):
         description="home_early: PULANG with fewer hours than full_day_hours (Tidak full time)"
     )
     auto_group: CapacityWorkerGroup = Field(
-        description="Where the scans put them (none: today, gone home after a full day)"
+        description="Where HR and the scans put them (none: today, gone home after a full day)"
     )
     group: CapacityWorkerGroup = Field(description="Where they count, after the leader's edit")
     auto_hours: float = Field(description="First activity to PULANG (else last), breaks out")
