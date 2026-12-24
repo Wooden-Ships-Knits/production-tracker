@@ -12,6 +12,10 @@ const WAITING: Record<WipProcess['waiting_kind'], string> = {
 }
 export const waitingText = (p: WipProcess) => WAITING[p.waiting_kind]
 
+/** Of the pieces in work, those begun on an earlier day (not only yesterday: it said "dijeda dari kemarin") whose
+ * worker has scanned nothing today; null without any. */
+export const pausedText = (p: WipProcess) => (p.paused_qty > 0 ? `${num(p.paused_qty)} belum dilanjutkan hari ini` : null)
+
 /** "Antri linking", "Antri QC" (an acronym keeps its capitals), "Belum mulai", "Menunggu ST5". */
 export function queueTitle(p: WipProcess): string {
   if (p.waiting_kind === 'not_started') return 'Belum mulai'

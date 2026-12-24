@@ -26,6 +26,10 @@ from 2026-12-14). A kiosk still opens /scan or /st5 by its own address, and a lo
 
 Any number of a queue opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line's only.
 
+Under each queue the pieces in work are the cell's second number, dark in the amber cell too (the user, 2026-12-24: "edit
+qty yg sedang dikerjakan itu lebih stand out juga"). "17 belum dilanjutkan hari ini" are the pieces of those begun on an
+earlier day whose worker has scanned nothing today (`paused_qty`); it said "dijeda dari kemarin", but they may be days old.
+
 ## Bottleneck per line
 
 - `/api/v1/wip` (and `wip` of `/api/v1/dashboard`) gives `lines`: per line `jobs` (started, not fully received),

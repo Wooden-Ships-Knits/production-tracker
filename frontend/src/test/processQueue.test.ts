@@ -6,6 +6,7 @@ import {
   lineColumns,
   lineName,
   longestFirst,
+  pausedText,
   queueSum,
   queueTitle,
   totalQueue,
@@ -47,6 +48,11 @@ describe('Antrean per proses', () => {
     )
     expect(queueTitle(knit)).toBe('Belum mulai')
     expect(queueTitle(st5)).toBe('Menunggu ST5')
+  })
+
+  it('says which pieces in work nobody went on with today, whatever day they were begun', () => {
+    expect(pausedText(process({ in_progress_qty: 18, paused_qty: 17 }))).toBe('17 belum dilanjutkan hari ini')
+    expect(pausedText(process())).toBeNull()
   })
 
   it('adds up the pieces of a list', () => {

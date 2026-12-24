@@ -3,11 +3,13 @@ import type { WipProcess } from '../../lib/api.ts'
 import { panelBody } from '../../components/panel.ts'
 import DashboardCard from './DashboardCard.tsx'
 import { num } from './format.ts'
-import { barShare, totalQueue, waitingText } from './queueText.ts'
+import { barShare, pausedText, totalQueue, waitingText } from './queueText.ts'
 
 /** Antrean per proses: each process with its queue, the pieces done at the process before and not taken up here (the
  * user, 2026-12-24), and a bar next to the longest one, which is the bottleneck and turns amber. Rajut (not started
- * yet) and ST5 (left the line) queue for no process of the line: quieter, without a bar. A cell opens its jobs. */
+ * yet) and ST5 (left the line) queue for no process of the line: quieter, without a bar. Under it the pieces in work
+ * there, the cell's second number (the user, 2026-12-24: "lebih stand out juga"), dark also in the amber cell, whose
+ * colour is about the queue. A cell opens its jobs. */
 export default function ProcessStrip({ processes, onOpen }: { processes: WipProcess[]; onOpen: (p: WipProcess) => void }) {
   return (
     <DashboardCard
@@ -28,6 +30,7 @@ export default function ProcessStrip({ processes, onOpen }: { processes: WipProc
               const share = barShare(p, processes)
               const amber = p.is_bottleneck
               const quiet = amber ? 'text-sun-ink' : 'text-muted'
+              const paused = pausedText(p)
               const cell = (
                 <>
                   <span className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -53,12 +56,15 @@ export default function ProcessStrip({ processes, onOpen }: { processes: WipProc
                     )}
                   </span>
                   {/* Nobody works on a piece at ST5: it is received or it waits. */}
-                  <span className={`mt-1.5 block text-body-sm tabular-nums ${quiet}`}>
-                    {p.waiting_kind === 'to_st5' ? 'sudah selesai di line' : `${num(p.in_progress_qty)} dikerjakan`}
-                  </span>
-                  {p.paused_qty > 0 && (
-                    <span className="block text-body-sm font-semibold text-blue tabular-nums">❚❚ {num(p.paused_qty)} dijeda dari kemarin</span>
+                  {p.waiting_kind === 'to_st5' ? (
+                    <span className={`mt-3 block text-body-sm ${quiet}`}>sudah selesai di line</span>
+                  ) : (
+                    <span className={`mt-3 flex flex-wrap items-baseline gap-x-1.5 ${p.in_progress_qty === 0 ? 'text-muted' : 'text-ink'}`}>
+                      <span className="font-display text-[1.5rem] leading-none font-bold tabular-nums">{num(p.in_progress_qty)}</span>
+                      <span className="text-body font-semibold">dikerjakan</span>
+                    </span>
                   )}
+                  {paused && <span className="mt-1 block text-body-sm font-semibold text-blue tabular-nums">❚❚ {paused}</span>}
                   {p.avg_minutes_today !== null && (
                     <span className={`block text-body-sm tabular-nums ${quiet}`}>rata-rata {num(p.avg_minutes_today)} menit</span>
                   )}
