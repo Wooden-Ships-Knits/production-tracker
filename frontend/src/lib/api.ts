@@ -1224,7 +1224,30 @@ export interface HrPreview {
   /** The Data HR columns found: only these are imported, the others stay as they are. */
   columns: CapacityHrKey[]
   rows: HrPreviewRow[]
+  /** HR's list of people (NIK, NAME, POSITION: sheet Data HRD or EMPLOYE) of the same file; null = none in it. */
+  operators: { sheet: string; rows: HrOperatorRow[] } | null
 }
+
+/** An operator's section in Kapasitas line: a manpower column; 'scan' = that of the first scan of the day. */
+export type OperatorSpecialty = CapacityMpKey | 'scan'
+
+/** A person of HR's list (mirrors HrOperatorRow in app/schemas.py). */
+export interface HrOperatorRow {
+  badge: string
+  name: string
+  nickname: string | null
+  /** HR's POSITION as written. */
+  position: string
+  /** The column it stands for; null = the first scan's. */
+  group: CapacityMpKey | null
+  before_position: string | null
+  before_group: CapacityMpKey | null
+  /** The admin's choice for this operator (Pengaturan > Operator): the upload leaves it. */
+  chosen: OperatorSpecialty | null
+  state: 'new' | 'changed' | 'same'
+}
+
+export type HrImportOperator = Pick<HrOperatorRow, 'badge' | 'name' | 'nickname' | 'position'>
 
 /** A line to import: the cells sent are set (null empties one), the ones left out stay. */
 export type HrImportRow = { line: string } & Partial<Record<CapacityHrKey, number | null>>
@@ -1327,9 +1350,13 @@ export interface CapacityWorker {
   badge: string
   name: string | null
   line: string
-  /** Process of their first scan of the day: their column. */
+  /** Process of their first scan of the day. */
   process_code: string
   process_name: string | null
+  /** HR's POSITION as written, and their section in the HR data (the user, 2026-12-24): their column;
+   * null = the first scan's. */
+  position: string | null
+  specialty: CapacityMpKey | null
   /** Worked on a job whose kanban ACCOUNT is SAMPLE that day, from MULAI to SELESAI (the user, 2026-12-23). */
   sample: boolean
   /** The part of auto_hours on those sample jobs. */
@@ -1341,7 +1368,7 @@ export interface CapacityWorker {
   pulang_at: string | null
   /** home_early: PULANG with fewer hours than full_day_hours, so Tidak full time. */
   status: 'working' | 'home' | 'home_early'
-  /** Where the scans put them (none: today, gone home after a full day). */
+  /** Where HR's section and the scans put them (none: today, gone home after a full day). */
   auto_group: CapacityWorkerGroup
   /** Where they count, after the leader's edit. */
   group: CapacityWorkerGroup
@@ -1385,9 +1412,10 @@ export const capacityApi = {
   /** The same from cells copied in Excel and pasted (with or without the title row). */
   hrPreviewText: (text: string) =>
     request<HrPreview>('/api/admin/import/data-hr/preview-text', { method: 'POST', body: { text } }),
-  /** Upload Data HR, step 2: the lines confirmed (all or nothing); the sheet of `day` worked out again. */
-  importHr: (day: string, rows: HrImportRow[]) =>
-    request<CapacityDay>('/api/admin/import/data-hr', { method: 'POST', body: { date: day, rows } }),
+  /** Upload Data HR, step 2: the lines and operators confirmed (all or nothing); the sheet of `day` worked out
+   * again. */
+  importHr: (day: string, rows: HrImportRow[], operators: HrImportOperator[]) =>
+    request<CapacityDay>('/api/admin/import/data-hr', { method: 'POST', body: { date: day, rows, operators } }),
   /** Admin: sheet MINUTE PRODUCE of the OutputFinal workbook. */
   importMinutes: (file: File) => upload<MinutesImportReport>('/api/admin/import/standard-minutes', file),
   minutesStatus: () => request<MinutesAdminStatus>('/api/admin/import/standard-minutes'),
@@ -2076,6 +2104,13 @@ export interface OperatorAdmin {
   name: string
   nickname: string | null
   active: boolean
+  /** HR's POSITION as written, and the manpower column it stands for. */
+  position: string | null
+  position_group: CapacityMpKey | null
+  /** The admin's choice instead of HR's; null = as HR says. */
+  specialty: OperatorSpecialty | null
+  /** Where they count in Kapasitas line; null = the first scan's of the day. */
+  group: CapacityMpKey | null
 }
 
 export interface TargetOut {
@@ -2498,7 +2533,10 @@ export const adminApi = {
   operators: (search?: string) => request<OperatorAdmin[]>(`/api/admin/operators${query({ search })}`),
   createOperator: (body: { badge_code: string; name: string; nickname?: string | null }) =>
     request<OperatorAdmin>('/api/admin/operators', { method: 'POST', body }),
-  updateOperator: (id: number, body: Partial<{ name: string; nickname: string | null; active: boolean }>) =>
+  updateOperator: (
+    id: number,
+    body: Partial<{ name: string; nickname: string | null; active: boolean; specialty: OperatorSpecialty | null }>,
+  ) =>
     request<OperatorAdmin>(`/api/admin/operators/${id}`, { method: 'PATCH', body }),
 
   products: (params: Record<string, string | number | null>) =>

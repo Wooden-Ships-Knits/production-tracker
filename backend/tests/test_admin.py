@@ -134,6 +134,26 @@ def test_operators(admin: TestClient) -> None:
     assert [o["badge_code"] for o in found] == ["1558"]
 
 
+def test_an_operators_section(admin: TestClient) -> None:
+    """The user, 2026-12-24: HR's position gives the manpower column, or the admin does."""
+    oid = make_operator("1558", "Ahmad Sidik", position="Prod - Linker")
+    one = admin.get("/api/admin/operators").json()[0]
+    assert (one["position"], one["position_group"]) == ("Prod - Linker", "mp_linking")
+    assert (one["specialty"], one["group"]) == (None, "mp_linking")
+
+    def choose(value: str | None) -> tuple[Any, Any]:
+        res = admin.patch(f"/api/admin/operators/{oid}", json={"specialty": value}, headers=CSRF)
+        assert res.status_code == 200, res.text
+        return res.json()["specialty"], res.json()["group"]
+
+    assert choose("mp_rajut") == ("mp_rajut", "mp_rajut")
+    assert choose("scan") == ("scan", None)
+    assert choose("mp_linking") == (None, "mp_linking")  # HR's own section is no choice
+    assert choose(None) == (None, "mp_linking")
+    bad = admin.patch(f"/api/admin/operators/{oid}", json={"specialty": "ST5"}, headers=CSRF)
+    assert bad.status_code == 422
+
+
 def test_products_list_for_admin(admin: TestClient) -> None:
     make_product("ADMIN-001", style="CHLOE CREW COTTON")
     res = admin.get("/api/admin/products?search=chloe").json()

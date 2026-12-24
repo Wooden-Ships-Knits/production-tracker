@@ -263,7 +263,7 @@ export default function ProductsPage() {
       <PageHeader title="Produk dan import" intro="Produk diambil dari file Excel yang sudah dipakai sekarang, tanpa diketik ulang." />
       <Section
         title="Import produk dari Excel"
-        intro="Upload file kerja line (.xlsm/.xlsx). Sheet DATABARANG menjadi produk dengan GENERATE CODE sebagai barcode (ACCOUNT menjadi kanal SY / Wholesale, KANBAN menjadi tanggal kanban); sheet EMPLOYE menjadi operator. CSV dengan kolom template juga bisa."
+        intro="Upload file kerja line (.xlsm/.xlsx). Sheet DATABARANG menjadi produk dengan GENERATE CODE sebagai barcode (ACCOUNT menjadi kanal SY / Wholesale, KANBAN menjadi tanggal kanban); sheet EMPLOYE menjadi operator, POSITION-nya menjadi bagian operator di Kapasitas line. CSV dengan kolom template juga bisa."
       >
         <ImportForm
           accept=".xlsx,.xlsm,.csv"

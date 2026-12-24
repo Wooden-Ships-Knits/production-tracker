@@ -15,6 +15,7 @@ from openpyxl import Workbook, load_workbook
 
 from app.capacity_report import line_shares
 from app.db import get_engine
+from app.hr_operators import position_group
 from tests.factories import (
     CSRF,
     USER_PASSWORD,
@@ -409,6 +410,12 @@ def test_data_hr_upload_from_a_file(client: TestClient) -> None:
         "problems": [],
     }
     assert body["rows"][1]["finishing"] == 4  # a number written as text
+    # The people of its roster (the user, 2026-12-24).
+    people = body["operators"]
+    assert people["sheet"] == "Data HRD"
+    assert [(p["badge"], p["group"], p["state"]) for p in people["rows"]] == [
+        ("10", "mp_linking", "new")
+    ]
 
     bad = client.post(
         f"{url}/preview",
@@ -447,6 +454,77 @@ def test_data_hr_upload_from_pasted_cells(client: TestClient) -> None:
     numbers_only = client.post(url, json={"text": "17\t4\n13\t3\n"}, headers=CSRF)
     assert numbers_only.json()["error"]["code"] == "no_lines"
     assert client.post(url, json={"text": "VERA\n"}, headers=CSRF).status_code == 422
+
+
+def test_hr_operators_upload(client: TestClient) -> None:
+    """HR's list of people (the user, 2026-12-24) alone: two tables side by side, the longer one
+    wins; rows without NIK or POSITION are left out; nothing is written before Import."""
+    login(client)
+    make_operator("11", "Nama Terdaftar", position="Prod - Finisher")
+    make_operator("12", "Operator Dua Belas", position="Prod - QC CC")
+    book = Workbook()
+    roster = book.active
+    assert roster is not None
+    roster.title = "Data HRD"
+    titles = ["NIK", "Station", "NAME", "Nick Name", " POSITION"]
+    roster.append([*titles, None, *titles])
+    left: list[list[Any]] = [
+        [11, "IF - VERA", "Nama Lain", "Lain", "Prod - Knitter  Regular"],
+        [None] * 5,
+    ]
+    right: list[list[Any]] = [
+        [11, "IF - VERA", "Nama Lain", "Lain", "Prod - Linker"],
+        [12, "IF - VERA", "Operator Dua Belas", None, "Prod - QC CC"],
+        [13, "IF - IMA", "Operator Baru", "Baru", "Prod - Cek Pola"],
+        [14, "IF - IMA", "Tanpa Posisi", None, None],
+        ["total", None, None, None, "Prod - Linker"],
+    ]
+    for i, cells in enumerate(right):
+        roster.append([*(left[i] if i < len(left) else [None] * 5), None, *cells])
+    out = BytesIO()
+    book.save(out)
+    url = "/api/admin/import/data-hr"
+    res = client.post(
+        f"{url}/preview",
+        files={"file": ("hr.xlsx", out.getvalue(), "application/vnd.ms-excel")},
+        headers=CSRF,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["rows"] == [] and body["columns"] == []
+    rows = body["operators"]["rows"]
+    assert [(r["badge"], r["name"], r["position"], r["group"], r["state"]) for r in rows] == [
+        ("11", "Nama Terdaftar", "Prod - Linker", "mp_linking", "changed"),
+        ("12", "Operator Dua Belas", "Prod - QC CC", "mp_qc_leader", "same"),
+        ("13", "Operator Baru", "Prod - Cek Pola", None, "new"),
+    ]
+    assert (rows[0]["before_position"], rows[0]["before_group"]) == (
+        "Prod - Finisher",
+        "mp_finishing",
+    )
+    assert len(client.get("/api/admin/operators").json()) == 2
+
+    pasted = client.post(
+        f"{url}/preview-text",
+        json={"text": "NIK\tNAME\tPOSITION\n13\tOperator Baru\tProd - Linker"},
+        headers=CSRF,
+    )
+    assert pasted.status_code == 200, pasted.text
+    assert [r["group"] for r in pasted.json()["operators"]["rows"]] == ["mp_linking"]
+
+    send = [
+        {k: r[k] for k in ("badge", "name", "nickname", "position")}
+        for r in rows
+        if r["state"] != "same"
+    ]
+    done = client.post(url, json={"date": DAY_A, "operators": send}, headers=CSRF)
+    assert done.status_code == 200, done.text
+    saved = {o["badge_code"]: o for o in client.get("/api/admin/operators").json()}
+    assert (saved["11"]["name"], saved["11"]["position"]) == ("Nama Terdaftar", "Prod - Linker")
+    assert (saved["13"]["name"], saved["13"]["group"]) == ("Operator Baru", None)
+    assert changes("import")[-1]["keys"] == {"what": "capacity_hr", "lines": [], "operators": 2}
+    empty = client.post(url, json={"date": DAY_A}, headers=CSRF)
+    assert (empty.status_code, empty.json()["error"]["code"]) == (422, "no_rows")
 
 
 def test_data_hr_import(client: TestClient) -> None:
@@ -720,6 +798,61 @@ def test_manpower_comes_from_each_workers_first_scan(
     assert row(body, "PARWATI")["capacity"] == pytest.approx(3 * 7 * 60 / 212.5)
     # The next day counts again, from that day's first scan.
     assert mp(sheet(gudang, DAY_B), "PARWATI") == (0, 0, 1, 0)
+
+
+def set_positions(**positions: str) -> None:
+    with get_engine().begin() as conn:
+        for badge, position in positions.items():
+            conn.execute(
+                sa.text("UPDATE operators SET position = :p WHERE badge_code = :b"),
+                {"p": position, "b": badge.lstrip("n")},
+            )
+
+
+def test_manpower_follows_the_section_in_the_hr_data(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    """The user, 2026-12-24: the operator's section in the HR data is their column, whatever they
+    scan; without one their first scan of the day is. The Finishing table follows."""
+    set_positions(n1001="Prod - Finisher", n1002="Prod - Cek Pola")  # 1003: not in the HR data
+    body = sheet(gudang, DAY_A)
+    # 1001 scans Rajut first but is a finisher; Cek Pola is no section, so 1002 stays at QC.
+    assert mp(body, "PARWATI") == (0, 1, 1, 1)
+    parwati = row(body, "PARWATI")
+    assert parwati["total_mp"] == 3
+    assert parwati["inputs"]["fin_mp"] == 1
+    listed = {w["badge"]: w for w in workers_of(gudang, DAY_A)}
+    one = listed["1001"]
+    assert (one["process_code"], one["position"]) == ("KNIT", "Prod - Finisher")
+    assert (one["specialty"], one["auto_group"], one["group"]) == (("mp_finishing",) * 3)
+    two = listed["1002"]
+    assert (two["position"], two["specialty"]) == ("Prod - Cek Pola", None)
+    assert two["auto_group"] == "mp_qc_leader"
+    # The leader's edit of the day still wins.
+    res = set_worker(gudang, DAY_A, "1001", group="mp_linking")
+    assert res.status_code == 200, res.text
+    assert mp(res.json(), "PARWATI") == (0, 2, 0, 1)
+
+
+def test_position_group() -> None:
+    expected = {
+        "Prod - Knitter Regular": "mp_rajut",
+        "Prod - KNITER BROTHER": "mp_rajut",
+        "PR0D-LINKER": "mp_linking",
+        "Prod - Linker + Knitter Brother": "mp_linking",
+        "prod-finiser": "mp_finishing",
+        "Prod - Steamer": "mp_finishing",
+        "prod-stam": "mp_finishing",
+        "Prod - Label Machine": "mp_finishing",
+        "Prod - QC CC": "mp_qc_leader",
+        "Prod - Team Leader Asst / Knitter Brother": "mp_qc_leader",
+        "Prod - Cek Pola": None,
+        "Prod - Mechanic": None,
+        "Staff - PPIC": None,
+        "": None,
+        None: None,
+    }
+    assert {p: position_group(p) for p in expected} == expected
 
 
 def test_typed_manpower_wins_and_emptied_shows_the_scans_again(

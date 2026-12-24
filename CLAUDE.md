@@ -429,12 +429,21 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
   2026-12-14). Manpower Rajut / Linking / Finishing / QC + leader also fills itself in from the scans (the user,
   2026-12-19; `capacity_report.scanned_mp`, worked out when read, nothing stored): each worker counts once a
-  factory date, on the station's line and in the column of the process of their first accepted scan at a line
-  station that day (`mp_field_of`: KNIT, LINKING, QC / QC FINAL, the rest Finishing; ST5 and header steps none;
+  factory date, on the line of their first accepted scan at a line station that day and in the column of **their
+  section in the HR data** (the user, 2026-12-24: "sesuai dengan data HR, meskipun dia di lapangan mengerjakan bagian
+  lain"; `app/hr_operators.py`, migration `0038`), else, when HR names none, of that first scan's process (`mp_field_of`: KNIT, LINKING, QC / QC FINAL, the rest Finishing; ST5 and header steps none;
   a scan an edit took every piece back from does not count); a later scan with another process card changes
   nothing. Jam kerja too (the user, 2026-12-19): each of those workers' day runs from their first activity at a
   line station (LOGIN = ID card, or an accepted scan) to PULANG, else to their last scan, the setting
   `work_breaks` left out (`worked_hours`), and the line's hours are their average, so MP x hours = person-hours.
+  The HR section: `operators.position` is HR's POSITION as written ("Prod - Linker"), read into a column when needed by
+  its first word that names one (`position_group`: KNIT Rajut, LINK Linking, FINIS / STEAM / STAM / LABEL Finishing, QC /
+  LEADER QC + leader; Cek Pola, Mechanic, Staff … none, so their first scan's); `operators.specialty` is the admin's
+  choice instead (Pengaturan › Operator, `scan` = the first scan whatever HR says; NULL = as HR says; no import changes
+  it). It is read as it is now, for past days too: a new position moves a worker between columns there as well, never the
+  line's Total MP or capacity. It comes from Upload Data HR (below) and Admin › Produk's EMPLOYE sheet (`POSITION`);
+  an empty POSITION never erases a known one. Tidak full time, Sample rep / dev, the leader's edit and typed cells win
+  over it as before.
   Today only (the user, 2026-12-19: Rajut 1 becomes 0 after PULANG), a worker whose PULANG is their last
   activity counts in neither (their column shows 0); a day gone by counts every worker of it, so its capacity,
   the next day's debt and the monthly reports keep the day's work (`today_local` in `scanned_mp`).
@@ -449,7 +458,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   sisanya masuk ke produksi biasa"). Today shows where each worker is right now (an open sample job counts up to now);
   a day gone by keeps both parts, the sample hours there and the rest in their column or Tidak full time (under 15
   minutes left: all sample), one person in two places counted once in Semua MP and Data HR's variance (`mp_shared`).
-  Their column is the process of their first scan on another job, if any. A job left open counts on a later day only
+  Without an HR section their column is the process of their first scan on another job, if any. A job left open counts on a later day only
   from the MULAI that continues it, or on its SELESAI's day. A SELESAI without MULAI or Jam Mulai has no sample hours.
   Its capacity (÷ 230, DEV × 0,8) and MP add to the line's as before; a line that scans gets none of it from Salin dari
   hari sebelumnya. A worker the leader moved counts there alone, for the whole day.
@@ -460,10 +469,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Detail operator (`report/capacity/WorkerSheet.tsx`; the "Detail operator" button in the header, no link on Tidak
   full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
   time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
-  (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
+  (`workerSheets` in `workerDetail.ts`, built in the browser), with Bagian HR beside Scan pertama (the user,
+  2026-12-24); the line's leader (or admin,
   gudang) changes a worker's Bagian (a column, Tidak full time, Sample rep / dev, Tidak dihitung) or Jam kerja
   (`PUT .../workers/{badge}`, `capacity_workers`, migration `0035`, `0037` adds `rep`, change `master` `what=capacity_worker`; the
-  scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
+  automatic value (HR's section, else the scans') or null = follow it again), and the cells are worked out from it; a typed cell still wins.
   Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
   such a line stays "belum diisi" (no capacity).
   Receipts go to the lines of the sheet a job's kanban LINE text stands for (the user, 2026-12-19;
@@ -500,8 +510,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   from its cells pasted (with the title row by name, without it in the sheet's order, VARIANCE read past). The
   pop-up shows each line before → after and writes only the lines that change and the file's columns (an empty
   cell empties it, a column not in the file stays); a line outside the list (SAROFA) is left out; a cell that is
-  not a number or a line twice blocks it; all or nothing, change `import` `what=capacity_hr`. Not the Data HRD
-  roster: the numbers are the table's, typed in Excel.
+  not a number or a line twice blocks it; all or nothing, change `import` `what=capacity_hr`. The numbers
+  per line are the table's, typed in Excel, never counted from the roster. The same upload reads HR's list of people
+  (the user, 2026-12-24; title row NIK … POSITION, sheet Data HRD with its two tables side by side, else EMPLOYE; or pasted
+  with that title row; `hr_operators.read_book`, `HrPreview.operators`): each operator's section, the new and changed ones
+  shown before Import; an unknown NIK is registered, a known operator keeps their name. A file may hold either or both.
   Performa worker is its own screen, `/performa-worker` in the menu's
   Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
   gudang like /laporan), built on `app/worker_report.py`

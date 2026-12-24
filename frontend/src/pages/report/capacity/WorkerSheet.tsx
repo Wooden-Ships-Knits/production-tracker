@@ -32,8 +32,9 @@ interface Props {
 }
 
 /** Detail operator (the user, 2026-12-21): every worker of the day as Kapasitas line counts them in one list,
- * those in Tidak full time first and labelled so, Sample rep / dev labelled too (the user, 2026-12-23). The leader changes a worker's Bagian or Jam kerja here; a value equal to
- * the scans' follows the scans again. Escape, Tutup or a click outside closes it. */
+ * those in Tidak full time first and labelled so, Sample rep / dev labelled too (the user, 2026-12-23). Bagian HR is their
+ * section in the HR data, which puts them in that column whatever they scan (the user, 2026-12-24). The leader
+ * changes a worker's Bagian or Jam kerja here; a value equal to the automatic one follows it again. Escape, Tutup or a click outside closes it. */
 export default function WorkerSheet({ day, dayText, today, line, version, edit, onClose }: Props) {
   const [data, setData] = useState<CapacityWorkers | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -130,6 +131,7 @@ export default function WorkerSheet({ day, dayText, today, line, version, edit, 
                 <tr className="text-left text-body-sm text-muted">
                   <th className={`${cellX} py-2 pl-6 font-semibold`}>Operator</th>
                   {lines && <th className={`${cellX} py-2 font-semibold`}>Line</th>}
+                  <th className={`${cellX} py-2 font-semibold`}>Bagian HR</th>
                   <th className={`${cellX} py-2 font-semibold`}>Scan pertama</th>
                   <th className={`${cellX} py-2 font-semibold`}>Mulai</th>
                   <th className={`${cellX} py-2 font-semibold`}>Pulang</th>
@@ -204,6 +206,10 @@ function WorkerRow({
       </td>
       {showLine && <td className={`${cellX} py-2.5`}>{w.line}</td>}
       <td className={`${cellX} py-2.5`}>
+        {w.specialty ? groupLabel(w.specialty) : <span className="text-muted">–</span>}
+        {w.position && <span className="block text-caption text-muted">{w.position}</span>}
+      </td>
+      <td className={`${cellX} py-2.5`}>
         {w.process_name ?? w.process_code}
       </td>
       <td className={`${cellX} py-2.5 tabular-nums`}>{w.first_at ? factoryTime(w.first_at) : '–'}</td>
@@ -250,7 +256,7 @@ function WorkerRow({
           {WORKER_GROUPS.map((g) => (
             <option key={g.value} value={g.value}>
               {g.label}
-              {g.value === w.auto_group ? ' (scan)' : ''}
+              {g.value === w.auto_group ? ' (otomatis)' : ''}
             </option>
           ))}
         </select>
@@ -258,7 +264,7 @@ function WorkerRow({
           <span className="mt-1 flex flex-wrap items-center gap-x-2 text-caption text-muted">
             <span>
               Diubah {w.updated_by}
-              {w.group !== w.auto_group && ` · scan: ${groupLabel(w.auto_group)}`}
+              {w.group !== w.auto_group && ` · otomatis: ${groupLabel(w.auto_group)}`}
             </span>
             <button
               type="button"
@@ -269,7 +275,7 @@ function WorkerRow({
               }}
               className="font-semibold text-blue hover:underline"
             >
-              Kembalikan ke scan
+              Kembalikan ke otomatis
             </button>
           </span>
         )}

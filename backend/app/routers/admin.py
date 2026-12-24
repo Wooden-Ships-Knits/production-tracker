@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from app import changes
+from app import changes, hr_operators
 from app.clock import now_utc
 from app.db import get_session
 from app.deps import admin_required, get_setting, role_of
@@ -281,7 +281,15 @@ def delete_card(code: str, session: Session = Depends(get_session)) -> Response:
 
 def _operator_out(op: Operator) -> OperatorAdmin:
     return OperatorAdmin(
-        id=op.id, badge_code=op.badge_code, name=op.name, nickname=op.nickname, active=op.active
+        id=op.id,
+        badge_code=op.badge_code,
+        name=op.name,
+        nickname=op.nickname,
+        active=op.active,
+        position=op.position,
+        position_group=hr_operators.position_group(op.position),
+        specialty=op.specialty,
+        group=hr_operators.specialty_of(op.position, op.specialty),
     )
 
 
@@ -318,6 +326,11 @@ def update_operator(
         raise ApiError(404, "operator_not_found", "Operator tidak ditemukan")
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(op, field, value)
+    # The same section as HR's (or no section either way) is no choice of its own: it follows HR.
+    if hr_operators.specialty_of(op.position, op.specialty) == hr_operators.position_group(
+        op.position
+    ):
+        op.specialty = None
     _changed(session, "operator")
     session.commit()
     return _operator_out(op)

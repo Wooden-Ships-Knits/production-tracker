@@ -395,21 +395,30 @@ def _upsert_products(
 
 
 def _upsert_operators(session: Session, rows: list[dict[str, Any]]) -> dict[str, int]:
+    """Sheet EMPLOYE. POSITION is the operator's speciality (`hr_operators`); an empty one keeps
+    what is known: some line workbooks have none filled in."""
     inserted = updated = 0
     for row in rows:
         badge = cell_str(row.get("NIK"))
         name = cell_str(row.get("NAME"))
         if not badge or not name:
             continue
+        position = cell_str(row.get("POSITION"))
         op = session.scalar(select(Operator).where(Operator.badge_code == badge))
         if op is None:
             session.add(
-                Operator(badge_code=badge, name=name, nickname=cell_str(row.get("NICK NAME")))
+                Operator(
+                    badge_code=badge,
+                    name=name,
+                    nickname=cell_str(row.get("NICK NAME")),
+                    position=position,
+                )
             )
             inserted += 1
         else:
             op.name = name
             op.nickname = cell_str(row.get("NICK NAME")) or op.nickname
+            op.position = position or op.position
             updated += 1
     return {"inserted": inserted, "updated": updated}
 

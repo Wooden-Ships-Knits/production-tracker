@@ -1,11 +1,22 @@
 import { useMemo, useRef, useState } from 'react'
-import { ApiError, capacityApi, type CapacityDay, type CapacityHrRow, type HrPreview } from '../../../lib/api.ts'
+import { ApiError, capacityApi, type CapacityDay, type CapacityHrRow, type HrOperatorRow, type HrPreview } from '../../../lib/api.ts'
 import { num } from '../../../lib/format.ts'
 import { cellX, panelThead } from '../../../components/panel.ts'
 import { toast } from '../../../components/ui/toast-manager.ts'
 import { CLOSE_MS, cardMotion, overlayMotion, pastedRows } from '../../today/kanbanImport.ts'
 import { oneDigit } from './capacityColumns.ts'
-import { HR_LABELS, hrImportRows, hrPlan, untouchedLines, type HrCell, type HrPlanRow } from './hrImport.ts'
+import {
+  HR_LABELS,
+  hrImportRows,
+  hrPlan,
+  operatorChanges,
+  operatorCounts,
+  operatorImport,
+  untouchedLines,
+  type HrCell,
+  type HrPlanRow,
+} from './hrImport.ts'
+import { specialtyLabel } from './workerDetail.ts'
 
 interface Props {
   /** The day on screen: the import returns its sheet, whose Data HR variance compares that day with it. */
@@ -34,7 +45,9 @@ const th = `${cellX} py-2 text-body-sm font-semibold text-muted whitespace-nowra
 /** Upload Data HR (the user, 2026-12-23; admin only): the HR manpower per line (Rajut, Linking, Finishing,
  * QC + leader, Total, Mekanik) from an Excel file (the table Data HR of sheet Menu is found by itself) or
  * from its cells copied and pasted, then every line with its numbers before → after to confirm. Only the
- * file's columns and lines are written; the rest keeps what was typed. */
+ * file's columns and lines are written; the rest keeps what was typed. HR's list of people (NIK, NAME,
+ * POSITION: sheet Data HRD or EMPLOYE) in the same file, or pasted, gives each operator's section (the user,
+ * 2026-12-24): the manpower column they count in. */
 export default function HrUpload({ day, current, edit, onClose }: Props) {
   const fileInput = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
@@ -54,6 +67,10 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
 
   const plan = useMemo(() => (preview ? hrPlan(preview, current) : []), [preview, current])
   const rows = useMemo(() => hrImportRows(plan), [plan])
+  const people = useMemo(() => (preview ? operatorChanges(preview) : []), [preview])
+  const total = [rows.length && `${num(rows.length)} line`, people.length && `${num(people.length)} operator`]
+    .filter(Boolean)
+    .join(' dan ')
   const problems = plan.filter((r) => r.state === 'problem').length
   const skipped = plan.filter((r) => r.state === 'skipped')
   const untouched = useMemo(() => untouchedLines(plan, current), [plan, current])
@@ -78,10 +95,15 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
   async function runImport() {
     setBusy(true)
     try {
-      await edit(capacityApi.importHr(day, rows))
+      await edit(capacityApi.importHr(day, rows, operatorImport(people)))
       toast.add({
         title: 'Data HR diimport',
-        description: `${num(rows.length)} line diperbarui: ${rows.map((r) => r.line).join(', ')}`,
+        description: [
+          rows.length > 0 && `${num(rows.length)} line diperbarui: ${rows.map((r) => r.line).join(', ')}`,
+          people.length > 0 && `${num(people.length)} operator diperbarui bagiannya`,
+        ]
+          .filter(Boolean)
+          .join('. '),
         type: 'success',
       })
       close()
@@ -111,8 +133,11 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
           </h2>
           {preview && (
             <p className="text-body-sm text-muted">
-              {num(preview.rows.length)} line terbaca{' '}
-              {preview.source === 'paste' ? 'dari tempelan' : `dari sheet ${preview.sheet}`}
+              {preview.rows.length > 0 &&
+                `${num(preview.rows.length)} line terbaca ${preview.source === 'paste' ? 'dari tempelan' : `dari sheet ${preview.sheet}`}`}
+              {preview.rows.length > 0 && preview.operators && ' · '}
+              {preview.operators &&
+                `${num(preview.operators.rows.length)} operator terbaca ${preview.source === 'paste' ? 'dari tempelan' : `dari sheet ${preview.operators.sheet}`}`}
             </p>
           )}
         </header>
@@ -120,39 +145,54 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
         {preview ? (
           <>
             <div className="border-b border-line px-4 py-2.5 text-body sm:px-6" role="status" aria-live="polite">
-              <strong className="tabular-nums">{num(rows.length)}</strong> line berubah
+              {preview.rows.length > 0 && (
+                <>
+                  <strong className="tabular-nums">{num(rows.length)}</strong> line berubah
+                </>
+              )}
+              {preview.rows.length > 0 && preview.operators && ' · '}
+              {preview.operators && (
+                <>
+                  <strong className="tabular-nums">{num(people.length)}</strong> operator baru atau berubah
+                </>
+              )}
               {problems > 0 && (
                 <span className="block font-semibold text-red sm:inline">
                   <span className="hidden sm:inline"> · </span>! {num(problems)} line bermasalah: perbaiki di Excel
                   lalu baca lagi
                 </span>
               )}
-              <span className="block text-body-sm text-muted">
-                Yang diimport hanya kolom yang ada di file; sel kosong ikut dikosongkan.
-                {untouched.length > 0 && ` ${untouched.join(', ')} tidak ada di file: tetap.`}
-                {skipped.length > 0 &&
-                  ` ${skipped.map((r) => r.read.line_text).join(', ')} tidak ada di Kapasitas line: dilewati.`}
-              </span>
+              {preview.rows.length > 0 && (
+                <span className="block text-body-sm text-muted">
+                  Yang diimport hanya kolom yang ada di file; sel kosong ikut dikosongkan.
+                  {untouched.length > 0 && ` ${untouched.join(', ')} tidak ada di file: tetap.`}
+                  {skipped.length > 0 &&
+                    ` ${skipped.map((r) => r.read.line_text).join(', ')} tidak ada di Kapasitas line: dilewati.`}
+                </span>
+              )}
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
-              <table className="w-full border-collapse text-body">
-                <thead className={`${panelThead} sticky top-0 z-10`}>
-                  <tr>
-                    <th className={`${th} text-left`}>Line</th>
-                    {plan[0]?.cells.map((c) => (
-                      <th key={c.key} className={`${th} text-right`}>
-                        {HR_LABELS[c.key]}
-                      </th>
+              {preview.rows.length > 0 && (
+                <table className="w-full border-collapse text-body">
+                  <thead className={`${panelThead} sticky top-0 z-10`}>
+                    <tr>
+                      <th className={`${th} text-left`}>Line</th>
+                      {plan[0]?.cells.map((c) => (
+                        <th key={c.key} className={`${th} text-right`}>
+                          {HR_LABELS[c.key]}
+                        </th>
+                      ))}
+                      <th className={`${th} text-left`}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {plan.map((r) => (
+                      <PlanRow key={r.read.row} row={r} />
                     ))}
-                    <th className={`${th} text-left`}>Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {plan.map((r) => (
-                    <PlanRow key={r.read.row} row={r} />
-                  ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              )}
+              {preview.operators && <Operators rows={preview.operators.rows} changes={people} />}
             </div>
             <footer className="flex flex-col-reverse gap-3 border-t border-line bg-snow px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-6 sm:py-4">
               <button
@@ -174,10 +214,10 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
               <button
                 type="button"
                 onClick={() => void runImport()}
-                disabled={busy || problems > 0 || rows.length === 0}
+                disabled={busy || problems > 0 || !total}
                 className={`${primary} h-12 px-6`}
               >
-                {busy ? 'Mengimport…' : rows.length ? `Import ${num(rows.length)} line` : 'Tidak ada perubahan'}
+                {busy ? 'Mengimport…' : total ? `Import ${total}` : 'Tidak ada perubahan'}
               </button>
             </footer>
           </>
@@ -186,7 +226,8 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
             <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto bg-snow px-4 py-4 sm:px-6 sm:py-5">
               <p className="text-body text-muted">
                 Jumlah operator menurut HR per line: Rajut, Linking, Finishing, QC + leader, Total dan Mekanik.
-                Variance tetap dihitung di sini.
+                Variance tetap dihitung di sini. Daftar operator HR (NIK, NAME, POSITION) mengisi bagian tiap
+                operator di tabel Manpower.
               </p>
               <div className="grid gap-4 md:grid-cols-2 md:grid-rows-[auto_auto_1fr_auto]">
                 {/* 1. A file: chosen or dropped here. */}
@@ -210,7 +251,8 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
                   </h3>
                   <p className="text-body text-muted">
                     File .xlsx atau .xlsm, misalnya OutputFinal: tabel Data HR (judul LINE, RAJUT, LINKING, …) di
-                    sheet Menu dicari otomatis.
+                    sheet Menu dan daftar operator (judul NIK, NAME, POSITION) di sheet Data HRD atau EMPLOYE
+                    dicari otomatis.
                   </p>
                   <input
                     ref={fileInput}
@@ -256,7 +298,8 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
                     Tempel dari Excel
                   </h3>
                   <ol className="list-decimal space-y-0.5 pl-5 text-body text-muted">
-                    <li>Pilih tabel Data HR, mulai baris judul LINE, RAJUT, … sampai line terakhir.</li>
+                    <li>Pilih tabel Data HR, mulai baris judul LINE, RAJUT, … sampai line terakhir, atau daftar operator mulai
+                      baris judul NIK, NAME, POSITION.</li>
                     <li>Salin (Ctrl+C / ⌘C), lalu tempel di kotak ini (Ctrl+V / ⌘V).</li>
                   </ol>
                   <textarea
@@ -310,6 +353,66 @@ export default function HrUpload({ day, current, edit, onClose }: Props) {
         )}
       </div>
     </div>
+  )
+}
+
+/** HR's list of people (the user, 2026-12-24): how many in each section, then those added or changed. */
+function Operators({ rows, changes }: { rows: readonly HrOperatorRow[]; changes: readonly HrOperatorRow[] }) {
+  return (
+    <section aria-labelledby="hr-operators-title" className="border-t border-line first:border-t-0">
+      <div className="px-4 py-3 sm:px-6">
+        <h3 id="hr-operators-title" className="font-display text-h3">
+          Bagian operator menurut HR
+        </h3>
+        <p className="text-body">
+          {operatorCounts(rows).map(({ group, count }, i) => (
+            <span key={group ?? 'scan'} className="whitespace-nowrap">
+              {i > 0 && <span className="text-muted"> · </span>}
+              {specialtyLabel(group)} <strong className="tabular-nums">{num(count)}</strong>
+            </span>
+          ))}
+        </p>
+        <p className="text-body-sm text-muted">
+          Scan pertama: posisinya tidak menyebut Rajut, Linking, Finishing atau QC + leader, jadi operator dihitung
+          di bagian scan pertamanya hari itu. Bagian yang dipilih di Pengaturan › Operator tidak berubah.
+        </p>
+      </div>
+      {changes.length > 0 && (
+        <table className="w-full border-collapse text-body">
+          <thead className={panelThead}>
+            <tr>
+              <th className={`${th} text-left`}>Operator</th>
+              <th className={`${th} text-left`}>Posisi HR</th>
+              <th className={`${th} text-left`}>Bagian</th>
+              <th className={`${th} text-left`}>Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {changes.map((o) => (
+              <tr key={o.badge}>
+                <td className={`${cellX} py-2 align-top`}>
+                  <span className="font-semibold">{o.name}</span>
+                  <span className="block font-code text-caption text-muted">{o.badge}</span>
+                </td>
+                <td className={`${cellX} py-2 align-top`}>
+                  {o.position}
+                  {o.before_position && (
+                    <span className="block text-body-sm text-muted">sebelumnya {o.before_position}</span>
+                  )}
+                </td>
+                <td className={`${cellX} py-2 align-top`}>
+                  {specialtyLabel(o.chosen ?? o.group)}
+                  {o.chosen && <span className="block text-body-sm text-muted">dipilih di Pengaturan</span>}
+                </td>
+                <td className={`${cellX} py-2 align-top text-body-sm font-semibold text-blue`}>
+                  {o.state === 'new' ? 'Operator baru' : o.before_position ? 'Berubah' : 'Posisi baru'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   )
 }
 

@@ -115,6 +115,10 @@ class Operator(Base):
     nickname: Mapped[str | None] = mapped_column(Text)
     line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # HR's POSITION as written, and the admin's choice over it (migration 0038, `hr_operators`):
+    # the manpower column of Kapasitas line this operator counts in.
+    position: Mapped[str | None] = mapped_column(Text)
+    specialty: Mapped[str | None] = mapped_column(Text)
 
 
 class ScanEvent(Base):

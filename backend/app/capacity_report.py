@@ -17,7 +17,8 @@ The formulas are the sheet's (Menu row 8, VERA):
     DEBT     = the previous report's VARIANCE without its own debt (sheet Monhtly, which the
                Menu reads with VLOOKUP), so yesterday's shortfall raises today's capacity.
 Manpower per process and hours also come from the scans (the user, 2026-12-19, `scanned_mp`): a
-worker counts once a factory date, on the line and in the column of their first scan that day, for
+worker counts once a factory date, on the line of their first scan that day and in the column of
+their section in the HR data (the user, 2026-12-24, `hr_operators`), else of that first scan, for
 the hours from that scan to PULANG (else their last scan) without breaks; one who went home before
 Jam kerja penuh counts in NOT FULL TIME instead (the user, 2026-12-21), and one working on a kanban
 job with ACCOUNT SAMPLE in SAMPLE REP/DEV from MULAI to SELESAI (the user, 2026-12-23). FINISHING is
@@ -43,7 +44,7 @@ from openpyxl import load_workbook
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import changes
+from app import changes, hr_operators
 from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
 from app.errors import ApiError
@@ -82,9 +83,10 @@ NFT_FIELDS = ("nft_mp", "nft_hours")
 REP_FIELDS = ("rep_mp", "rep_hours")
 AUTO_FIELDS = (*SCANNED_FIELDS, *NFT_FIELDS, *REP_FIELDS)
 # The FINISHING group follows Manpower (the user, 2026-12-22): its MP tersedia is the Finishing
-# column (the operators whose first scan of the day was at a finishing process, or what is typed
-# there) and its hours the line's Jam kerja, while nothing is typed in it; a number typed in wins
-# (the user, 2026-12-22, later), emptied it follows Manpower again.
+# column (the finishers of the HR data and the operators without a section there whose first scan of
+# the day was at a finishing process, or what is typed there) and its hours the line's Jam kerja,
+# while nothing is typed in it; a number typed in wins (the user, 2026-12-22, later), emptied it
+# follows Manpower again.
 FOLLOWS = {"fin_mp": "mp_finishing", "fin_hours": "hours"}
 # Where a worker of the day counts: a manpower column, Tidak full time, Sample rep / dev, or
 # nowhere. The groups outside Manpower and the cells of their MP and hours:
@@ -401,6 +403,10 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # manpower column of the process of their first accepted scan at a line station that day (a scan an
 # edit took every piece back from does not count; the edit's new scan does). Worked out from
 # scan_events when read, nothing stored: a late offline scan or an edit of the worker moves it.
+# The column is HR's first (the user, 2026-12-24): a worker whose section is in the HR data
+# (operators.position / specialty, `hr_operators`) counts in that column whatever they scan; only
+# without one does their first scan give it. The line stays the first scan's station. Read as it is
+# now, for past days too; the line's Total MP and capacity do not depend on it.
 # Jam kerja too (the user, 2026-12-19): a worker's day runs from their first scan (ID card or
 # product) to PULANG, else to their last scan, with the breaks (setting work_breaks) left out; the
 # line's hours are the average of its workers, so MP x hours is the person-hours worked.
@@ -419,7 +425,8 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # SAMPLE REP/DEV (rep_mp, rep_hours up to now) while such a job is open, else in their column with
 # the hours left over. A day gone by keeps both parts: the sample hours in SAMPLE REP/DEV, the rest
 # in their column (or NOT FULL TIME), one person in two places (`mp_shared`, counted once in Total
-# MP of every group). Their column is the process of their first scan on another job, if any. The
+# MP of every group). Without a section of HR their column is the process of their first scan on
+# another job, if any. The
 # leader may put any worker of the day in another column, Tidak full time, Sample rep / dev or
 # nowhere, or give them other hours (Detail operator; `capacity_workers`, migrations 0035, 0037):
 # the cells follow.
@@ -541,14 +548,16 @@ class Worker:
     day: date
     badge: str
     line: str
-    process_code: str  # of their first scan (not on a sample job, if any): their column
+    process_code: str  # of their first scan (not on a sample job, if any)
+    specialty: str | None  # their section in the HR data: their column, else the first scan's
+    position: str | None  # HR's POSITION as written
     first_at: datetime | None
     last_at: datetime | None
     pulang_at: datetime | None  # their PULANG when it is their last activity (gone home)
     early: bool  # gone home before Jam kerja penuh
     sample: bool  # worked on a sample job (ACCOUNT SAMPLE) that day
     sample_hours: float  # the part of auto_hours on sample jobs
-    auto_group: str  # as the scans say (WORKER_GROUPS)
+    auto_group: str  # as the HR section and the scans say (WORKER_GROUPS)
     auto_hours: float  # the whole day, sample jobs included
     group: str  # after the leader's edit
     hours: float
@@ -651,9 +660,10 @@ def _places(
 
 def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
     """Every worker of the line stations on each factory date in [first, last], with where they
-    count (their first scan's column; Sample rep / dev for the time on sample jobs; Tidak full time
-    when gone home early; nowhere today once gone home) and their hours, after the leader's edits. A
-    worker the leader put somewhere counts there alone, for the whole day."""
+    count (the column of their section in the HR data, else their first scan's; Sample rep / dev for
+    the time on sample jobs; Tidak full time when gone home early; nowhere today once gone home) and
+    their hours, after the leader's edits. A worker the leader put somewhere counts there alone, for
+    the whole day."""
     start, _ = local_day_bounds(first)
     _, end = local_day_bounds(last)
     params = {"tz": app_tz().key, "start": start, "end": end}
@@ -670,6 +680,7 @@ def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
         ).all()
     }
     samples = _sample_days(session, params, days)
+    hr = hr_operators.specialties(session, {r.badge for r in rows})
     today, now = today_local(), now_utc()
     full_day = full_day_hours(session)
     breaks = [tuple(b) for b in get_setting(session, "work_breaks") or []]
@@ -681,9 +692,11 @@ def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
             and span.pulang_at is not None
             and (span.worked_at is None or span.pulang_at >= span.worked_at)
         )
-        field = mp_field_of(r.process_code)
-        if field is None:
+        scanned_field = mp_field_of(r.process_code)
+        if scanned_field is None:
             continue
+        specialty, position = hr.get(r.badge, (None, None))
+        field = specialty or scanned_field
         is_today = r.day == today
         sample = samples.get((r.day, r.badge))
         on_sample = sample is not None and sample.open and is_today and not gone
@@ -715,6 +728,8 @@ def scanned_workers(session: Session, first: date, last: date) -> list[Worker]:
                 badge=r.badge,
                 line=r.line,
                 process_code=r.process_code,
+                specialty=specialty,
+                position=position,
                 first_at=span.first_at if span else None,
                 last_at=span.last_at if span else None,
                 pulang_at=span.pulang_at if gone and span else None,
@@ -1383,6 +1398,8 @@ def capacity_workers(session: Session, day: date, line: str | None = None) -> di
                 "line": w.line,
                 "process_code": w.process_code,
                 "process_name": processes.get(w.process_code),
+                "position": w.position,
+                "specialty": w.specialty,
                 "sample": w.sample,
                 "sample_hours": round(w.sample_hours, 2),
                 "first_at": w.first_at,
