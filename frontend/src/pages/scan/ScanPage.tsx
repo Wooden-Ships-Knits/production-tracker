@@ -64,6 +64,7 @@ import DraftList from './DraftList.tsx'
 import FlagsSection from './FlagsSection.tsx'
 import OtherLineSheet, { type OtherLineAsk } from './OtherLineSheet.tsx'
 import RemoveSheet from './RemoveSheet.tsx'
+import ReportCard from './ReportCard.tsx'
 import { draftAsk, receivingAsk, receivingManyAsk } from './removeAsk.ts'
 import SendSheet from './SendSheet.tsx'
 import SentList from './SentList.tsx'
@@ -88,7 +89,6 @@ import {
   type St5Choice,
   type St5Period,
 } from '../report/st5Chart.ts'
-import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import {
   leftToSend,
@@ -105,6 +105,7 @@ import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AutoStation from './AutoStation.tsx'
+import LineOutputCard from './LineOutputCard.tsx'
 import LinePicker from './LinePicker.tsx'
 import { useScanner } from './useScanner.ts'
 import { draftAdded, registerKiosk } from '../../lib/demoKiosk.ts'
@@ -500,6 +501,12 @@ function Kiosk({
       a.body.scanned_at.localeCompare(b.body.scanned_at),
     )
   }, [lineScans, confirmed])
+  // Total output hari ini counts the same rows, less what this computer scanned for another line before
+  // the admin changed the kiosk's line.
+  const outputScans = useMemo(() => {
+    const fromServer = new Set(lineScans)
+    return produced.filter((item) => fromServer.has(item) || item.body.station_id === station.id)
+  }, [produced, lineScans, station.id])
   // Rows that left the line (wasSent) no longer show in Daftar Produksi: tab Dikirim ke ST5 has them,
   // under Detail of each send.
   const producedOpen = useMemo(() => {
@@ -1792,74 +1799,38 @@ function Kiosk({
   // /st5: today's output chart, a card of the list stack like Daftar terima and Sudah disimpan hari ini,
   // closed until "Lihat laporan" (the user, 2026-12-18), so the scan box has the whole width.
   const outputCard = receiving ? (
-    <section aria-labelledby="output-title" className={panel}>
-      <header className={`${panelHeader} transition-colors duration-300 ${outputOpen ? '' : 'border-b-transparent'}`}>
-        {/* The period is the title's filter (the user, 2026-12-22), like Realtime's cards: no row of its own,
-            so Daftar terima under it keeps its height. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 id="output-title" className={panelTitle}>
-            Output ST5
-          </h2>
+    <ReportCard
+      id="output"
+      title="Output ST5"
+      // The period is the title's filter (the user, 2026-12-22), like Realtime's cards: no row of its own, so
+      // Daftar terima under it keeps its height.
+      aside={
+        <>
           <St5PeriodPicker choice={outputChoice} onChoose={chooseOutput} hints={periodHints} today={outputDay} />
           {outputSpan && <span className="text-body-sm text-muted">{outputSpan}</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Live only while the period counts today; no words after it (#82: they repeated the chart). */}
-          {outputLive && (
-            <p className="flex items-center gap-2 text-body text-muted">
-              <span
-                className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
-                aria-hidden="true"
-              />
-              {outputStream === 'live' ? 'Live' : 'Menyambung…'}
-            </p>
-          )}
-          <button
-            type="button"
-            aria-expanded={outputOpen}
-            aria-controls="output-body"
-            onClick={() => setOutputOpen((open) => !open)}
-            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-blue bg-paper px-4 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
-          >
-            <svg
-              viewBox="0 0 16 16"
-              aria-hidden="true"
-              className={`size-4 transition-transform ${outputOpen ? 'rotate-180' : ''}`}
-            >
-              <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            {outputOpen ? 'Tutup laporan' : 'Lihat laporan'}
-          </button>
-        </div>
-      </header>
-      {/* Opens and closes by sliding (grid rows 0fr ↔ 1fr, 300ms like the sidebar; the user, 2026-12-18).
-          Kept mounted so the chart has its width when it slides open; inert while closed. */}
-      <div
-        id="output-body"
-        inert={!outputOpen}
-        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${outputOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
-      >
-        <div className="min-h-0 overflow-hidden">
-          <div className={`${panelBody} grid gap-3`}>
-            <CapacityStrip
-              total={outputKey === 'today' ? (todayCapacity?.total ?? null) : (period?.total ?? null)}
-              note={period && !period.with_debt ? 'Kapasitas dan variance dari hari yang diisi, tanpa debt' : undefined}
-            />
-            {periodProblem && outputKey !== 'today' && (
-              <p role="alert" className="rounded-lg bg-red-soft px-3 py-2 font-semibold text-red">
-                {periodProblem}
-              </p>
-            )}
-            <LineOutputChart
-              rows={chartRows}
-              label={`${outputTitle} per line`}
-              height={340}
-              loading={outputKey === 'today' ? !serverLoaded : !period}
-            />
-          </div>
-        </div>
-      </div>
-    </section>
+        </>
+      }
+      // Live only while the period counts today; no words after it (#82: they repeated the chart).
+      stream={outputLive ? outputStream : null}
+      open={outputOpen}
+      onToggle={() => setOutputOpen((open) => !open)}
+    >
+      <CapacityStrip
+        total={outputKey === 'today' ? (todayCapacity?.total ?? null) : (period?.total ?? null)}
+        note={period && !period.with_debt ? 'Kapasitas dan variance dari hari yang diisi, tanpa debt' : undefined}
+      />
+      {periodProblem && outputKey !== 'today' && (
+        <p role="alert" className="rounded-lg bg-red-soft px-3 py-2 font-semibold text-red">
+          {periodProblem}
+        </p>
+      )}
+      <LineOutputChart
+        rows={chartRows}
+        label={`${outputTitle} per line`}
+        height={340}
+        loading={outputKey === 'today' ? !serverLoaded : !period}
+      />
+    </ReportCard>
   ) : null
 
 
@@ -1954,6 +1925,13 @@ function Kiosk({
                 (same columns, 15px apart). Dikirim ke ST5: what the line sent today. */}
             {!receiving && (
               <div className="flex min-w-0 flex-col gap-[0.9375rem]">
+                <LineOutputCard
+                  line={station.line.code}
+                  scans={outputScans}
+                  cards={cards}
+                  stream={outputStream}
+                  loading={!serverLoaded}
+                />
                 <ProductionTabs current={tab} onSelect={setTab} waiting={confirmCount} sent={sentList.length} />
                 {tab === 'produksi' && (
                   <>

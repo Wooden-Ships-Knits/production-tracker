@@ -101,6 +101,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   but the frontend no longer calls it. The read API gives each job's sends (the user, 2026-12-16, for the
   wholesale dashboard's Progress by barcode): `/api/v1/items` `sent_qty` / `last_sent_at`,
   `/api/v1/items/{barcode}` `transfers` (oldest first).
+- **Total output hari ini on /scan** (the user, 2026-12-24: "tampilan laporan chart kecil untuk line bisa lihat", then
+  "ngga per jam tapi per status", like the line's Excel chart TOTAL OUTPUT; `scan/LineOutputCard.tsx`, rules in
+  `lineOutput.ts`): a card above the tabs, closed until "Lihat laporan" like Output ST5 (both are `ReportCard.tsx`): the
+  line's pieces finished today (SELESAI, net of edits, sent to ST5 or not), a column per status = process and part, named as
+  its card (RAJUT-BDN DPN, FINISHING; cards that mean the same are one column under the shortest name; a repair and a
+  swatch have their own). Worked out from the rows of Sudah Dikonfirmasi, so it needs no request of its own.
 - **Transaksi** (the user, 2026-12-18; `/transaksi`, `app/transaction_log.py`, `routers/log.py`, spec
   `docs/superpowers/specs/2026-12-18-transaction-log-design.md`): two tabs; the server picks the scope from the login
   (admin every line and ST5 with filter Tempat, a leader their line, gudang ST5), a period of at most 62 days.
