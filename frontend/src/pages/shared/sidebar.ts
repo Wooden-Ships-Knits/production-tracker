@@ -3,12 +3,12 @@ import type { AuthUser } from '../../lib/api.ts'
 import { screensFor, type ScreenPath } from '../../lib/auth.ts'
 
 /** The sidebar's groups, top to bottom (the first has no heading). Laporan produksi and Laporan gudang are two
- * entries (the user, 2026-12-14). Dashboard line is listed again since the user's 2026-12-24 ask (it was left
- * out from 2026-12-14, when it was only the TVs' andon). */
+ * entries (the user, 2026-12-14). Dashboard line is listed again, on top, since the user's 2026-12-24 ask (it
+ * was left out from 2026-12-14, when it was only the TVs' andon). */
 const GROUPS: { key: string; title?: string; paths: ScreenPath[] }[] = [
   {
     key: 'main',
-    paths: ['/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/hp', '/dashboard', '/layar-tv'],
+    paths: ['/dashboard', '/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/hp', '/layar-tv'],
   },
   {
     key: 'reports',

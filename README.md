@@ -15,7 +15,8 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   **Tambah benang** dengan alasan (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan
   worker. Kedua daftar bisa diekspor ke Excel. Terpisah dari alur Produksi.
 - **Dashboard line** `/dashboard?line=PARWATI`: antrean per proses dan bottleneck per line, update realtime; kartunya bisa dipindah,
-  dilebarkan dan disembunyikan (Atur tampilan, tersimpan per perangkat).
+  dilebarkan dan disembunyikan (Atur tampilan, tersimpan per perangkat). Menu paling atas, dan halaman yang terbuka
+  saat website dibuka.
 - **Laporan produksi** `/laporan-produksi` (admin): Realtime dan Analisis, lihat di bawah.
 - **Laporan gudang** `/laporan-gudang` (admin dan gudang): barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).

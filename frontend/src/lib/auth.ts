@@ -5,6 +5,8 @@ import type { AuthUser, UserRole } from './api.ts'
  * Three roles: admin (everything), leader (a line: its own line stations, never ST5) and warehouse (Gudang
  * ST5: only ST5). The backend enforces the same split (admin API: admin only; stations: check_station_access). */
 export const SCREENS = [
+  // On top, and the page the website opens on (the user, 2026-12-24).
+  { to: '/dashboard', label: 'Dashboard line', note: 'Antrean per proses dan bottleneck tiap line', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/scan', label: 'Produksi', note: 'Scan worker dan konfirmasi leader', roles: ['admin', 'leader'] },
   // Right under Produksi and apart from it (the user, 2026-12-23): yarn from the yarn warehouse, in grams.
   { to: '/terima-benang', label: 'Terima benang', note: 'Benang dari gudang benang per batch, dan tambahannya', roles: ['admin', 'leader'] },
@@ -13,7 +15,6 @@ export const SCREENS = [
   // Its own entry (the user, 2026-12-22; a Kanban tab from 2026-12-14): a leader fills in their own line.
   { to: '/kapasitas-line', label: 'Kapasitas line', note: 'Manpower dan kapasitas tiap line per hari', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun', roles: ['admin', 'leader', 'warehouse'] },
-  { to: '/dashboard', label: 'Dashboard line', note: 'Antrean per proses dan bottleneck tiap line', roles: ['admin', 'leader', 'warehouse'] },
   // The board for the 50-inch TV on the floor (the user, 2026-12-22): every line, full window; a TV may open
   // it on a read key too.
   { to: '/layar-tv', label: 'Layar TV', note: 'Output per jam, target, performa line dan order klien', roles: ['admin', 'leader', 'warehouse'] },
@@ -33,9 +34,10 @@ export function screensFor(user: AuthUser) {
   return SCREENS.filter((s) => (s.roles as readonly UserRole[]).includes(user.role))
 }
 
-/** Where "/" and a login without a destination lead: the user's first screen (Produksi). */
+/** Where "/" and a login without a destination lead: the user's first screen (Dashboard line, the user,
+ * 2026-12-24). A kiosk opens its own address (/scan, /st5; manifest `start_url`) and a login leads back to it. */
 export function firstScreen(user: AuthUser): string {
-  return screensFor(user)[0]?.to ?? '/scan'
+  return screensFor(user)[0]?.to ?? '/dashboard'
 }
 
 export function canOpen(user: AuthUser, path: ScreenPath): boolean {

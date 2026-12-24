@@ -20,8 +20,9 @@ screen since 2026-12-22):
 | Scan terbaru, Stasiun | as before | Kecil |
 | Rep sample, Belum lengkap di gudang | as before; read only while shown | hidden |
 
-It is in the sidebar for every role, before Layar TV (the user, 2026-12-24: "tambah sidebar dashboardnya"; left out of it
-from 2026-12-14).
+It is the first entry of the sidebar and the page the website opens on, for every role (the user, 2026-12-24: "tambah
+sidebar dashboardnya", then "taruh paling atas dan defaultnya akan terbuka saat website dibuka"; left out of the sidebar
+from 2026-12-14). A kiosk still opens /scan or /st5 by its own address, and a login leads back to the page that asked.
 
 Any number of a queue opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line's only.
 

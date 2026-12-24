@@ -8,7 +8,7 @@ import { btn, input } from './admin/styles.ts'
 import { demoBand, DemoLabel } from '../components/DemoLabel.tsx'
 
 /** Where to go after login: the page that sent us here when the user may open it, else the
- * user's first screen (Produksi). Only paths inside this app. */
+ * user's first screen (Dashboard line). Only paths inside this app. */
 function landing(user: AuthUser, next: string | null): string {
   if (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login')) {
     const screen = `/${next.split(/[/?#]/)[1] ?? ''}`

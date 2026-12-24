@@ -14,12 +14,8 @@ const user = (role: AuthUser['role']): AuthUser => ({
 const main = (role: AuthUser['role']) => sidebarGroups(user(role))[0]!.items.map((s) => s.to)
 
 describe('the sidebar', () => {
-  it('lists Dashboard line for every role, next to Layar TV (the user, 2026-12-24)', () => {
-    for (const role of ['admin', 'leader', 'warehouse'] as const) {
-      const paths = main(role)
-      expect(paths).toContain('/dashboard')
-      expect(paths.indexOf('/layar-tv')).toBe(paths.indexOf('/dashboard') + 1)
-    }
+  it('has Dashboard line at the very top, for every role (the user, 2026-12-24)', () => {
+    for (const role of ['admin', 'leader', 'warehouse'] as const) expect(main(role)[0]).toBe('/dashboard')
   })
 
   it('leaves no screen out: an admin finds every one of them, once', () => {

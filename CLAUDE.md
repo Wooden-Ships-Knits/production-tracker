@@ -772,8 +772,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
   `frontend/src/lib/auth.ts` (`SCREENS`); a TV with a read key may show /dashboard without login.
-  Dashboard line (/dashboard) is in the sidebar again, before Layar TV, for every role (the user, 2026-12-24; out
-  of it from 2026-12-14). The groups are `sidebarGroups` in `pages/shared/sidebar.ts`: a new screen goes in one.
+  Dashboard line (/dashboard) is the sidebar's first entry and the page the website opens on ("/", and a login that
+  came from no other page: `firstScreen`), for every role (the user, 2026-12-24; out of the sidebar from 2026-12-14).
+  A kiosk keeps opening /scan or /st5 by its address (manifest `start_url` = /scan). The groups are `sidebarGroups` in
+  `pages/shared/sidebar.ts`: a new screen goes in one.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,

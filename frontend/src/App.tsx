@@ -31,7 +31,7 @@ const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
 const LineDisplayPage = lazy(() => import('./pages/tv/LineDisplayPage.tsx'))
 const YarnPage = lazy(() => import('./pages/yarn/YarnPage.tsx'))
 
-/** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
+/** "/" has no page of its own: it opens the first screen this user may use (Dashboard line). */
 function FirstScreen() {
   const { user } = useAuth()
   if (!user) return null // RequireRole only renders this for a logged-in user
