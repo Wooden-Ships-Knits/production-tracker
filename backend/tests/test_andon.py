@@ -208,6 +208,28 @@ def test_a_line_without_a_queue_has_no_bottleneck(client: TestClient) -> None:
     ]
 
 
+def test_a_process_nothing_waits_for_still_lists_what_is_in_work(client: TestClient) -> None:
+    """The user, 2026-12-24: "kenapa embro ngga bisa dilihat detailnya?" (0 waiting, 4 in work)."""
+    make_product("Q-WORK", qty=5)
+    set_progress("Q-WORK", "KNIT", finished=5, at=today_at(8))
+    set_progress("Q-WORK", "LINKING", started=5, finished=0, at=today_at(9))
+    rows = client.get("/api/v1/wip/LINKING/jobs", headers=reader()).json()["rows"]
+    assert [(r["barcode"], r["waiting_qty"], r["in_progress_qty"]) for r in rows] == [
+        ("Q-WORK", 0, 5)
+    ]
+    assert rows[0]["waiting_since"] is None  # nothing of it waits
+
+
+def test_the_jobs_of_a_process_add_up_to_both_its_numbers(client: TestClient) -> None:
+    queues()
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    for code, p in procs.items():
+        rows = client.get(f"/api/v1/wip/{code}/jobs", headers=reader()).json()["rows"]
+        assert sum(r["waiting_qty"] for r in rows) == p["waiting_qty"], code
+        assert sum(r["in_progress_qty"] for r in rows) == p["in_progress_qty"], code
+        assert all(r["waiting_qty"] or r["in_progress_qty"] for r in rows), code
+
+
 def test_a_line_with_nothing_on_the_way_is_still_listed(client: TestClient) -> None:
     lines = client.get("/api/v1/wip", headers=reader()).json()["lines"]
     assert lines == [
@@ -233,7 +255,11 @@ def test_a_queued_job_says_since_when_it_waits(client: TestClient) -> None:
 def test_a_job_not_started_waits_for_no_process_before(client: TestClient) -> None:
     queues()
     rows = client.get("/api/v1/wip/KNIT/jobs", headers=reader()).json()["rows"]
-    assert [(r["barcode"], r["waiting_since"]) for r in rows] == [("Q-START", None)]
+    # Nor does Q-KNIT, whose pieces are being knitted.
+    assert [(r["barcode"], r["waiting_since"]) for r in rows] == [
+        ("Q-START", None),
+        ("Q-KNIT", None),
+    ]
 
 
 def test_a_process_has_its_word_of_the_floor(client: TestClient) -> None:

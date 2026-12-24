@@ -6,7 +6,7 @@ import type { WipJob, WipProcess } from '../../lib/api.ts'
 import { shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { num } from './format.ts'
-import { lineName, queueSum, queueTitle, waitedLong, waitedText } from './queueText.ts'
+import { lineName, sheetText, waitedLong, waitedText, waitingFirst } from './queueText.ts'
 import { useQueueJobs } from './useQueueJobs.ts'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
@@ -15,8 +15,11 @@ const HARI = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 const hari = (iso: string | null) => (iso ? HARI.format(new Date(`${iso}T00:00:00`)) : '–')
 const NO_JOBS: WipJob[] = []
 
-/** The jobs behind a process's number (the user, 2026-12-24: which pieces wait for linking), the one due
- * first on top; `ofLine` (Bottleneck per line) keeps one line's, null those without a line. Read again with the
+const Pieces = ({ qty }: { qty: number }) =>
+  qty > 0 ? <span className="font-semibold">{num(qty)}</span> : <span className="text-muted">–</span>
+
+/** The jobs behind a process's two numbers (the user, 2026-12-24: which pieces wait for linking, then "kenapa embro
+ * ngga bisa dilihat detailnya?", where all were in work): those that wait on top, the one due first; `ofLine` (Bottleneck per line) keeps one line's, null those without a line. Read again with the
  * dashboard (`asOf`), so it follows the scans while it is open. */
 export default function QueueSheet({
   process,
@@ -38,7 +41,11 @@ export default function QueueSheet({
 }) {
   const code = process.process_code
   const { rows: read, problem } = useQueueJobs({ code, line, apiKey, asOf })
-  const rows = useMemo(() => (ofLine === undefined ? read : (read?.filter((r) => r.line === ofLine) ?? null)), [read, ofLine])
+  const rows = useMemo(
+    () => (read ? waitingFirst(ofLine === undefined ? read : read.filter((r) => r.line === ofLine)) : null),
+    [read, ofLine],
+  )
+  const works = process.waiting_kind !== 'to_st5' // nobody works on a piece at ST5
   const where = ofLine === null ? 'tanpa line' : (ofLine ?? line) ? `line ${ofLine ?? line}` : 'semua line'
 
   const close = useEffectEvent(onClose)
@@ -64,9 +71,9 @@ export default function QueueSheet({
       >
         <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
           <h2 id="queue-title" className="flex flex-wrap items-baseline gap-x-3 font-display text-h2">
-            {queueTitle(process)}
+            {process.word}
             <span className="font-sans text-body font-normal text-muted tabular-nums">
-              {rows && `${num(queueSum(rows))} pcs dari ${num(rows.length)} job, `}
+              {rows && `${sheetText(process, rows)}, `}
               {where}
             </span>
           </h2>
@@ -87,7 +94,7 @@ export default function QueueSheet({
         {!rows ? (
           !problem && <Loading text="Memuat barang…" className="px-5 py-4" />
         ) : rows.length === 0 ? (
-          <p className="px-5 py-4 text-body text-muted">Tidak ada barang yang menunggu di sini.</p>
+          <p className="px-5 py-4 text-body text-muted">Tidak ada barang di sini sekarang.</p>
         ) : (
           <>
             <div ref={paged.top} className="min-h-0 overflow-auto">
@@ -101,7 +108,9 @@ export default function QueueSheet({
                     <th className={th}>Line</th>
                     <th className={th}>HARI</th>
                     <th className={th}>Lama menunggu</th>
-                    <th className={`${th} text-right`}>Menunggu / qty</th>
+                    <th className={`${th} text-right`}>{process.waiting_kind === 'not_started' ? 'Belum mulai' : 'Menunggu'}</th>
+                    {works && <th className={`${th} text-right`}>Dikerjakan</th>}
+                    <th className={`${th} text-right`}>Qty</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -119,9 +128,14 @@ export default function QueueSheet({
                         {waitedText(r.waiting_since, now)}
                       </td>
                       <td className={`${td} text-right tabular-nums`}>
-                        <span className="font-semibold">{num(r.waiting_qty)}</span>
-                        <span className="text-muted"> / {num(r.qty)}</span>
+                        <Pieces qty={r.waiting_qty} />
                       </td>
+                      {works && (
+                        <td className={`${td} text-right tabular-nums`}>
+                          <Pieces qty={r.in_progress_qty} />
+                        </td>
+                      )}
+                      <td className={`${td} text-right text-muted tabular-nums`}>{num(r.qty)}</td>
                     </tr>
                   ))}
                 </tbody>

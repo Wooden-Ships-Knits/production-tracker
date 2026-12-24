@@ -1090,13 +1090,17 @@ def _line_codes(session: Session) -> list[str]:
 
 
 def wip_jobs(session: Session, process_code: str, line: str | None = None) -> dict[str, Any]:
-    """The jobs behind a process's waiting pieces in `wip_summary`, the one due first (HARI) on
-    top; the jobs without HARI last. `waiting_since` is the job's last SELESAI at a step before the
-    process (so of its newest waiting piece); none for a job waiting to be started."""
+    """The jobs behind a process's two numbers in `wip_summary`, waiting for it and being worked on
+    there (the user, 2026-12-24: Embro, 0 and 4, opened no list), the one due first (HARI) on top;
+    the jobs without HARI last. `waiting_since` is the job's last SELESAI at a step before the
+    process (so of its newest waiting piece); none for a job waiting to be started, or of which
+    nothing waits."""
     if process_code not in {p.code for p in _production_processes(session)}:
         raise ApiError(404, "unknown_process", "Proses tidak dikenal")
     jobs, _ = _jobs_on_the_way(session, line)
-    waiting = {b: j.waiting[process_code] for b, j in jobs.items() if j.waiting.get(process_code)}
+    here = {
+        b: (j.waiting.get(process_code, 0), j.working.get(process_code, 0)) for b, j in jobs.items()
+    }
     rows = session.execute(
         text(
             "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, p.target_date,"
@@ -1119,7 +1123,15 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
         "line": line,
         "process_code": process_code,
         "rows": [
-            {**r._mapping, "waiting_qty": waiting[r.barcode]} for r in rows if r.barcode in waiting
+            {
+                **r._mapping,
+                "waiting_qty": waiting,
+                "in_progress_qty": working,
+                "waiting_since": r.waiting_since if waiting else None,
+            }
+            for r in rows
+            for waiting, working in [here.get(r.barcode, (0, 0))]
+            if waiting or working
         ],
     }
 

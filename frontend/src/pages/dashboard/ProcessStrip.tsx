@@ -32,7 +32,7 @@ function Figure({ value, caption, colour }: { value: number; caption: string; co
  * next. Side by side its queue, the pieces done at the process before and not taken up here, and the pieces in work
  * there; under them both as one bar, on one scale for the line. The longest queue is the bottleneck, in amber. Rajut's
  * pieces not started yet are no queue (grey, not in the bar); ST5 is the warehouse, set apart: its pieces left the
- * line. A cell opens its jobs.
+ * line. A cell with pieces, waiting or in work, opens its jobs.
  *
  * Not every process is in use all the time (the user, 2026-12-24): in Atur tampilan each can be switched `off`. Pieces
  * still at one of those are named under the strip, and stay in the total. */
@@ -177,7 +177,7 @@ export default function ProcessStrip({
                   style={{ '--point': flat ? '0rem' : '0.5rem' } as CSSProperties}
                   className={`relative border-b border-line ${ROWS} ${notch} ${rest} ${st5 ? 'border-l-line-strong bg-snow [border-left-width:calc(var(--notch)/3)]' : ''}`}
                 >
-                  {p.waiting_qty > 0 ? (
+                  {p.waiting_qty > 0 || (p.in_progress_qty > 0 && !st5) ? (
                     <button type="button" onClick={() => onOpen(p)} className={`group ${box} text-left ${st5 ? 'hover:bg-blue-soft' : ''}`}>
                       {cell}
                     </button>

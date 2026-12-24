@@ -29,14 +29,24 @@ export function hiddenText(hidden: readonly WipProcess[]): string | null {
   return rows.length > 0 ? rows.join(', ') : null
 }
 
-/** "Antri linking", "Antri QC" (an acronym keeps its capitals), "Belum mulai", "Menunggu ST5". */
-export function queueTitle(p: WipProcess): string {
-  if (p.waiting_kind === 'not_started') return 'Belum mulai'
-  if (p.waiting_kind === 'to_st5') return 'Menunggu ST5'
-  return `Antri ${p.word === p.word.toUpperCase() ? p.word : p.word.toLowerCase()}`
+export const queueSum = (rows: readonly { waiting_qty: number }[]) => rows.reduce((sum, r) => sum + r.waiting_qty, 0)
+
+/** Over a process's jobs, its two numbers and how many jobs each is of: "41 pcs menunggu dari 23 job, 19 pcs dikerjakan
+ * dari 12 job". */
+export function sheetText(p: WipProcess, rows: readonly WipJob[]): string {
+  const count = (pcs: (r: WipJob) => number, what: string) => {
+    const of = rows.filter((r) => pcs(r) > 0)
+    return of.length > 0 && `${num(of.reduce((sum, r) => sum + pcs(r), 0))} pcs ${what} dari ${num(of.length)} job`
+  }
+  const parts = [count((r) => r.waiting_qty, waitingText(p)), count((r) => r.in_progress_qty, 'dikerjakan')].filter(Boolean)
+  return parts.length > 0 ? parts.join(', ') : 'Tidak ada barang'
 }
 
-export const queueSum = (rows: readonly { waiting_qty: number }[]) => rows.reduce((sum, r) => sum + r.waiting_qty, 0)
+/** The jobs with pieces that wait on top, then those only in work, each part as it came (the one due first). */
+export const waitingFirst = (rows: readonly WipJob[]): WipJob[] => [
+  ...rows.filter((r) => r.waiting_qty > 0),
+  ...rows.filter((r) => r.waiting_qty === 0),
+]
 
 const queuesOf = (processes: readonly WipProcess[]) => processes.filter((p) => p.waiting_kind === 'queue')
 /** The pieces queueing between two processes of the line. */
@@ -88,8 +98,8 @@ export function waitedText(since: string | null, now: Date): string {
 
 export const waitedLong = (since: string | null, now: Date) => since !== null && waitedHours(since, now) >= 24
 
-/** The longest wait on top; a job whose wait is not known last. */
+/** The jobs that wait (not those only in work), the longest wait on top; one whose wait is not known last. */
 export function longestFirst(rows: readonly WipJob[]): WipJob[] {
   const since = (r: WipJob) => (r.waiting_since ? Date.parse(r.waiting_since) : Number.MAX_SAFE_INTEGER)
-  return [...rows].sort((a, b) => since(a) - since(b))
+  return rows.filter((r) => r.waiting_qty > 0).sort((a, b) => since(a) - since(b))
 }

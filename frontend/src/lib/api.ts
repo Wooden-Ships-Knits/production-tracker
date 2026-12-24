@@ -784,7 +784,7 @@ export interface WipProcess {
   is_bottleneck: boolean
 }
 
-/** A job with pieces waiting for a process (GET /api/v1/wip/{process}/jobs), the one due first on top. */
+/** A job with pieces waiting for a process or in work there (GET /api/v1/wip/{process}/jobs), the one due first on top. */
 export interface WipJob {
   barcode: string
   so_number: string | null
@@ -795,7 +795,9 @@ export interface WipJob {
   target_date: string | null
   qty: number
   waiting_qty: number
-  /** The job's last SELESAI at a step before the process; null when not started. */
+  /** Its pieces being worked on there. */
+  in_progress_qty: number
+  /** The job's last SELESAI at a step before the process; null when not started, or when nothing of it waits. */
   waiting_since: string | null
 }
 

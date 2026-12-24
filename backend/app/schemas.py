@@ -923,8 +923,10 @@ class WipJob(BaseModel):
     target_date: dt.date | None = Field(description="HARI")
     qty: int
     waiting_qty: int = Field(description="Its pieces waiting for the process")
+    in_progress_qty: int = Field(description="Its pieces being worked on there")
     waiting_since: datetime | None = Field(
-        description="Its last SELESAI at a step before the process; null when not started"
+        description="Its last SELESAI at a step before the process; null when not started, or"
+        " when nothing of it waits"
     )
 
 

@@ -329,7 +329,7 @@ def wip(line: str | None = None, session: Session = Depends(get_session)) -> dic
 def wip_process_jobs(
     process_code: str, line: str | None = None, session: Session = Depends(get_session)
 ) -> dict[str, Any]:
-    """The jobs whose pieces wait for a process, the one due first on top."""
+    """The jobs waiting for a process or being worked on there, the one due first on top."""
     return wip_jobs(session, process_code, line)
 
 

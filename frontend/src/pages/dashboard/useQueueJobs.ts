@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, readApi, type WipJob } from '../../lib/api.ts'
 
-/** The jobs waiting for a process, read again with the dashboard (`asOf`), so the list follows the scans. Null while the
+/** The jobs waiting for a process or in work there, read again with the dashboard (`asOf`), so the list follows the scans. Null while the
  * first read of that process is under way. */
 export function useQueueJobs({ code, line, apiKey, asOf }: { code: string; line: string | null; apiKey?: string; asOf: string }) {
   const of = `${code} ${line ?? ''}`

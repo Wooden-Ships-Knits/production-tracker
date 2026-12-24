@@ -599,8 +599,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Status Barang (`stages.at_processes`), nothing stored: a queue is no status in the database, it follows from the
   MULAI / SELESAI pieces. `waiting_kind` says what waiting means: `not_started` at the first process (a begun job's
   pieces not started), `queue`, `to_st5` at ST5 (done, not received; QC FINAL has no column, no line scans it). The
-  bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A number opens its
-  jobs, the one due first on top (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`); the Line filter is `?line=`.
+  bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A process with
+  pieces opens its jobs, waiting and in work each their column, the waiting ones on top, then the one due first
+  (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`; the user, 2026-12-24: Embro, 0 waiting and 4 in work, opened
+  nothing); the Line filter is `?line=`.
   Its look is Stitch's "Pilihan A" (the user, 2026-12-24): arrows in route order, queue and pieces in work side by side and
   as big, one bar of both on the line's scale (`barParts` in `queueText.ts`), "… belum dilanjutkan hari ini" = `paused_qty`. Atur tampilan switches
   processes off on the device (`off` of the card in `layout.ts`; the user, 2026-12-24: not every process is in use all the

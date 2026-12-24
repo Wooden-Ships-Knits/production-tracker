@@ -9,10 +9,11 @@ import {
   longestFirst,
   pausedText,
   queueSum,
-  queueTitle,
+  sheetText,
   totalQueue,
   waitedLong,
   waitedText,
+  waitingFirst,
   waitingText,
 } from '../pages/dashboard/queueText.ts'
 
@@ -39,16 +40,6 @@ describe('Antrean per proses', () => {
     expect(waitingText(process())).toBe('menunggu')
     expect(waitingText(knit)).toBe('belum mulai')
     expect(waitingText(st5)).toBe('menunggu diterima')
-  })
-
-  it("titles a process's list with the words of Status Barang", () => {
-    expect(queueTitle(process())).toBe('Antri linking')
-    expect(queueTitle(process({ process_code: 'QC', name: 'QC', word: 'QC' }))).toBe('Antri QC')
-    expect(queueTitle(process({ process_code: 'ATTACH_HEADER', name: 'ATTACH HEADER', word: 'Attach header' }))).toBe(
-      'Antri attach header',
-    )
-    expect(queueTitle(knit)).toBe('Belum mulai')
-    expect(queueTitle(st5)).toBe('Menunggu ST5')
   })
 
   it('says which pieces in work nobody went on with today, whatever day they were begun', () => {
@@ -132,6 +123,37 @@ describe('Bottleneck per line', () => {
   })
 })
 
+const job = (barcode: string, waiting: number, working = 0): WipJob => ({
+  barcode,
+  so_number: null,
+  style: null,
+  color: null,
+  size: null,
+  line: null,
+  target_date: null,
+  qty: 10,
+  waiting_qty: waiting,
+  in_progress_qty: working,
+  waiting_since: null,
+})
+
+// "kenapa embro ngga bisa dilihat detailnya?" (the user, 2026-12-24): nothing waited there, 4 were in work.
+describe("a process's jobs", () => {
+  it('counts what waits and what is in work, each with its jobs', () => {
+    const rows = [job('a', 3), job('b', 2, 1), job('c', 0, 4)]
+    expect(sheetText(process(), rows)).toBe('5 pcs menunggu dari 2 job, 5 pcs dikerjakan dari 2 job')
+    expect(sheetText(process(), [job('c', 0, 4)])).toBe('4 pcs dikerjakan dari 1 job')
+    expect(sheetText(knit, [job('a', 3)])).toBe('3 pcs belum mulai dari 1 job')
+    expect(sheetText(st5, [job('a', 3)])).toBe('3 pcs menunggu diterima dari 1 job')
+    expect(sheetText(process(), [])).toBe('Tidak ada barang')
+  })
+
+  it('has those that wait on top, each part in the order it came', () => {
+    const rows = [job('c', 0, 4), job('a', 3), job('d', 0, 1), job('b', 2, 1)]
+    expect(waitingFirst(rows).map((r) => r.barcode)).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
 describe('Barang di antrean', () => {
   const now = new Date('2026-12-24T14:00:00+08:00')
   const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString()
@@ -151,11 +173,16 @@ describe('Barang di antrean', () => {
 
   it('puts the longest wait on top, an unknown one last, and leaves the list alone', () => {
     const jobs = [
-      { barcode: 'unknown', waiting_since: null },
-      { barcode: 'new', waiting_since: ago(1) },
-      { barcode: 'old', waiting_since: ago(50) },
-    ] as WipJob[]
+      { ...job('unknown', 1), waiting_since: null },
+      { ...job('new', 1), waiting_since: ago(1) },
+      { ...job('old', 1), waiting_since: ago(50) },
+    ]
     expect(longestFirst(jobs).map((j) => j.barcode)).toEqual(['old', 'new', 'unknown'])
     expect(jobs[0]!.barcode).toBe('unknown')
+  })
+
+  it('leaves out a job that is only in work', () => {
+    const jobs = [job('work', 0, 4), job('wait', 2, 0)]
+    expect(longestFirst(jobs).map((j) => j.barcode)).toEqual(['wait'])
   })
 })

@@ -56,10 +56,10 @@ function Jobs({ process, line, apiKey, asOf, now, onOpen }: Props & { process: W
               </li>
             ))}
           </ul>
-          {rows.length > SHOWN && (
+          {sorted.length > SHOWN && (
             <div className="border-t border-line bg-snow px-5 py-1">
               <button type="button" onClick={() => onOpen(process)} className="h-8 text-body font-semibold text-blue hover:text-blue-hover">
-                Lihat semua ({num(rows.length)} job)
+                Lihat semua ({num(sorted.length)} job)
               </button>
             </div>
           )}

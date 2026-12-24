@@ -24,7 +24,9 @@ It is the first entry of the sidebar and the page the website opens on, for ever
 sidebar dashboardnya", then "taruh paling atas dan defaultnya akan terbuka saat website dibuka"; left out of the sidebar
 from 2026-12-14). A kiosk still opens /scan or /st5 by its own address, and a login leads back to the page that asked.
 
-Any number of a queue opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line's only.
+A process opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line's only: the ones waiting for it and the
+ones being worked on there, a column each, the waiting ones on top. It opens as soon as it has pieces of either kind (the
+user, 2026-12-24: "kenapa embro ngga bisa dilihat detailnya?", 0 waiting and 4 in work); one with 0 and 0 does not.
 
 ## Antrean per proses
 
@@ -62,7 +64,7 @@ other one a table with bars). The processes are arrows, one to the next; ST5, th
 
 `waiting_since` in `/wip/{process}/jobs`: the job's last SELESAI at a step before the process
 (`process_progress.last_finished_at`), so the wait of its newest waiting piece: the oldest may wait longer. Null for
-a job not started. Shown as "< 1 jam", "3 jam", "2 hari"; amber from a day on.
+a job not started, and for one only in work there. Shown as "< 1 jam", "3 jam", "2 hari"; amber from a day on.
 
 ## Atur tampilan
 
