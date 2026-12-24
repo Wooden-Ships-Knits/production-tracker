@@ -5,6 +5,7 @@ import { usePagination } from '../../components/usePagination.tsx'
 import type { WipJob, WipProcess } from '../../lib/api.ts'
 import { shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
+import { ShippingText, StockText } from '../scan/ShipInfo.tsx'
 import { num } from './format.ts'
 import { lineName, sheetText, waitedLong, waitedText, waitingFirst } from './queueText.ts'
 import { useQueueJobs } from './useQueueJobs.ts'
@@ -19,8 +20,10 @@ const Pieces = ({ qty }: { qty: number }) =>
   qty > 0 ? <span className="font-semibold">{num(qty)}</span> : <span className="text-muted">–</span>
 
 /** The jobs behind a process's two numbers (the user, 2026-12-24: which pieces wait for linking, then "kenapa embro
- * ngga bisa dilihat detailnya?", where all were in work): those that wait on top, the one due first; `ofLine` (Bottleneck per line) keeps one line's, null those without a line. Read again with the
- * dashboard (`asOf`), so it follows the scans while it is open. */
+ * ngga bisa dilihat detailnya?", where all were in work): those that wait on top, the one due first, each with its
+ * account, STOCK? and shipping, named as on /st5 (the user, 2026-12-24); style over colour and size in one cell, so the
+ * numbers stay in a laptop's window; `ofLine` (Bottleneck per line) keeps one line's,
+ * null those without a line. Read again with the dashboard (`asOf`), so it follows the scans while it is open. */
 export default function QueueSheet({
   process,
   line,
@@ -67,7 +70,7 @@ export default function QueueSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="queue-title"
-        className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-lg animate-[pop-in_220ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
+        className="flex max-h-full w-full max-w-7xl flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-lg animate-[pop-in_220ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
       >
         <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
           <h2 id="queue-title" className="flex flex-wrap items-baseline gap-x-3 font-display text-h2">
@@ -102,9 +105,10 @@ export default function QueueSheet({
                 <thead className={`${panelThead} sticky top-0 z-10`}>
                   <tr>
                     <th className={th}>SO</th>
-                    <th className={th}>Style</th>
-                    <th className={th}>Warna</th>
-                    <th className={th}>Size</th>
+                    <th className={th}>Barang</th>
+                    <th className={th}>Account</th>
+                    <th className={th}>Stock?</th>
+                    <th className={th}>FCL/AIR</th>
                     <th className={th}>Line</th>
                     <th className={th}>HARI</th>
                     <th className={th}>Lama menunggu</th>
@@ -119,9 +123,19 @@ export default function QueueSheet({
                       <td className={td} title={r.so_number ?? undefined}>
                         {shortSo(r.so_number) ?? '–'}
                       </td>
-                      <td className={td}>{r.style ?? '–'}</td>
-                      <td className={td}>{r.color ?? '–'}</td>
-                      <td className={td}>{r.size ?? '–'}</td>
+                      <td className={td}>
+                        <span className="block font-semibold">{r.style ?? r.barcode}</span>
+                        <span className="block text-body-sm text-muted">{[r.color, r.size].filter(Boolean).join(' · ')}</span>
+                      </td>
+                      <td className={td}>{r.account ?? '–'}</td>
+                      <td className={td}>
+                        <span className="block max-w-44 truncate" title={r.stock ?? undefined}>
+                          <StockText stock={r.stock} />
+                        </span>
+                      </td>
+                      <td className={td}>
+                        <ShippingText shipping={r.shipping} est={r.est_shipment} />
+                      </td>
                       <td className={td}>{lineName(r.line)}</td>
                       <td className={td}>{hari(r.target_date)}</td>
                       <td className={`${td} ${waitedLong(r.waiting_since, now) ? 'font-semibold text-sun-ink' : ''}`}>

@@ -928,6 +928,14 @@ class WipJob(BaseModel):
         description="Its last SELESAI at a step before the process; null when not started, or"
         " when nothing of it waits"
     )
+    account: str | None = Field(description="The kanban ACCOUNT column (WH0, SY, …)")
+    stock: str | None = Field(description="The kanban STOCK? column: ASAP, PRE PRODUCE, …")
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        description="How the SO ships (sf_shipping.py); none for SY"
+    )
+    est_shipment: str | None = Field(
+        description="Salesforce's Est. Shipment of the SO ('01-05 FCL')"
+    )
 
 
 class WipJobs(BaseModel):

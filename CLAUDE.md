@@ -602,7 +602,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A process with
   pieces opens its jobs, waiting and in work each their column, the waiting ones on top, then the one due first
   (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`; the user, 2026-12-24: Embro, 0 waiting and 4 in work, opened
-  nothing); the Line filter is `?line=`.
+  nothing); each job with its Account (SY, WH0), Stock? and FCL/AIR, an FCL order's container under it, named and read as
+  on /st5 (`sf_shipping`, `ShipInfo.tsx`; the user, 2026-12-24); the Line filter is `?line=`.
   Its look is Stitch's "Pilihan A" (the user, 2026-12-24): arrows in route order, queue and pieces in work side by side and
   as big, one bar of both on the line's scale (`barParts` in `queueText.ts`), "… belum dilanjutkan hari ini" = `paused_qty`. Atur tampilan switches
   processes off on the device (`off` of the card in `layout.ts`; the user, 2026-12-24: not every process is in use all the

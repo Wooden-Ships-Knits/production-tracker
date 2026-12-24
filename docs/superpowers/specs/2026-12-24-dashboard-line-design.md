@@ -28,6 +28,11 @@ A process opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line'
 ones being worked on there, a column each, the waiting ones on top. It opens as soon as it has pieces of either kind (the
 user, 2026-12-24: "kenapa embro ngga bisa dilihat detailnya?", 0 waiting and 4 in work); one with 0 and 0 does not.
 
+Each job also says whose it is and how it ships (the user, 2026-12-24: "shippingnya, asap, preproduce, sy atau wh0 nya"),
+in /st5's words: Account (the kanban's ACCOUNT; a job kept without one: SY or WH0 from its channel), Stock? (ASAP warm)
+and FCL/AIR from Salesforce, an FCL order's container by its day under it; an SY job has none. Style over colour and size
+is one cell, as in Barang di antrean: with a column each, Dikerjakan and Qty fell out of a laptop's window.
+
 ## Antrean per proses
 
 Redesigned in the same Stitch project the same day (the user: "redesign pakai stitch"; two designs, "pakai yang A", the

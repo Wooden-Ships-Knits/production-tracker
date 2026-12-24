@@ -1094,7 +1094,9 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
     there (the user, 2026-12-24: Embro, 0 and 4, opened no list), the one due first (HARI) on top;
     the jobs without HARI last. `waiting_since` is the job's last SELESAI at a step before the
     process (so of its newest waiting piece); none for a job waiting to be started, or of which
-    nothing waits."""
+    nothing waits. Each job says whose it is and how it ships, as at ST5 (the user, 2026-12-24:
+    "shippingnya, asap, preproduce, sy atau wh0 nya"): the kanban's ACCOUNT and STOCK?, and FCL /
+    AIR of its SO (sf_shipping)."""
     if process_code not in {p.code for p in _production_processes(session)}:
         raise ApiError(404, "unknown_process", "Proses tidak dikenal")
     jobs, _ = _jobs_on_the_way(session, line)
@@ -1104,6 +1106,10 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
     rows = session.execute(
         text(
             "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, p.target_date,"
+            " p.channel, nullif(btrim(p.note), '') AS stock,"
+            # A job of before the ACCOUNT was kept has its channel alone.
+            " coalesce(nullif(btrim(p.account), ''),"
+            "  CASE p.channel WHEN 'Wholesale' THEN 'WH0' ELSE p.channel END) AS account,"
             " coalesce(l.code, p.kanban_line) AS line,"
             " (SELECT max(pp.last_finished_at) FROM process_progress pp"
             "   JOIN route_steps s ON s.product_type = p.product_type"
@@ -1128,6 +1134,7 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
                 "waiting_qty": waiting,
                 "in_progress_qty": working,
                 "waiting_since": r.waiting_since if waiting else None,
+                **sf_shipping.of(r.so_number, r.channel),
             }
             for r in rows
             for waiting, working in [here.get(r.barcode, (0, 0))]

@@ -799,6 +799,14 @@ export interface WipJob {
   in_progress_qty: number
   /** The job's last SELESAI at a step before the process; null when not started, or when nothing of it waits. */
   waiting_since: string | null
+  /** The kanban's ACCOUNT: SY, WH0, SAMPLE WH0, … */
+  account: string | null
+  /** The kanban's STOCK?: ASAP, PRE PRODUCE, … */
+  stock: string | null
+  /** How the SO ships, from Salesforce; none for SY. */
+  shipping: Shipping | null
+  /** Salesforce's Est. Shipment ('01-05 FCL'). */
+  est_shipment: string | null
 }
 
 export interface WipJobs {
