@@ -265,7 +265,8 @@ Definisi (semua dalam pcs = `SUM(qty)`, posisi item = tahap terjauh di alurnya):
 - Harian: `actual` = jumlah `done` dengan `done_at` di tanggal itu; plan dari `daily_plans`;
   `running_balance = total − cum_actual`.
 - WIP andon: hanya item yang sudah punya scan dan belum selesai. Aksi MULAI di P → `in_progress[P]`;
-  SELESAI di P → `waiting[tahap wajib berikutnya]`. Bottleneck = `waiting + in_progress` tertinggi,
+  SELESAI di P → `waiting[tahap wajib berikutnya]`. Bottleneck = `waiting` tertinggi (sejak 2026-12-24;
+  sebelumnya `waiting + in_progress`), tanpa proses pertama (belum mulai) dan ST5 (menunggu diterima),
   seri → durasi rata-rata MULAI→SELESAI hari ini terlama.
 
 Contoh `GET /api/v1/summary/collections?product_type=SWEATER&season=F27`:
@@ -316,7 +317,9 @@ Import:
 
 ## 10. Dashboard internal (`/dashboard?line=PARWATI`, cocok untuk TV andon)
 
-- Strip alur proses: kartu per proses dengan `antre | proses`, durasi rata-rata, bottleneck disorot.
+- Antrean per proses: angka besar = pcs selesai di proses sebelumnya dan belum dikerjakan di sini, di bawahnya yang
+  sedang dikerjakan dan durasi rata-rata; antrean terpanjang = bottleneck, disorot; klik angka = daftar jobnya
+  (2026-12-24). Filter Line di kanan atas (`?line=`).
 - Tabel output per jam per proses vs target (sel hijau/merah).
 - Ringkasan rep sample F27: tabel koleksi sweater + funnel swatch (data sama dengan API v1).
 - Feed scan terbaru (termasuk yang ditolak beserta alasan) dan status stasiun online/offline.

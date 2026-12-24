@@ -8,6 +8,7 @@ import {
   type FeedItem,
   type Report,
   type StageSummary,
+  type WipProcess,
 } from '../../lib/api.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
@@ -15,9 +16,11 @@ import { useReadKey } from '../shared/useReadKey.ts'
 import HourlyBoard from './HourlyBoard.tsx'
 import PartialList from './PartialList.tsx'
 import ProcessStrip from './ProcessStrip.tsx'
+import QueueSheet from './QueueSheet.tsx'
 import RepSummary from './RepSummary.tsx'
 import ScanFeed from './ScanFeed.tsx'
 import StationList from './StationList.tsx'
+import FilterSelect from '../../components/FilterSelect.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { pageBleed, pageX, titleRow } from '../../components/page.ts'
 import { dateFormat } from '../../lib/intl.ts'
@@ -49,7 +52,7 @@ function Clock() {
 }
 
 export default function DashboardPage() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const line = params.get('line')
   const seasonParam = params.get('season')
   const { apiKey, needKey, askForKey, acceptKey } = useReadKey()
@@ -60,6 +63,8 @@ export default function DashboardPage() {
   const [feed, setFeed] = useState<FeedItem[]>([])
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const [problem, setProblem] = useState<string | null>(null)
+  // The process whose queue is open as a list.
+  const [queue, setQueue] = useState<WipProcess | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   const now = useNow(30_000)
 
@@ -119,6 +124,13 @@ export default function DashboardPage() {
 
   if (needKey) return <KeyPrompt title="Dashboard line" onKey={acceptKey} />
 
+  const pickLine = (code: string) => {
+    const next = new URLSearchParams(params)
+    if (code) next.set('line', code)
+    else next.delete('line')
+    setParams(next, { replace: true })
+  }
+
   const currentHour = now.getHours()
   const streamLabel = { live: 'Live', connecting: 'Menyambung…', down: 'Terputus' }[stream]
   const lineName = data?.stations.find((s) => s.line_code === line)?.line_code ?? line
@@ -142,7 +154,17 @@ export default function DashboardPage() {
             </p>
           </div>
         </div>
-        <Clock />
+        <div className="flex flex-wrap items-start gap-6">
+          {data && (
+            <FilterSelect
+              label="Line"
+              value={line ?? ''}
+              onChange={pickLine}
+              options={[{ value: '', label: 'Semua line' }, ...data.lines.map((l) => ({ value: l, label: l }))]}
+            />
+          )}
+          <Clock />
+        </div>
       </header>
 
       {!data ? (
@@ -150,7 +172,7 @@ export default function DashboardPage() {
       ) : (
         // One 1080p screen at TV width: flow on top, then board, rep summary, feed and stations.
         <div className="mt-6 grid gap-8">
-          <ProcessStrip processes={data.wip.processes} />
+          <ProcessStrip processes={data.wip.processes} onOpen={setQueue} />
           <div className="grid gap-8 xl:grid-cols-2 2xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
             <div className="grid min-w-0 content-start gap-8">
               <HourlyBoard output={data.output} currentHour={currentHour} />
@@ -163,6 +185,9 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+      )}
+      {queue && data && (
+        <QueueSheet process={queue} line={line} apiKey={apiKey} asOf={data.wip.as_of} onClose={() => setQueue(null)} />
       )}
     </div>
   )

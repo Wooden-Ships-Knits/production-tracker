@@ -75,6 +75,7 @@ from app.schemas import (
     StationList,
     TransfersHourly,
     WipEstimate,
+    WipJobs,
     WipSummary,
     WorkerLog,
     WorkerOutput,
@@ -93,6 +94,7 @@ from app.summary import (
     report_st5,
     stages_summary,
     station_statuses,
+    wip_jobs,
     wip_summary,
 )
 from app.worker_report import worker_log, worker_output, worker_sessions
@@ -321,6 +323,14 @@ def get_item(barcode: str, session: Session = Depends(get_session)) -> dict[str,
 def wip(line: str | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
     """Waiting / in progress per process for started, unfinished products; bottleneck flagged."""
     return wip_summary(session, line)
+
+
+@router.get("/wip/{process_code}/jobs", response_model=WipJobs)
+def wip_process_jobs(
+    process_code: str, line: str | None = None, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """The jobs whose pieces wait for a process, the one due first on top."""
+    return wip_jobs(session, process_code, line)
 
 
 @router.get("/output/hourly", response_model=OutputHourly)

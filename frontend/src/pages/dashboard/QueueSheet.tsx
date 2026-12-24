@@ -1,0 +1,139 @@
+import { useEffect, useEffectEvent, useState } from 'react'
+import { cellX, panelThead } from '../../components/panel.ts'
+import { Loading } from '../../components/ui/loading.tsx'
+import { usePagination } from '../../components/usePagination.tsx'
+import { ApiError, readApi, type WipJob, type WipProcess } from '../../lib/api.ts'
+import { shortSo } from '../../lib/format.ts'
+import { dateFormat } from '../../lib/intl.ts'
+import { num } from './format.ts'
+import { queueSum, queueTitle } from './queueText.ts'
+
+const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
+const td = `${cellX} py-2.5 whitespace-nowrap`
+const HARI = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+const hari = (iso: string | null) => (iso ? HARI.format(new Date(`${iso}T00:00:00`)) : '–')
+const NO_JOBS: WipJob[] = []
+
+/** The jobs behind a process's number (the user, 2026-12-24: which pieces wait for linking), the one due
+ * first on top. Read again with the dashboard (`asOf`), so it follows the scans while it is open. */
+export default function QueueSheet({
+  process,
+  line,
+  apiKey,
+  asOf,
+  onClose,
+}: {
+  process: WipProcess
+  line: string | null
+  apiKey?: string
+  asOf: string
+  onClose: () => void
+}) {
+  const [rows, setRows] = useState<WipJob[] | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const code = process.process_code
+
+  useEffect(() => {
+    let live = true
+    readApi
+      .wipJobs(code, line, apiKey)
+      .then((data) => {
+        if (!live) return
+        setRows(data.rows)
+        setProblem(null)
+      })
+      .catch((e: unknown) => live && setProblem(e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi, coba lagi'))
+    return () => {
+      live = false
+    }
+  }, [code, line, apiKey, asOf])
+
+  const close = useEffectEvent(onClose)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  const paged = usePagination(rows ?? NO_JOBS, code, 'job')
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-ink/30 p-4 backdrop-blur-sm animate-[backdrop-in_180ms_ease-out] sm:p-8"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="queue-title"
+        className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-lg animate-[pop-in_220ms_cubic-bezier(0.2,0.9,0.3,1.1)]"
+      >
+        <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
+          <h2 id="queue-title" className="flex flex-wrap items-baseline gap-x-3 font-display text-h2">
+            {queueTitle(process)}
+            <span className="font-sans text-body font-normal text-muted tabular-nums">
+              {rows && `${num(queueSum(rows))} pcs dari ${num(rows.length)} job, `}
+              {line ? `line ${line}` : 'semua line'}
+            </span>
+          </h2>
+          <button
+            type="button"
+            autoFocus
+            onClick={onClose}
+            className="h-10 shrink-0 rounded-lg border border-line px-4 text-body font-semibold hover:border-blue hover:text-blue"
+          >
+            Tutup
+          </button>
+        </header>
+        {problem && (
+          <p role="alert" className="m-5 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
+            ✕ {problem}
+          </p>
+        )}
+        {!rows ? (
+          !problem && <Loading text="Memuat barang…" className="px-5 py-4" />
+        ) : rows.length === 0 ? (
+          <p className="px-5 py-4 text-body text-muted">Tidak ada barang yang menunggu di sini.</p>
+        ) : (
+          <>
+            <div ref={paged.top} className="min-h-0 overflow-auto">
+              <table className="w-full border-collapse text-body [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
+                <thead className={`${panelThead} sticky top-0 z-10`}>
+                  <tr>
+                    <th className={th}>SO</th>
+                    <th className={th}>Style</th>
+                    <th className={th}>Warna</th>
+                    <th className={th}>Size</th>
+                    <th className={th}>Line</th>
+                    <th className={th}>HARI</th>
+                    <th className={`${th} text-right`}>Menunggu / qty</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {paged.rows.map((r) => (
+                    <tr key={r.barcode}>
+                      <td className={td} title={r.so_number ?? undefined}>
+                        {shortSo(r.so_number) ?? '–'}
+                      </td>
+                      <td className={td}>{r.style ?? '–'}</td>
+                      <td className={td}>{r.color ?? '–'}</td>
+                      <td className={td}>{r.size ?? '–'}</td>
+                      <td className={td}>{r.line ?? '–'}</td>
+                      <td className={td}>{hari(r.target_date)}</td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        <span className="font-semibold">{num(r.waiting_qty)}</span>
+                        <span className="text-muted"> / {num(r.qty)}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {paged.pager}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

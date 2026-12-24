@@ -768,12 +768,38 @@ export interface WipProcess {
   process_code: string
   name: string
   labels: Record<string, string>
+  /** What waiting here means: not started yet (the first process), done at the process before (a queue),
+   * or done at the line and not received (ST5). */
+  waiting_kind: 'not_started' | 'queue' | 'to_st5'
   waiting_qty: number
+  /** The jobs those pieces are of. */
+  waiting_jobs: number
   in_progress_qty: number
   /** Of the pieces in progress, those left overnight (the worker has not come back yet). */
   paused_qty: number
   avg_minutes_today: number | null
+  /** The longest queue of the line's processes. */
   is_bottleneck: boolean
+}
+
+/** A job with pieces waiting for a process (GET /api/v1/wip/{process}/jobs), the one due first on top. */
+export interface WipJob {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  line: string | null
+  target_date: string | null
+  qty: number
+  waiting_qty: number
+}
+
+export interface WipJobs {
+  as_of: string
+  line: string | null
+  process_code: string
+  rows: WipJob[]
 }
 
 export interface WipSummary {
@@ -802,6 +828,8 @@ export interface Dashboard {
   as_of: string
   line: string | null
   season: string
+  /** Every line's code, for the Line filter. */
+  lines: string[]
   wip: WipSummary
   output: OutputHourly
   stations: StationStatus[]
@@ -1863,6 +1891,8 @@ export const readApi = {
     request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
+  wipJobs: (process: string, line: string | null, apiKey?: string) =>
+    request<WipJobs>(`/api/v1/wip/${encodeURIComponent(process)}/jobs${query({ line })}`, { apiKey }),
   collections: (params: Record<string, string | null>, apiKey?: string) =>
     request<CollectionSummary>(`/api/v1/summary/collections${query(params)}`, { apiKey }),
   stages: (params: Record<string, string | null>, apiKey?: string) =>

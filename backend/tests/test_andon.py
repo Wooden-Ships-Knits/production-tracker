@@ -45,8 +45,7 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
         "QC",
         "STAMP",
         "ATTACH_HEADER",
-        "QC_FINAL",
-        "ST5",
+        "ST5",  # no QC FINAL: the lines never scan it, its pieces wait for ST5
     ]
     procs = by_code(body["processes"])
     counts = {code: (p["waiting_qty"], p["in_progress_qty"]) for code, p in procs.items()}
@@ -58,11 +57,103 @@ def test_wip_per_process_and_bottleneck(client: TestClient) -> None:
         "QC": (1, 0),
         "STAMP": (0, 0),
         "ATTACH_HEADER": (0, 0),
-        "QC_FINAL": (0, 0),
         "ST5": (0, 0),
     }
-    assert [code for code, p in procs.items() if p["is_bottleneck"]] == ["FIN"]
     assert procs["FIN"]["labels"] == {"SWEATER": "FIN", "SWATCH": "Finishing"}
+
+
+def queues() -> None:
+    """Pieces at every kind of place: LINKING has the longest queue (3 + 2)."""
+    make_product("Q-KNIT", qty=10, style="LATER")
+    set_progress("Q-KNIT", "KNIT", started=10, finished=3)  # 7 being knitted, 3 wait for linking
+    make_product("Q-START", qty=8, style="SOONER")
+    set_progress("Q-START", "KNIT", finished=2)  # 6 not started yet, 2 wait for linking
+    make_product("Q-QC", qty=4, line=None)
+    set_progress("Q-QC", "FIN", finished=4)
+    make_product("Q-SENT", qty=9)
+    set_progress("Q-SENT", "QC", finished=9)
+    with get_engine().begin() as conn:
+        for barcode, day in (("Q-KNIT", "2026-12-20"), ("Q-START", "2026-12-10")):
+            conn.execute(
+                sa.text("UPDATE products SET target_date = :d WHERE barcode = :b"),
+                {"d": day, "b": barcode},
+            )
+
+
+def test_the_bottleneck_is_the_longest_queue(client: TestClient) -> None:
+    queues()
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    waiting = {
+        code: (p["waiting_kind"], p["waiting_qty"], p["waiting_jobs"])
+        for code, p in procs.items()
+        if p["waiting_qty"]
+    }
+    assert waiting == {
+        "KNIT": ("not_started", 6, 1),
+        "LINKING": ("queue", 5, 2),
+        "QC": ("queue", 4, 1),
+        "ST5": ("to_st5", 9, 1),
+    }
+    # Not KNIT (13 not started or being knitted) nor ST5 (9 on their way): nobody queues there for
+    # a process of the line.
+    assert [code for code, p in procs.items() if p["is_bottleneck"]] == ["LINKING"]
+
+
+def test_no_queue_is_no_bottleneck(client: TestClient) -> None:
+    make_product("Q-ONLY", qty=5)
+    set_progress("Q-ONLY", "KNIT", started=5)
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    assert procs["KNIT"]["in_progress_qty"] == 5
+    assert not any(p["is_bottleneck"] for p in procs.values())
+
+
+def test_the_queues_are_the_places_of_status_barang(client: TestClient) -> None:
+    queues()
+    make_product("Q-EMBRO", qty=3)
+    set_progress("Q-EMBRO", "FIN", finished=3)
+    set_progress("Q-EMBRO", "EMBRO", started=2)  # at EMBRO, so only the third waits for QC
+    make_product("Q-OPEN", qty=2)
+    set_progress("Q-OPEN", "KNIT", started=2)  # its SELESAI was never scanned
+    set_progress("Q-OPEN", "LINKING", finished=2)  # but it is past knitting
+    procs = by_code(client.get("/api/v1/wip", headers=reader()).json()["processes"])
+    places: dict[str, int] = {}
+    for row in client.get("/api/v1/items", headers=reader()).json()["rows"]:
+        for stage in row["stages"]:
+            places[stage["key"]] = places.get(stage["key"], 0) + stage["pcs"]
+    assert places.pop("not_started") == procs["KNIT"]["waiting_qty"]
+    assert places.pop("to_st5") == procs["ST5"]["waiting_qty"]
+    assert places == {
+        **{
+            f"queue:{code}": p["waiting_qty"]
+            for code, p in procs.items()
+            if p["waiting_qty"] and p["waiting_kind"] == "queue"
+        },
+        **{
+            f"work:{code}": p["in_progress_qty"]
+            for code, p in procs.items()
+            if p["in_progress_qty"]
+        },
+    }
+    assert (places["queue:QC"], places["work:EMBRO"]) == (5, 2)
+
+
+def test_a_queue_lists_its_jobs(client: TestClient) -> None:
+    queues()
+    res = client.get("/api/v1/wip/LINKING/jobs", headers=reader())
+    assert res.status_code == 200, res.text
+    body = res.json()
+    # The job due first is on top; the pieces are those that wait, of the job's qty.
+    assert [(r["barcode"], r["waiting_qty"], r["qty"]) for r in body["rows"]] == [
+        ("Q-START", 2, 8),
+        ("Q-KNIT", 3, 10),
+    ]
+    assert body["rows"][0]["style"] == "SOONER"
+    assert body["rows"][0]["line"] == "PARWATI"
+    assert body["rows"][0]["target_date"] == "2026-12-10"
+    # The list adds up to the number on the screen, also for one line.
+    assert client.get("/api/v1/wip/QC/jobs", headers=reader()).json()["rows"][0]["qty"] == 4
+    assert client.get("/api/v1/wip/QC/jobs?line=PARWATI", headers=reader()).json()["rows"] == []
+    assert client.get("/api/v1/wip/NOPE/jobs", headers=reader()).status_code == 404
 
 
 def test_average_minutes_today(client: TestClient, st: Stations) -> None:
@@ -161,6 +252,7 @@ def test_dashboard_in_one_request(client: TestClient, st: Stations) -> None:
     assert body["season"] == "F27"  # settings.dashboard_season
     assert by_code(body["wip"]["processes"])["KNIT"]["in_progress_qty"] == 1
     assert len(body["stations"]) == 8
+    assert body["lines"] == ["PARWATI"]  # the Line filter's choices
     assert body["recent"][0]["barcode"] == "DASH-001"
 
 

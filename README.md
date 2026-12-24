@@ -165,7 +165,7 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/report/production?product_type=` | Dashboard laporan: target kanban vs pcs per tahap, per SO, dan masalah (belum sampai ST5, ditahan, macet, qty tidak cocok) |
 | `/api/v1/analysis/output`, `/processes`, `/products`, `/workers`, `/options` | Analisis: pcs selesai per proses per hari + rencana, kinerja proses, posisi barang/SO/tipe, worker |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; `stages` (WIP, dikirim ke ST5, belum lengkap, done) dengan daftarnya |
-| `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
+| `/api/v1/wip`, `/api/v1/wip/{process}/jobs`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/wip`: antrean per proses, `is_bottleneck` = antrean terpanjang; `/wip/{process}/jobs`: job di antrean itu; `/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |
 | `/api/v1/stream` | Realtime (Server-Sent Events): setiap perubahan (`scan`, `flag`, `warehouse`, `shipment`, `import`, `master`) dengan `id`, plus `station`; yang terlewat dikirim ulang setelah reconnect |
 | `/api/v1/changes?after=` | Perubahan yang sama untuk dashboard yang polling dari server |

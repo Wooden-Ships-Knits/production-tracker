@@ -592,6 +592,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
   choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
   route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.
+- **Antrean per proses on Dashboard line** (the user, 2026-12-24: "status knit udah selesai lanjut ke linking … berapa
+  barang yang masih belum dikerjakan di linking", to see the bottleneck, on the dashboard; `/dashboard`,
+  `summary.wip_summary`, `ProcessStrip.tsx`): each process's big number is its queue, counted from the same places as
+  Status Barang (`stages.at_processes`), nothing stored: a queue is no status in the database, it follows from the
+  MULAI / SELESAI pieces. `waiting_kind` says what waiting means: `not_started` at the first process (a begun job's
+  pieces not started), `queue`, `to_st5` at ST5 (done, not received; QC FINAL has no column, no line scans it). The
+  bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A number opens its
+  jobs, the one due first on top (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`); the Line filter is `?line=`.
+  Every started job counts, also without HARI, so a number may be higher than Status Barang's list of a HARI range.
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
