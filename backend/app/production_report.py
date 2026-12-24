@@ -25,8 +25,12 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.errors import ApiError
+from app.importer import channel_of
 from app.routing import Step, load_route
 from app.summary import EMPTY_GROUP, HAS_PROGRESS, _cum_cte, _where, is_season, no_progress
+
+# The two channels of the cards SY and WH0: importer.channel_of -> the name on screen.
+CHANNELS = {"SY": "SY", "Wholesale": "WH0"}
 
 
 def _jobs(session: Session, filters: dict[str, str | None]) -> dict[str, Any]:
@@ -85,12 +89,18 @@ def production_report(
     first = next(s for s in steps if not s.is_optional)
     final = steps[-1]
     totals = {"target": 0, "not_started": 0, "received": 0}
+    # SY and WH0 (SAMPLE WH0 too), received out of the kanban's qty (the user, 2026-12-23); any
+    # other ACCOUNT is only in `totals`. Read from the ACCOUNT as written, like the Account filter.
+    channels = {name: {"target": 0, "received": 0} for name in CHANNELS.values()}
     stage_done: dict[str, int] = defaultdict(int)
     working: dict[str, int] = defaultdict(int)
     waiting: dict[str, int] = defaultdict(int)
     for barcode, at in per_job.items():
         job = jobs[barcode]
         qty = job.qty
+        channel = channels.get(CHANNELS.get(channel_of(job.account) or "", ""))
+        if channel is not None:
+            channel["target"] += qty
         if at is nothing:  # not started: nothing reached, done or in progress anywhere
             totals["target"] += qty
             totals["not_started"] += qty
@@ -100,6 +110,8 @@ def production_report(
         totals["target"] += qty
         totals["not_started"] += qty - at[first.process_code].reached
         totals["received"] += received
+        if channel is not None:
+            channel["received"] += received
         available = qty
         for s in steps:
             r = at[s.process_code]
@@ -142,6 +154,7 @@ def production_report(
         # The filters' choices, for this product type (not narrowed by the other filters).
         **_choices(session, product_type),
         "totals": {**totals, "problems": len(problems)},
+        "channels": [{"channel": name, **counts} for name, counts in channels.items()],
         "stages": [
             {
                 "process_code": s.process_code,

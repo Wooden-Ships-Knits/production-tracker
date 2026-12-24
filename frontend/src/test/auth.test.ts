@@ -30,6 +30,7 @@ describe('who opens which screen', () => {
       '/dashboard',
       '/layar-tv',
       '/laporan-gudang',
+      '/shipment',
       '/performa-worker',
       '/transaksi',
     ])
@@ -47,10 +48,10 @@ describe('who opens which screen', () => {
     for (const role of ['admin', 'leader', 'warehouse'] as const) expect(canOpen(user(role), '/hari-ini')).toBe(true)
   })
 
-  it('nobody has the Shipment screen in the menu (the user, 2026-12-11)', () => {
-    for (const role of ['admin', 'leader', 'warehouse'] as const) {
-      expect(screensFor(user(role)).map((s) => s.to)).not.toContain('/shipment')
-    }
+  it('Shipment is a screen for admin and gudang, not leaders (the user, 2026-12-22)', () => {
+    expect(canOpen(user('admin'), '/shipment')).toBe(true)
+    expect(canOpen(user('warehouse'), '/shipment')).toBe(true)
+    expect(canOpen(user('leader'), '/shipment')).toBe(false)
   })
 
   it('Performa worker is its own screen in the menu, for whoever opens Laporan gudang (the user, 2026-12-12)', () => {

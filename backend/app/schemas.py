@@ -1689,6 +1689,12 @@ class ProductionTotals(BaseModel):
     problems: int
 
 
+class ProductionChannel(BaseModel):
+    channel: Literal["SY", "WH0"] = Field(description="WH0 = Wholesale, SAMPLE WH0 included")
+    target: int = Field(description="Kanban qty of its jobs shown")
+    received: int = Field(description="Of those, finished at the last step (ST5)")
+
+
 class ProductionStage(BaseModel):
     process_code: str
     label: str
@@ -1754,6 +1760,9 @@ class ProductionReport(BaseModel):
         description="The Operator filter's choices: workers who scanned a job of this product type"
     )
     totals: ProductionTotals
+    channels: list[ProductionChannel] = Field(
+        description="SY and WH0, always both; jobs of any other ACCOUNT are only in totals"
+    )
     stages: list[ProductionStage]
     sos: list[ProductionSo]
     problems: list[ProductionProblem]
@@ -2483,6 +2492,38 @@ class ShipmentToday(BaseModel):
     lines: list[ShipmentTodayLine]
     total: ShipmentTodayTotal
     rows: list[ShipmentTodayRow]
+
+
+class ShipmentPivotCell(BaseModel):
+    complete: int
+    wip: int
+
+
+class ShipmentPivotRow(BaseModel):
+    ship_date: dt.date
+    so: str | None = Field(description="Empty: the Shopify orders of that ship date")
+    status: str = Field(description="WH0: Salesforce order type; Shopify: SY")
+    cells: dict[str, ShipmentPivotCell] = Field(
+        description="Per line code; BELUM KANBAN = no job yet"
+    )
+
+
+class ShipmentPivotSource(BaseModel):
+    key: Literal["wholesale", "shopify"]
+    label: str
+    read_at: datetime | None = Field(description="The last good read")
+    checked_at: datetime | None
+    error: str | None = Field(description="Why the latest read failed; the rows are from read_at")
+
+
+class ShipmentPivot(BaseModel):
+    """Shipment, the screen (app/shipment_pivot.py). Totals are worked out by the browser."""
+
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    lines: list[str] = Field(description="Column order")
+    rows: list[ShipmentPivotRow]
+    sources: list[ShipmentPivotSource] = Field(description="The sources set up")
 
 
 class St5HourlyNoCapacity(BaseModel):

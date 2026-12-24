@@ -93,6 +93,46 @@ def test_target_against_the_pieces_at_each_step(client: TestClient, line: None) 
     assert stages["QC_FINAL"]["label"] == "QC FINAL" and stages["EMBRO"]["is_optional"] is True
 
 
+def test_sy_and_wh0_received_against_target(client: TestClient, line: None) -> None:
+    """How many pieces of SY and of WH0 the warehouse has, out of their kanban qty (the user,
+    2026-12-23): SAMPLE WH0 is WH0, any other account (or none) is in neither."""
+    make_product("PR-D0001", qty=3, account="SAMPLE WH0")
+    set_progress("PR-D0001", "ST5", finished=2, at=now_utc())
+    make_product("PR-E0001", qty=6, account="PHOTOSHOOT")
+    make_product("PR-F0001", qty=7, account=None)
+    set_progress("PR-F0001", "ST5", finished=7, at=now_utc())
+    body = report(client)
+    assert body["channels"] == [
+        {"channel": "SY", "target": 18, "received": 0},
+        {"channel": "WH0", "target": 23, "received": 17},
+    ]
+    assert body["totals"]["target"] == 18 + 23 + 6 + 7
+    # Under the report's own filters, and both always there.
+    assert report(client, account="SY")["channels"] == [
+        {"channel": "SY", "target": 18, "received": 0},
+        {"channel": "WH0", "target": 0, "received": 0},
+    ]
+    assert report(client, product_type="SWATCH")["channels"][1] == {
+        "channel": "WH0",
+        "target": 4,
+        "received": 0,
+    }
+
+
+def test_sy_and_wh0_of_the_hari_range(client: TestClient, line: None) -> None:
+    """The page opens on today's HARI: only the jobs due that day count, received whenever."""
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET target_date = :d WHERE barcode = :b"),
+            [{"d": "2026-12-23", "b": "PR-A0001"}, {"d": "2026-12-24", "b": "PR-B0001"}],
+        )
+    day = report(client, target_from="2026-12-23", target_to="2026-12-23")
+    assert day["channels"] == [
+        {"channel": "SY", "target": 0, "received": 0},
+        {"channel": "WH0", "target": 20, "received": 15},
+    ]
+
+
 def test_per_so_one_row_per_order(client: TestClient, line: None) -> None:
     sos = report(client)["sos"]
     # One row per SO + style + color + size; the SO with more left first, its orders together.
