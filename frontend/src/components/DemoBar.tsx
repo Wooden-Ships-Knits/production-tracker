@@ -4,6 +4,7 @@ import { classifyScan } from '../lib/classify.ts'
 import { changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
 import { createScanDetector } from '../lib/scanner.ts'
 import { kioskScans, runKiosk, useDemoKiosk } from '../lib/demoKiosk.ts'
+import { useDemoPage } from '../lib/demoPage.ts'
 import { toast } from './ui/toast-manager.ts'
 import { demoBand, DemoLabel } from './DemoLabel.tsx'
 
@@ -69,6 +70,8 @@ export default function DemoBar() {
   // fill as with a scanner); "Langsung" writes the transactions at once, as on every other page.
   const kiosk = useDemoKiosk()
   const [direct, setDirect] = useState(false)
+  // A page that takes a job's barcode alone (Terima benang): the chosen job is scanned into it.
+  const page = useDemoPage()
   // Pinned at the top of the window (the user, 2026-12-21): its height goes to --demo-bar-h, so the
   // pages' own pinned title bars sit under it (index.css top-page / h-page). It wraps on a narrow window.
   const bar = useRef<HTMLDivElement>(null)
@@ -291,18 +294,33 @@ export default function DemoBar() {
               <span className="font-semibold">{whereText(job)}</span>
               {progress && <span className="ml-2 font-semibold text-blue">· {progress}</span>}
             </p>
-            <button
-              type="button"
-              className="h-9 shrink-0 rounded-lg border border-line bg-paper px-3 text-body font-semibold hover:bg-snow"
-              aria-expanded={open}
-              onClick={() => {
-                // Opening reads the job again: real scans or a Kirim ke ST5 since may have moved it.
-                if (!open) void load(job.barcode)
-                setOpen(!open)
-              }}
-            >
-              Ubah status {open ? '▴' : '▾'}
-            </button>
+            <div className="flex shrink-0 gap-2">
+              {page && (
+                <button
+                  type="button"
+                  className="h-9 shrink-0 rounded-lg bg-blue px-3 text-body font-semibold text-paper hover:bg-blue-hover"
+                  onClick={(e) => {
+                    e.currentTarget.blur()
+                    setOpen(false)
+                    page.scan(job.barcode)
+                  }}
+                >
+                  Scan ke {page.label}
+                </button>
+              )}
+              <button
+                type="button"
+                className="h-9 shrink-0 rounded-lg border border-line bg-paper px-3 text-body font-semibold hover:bg-snow"
+                aria-expanded={open}
+                onClick={() => {
+                  // Opening reads the job again: real scans or a Kirim ke ST5 since may have moved it.
+                  if (!open) void load(job.barcode)
+                  setOpen(!open)
+                }}
+              >
+                Ubah status {open ? '▴' : '▾'}
+              </button>
+            </div>
           </div>
         ) : (
           <p className="text-body text-muted">Cari job, lalu ubah statusnya tanpa scan. Hanya di staging dan dev-demo.</p>

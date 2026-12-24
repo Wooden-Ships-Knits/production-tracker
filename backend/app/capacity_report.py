@@ -421,7 +421,7 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # in their column (or NOT FULL TIME), one person in two places (`mp_shared`, counted once in Total
 # MP of every group). Their column is the process of their first scan on another job, if any. The
 # leader may put any worker of the day in another column, Tidak full time, Sample rep / dev or
-# nowhere, or give them other hours (Detail operator; `capacity_workers`, migrations 0035, 0036):
+# nowhere, or give them other hours (Detail operator; `capacity_workers`, migrations 0035, 0037):
 # the cells follow.
 
 # Processes outside the line's manpower: PPIC's header steps and the warehouse.

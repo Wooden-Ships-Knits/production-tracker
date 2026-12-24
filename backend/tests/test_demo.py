@@ -1,6 +1,7 @@
 """Demo bar (spec 2026-12-21-demo-bar-design.md): move a job forward without scanning, on staging
 and make dev-demo only."""
 
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
@@ -369,3 +370,28 @@ def test_reset_cancels_the_leaders_send_of_a_kiosk_demo_scan(demo: TestClient, s
     out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
     assert out["cancelled"] == 2
     assert (out["job"]["sent"], out["job"]["demo_rows"]) == (0, 0)
+
+
+def test_reset_cancels_the_demo_extra_yarn_only(demo: TestClient) -> None:
+    """Terima benang (spec 2026-12-23): a Tambah benang after the bar's scan goes with Reset; one
+    recorded without the bar stays."""
+
+    def add(yarn: str, marked: bool) -> None:
+        body = {
+            "entry_id": str(uuid.uuid4()),
+            "barcode": JOB,
+            "yarn": yarn,
+            "qty_g": 20,
+            "reason_code": "MESIN",
+            "demo": marked,
+        }
+        res = demo.post("/api/yarn/extras", json=body, headers=CSRF)
+        assert res.status_code == 200, res.text
+
+    add("NIGHT NAVY", True)
+    add("RED PAPRIKA", False)
+    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 1
+    out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
+    assert (out["cancelled"], out["job"]["demo_rows"]) == (1, 0)
+    job = demo.get(f"/api/yarn/jobs/{JOB}").json()
+    assert [y["yarn"] for y in job["extras"]] == ["RED PAPRIKA"]

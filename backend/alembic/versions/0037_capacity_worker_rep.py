@@ -4,15 +4,15 @@ A worker counts in SAMPLE REP/DEV from the MULAI to the SELESAI of a kanban job 
 (`capacity_report.scanned_workers`), so in Detail operator the leader may also put a worker
 there (`grp` 'rep').
 
-Revision ID: 0036
-Revises: 0035
+Revision ID: 0037
+Revises: 0036
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0036"
-down_revision = "0035"
+revision = "0037"
+down_revision = "0036"
 branch_labels = None
 depends_on = None
 
