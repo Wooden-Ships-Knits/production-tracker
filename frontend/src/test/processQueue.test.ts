@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { WipJob, WipLineQueue, WipProcess } from '../lib/api.ts'
 import {
-  barShare,
+  barParts,
   heldText,
   lineColumns,
   lineName,
@@ -35,9 +35,9 @@ const st5 = process({ process_code: 'ST5', name: 'ST5', word: 'ST5', waiting_kin
 // Dashboard line's queues (the user, 2026-12-24): done at one process, not taken up by the next.
 describe('Antrean per proses', () => {
   it('says what waiting means at each process', () => {
-    expect(waitingText(process())).toBe('pcs menunggu')
-    expect(waitingText(knit)).toBe('pcs belum mulai')
-    expect(waitingText(st5)).toBe('pcs menunggu') // the cell is ST5's own
+    expect(waitingText(process())).toBe('menunggu')
+    expect(waitingText(knit)).toBe('belum mulai')
+    expect(waitingText(st5)).toBe('menunggu diterima')
   })
 
   it("titles a process's list with the words of Status Barang", () => {
@@ -60,11 +60,29 @@ describe('Antrean per proses', () => {
     expect(queueSum([])).toBe(0)
   })
 
-  it('compares the queues with the longest one, and only the queues', () => {
+  it('totals the queues alone', () => {
     const all = [knit, process(), process({ process_code: 'QC', waiting_qty: 9 }), st5]
-    expect(all.map((p) => barShare(p, all))).toEqual([null, 1, 1 / 3, null])
-    expect(barShare(process({ waiting_qty: 0 }), [process({ waiting_qty: 0 })])).toBe(0)
     expect(totalQueue(all)).toBe(36) // neither the pieces not started nor those that left the line
+  })
+
+  it('draws waiting and in work on one scale, the busiest process the whole bar', () => {
+    const all = [
+      { ...knit, waiting_qty: 90, in_progress_qty: 10 }, // not started: no part of its bar
+      process({ waiting_qty: 30, in_progress_qty: 10 }),
+      process({ process_code: 'QC', waiting_qty: 0, in_progress_qty: 0 }),
+      { ...st5, waiting_qty: 500 }, // left the line: no bar, and not the scale's
+    ]
+    expect(all.map((p) => barParts(p, all))).toEqual([
+      { waiting: 0, working: 0.25 },
+      { waiting: 0.75, working: 0.25 },
+      { waiting: 0, working: 0 },
+      null,
+    ])
+  })
+
+  it('has an empty bar while nothing is at any process', () => {
+    const none = process({ waiting_qty: 0, in_progress_qty: 0 })
+    expect(barParts(none, [none])).toEqual({ waiting: 0, working: 0 })
   })
 })
 

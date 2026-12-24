@@ -4,11 +4,11 @@ import { num } from './format.ts'
 // Dashboard line's queues (the user, 2026-12-24): the pieces done at one process and not taken up by the next,
 // in the words of Status Barang's Posisi (app/stages.py).
 
-/** Under a process's number: what its waiting pieces wait for. */
+/** Under a process's first number: what its pieces wait for. */
 const WAITING: Record<WipProcess['waiting_kind'], string> = {
-  not_started: 'pcs belum mulai',
-  queue: 'pcs menunggu',
-  to_st5: 'pcs menunggu',
+  not_started: 'belum mulai',
+  queue: 'menunggu',
+  to_st5: 'menunggu diterima',
 }
 export const waitingText = (p: WipProcess) => WAITING[p.waiting_kind]
 
@@ -29,12 +29,14 @@ const queuesOf = (processes: readonly WipProcess[]) => processes.filter((p) => p
 /** The pieces queueing between two processes of the line. */
 export const totalQueue = (processes: readonly WipProcess[]) => queueSum(queuesOf(processes))
 
-/** A queue as a share of the longest one, for its bar; null for pieces that queue for no process of the line (not
- * started, or on their way to ST5): next to the queues their bar would say nothing. */
-export function barShare(p: WipProcess, processes: readonly WipProcess[]): number | null {
-  if (p.waiting_kind !== 'queue') return null
-  const longest = Math.max(...queuesOf(processes).map((q) => q.waiting_qty))
-  return longest > 0 ? p.waiting_qty / longest : 0
+const queued = (p: WipProcess) => (p.waiting_kind === 'queue' ? p.waiting_qty : 0)
+/** A process's bar: its queue, then the pieces in work there, as shares of the busiest process of the line (both
+ * added up), so the bars compare. The pieces not started are no queue and not in it; null at ST5, whose pieces
+ * left the line: next to the queues their bar would say nothing. */
+export function barParts(p: WipProcess, processes: readonly WipProcess[]): { waiting: number; working: number } | null {
+  if (p.waiting_kind === 'to_st5') return null
+  const most = Math.max(...processes.map((q) => (q.waiting_kind === 'to_st5' ? 0 : queued(q) + q.in_progress_qty)))
+  return most > 0 ? { waiting: queued(p) / most, working: p.in_progress_qty / most } : { waiting: 0, working: 0 }
 }
 
 // ---- Bottleneck per line ----

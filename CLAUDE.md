@@ -601,6 +601,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   pieces not started), `queue`, `to_st5` at ST5 (done, not received; QC FINAL has no column, no line scans it). The
   bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A number opens its
   jobs, the one due first on top (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`); the Line filter is `?line=`.
+  Its look is Stitch's "Pilihan A" (the user, 2026-12-24): arrows in route order, queue and pieces in work side by side and
+  as big, one bar of both on the line's scale (`barParts` in `queueText.ts`), "… belum dilanjutkan hari ini" = `paused_qty`.
   Every started job counts, also without HARI, so a number may be higher than Status Barang's list of a HARI range.
 - **Dashboard line's cards** (the user, 2026-12-24: "buat jadi editable per part2nya", "line2 mana aja yg bottleneck";
   designed in Stitch; spec `docs/superpowers/specs/2026-12-24-dashboard-line-design.md`): eight cards on 12 columns

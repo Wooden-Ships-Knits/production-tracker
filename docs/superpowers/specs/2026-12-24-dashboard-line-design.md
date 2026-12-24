@@ -13,7 +13,7 @@ screen since 2026-12-22):
 
 | Card | What | Default |
 |---|---|---|
-| Antrean per proses | each process's queue, a bar next to the longest queue, "▲ Bottleneck" | Penuh |
+| Antrean per proses | the line as a flow: each process's queue and pieces in work, one bar, "▲ Bottleneck" | Penuh |
 | Bottleneck per line | line × process, each line's longest queue amber and in words | Lebar |
 | Barang di antrean … | the jobs at the bottleneck, the longest wait on top, Lihat semua | Sedang |
 | Output per jam hari ini | the table per process with its target (not Stitch's one-target chart: each process has its own) | Lebar |
@@ -26,9 +26,21 @@ from 2026-12-14). A kiosk still opens /scan or /st5 by its own address, and a lo
 
 Any number of a queue opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line's only.
 
-Under each queue the pieces in work are the cell's second number, dark in the amber cell too (the user, 2026-12-24: "edit
-qty yg sedang dikerjakan itu lebih stand out juga"). "17 belum dilanjutkan hari ini" are the pieces of those begun on an
-earlier day whose worker has scanned nothing today (`paused_qty`); it said "dijeda dari kemarin", but they may be days old.
+## Antrean per proses
+
+Redesigned in the same Stitch project the same day (the user: "redesign pakai stitch"; two designs, "pakai yang A", the
+other one a table with bars). The processes are arrows, one to the next; ST5, the warehouse, is set apart by a line.
+
+- Two numbers side by side, as big: what waits there ("menunggu"; "belum mulai" at Rajut) and the pieces in work
+  ("dikerjakan"; the user before that: "edit qty yg sedang dikerjakan itu lebih stand out juga"). The bottleneck's queue is
+  amber, its pieces in work stay dark; Rajut's and ST5's waiting pieces are grey, they queue for no process of the line.
+- One bar of both, queue then in work, on one scale: the busiest process (queue + in work) fills it (`barParts`). Rajut's
+  pieces not started are not in it, ST5 has none. The amber bar is not always the longest: the bottleneck is the longest
+  queue alone.
+- Under it the jobs waiting, "17 belum dilanjutkan hari ini" (the pieces in work begun on an earlier day whose worker has
+  scanned nothing today, `paused_qty`; it said "dijeda dari kemarin", but they may be days old) and today's mean minutes.
+- The cells share their rows (subgrid), so numbers and bars line up also where one process's text takes two lines. A
+  narrow card breaks into two rows of processes, then two to a row.
 
 ## Bottleneck per line
 
