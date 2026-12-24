@@ -14,16 +14,19 @@ Dashboard line") in the TV's sizes, on the lines the TV shows.
 Top to bottom: the title bar as now; **Antrean per proses** across the whole width; under it, as now, the deadlines
 and Output per line at the left and Progress order minggu ini at the right, both shorter.
 
-- **The card**: title "Antrean per proses"; on its right a legend (blue square "Menunggu", dark square "Dikerjakan")
-  and "Total antrean 726 pcs" (`totalQueue`: queues between processes only, as on Dashboard line).
+- **The card**: title "Antrean per proses"; on its right a legend (blue square "Menunggu", dark square "Dikerjakan",
+  amber "▲ Bottleneck") and "Total antrean 726 pcs" (`totalQueue`: queues between processes only, as on Dashboard line).
 - **The processes** in route order, one row always (never two rows), each an arrow pointing into the next, equal
   widths. ST5 last, set apart by a thick line, on a grey ground.
 - **Each process**, in this order:
-  - its name (`word`), one line, with "▲ Bottleneck" on the same line when it is the bottleneck (in Stitch it
-    wrapped under the name);
-  - two numbers side by side and as big as each other, about 3.75rem (60px at 1080p), tabular, a caption under each
-    and a thin line between them: what waits there (`waitingText`: "belum mulai" at the first process, "menunggu")
-    and "dikerjakan";
+  - its name (`word`), one line, "▲" before it when it is the bottleneck and "▲ Bottleneck" in the card's legend
+    (built: "▲ Bottleneck" beside a name did not fit six cells, and under it, as in Stitch, cost a row that pushed the
+    last line of Output per line out of view);
+  - two numbers side by side and as big as each other, at most 3.75rem (60px at 1080p), one size for the card that
+    fits its widest number (`queueChars`), tabular, a caption under each and a thin line between them: what waits
+    there (`waitingText`: "belum mulai" at the first process, "menunggu") and "dikerjakan". From 7 processes a half
+    cell is narrower than "dikerjakan": each number has a row of its own with its caption beside it, the card no
+    taller;
   - one bar under both, 0.625rem, queue then pieces in work, on one scale for the processes shown (`barParts`).
   - ST5 has one number, "menunggu diterima", and no bar: nobody works on a piece there.
 - **Colours** as on Dashboard line, never colour alone:
@@ -33,7 +36,8 @@ and Output per line at the left and Progress order minggu ini at the right, both
 - **Left out** ("Ringkas"): the count of jobs, "… belum dilanjutkan hari ini" and the mean minutes.
 - **Nothing to click**: a TV has no hands on it. The cells open no list of jobs and take no focus.
 - **Output per line** keeps every line and TOTAL in view:
-  - its rows get shorter, down to 2.75rem (44px at 1080p; the cell text stays 1.5rem);
+  - its rows get shorter, down to 2.75rem (44px at 1080p; the cell text stays 1.5rem), TOTAL 3.5rem, and a line's MP
+    moves beside its name (the LINE column 13.5rem, PARWATI with its MP);
   - more lines than that holds still scroll inside the panel, the hours and TOTAL pinned as now;
   - a TV showing few lines keeps its rows at 4.5rem with TOTAL at the bottom, as now (`FILL_FROM_ROWS`).
 - **Sizes**: everything in rem, as the rest of the screen (`html.tv-scale`), nothing under 1.125rem (18px at 1080p).
@@ -68,24 +72,29 @@ Attach header at 0 and 0 takes the width the others need.
   process added later shows.
   - Default: none off; a TV that keeps nothing shows every process.
   - Each TV has its own, a TV on a read key too.
-  - Unknown codes are dropped when read (`parseTvOff` in `tvBoard.ts`).
+  - Read by `parseTvOff` in `tvBoard.ts`, which keeps every code (the processes are not known before the first
+    answer; a code no longer on the card hides nothing); Simpan keeps only the card's (`tvOffToKeep`).
 - **Simpan** still needs one line. Every process may be off: the card then says "Semua proses disembunyikan.
   Tampilkan lagi lewat Pengaturan."
-- **Pieces still at a process switched off** are named under the strip, "Disembunyikan, tapi masih ada barang: Stamp
-  (7 menunggu)" with ▲ when it is the bottleneck (`hiddenText`). They stay in Total antrean, never silently gone.
+- **Pieces still at a process switched off** are named in the card's title row, between the title and the legend,
+  "Disembunyikan, masih ada barang: Stamp (7 menunggu)" with ▲ when it is the bottleneck (`hiddenText`; built: a
+  line under the strip pushed the last line of Output per line out of view). With every process off they follow the
+  sentence instead. They stay in Total antrean, never silently gone.
 - **The bar's scale** is the busiest of the processes shown.
 
 ## API
 
 `GET /api/v1/report/line-display` (`LineDisplay`) gains `queue: list[WipProcess]`:
 
-- It is `summary.wip_summary(session, lines=…)` with the TV's lines (`tv_lines`; null = every line). The same
-  processes, words, kinds and bottleneck as `/api/v1/wip`, read in the same request as the rest of the board.
-- `wip_summary` gains `lines: Collection[str] | None`. With it, it reads every job on its way
-  (`_jobs_on_the_way(session, None)`) and keeps those on one of the lines as above. The mean minutes and the pieces
-  held overnight are read at the stations of those lines (`= ANY(:lines)`).
-  - `line` (one code, Dashboard line's `?line=`) is unchanged; the two are not given together.
-  - `lines` of the summary (Bottleneck per line) is not part of `queue`.
+- It is `summary.wip_of_lines(session, lines, stands_for)` with the TV's lines (`tv_lines`; null = every line). The
+  same processes, words, kinds and bottleneck as `/api/v1/wip`, read in the same request as the rest of the board.
+- `wip_of_lines` reads every job on its way (`_jobs_on_the_way(session, None)`) and keeps those on one of the lines
+  as above; `wip_summary` and it share the counting (`_wip_processes`). The mean minutes and the pieces held
+  overnight are read at the stations of those lines (`= ANY(:lines)`).
+  - `stands_for` maps a kanban text to its lines (`line_display.line_codes_of`): `summary` cannot import
+    `line_display` or `capacity_report`, which import it.
+  - `wip_summary`'s `line` (one code, Dashboard line's `?line=`) is unchanged; Bottleneck per line is not part of
+    `queue`.
 - Nothing stored, no migration. The board already reloads on every `scan` / `change` event (1.5 s debounce) and
   every minute; the queue comes with it.
   - This costs one `_jobs_on_the_way` per read, the read Dashboard line makes for `/api/v1/wip`: only the jobs with
@@ -110,8 +119,10 @@ Attach header at 0 and 0 takes the width the others need.
   - with lines, only their jobs, a job whose kanban text is "ASTIN (1LINE)" counted for ASTIN, a tandem once for
     both, a job of another line left out;
   - the bottleneck of those jobs, not of every line.
-- **`backend/tests/test_andon.py`**: `wip_summary(lines=…)` against `line=` for one line linked by code.
-- **`frontend/src/test/tvBoard.test.ts`**: `parseTvOff` (bad JSON, unknown codes, nothing kept).
+- **`backend/tests/test_andon.py`**: `wip_of_lines` against `wip_summary(line=…)` for one line linked by code, and
+  for every line.
+- **`frontend/src/test/tvBoard.test.ts`**: `parseTvOff` (bad JSON, nothing kept), `tvOffToKeep` (unknown codes
+  dropped), `queueChars`.
 - **A real browser**: the board at 1920 x 1080 and 3840 x 2160 with nine lines, every line and TOTAL in view, nothing
   overflowing; Pengaturan switching a process off and the line under the strip; a TV with two lines.
 
