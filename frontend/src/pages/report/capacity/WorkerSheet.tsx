@@ -246,6 +246,7 @@ function WorkerRow({
         )}
       </td>
       <td className={`${cellX} py-2.5 pr-6`}>
+        {/* No "(otomatis)" on the automatic Bagian (the user, 2026-12-24); an edited one names it below. */}
         <select
           aria-label={`Bagian ${w.name ?? w.badge}`}
           disabled={busy}
@@ -256,7 +257,6 @@ function WorkerRow({
           {WORKER_GROUPS.map((g) => (
             <option key={g.value} value={g.value}>
               {g.label}
-              {g.value === w.auto_group ? ' (otomatis)' : ''}
             </option>
           ))}
         </select>
