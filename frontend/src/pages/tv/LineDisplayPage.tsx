@@ -437,7 +437,7 @@ function LineBoard({ data }: { data: St5Hourly }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <table className="h-full w-full table-fixed border-separate border-spacing-0">
           <colgroup>
-            <col className="w-[12.5rem]" />
+            <col className="w-[13.5rem]" />
             {data.hours.map((h) => (
               <col key={h.hour} />
             ))}
