@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { pageX, titleRow } from '../../components/page.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
@@ -133,7 +135,7 @@ export default function TransaksiPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-page z-30 border-b border-line bg-paper pt-5 text-ink shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}>
         <div className={titleRow}>
           <h1 className="font-display text-h2">Transaksi</h1>
         </div>
@@ -141,9 +143,10 @@ export default function TransaksiPage() {
       </header>
 
       <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
-        <div
-          className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-md"
-          aria-label="Filter transaksi"
+        <FilterPanel
+          label="Filter transaksi"
+          summary={filterSummary([rangeText(from, to, daysAgo(0)), admin ? place || 'Semua line dan ST5' : places.join(', ')])}
+          className="bg-paper shadow-md"
         >
           <PeriodFilter from={from} to={to} onChange={set} />
           {admin && (
@@ -159,7 +162,7 @@ export default function TransaksiPage() {
               Tempat: <span className="font-semibold text-ink">{places.join(', ')}</span>
             </p>
           )}
-        </div>
+        </FilterPanel>
 
         {problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">

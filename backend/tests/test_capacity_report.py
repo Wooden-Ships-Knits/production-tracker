@@ -340,6 +340,167 @@ def test_data_hr_and_its_variance(gudang: TestClient) -> None:
     assert bad.status_code == 422
 
 
+def hr_workbook() -> bytes:
+    """Sheet Menu as OutputFinal has it: the daily table's titles in row 7 (LINE ... RAJUT, not side
+    by side) and Data HR at AB19 (LINE, RAJUT, LINKING, FINSHING, QC+LEADER, TOTAL, VARIANCE,
+    Mechanic), its VARIANCE a formula; a roster sheet before it."""
+    book = Workbook()
+    roster = book.active
+    assert roster is not None
+    roster.title = "Data HRD"
+    roster.append(["NIK", "Station", "NAME", " POSITION"])
+    roster.append([10, "IF - KADEK VERA", "Ayu", "Prod - Linker"])
+    menu = book.create_sheet("Menu")
+    menu.cell(7, 22, "LINE")
+    menu.cell(7, 23, "SERVICE")
+    menu.cell(7, 29, "RAJUT")
+    menu.cell(8, 22, "VERA")
+    menu.cell(8, 29, 99)
+    menu.cell(18, 29, "Data HR")
+    titles: list[Any] = ["LINE", "RAJUT", "LINKING", "FINSHING", "QC+LEADER", "TOTAL"]
+    titles += ["VARIANCE", "Mechanic"]
+    lines: list[list[Any]] = [
+        ["VERA", 17, 4, 4, 4, 26, "=AG20-26", 1],
+        ["RUPIASIH", 14, 4, "4", 3, 24, None, None],
+        ["SAROFA", None, None, None, None, None, None, None],
+        ["DEV", None, None, None, None, None, None, None],
+    ]
+    for r, values in enumerate([titles, *lines], start=19):
+        for c, value in enumerate(values, start=28):
+            menu.cell(r, c, value)
+    menu.cell(24, 28, None)
+    menu.cell(25, 28, "IMA")  # under the empty row: not part of the table
+    menu.cell(25, 29, 50)
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def hr_of(body: dict[str, Any], line: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(h for h in body["hr"] if h["line"] == line)
+    return found
+
+
+def test_data_hr_upload_from_a_file(client: TestClient) -> None:
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    files = {"file": ("output.xlsm", hr_workbook(), "application/vnd.ms-excel")}
+    url = "/api/admin/import/data-hr"
+    assert client.post(f"{url}/preview", files=files, headers=CSRF).status_code == 403
+    login(client)  # admin only
+
+    res = client.post(f"{url}/preview", files=files, headers=CSRF)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["source"], body["sheet"]) == ("file", "Menu")
+    assert body["columns"] == ["rajut", "linking", "finishing", "qc_leader", "total", "mechanic"]
+    lines = [(r["row"], r["line_text"], r["line"]) for r in body["rows"]]
+    assert lines == [
+        (20, "VERA", "VERA"),
+        (21, "RUPIASIH", "RUPI"),
+        (22, "SAROFA", None),
+        (23, "DEV", "DEV"),
+    ]
+    vera = body["rows"][0]
+    assert {k: vera[k] for k in ("rajut", "total", "mechanic", "problems")} == {
+        "rajut": 17,
+        "total": 26,
+        "mechanic": 1,
+        "problems": [],
+    }
+    assert body["rows"][1]["finishing"] == 4  # a number written as text
+
+    bad = client.post(
+        f"{url}/preview",
+        files={"file": ("x.xlsx", b"not an excel file", "application/vnd.ms-excel")},
+        headers=CSRF,
+    )
+    assert (bad.status_code, bad.json()["error"]["code"]) == (422, "bad_file")
+    other = minutes_file([(None, "LAIN", None, 90)])
+    none = client.post(
+        f"{url}/preview", files={"file": ("m.xlsx", other, "application/x")}, headers=CSRF
+    )
+    assert (none.status_code, none.json()["error"]["code"]) == (422, "no_hr_table")
+
+
+def test_data_hr_upload_from_pasted_cells(client: TestClient) -> None:
+    login(client)
+    url = "/api/admin/import/data-hr/preview-text"
+    # The title row (with the sheet's "Data HR" above it) names the columns, in any order.
+    titled = (
+        "Data HR\nLine\tTotal\tRajut\tQC + leader\nVERA\t26\t17\t4\nIMA\t20\t-\tx\nVERA\t1\t1\t1\n"
+    )
+    res = client.post(url, json={"text": titled}, headers=CSRF)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["columns"] == ["rajut", "qc_leader", "total"]
+    assert [r["row"] for r in body["rows"]] == [3, 4, 5]
+    ima = body["rows"][1]
+    assert (ima["rajut"], ima["problems"]) == (0, ["QC + leader bukan angka (x)"])
+    assert body["rows"][0]["problems"] == ["Line VERA ada 2 kali"]
+    # Without it: the sheet's order, VARIANCE read past.
+    plain = client.post(url, json={"text": "VERA\t17\t4\t4\t4\t26\t-25\t1\n"}, headers=CSRF).json()
+    assert plain["columns"] == ["rajut", "linking", "finishing", "qc_leader", "total", "mechanic"]
+    assert (plain["rows"][0]["total"], plain["rows"][0]["mechanic"]) == (26, 1)
+    big = client.post(url, json={"text": "VERA\t1001\n"}, headers=CSRF).json()
+    assert big["rows"][0]["problems"] == ["Rajut harus 0 sampai 1000"]
+    numbers_only = client.post(url, json={"text": "17\t4\n13\t3\n"}, headers=CSRF)
+    assert numbers_only.json()["error"]["code"] == "no_lines"
+    assert client.post(url, json={"text": "VERA\n"}, headers=CSRF).status_code == 422
+
+
+def test_data_hr_import(client: TestClient) -> None:
+    login(client)
+    client.put(
+        "/api/capacity/hr/IMA",
+        params={"date": DAY_A},
+        json={"rajut": 5, "total": 9, "mechanic": 2},
+        headers=CSRF,
+    )
+    before = len(changes("import"))
+    res = client.post(
+        "/api/admin/import/data-hr",
+        json={
+            "date": DAY_A,
+            "rows": [
+                {"line": "VERA", "rajut": 17, "linking": 4, "total": 26, "mechanic": None},
+                {"line": "ima", "rajut": 13, "mechanic": None},  # total not sent: kept
+            ],
+        },
+        headers=CSRF,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["date"] == DAY_A
+    vera, ima = hr_of(body, "VERA"), hr_of(body, "IMA")
+    assert (vera["rajut"], vera["total"], vera["mechanic"], vera["updated_by"]) == (
+        17,
+        26,
+        None,
+        "admin",
+    )
+    assert (ima["rajut"], ima["total"], ima["mechanic"]) == (13, 9, None)
+    feed = changes("import")[before:]
+    assert [c["keys"] for c in feed] == [{"what": "capacity_hr", "lines": ["IMA", "VERA"]}]
+
+    # All or nothing: a line outside the list, or twice, writes nothing.
+    for rows, code in (
+        ([{"line": "VERA", "rajut": 1}, {"line": "SAROFA", "rajut": 1}], "unknown_line"),
+        ([{"line": "VERA", "rajut": 1}, {"line": "VERA", "rajut": 2}], "line_twice"),
+    ):
+        bad = client.post(
+            "/api/admin/import/data-hr", json={"date": DAY_A, "rows": rows}, headers=CSRF
+        )
+        assert bad.json()["error"]["code"] == code
+    assert hr_of(sheet(client, DAY_A), "VERA")["rajut"] == 17
+    bad = client.post(
+        "/api/admin/import/data-hr",
+        json={"date": DAY_A, "rows": [{"line": "VERA", "rajut": -1}]},
+        headers=CSRF,
+    )
+    assert bad.status_code == 422
+
+
 def test_minutes_import(client: TestClient) -> None:
     make_product("500000001", product_code="K1", style="MERRY CREW CHUNKY")
     make_product("500000002", product_code="KX", style="ZEBRA CREW")
@@ -399,6 +560,11 @@ def test_excel_export(gudang: TestClient, received: None) -> None:
     header = next(r for r in values if r[0] == "LINE")
     assert vera[header.index("ACTUAL OUTPUT")] == 9
     assert vera[header.index("CAPACITY")] == pytest.approx(VERA_CAPACITY)
+    hr = [[c.value for c in r] for r in book["Data HR"].iter_rows()]
+    assert hr[0][0] == "LINE" and len(hr) == 1 + len(sheet(gudang, DAY_A)["hr"])  # Data HR alone
+    # QC SAMPLE DEV is gone from the export (the user, 2026-12-23).
+    everywhere = [c for name in book.sheetnames for r in book[name].iter_rows() for c in r]
+    assert not any("QC SAMPLE" in str(c.value or "").upper() for c in everywhere)
     manpower = [[c.value for c in r] for r in book["Manpower"].iter_rows()]
     assert manpower[0][:3] == ["TANGGAL", "LINE", "SERVICE"]
     assert {r[1] for r in manpower[1:]} == {"VERA", "IMA", "PARWATI"}  # a row typed or received
@@ -541,6 +707,7 @@ def test_manpower_comes_from_each_workers_first_scan(
         "mp_finishing": 0,
         "mp_qc_leader": 1,
         "nft_mp": 0,
+        "rep_mp": 0,
     }
     assert parwati["scanned_fields"] == ["mp_rajut", "mp_linking", "mp_qc_leader", "hours"]
     # Nobody scanned PULANG: each worker's day runs to their last scan (20, 0 and 10 minutes).
@@ -565,6 +732,37 @@ def test_typed_manpower_wins_and_emptied_shows_the_scans_again(
     assert mp(body, "PARWATI") == (1, 1, 2, 1)
 
 
+def test_finishing_follows_manpower(
+    gudang: TestClient, workers: dict[str, tuple[int, str]]
+) -> None:
+    """The user, 2026-12-22: the Finishing table is Manpower's Finishing column (who scanned
+    first at finishing) at the line's Jam kerja until typed over; its capacity is shown, but the
+    line's capacity and every MP count it once, through Total MP."""
+    body = put_cells(gudang, DAY_B, "PARWATI", hours=7, debt_override=0)
+    parwati = row(body, "PARWATI")
+    assert parwati["inputs"]["mp_finishing"] == 1  # 1001 started DAY_B at Finishing
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (1, 7)
+    assert parwati["fin_capacity"] == pytest.approx(420 / 212.5)
+    assert parwati["capacity"] == pytest.approx(420 / 212.5)  # 1 MP x 7 h, counted once
+    assert parwati["total_mp_all"] == 1
+    assert body["total"]["inputs"]["fin_hours"] is None  # hours are no sum
+    # Manpower typed: Finishing follows it.
+    parwati = row(put_cells(gudang, DAY_B, "PARWATI", mp_finishing=3, hours=8), "PARWATI")
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (3, 8)
+    assert parwati["fin_capacity"] == pytest.approx(1440 / 212.5)
+    assert parwati["capacity"] == pytest.approx(1440 / 212.5)
+    # Typed over (the user, 2026-12-22, later): the typed number wins, Manpower stays as it is and
+    # the line's capacity too.
+    parwati = row(put_cells(gudang, DAY_B, "PARWATI", fin_mp=2, fin_hours=4), "PARWATI")
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (2, 4)
+    assert (parwati["inputs"]["mp_finishing"], parwati["inputs"]["hours"]) == (3, 8)
+    assert parwati["fin_capacity"] == pytest.approx(480 / 212.5)
+    assert parwati["capacity"] == pytest.approx(1440 / 212.5)
+    # Emptied: it follows Manpower again.
+    parwati = row(put_cells(gudang, DAY_B, "PARWATI", fin_mp=None, fin_hours=None), "PARWATI")
+    assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (3, 8)
+
+
 def test_a_scan_taken_back_does_not_count(
     gudang: TestClient, workers: dict[str, tuple[int, str]]
 ) -> None:
@@ -583,13 +781,16 @@ def test_a_scan_taken_back_does_not_count(
 def test_copy_keeps_the_scans_manpower_and_hours(
     gudang: TestClient, workers: dict[str, tuple[int, str]]
 ) -> None:
-    put_cells(gudang, DAY_A, "PARWATI", mp_rajut=10, mp_linking=3, hours=7, nft_mp=1, mp_absent=2)
+    typed = {"mp_rajut": 10, "mp_linking": 3, "hours": 7, "nft_mp": 1, "rep_mp": 2, "mp_absent": 2}
+    put_cells(gudang, DAY_A, "PARWATI", **typed)
     res = gudang.post(f"/api/capacity/days/{DAY_B}/copy-previous", headers=CSRF)
     assert res.status_code == 200, res.text
     assert res.json()["copied"] == [{"line": "PARWATI", "from": DAY_A}]
     parwati = row(res.json()["day"], "PARWATI")
-    # Manpower, hours and Tidak full time stay the scans' (DAY_B: one scan, so no hours yet).
+    # Manpower, hours, Tidak full time and Sample rep / dev stay the scans' (DAY_B: one scan, so
+    # no hours yet).
     assert parwati["inputs"]["hours"] == 0 and parwati["inputs"]["nft_mp"] is None
+    assert parwati["inputs"]["rep_mp"] is None
     assert parwati["inputs"]["mp_absent"] == 2
     assert mp(res.json()["day"], "PARWATI") == (0, 0, 1, 0)
 
@@ -821,6 +1022,178 @@ def test_a_leader_edits_a_workers_day(
     assert set_worker(client, DAY_A, "1001", group="sewing").status_code == 422
     assert set_worker(client, DAY_A, "1001", hours=25).status_code == 422
     assert set_worker(client, DAY_A, "1001").status_code == 422
+
+
+def rep(body: dict[str, Any], line: str) -> tuple[Any, Any]:
+    inputs = row(body, line)["inputs"]
+    return inputs["rep_mp"], inputs["rep_hours"]
+
+
+@pytest.fixture
+def sample_line(client: TestClient) -> dict[str, tuple[int, str]]:
+    """Operators and jobs for Sample rep / dev: an SY job, two SAMPLE WH0 jobs, a PHOTOSHOOT job."""
+    for badge in ("1001", "1002", "1003"):
+        make_operator(badge, f"Operator {badge}")
+    make_product("500000040", qty=5, channel="SY", account="SY")
+    make_product("500000041", qty=5, channel="Wholesale", account="SAMPLE WH0")
+    make_product("500000042", qty=5, channel="Wholesale", account="Sample WH0")
+    make_product("500000043", qty=5, channel="PHOTOSHOOT", account="PHOTOSHOOT")
+    return pair_all()
+
+
+def at_time(monkeypatch: pytest.MonkeyPatch, minutes: float, day: str = DAY_A) -> None:
+    """Read the sheet as of t(minutes), on `day`."""
+    monkeypatch.setattr("app.capacity_report.today_local", lambda: date.fromisoformat(day))
+    monkeypatch.setattr("app.capacity_report.now_utc", lambda: t(minutes))
+
+
+def test_a_sample_job_moves_the_worker_from_mulai_to_selesai(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_line: dict[str, tuple[int, str]],
+) -> None:
+    """The user, 2026-12-23: MULAI on an SO with ACCOUNT SAMPLE adds 1 to Sample rep / dev, SELESAI
+    takes it off again. t(0) is 09:00; 12:00-13:00 is the break."""
+    st = sample_line
+    scan(client, st["LINKING"], "500000040", "MULAI", qty=1, at=t(0), badge="1002")
+    scan(client, st["RAJUT"], "500000040", "MULAI", qty=1, at=t(0), badge="1001")
+    scan(client, st["RAJUT"], "500000040", "SELESAI", qty=1, at=t(30), badge="1001")
+    # PHOTOSHOOT is no SAMPLE account (the report's SAMPLE category is not the rule).
+    scan(client, st["QC"], "500000043", "MULAI", qty=1, at=t(0), badge="1003")
+    at_time(monkeypatch, 60)
+    assert mp(sheet(client, DAY_A), "PARWATI") == (1, 1, 0, 1)
+    assert rep(sheet(client, DAY_A), "PARWATI") == (None, None)
+
+    scan(client, st["RAJUT"], "500000041", "MULAI", qty=2, at=t(60), badge="1001")
+    at_time(monkeypatch, 120)
+    body = sheet(client, DAY_A)
+    assert mp(body, "PARWATI") == (0, 1, 0, 1)
+    assert rep(body, "PARWATI") == (1, 1)  # from MULAI up to now
+    parwati = row(body, "PARWATI")
+    assert parwati["rep_capacity"] == pytest.approx(60 / 230)
+    assert (parwati["total_mp"], parwati["total_mp_all"]) == (2, 3)
+    assert {"rep_mp", "rep_hours"} <= set(parwati["scanned_fields"])
+
+    # A second worker on samples makes 2; one piece of two finished is not finished yet.
+    scan(client, st["LINKING"], "500000042", "MULAI", qty=1, at=t(120), badge="1002")
+    scan(client, st["RAJUT"], "500000041", "SELESAI", qty=1, at=t(120), badge="1001")
+    assert rep(sheet(client, DAY_A), "PARWATI") == (2, 0.5)
+
+    scan(client, st["RAJUT"], "500000041", "SELESAI", qty=1, at=t(150), badge="1001")
+    at_time(monkeypatch, 180)
+    body = sheet(client, DAY_A)
+    assert mp(body, "PARWATI") == (1, 0, 0, 1) and rep(body, "PARWATI") == (1, 1)
+    # Rajut has the hour before the sample; 1003 has scanned once.
+    assert row(body, "PARWATI")["inputs"]["hours"] == 0.5
+
+    scan(client, st["LINKING"], "500000042", "SELESAI", qty=1, at=t(170), badge="1002")
+    body = sheet(client, DAY_A)
+    assert mp(body, "PARWATI") == (1, 1, 0, 1)
+    assert rep(body, "PARWATI") == (0, None)  # nobody left: 0, not an empty cell
+
+
+def test_only_the_sample_hours_count_in_sample_rep_dev(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_line: dict[str, tuple[int, str]],
+) -> None:
+    """A day gone by: 5 hours of samples are 5 hours in Sample rep / dev, the rest is ordinary
+    production ("klo misal bikin sample hanya 5 jam kita input hanya 5 jam")."""
+    st = sample_line
+    # 09:00-15:00 without the break = 5 h of samples at Rajut (two jobs, partly at once), then 2 h
+    # on an SY job at Linking.
+    scan(client, st["RAJUT"], "500000041", "MULAI", qty=1, at=t(0), badge="1001")
+    scan(client, st["RAJUT"], "500000042", "MULAI", qty=1, at=t(60), badge="1001")
+    scan(client, st["RAJUT"], "500000041", "SELESAI", qty=1, at=t(120), badge="1001")
+    scan(client, st["RAJUT"], "500000042", "SELESAI", qty=1, at=t(360), badge="1001")
+    scan(client, st["LINKING"], "500000040", "MULAI", qty=1, at=t(360), badge="1001")
+    scan(client, st["LINKING"], "500000040", "SELESAI", qty=1, at=t(480), badge="1001")
+    operator_event(client, st["LINKING"], "LOGOUT", "1001", t(480), reason="PULANG")
+    # 1002 works on a sample only, and goes home early: all of it is sample work.
+    scan(client, st["FINISHING"], "500000041", "MULAI", qty=1, at=t(5), badge="1002")
+    scan(client, st["FINISHING"], "500000041", "SELESAI", qty=1, at=t(65), badge="1002")
+    operator_event(client, st["FINISHING"], "LOGOUT", "1002", t(70), reason="PULANG")
+    # 1003: 1 h of samples (no SELESAI before PULANG) after 1 h of SY, home early.
+    scan(client, st["QC"], "500000040", "MULAI", qty=1, at=t(0), badge="1003")
+    scan(client, st["QC"], "500000041", "MULAI", qty=1, at=t(60), badge="1003")
+    operator_event(client, st["QC"], "LOGOUT", "1003", t(120), reason="PULANG")
+    at_time(monkeypatch, 24 * 60, DAY_B)
+
+    body = sheet(client, DAY_A)
+    parwati = row(body, "PARWATI")
+    assert mp(body, "PARWATI") == (0, 1, 0, 0) and parwati["inputs"]["hours"] == 2
+    assert nft(body, "PARWATI") == (1, 1)
+    assert rep(body, "PARWATI") == (3, pytest.approx((5 + 65 / 60 + 1) / 3, abs=0.01))
+    # 1001 and 1003 are in two places: 3 people, not 5.
+    assert (parwati["total_mp"], parwati["total_mp_all"]) == (1, 3)
+    login(client)
+    put = client.put(f"/api/capacity/hr/PARWATI?date={DAY_A}", json={"total": 3}, headers=CSRF)
+    assert put.status_code == 200, put.text
+    hr = next(h for h in sheet(client, DAY_A)["hr"] if h["line"] == "PARWATI")
+    assert hr["variance"] == 0
+
+    found = {w["badge"]: w for w in workers_of(client, DAY_A)}
+    assert [(b, w["group"], w["hours"], w["sample_hours"]) for b, w in found.items()] == [
+        ("1003", "nft", 2, 1),
+        ("1001", "mp_linking", 7, 5),
+        ("1002", "rep", 1.08, 1),
+    ]
+    assert found["1002"]["status"] == "home_early"
+    # The leader's Jam kerja is the whole day; the sample hours stay the scans'.
+    body = set_worker(client, DAY_A, "1001", hours=8).json()
+    assert row(body, "PARWATI")["inputs"]["hours"] == 3
+    # A worker the leader moved counts there alone, for the whole day.
+    body = set_worker(client, DAY_A, "1001", group="mp_rajut").json()
+    assert mp(body, "PARWATI") == (1, 0, 0, 0) and row(body, "PARWATI")["inputs"]["hours"] == 8
+    assert rep(body, "PARWATI")[0] == 2
+    body = set_worker(client, DAY_A, "1001", group="rep").json()
+    assert rep(body, "PARWATI")[0] == 3 and mp(body, "PARWATI") == (0, 0, 0, 0)
+    # Typed cells win; emptied, the scans again.
+    assert rep(put_cells(client, DAY_A, "PARWATI", rep_mp=4, rep_hours=7), "PARWATI") == (4, 7)
+    body = put_cells(client, DAY_A, "PARWATI", rep_mp=None, rep_hours=None)
+    assert rep(body, "PARWATI")[0] == 3
+
+
+def test_going_home_leaves_sample_rep_dev_today(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_line: dict[str, tuple[int, str]],
+) -> None:
+    st = sample_line
+    scan(client, st["RAJUT"], "500000041", "MULAI", qty=1, at=t(0), badge="1001")
+    at_time(monkeypatch, 60)
+    assert rep(sheet(client, DAY_A), "PARWATI") == (1, 1)
+    operator_event(client, st["RAJUT"], "LOGOUT", "1001", t(120), reason="PULANG")
+    at_time(monkeypatch, 150)
+    body = sheet(client, DAY_A)
+    assert rep(body, "PARWATI") == (0, None) and nft(body, "PARWATI") == (None, None)
+    # The day after it shows what was worked; the open job counts there only once continued.
+    scan(client, st["RAJUT"], "500000040", "MULAI", qty=1, at=t(ONE_DAY), badge="1001")
+    at_time(monkeypatch, ONE_DAY + 30, DAY_B)
+    assert rep(sheet(client, DAY_A), "PARWATI") == (1, 2)
+    assert rep(sheet(client, DAY_B), "PARWATI") == (None, None)
+    scan(client, st["RAJUT"], "500000041", "MULAI", at=t(ONE_DAY + 60), badge="1001")
+    at_time(monkeypatch, ONE_DAY + 120, DAY_B)
+    assert rep(sheet(client, DAY_B), "PARWATI") == (1, 1)
+    scan(client, st["RAJUT"], "500000041", "SELESAI", qty=1, at=t(ONE_DAY + 120), badge="1001")
+    assert rep(sheet(client, DAY_B), "PARWATI") == (0, None)
+    assert mp(sheet(client, DAY_B), "PARWATI") == (1, 0, 0, 0)
+
+
+def test_a_sample_selesai_without_mulai(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_line: dict[str, tuple[int, str]],
+) -> None:
+    """No MULAI: no sample hours, unless the leader typed Jam Mulai."""
+    st = sample_line
+    scan(client, st["RAJUT"], "500000041", "SELESAI", qty=1, at=t(120), badge="1001")
+    typed = {"started_at": t(0).isoformat()}
+    scan(client, st["LINKING"], "500000042", "SELESAI", at=t(120), badge="1002", qty=1, extra=typed)
+    at_time(monkeypatch, 24 * 60, DAY_B)
+    body = sheet(client, DAY_A)
+    assert mp(body, "PARWATI") == (1, 0, 0, 0)
+    assert rep(body, "PARWATI") == (1, 2)
 
 
 def test_nothing_scanned_nor_typed_is_zero(gudang: TestClient) -> None:

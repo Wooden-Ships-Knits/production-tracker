@@ -1,6 +1,7 @@
 // The columns of Kapasitas line in the order of the OutputFinal sheet Menu (row 7), grouped as its
-// header is (Output, Manpower, Kapasitas, Per MP). NOT FULL TIME, FINISHING, SPECIAL PROJECT and
-// SAMPLE REP/DEV are tables of their own beside it, as in the sheet (EXTRA_TABLES; the user, 2026-12-14).
+// header is (Output, Manpower, Kapasitas, Per MP). NOT FULL TIME, FINISHING and SAMPLE REP/DEV are
+// tables of their own beside it, as in the sheet (EXTRA_TABLES; the user, 2026-12-14); SPECIAL PROJECT is
+// not shown (the user, 2026-12-23).
 // Typed cells (light blue in the sheet) have `input`; the rest is read-only: from the ST5 receipts
 // or worked out by the server (app/capacity_report.py).
 import type {
@@ -129,6 +130,9 @@ export function debtNote(row: MenuRow): string | null {
 /** "–" where a line has no capacity yet (no manpower and hours). */
 const noCapacity = (r: MenuRow) => (r.filled === false ? '–' : null)
 
+/** MP tersedia, Jam kerja, Kapasitas of an extra group. Finishing's cells show Manpower's Finishing column and
+ * Jam kerja until typed over (the user, 2026-12-22; the server's `capacity_report.FOLLOWS`), and its capacity
+ * is shown, not added to the line's again (its operators are already in Total MP). */
 const extra = (prefix: 'nft' | 'fin' | 'sp' | 'rep'): SheetColumn<MenuRow, CapacityInputKey>[] => [
   typed(`${prefix}_mp`, 'MP tersedia', ''),
   typed(`${prefix}_hours`, 'Jam kerja', '', { max: 24 }),
@@ -172,12 +176,12 @@ export const CAPACITY_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
   shown('qty_as_per_mp', 'Qty sesuai MP', 'Per MP'),
 ]
 
-/** The sheet's four extra groups, each a table of its own: MENPOWER AVAIL, WORKING HOUR, CAPACITY per line.
- * Their capacity adds to the line's (CAPACITY above). */
+/** The sheet's extra groups, each a table of its own: MENPOWER AVAIL, WORKING HOUR, CAPACITY per line.
+ * Their capacity adds to the line's (CAPACITY above), except Finishing's (`extra`). SPECIAL PROJECT has no
+ * table (the user, 2026-12-23): nothing is typed in it, so it adds nothing. */
 export const EXTRA_TABLES: { key: string; title: string; columns: SheetColumn<MenuRow, CapacityInputKey>[] }[] = [
   { key: 'nft', title: 'Tidak full time', columns: extra('nft') },
   { key: 'fin', title: 'Finishing', columns: extra('fin') },
-  { key: 'sp', title: 'Special project', columns: extra('sp') },
   { key: 'rep', title: 'Sample rep / dev', columns: extra('rep') },
 ]
 

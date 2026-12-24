@@ -1,5 +1,4 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import type { ReceivedItem } from '../../lib/api.ts'
 import { num } from '../../lib/format.ts'
 import { cellX, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
@@ -7,52 +6,63 @@ import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.ts
 import { usePagination } from '../../components/usePagination.tsx'
 import SearchInput from '../../components/SearchInput.tsx'
 import { searchRows } from '../../lib/search.ts'
+import { STAGES, type StageKey, type StageRow } from './reportStages.ts'
 
 /** The API groups a missing line or account as "(kosong)"; the table shows a dash. */
 const shown = (value: string) => (value === '(kosong)' ? '–' : value)
-const complete = (r: ReceivedItem) => r.received_qty >= r.qty
-const statusOf = (r: ReceivedItem) => (complete(r) ? 'Lengkap' : 'Belum lengkap')
 
-const COLUMNS: FilterColumn<ReceivedItem>[] = [
+/** The columns of a card's list: the pieces column says which pieces it counts. */
+const columnsOf = (qtyLabel: string): FilterColumn<StageRow>[] => [
   { key: 'so', label: 'SO', value: (r) => r.so_number ?? '–' },
   { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
   { key: 'color', label: 'Warna', value: (r) => r.color ?? '–' },
   { key: 'size', label: 'Ukuran', value: (r) => r.size ?? '–' },
   { key: 'line', label: 'Line', value: (r) => shown(r.line_code) },
   { key: 'channel', label: 'Account', value: (r) => shown(r.channel) },
-  { key: 'status', label: 'Status penerimaan', value: statusOf },
-  // "6 / 8 pcs" sorts by pieces received, then by the kanban qty (the collator reads the numbers).
-  { key: 'received', label: 'QTY Diterima', value: (r) => `${r.received_qty} / ${r.qty} pcs` },
+  { key: 'status', label: 'Status', value: (r) => STAGES[r.stage].label },
+  // "6 / 8 pcs" sorts by the pieces, then by the kanban qty (the collator reads the numbers).
+  { key: 'pieces', label: qtyLabel, value: (r) => `${r.pieces} / ${r.qty} pcs` },
 ]
+const COLUMNS: Record<StageKey, FilterColumn<StageRow>[]> = {
+  wip: columnsOf(STAGES.wip.qtyLabel),
+  sent: columnsOf(STAGES.sent.qtyLabel),
+  partial: columnsOf(STAGES.partial.qtyLabel),
+  complete: columnsOf(STAGES.complete.qtyLabel),
+}
 
-/** Lengkap when every piece is in, Belum lengkap when part is (the word carries it, not the
- * colour alone). */
-function StatusChip({ item }: { item: ReceivedItem }) {
-  const done = complete(item)
+const CHIP: Record<StageKey, string> = {
+  wip: 'bg-snow text-ink',
+  sent: 'bg-blue-soft text-blue',
+  partial: 'bg-sun-soft text-sun-ink',
+  complete: 'bg-kale-soft text-kale-ink',
+}
+
+/** The card the row's pieces are in (the word carries it, not the colour alone). */
+function StatusChip({ stage }: { stage: StageKey }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-body-sm font-semibold whitespace-nowrap ${
-        done ? 'bg-kale-soft text-kale-ink' : 'bg-sun-soft text-sun-ink'
-      }`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-body-sm font-semibold whitespace-nowrap ${CHIP[stage]}`}
     >
-      {statusOf(item)}
+      {STAGES[stage].label}
     </span>
   )
 }
 
-/** Produk di gudang: every product with pieces at the warehouse (complete or in part), newest
- * receipt first, a page at a time. Each column has the sheet-style filter menu of Daftar Produksi
+/** The products of the chosen card (WIP, Dikirim ke ST5, Belum lengkap, Done), or without one Produk
+ * di gudang: every product with pieces at the warehouse; the latest first, a page at a time. Each column has the sheet-style filter menu of Daftar Produksi
  * (over every product, not only the page on screen). */
 export default function ProductTable({
   items,
-  total,
+  stage,
   onExport,
 }: {
-  items: ReceivedItem[]
-  total: number
+  items: StageRow[]
+  stage: StageKey | null
   /** Export Excel: downloads every product under the page's filters (not only the rows here). */
   onExport: () => Promise<void>
 }) {
+  const name = stage ? STAGES[stage].label : 'Produk di gudang'
+  const qtyLabel = STAGES[stage ?? 'complete'].qtyLabel
   const [exporting, setExporting] = useState(false)
   // The header row stays at the top while the rows scroll (the thead is sticky).
   const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted`
@@ -64,15 +74,15 @@ export default function ProductTable({
     () => searchRows(items, query, (r) => [r.so_number, r.barcode, r.style, r.color, r.size, r.line_code, r.channel]),
     [items, query],
   )
-  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, COLUMNS)
+  const { rows, title, filtered, sorted, clear, key } = useColumnFilters(found, COLUMNS[stage ?? 'complete'])
   const paged = usePagination(rows, `${key}|${query}`, 'produk')
   return (
-    // Fills the card's height: the header band stays, the table scrolls inside.
+    // Within the card's height: the header band stays, the table scrolls inside.
     <section aria-labelledby="products-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className={panelHeader}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id="products-title" className={panelTitle}>
-            Produk di gudang <span className="tabular-nums text-muted">{num(total)} produk</span>
+            {name} <span className="tabular-nums text-muted">{num(items.length)} produk</span>
           </h2>
           <FilterSummary
             shown={rows.length}
@@ -87,10 +97,10 @@ export default function ProductTable({
           />
         </div>
         <div className="flex w-full max-w-lg items-center justify-end gap-2 sm:w-auto">
-          <SearchInput label="Cari di produk di gudang" placeholder="Cari SO, barcode, style, warna…" value={search} onChange={setSearch} />
+          <SearchInput label={`Cari di ${name}`} placeholder="Cari SO, barcode, style, warna…" value={search} onChange={setSearch} />
           <button
             type="button"
-            disabled={exporting || total === 0}
+            disabled={exporting || items.length === 0}
             onClick={() => {
               setExporting(true)
               void onExport().finally(() => setExporting(false))
@@ -105,21 +115,22 @@ export default function ProductTable({
         </div>
       </header>
       {items.length === 0 ? (
-        <p className={`${panelBody} text-muted`}>Belum ada produk diterima gudang.</p>
+        <p className={`${panelBody} text-muted`}>{stage ? STAGES[stage].empty : 'Belum ada produk diterima gudang.'}</p>
       ) : (
         <>
           <div ref={paged.top} className="min-h-0 flex-1 overflow-auto">
             <table className="w-full border-collapse">
+              {/* Set widths: the columns stay in place from one card's list to the next. */}
               <thead className={`sticky top-0 z-10 ${panelThead}`}>
                 <tr>
-                  <th className={th}>{title('so', 'SO')}</th>
-                  <th className={th}>{title('style', 'Style')}</th>
-                  <th className={th}>{title('color', 'Warna')}</th>
-                  <th className={th}>{title('size', 'Ukuran')}</th>
-                  <th className={th}>{title('line', 'Line')}</th>
-                  <th className={th}>{title('channel', 'Account')}</th>
-                  <th className={th}>{title('status', 'Status penerimaan')}</th>
-                  <th className={`${th} text-right`}>{title('received', 'QTY Diterima')}</th>
+                  <th className={`${th} w-[13%]`}>{title('so', 'SO')}</th>
+                  <th className={`${th} w-[20%]`}>{title('style', 'Style')}</th>
+                  <th className={`${th} w-[14%]`}>{title('color', 'Warna')}</th>
+                  <th className={`${th} w-[9%]`}>{title('size', 'Ukuran')}</th>
+                  <th className={`${th} w-[9%]`}>{title('line', 'Line')}</th>
+                  <th className={`${th} w-[10%]`}>{title('channel', 'Account')}</th>
+                  <th className={`${th} w-[12%]`}>{title('status', 'Status')}</th>
+                  <th className={`${th} w-[13%] text-right`}>{title('pieces', qtyLabel)}</th>
                 </tr>
               </thead>
               <tbody>
@@ -139,10 +150,10 @@ export default function ProductTable({
                     <td className={td}>{shown(item.line_code)}</td>
                     <td className={td}>{shown(item.channel)}</td>
                     <td className={td}>
-                      <StatusChip item={item} />
+                      <StatusChip stage={item.stage} />
                     </td>
                     <td className={`${td} text-right whitespace-nowrap tabular-nums`}>
-                      <span className="font-semibold">{num(item.received_qty)}</span>
+                      <span className="font-semibold">{num(item.pieces)}</span>
                       <span className="text-muted"> / {num(item.qty)} pcs</span>
                     </td>
                   </tr>
@@ -151,9 +162,6 @@ export default function ProductTable({
             </table>
           </div>
           {paged.pager}
-          {total > items.length && (
-            <p className={`${panelBody} shrink-0 border-t border-line text-body-sm text-muted`}>Menampilkan {num(items.length)} terbaru dari {num(total)}.</p>
-          )}
         </>
       )}
     </section>

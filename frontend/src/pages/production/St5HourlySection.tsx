@@ -83,7 +83,7 @@ export default function St5HourlySection({ report, date, line }: { report: St5Re
           <ul className="flex flex-wrap gap-x-6 gap-y-1 text-body-sm text-muted">
             <li className="flex items-center gap-2">
               <span className="size-3 rounded-sm" style={{ background: SERIES_COLORS.actual }} aria-hidden="true" />
-              Aktual · angka dalam pcs{data.today ? ' · * jam berjalan' : ''}
+              Actual · angka dalam pcs{data.today ? ' · * jam berjalan' : ''}
             </li>
             <li>
               <b className="text-kale-ink">↑</b> naik / <b className="text-red">↓</b> turun / = sama · selisih pcs vs{' '}

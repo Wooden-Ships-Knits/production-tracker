@@ -27,7 +27,9 @@ export function parseCell(text: string, rules: CellRules = {}): ParsedCell {
 export function cellText(value: number | null | undefined, digits = 2, percent = false): string {
   if (value === null || value === undefined) return ''
   const shown = percent ? value * 100 : value
-  const text = numberFormat({ maximumFractionDigits: digits }).format(shown)
+  // A tiny negative (an automatic debt of -0,007) would print as "-0": a value that rounds to zero shows as 0.
+  const rounded = Math.abs(shown) < 0.5 * 10 ** -digits ? 0 : shown
+  const text = numberFormat({ maximumFractionDigits: digits }).format(rounded)
   return percent ? `${text}%` : text
 }
 

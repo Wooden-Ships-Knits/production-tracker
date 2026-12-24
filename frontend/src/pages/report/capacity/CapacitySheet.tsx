@@ -1,6 +1,7 @@
 // The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all on the screen
-// Kapasitas line: the sheet Menu of a day and its four extra groups, Data HR and QC samples
-// (admin and gudang).
+// Kapasitas line: the sheet Menu of a day and its four extra groups, and Data HR (admin and
+// gudang). QC samples' card is gone (the user, 2026-12-23): QC SAMPLE DEV is no longer typed in here.
+import { useState } from 'react'
 import {
   capacityApi,
   type CapacityDay,
@@ -12,6 +13,7 @@ import {
 import { num } from '../../../lib/format.ts'
 import { panelBody } from '../../../components/panel.ts'
 import { Card } from '../Card.tsx'
+import HrUpload from './HrUpload.tsx'
 import SheetGrid from './SheetGrid.tsx'
 import {
   CAPACITY_COLUMNS,
@@ -52,16 +54,6 @@ const HR_COLUMNS: SheetColumn<CapacityHrRow, CapacityHrKey>[] = [
     note: (r) => (r.variance === null ? null : r.variance === 0 ? 'sesuai' : r.variance > 0 ? 'lebih' : 'kurang'),
   },
   { key: 'mechanic', label: 'Mekanik', group: '', input: { field: 'mechanic', max: 1000 }, value: (r) => r.mechanic },
-]
-
-const QC_COLUMNS: SheetColumn<MenuRow, CapacityInputKey>[] = [
-  {
-    key: 'qc_sample_dev',
-    label: 'QC sample dev',
-    group: '',
-    input: { field: 'qc_sample_dev', max: 100000 },
-    value: (r) => r.inputs.qc_sample_dev,
-  },
 ]
 
 function LineHead({ row }: { row: CapacityRow }) {
@@ -135,7 +127,7 @@ export function CapacitySheet({
         </p>
         <p>
           Kapasitas = pembulatan ke atas (total MP × jam × 60) / {oneDigit(data.lines[0]?.divisors.main ?? 212.5)} +
-          kapasitas tambahan − debt.{' '}
+          kapasitas tambahan (tanpa Finishing, yang sudah ada di total MP) − debt.{' '}
           {(!edit || ownLine) && 'Actual = service + SY + WH0 + sample + swatch + output sample rep. '}Debt =
           variance laporan terakhir line itu (tanpa debt-nya sendiri), kecuali diubah manual.
         </p>
@@ -144,7 +136,10 @@ export function CapacitySheet({
           di line dan bagian scan pertamanya hari itu (scan berikutnya di proses lain tidak mengubahnya). Jam kerja
           terisi dari scan juga: rata-rata pekerja itu, dari scan pertamanya (kartu ID atau produk) sampai scan
           PULANG, atau sampai scan terakhirnya bila belum PULANG, dikurangi jam istirahat. Operator yang scan
-          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya.
+          PULANG sebelum jam kerja penuh masuk Tidak full time dengan jam kerjanya. Operator yang scan MULAI job
+          sample (Account SAMPLE) pindah ke Sample rep / dev sampai scan SELESAI-nya; jam sisanya masuk bagian
+          biasanya. Tabel Finishing mengikuti
+          kolom Finishing dan Jam kerja Manpower selama tidak diketik.
           {edit &&
             ' Bagian dan jam kerja tiap operator bisa diubah di Detail operator. Angka yang diketik menggantikan semuanya; kosongkan sel untuk kembali ke hasil scan.'}
         </p>
@@ -159,9 +154,10 @@ export function CapacitySheet({
   )
 }
 
-/** NOT FULL TIME, FINISHING, SPECIAL PROJECT and SAMPLE REP/DEV: four tables of their own, as in the
- * sheet (EXTRA_TABLES; the user, 2026-12-14). Their capacity adds to the line's. MP tersedia and Jam kerja
- * are typed in (`edit`) on the screen Kapasitas line (`inPanel`, inside its container: no cards of their own). */
+/** NOT FULL TIME, FINISHING and SAMPLE REP/DEV: three tables of their own, as in the sheet (EXTRA_TABLES;
+ * the user, 2026-12-14; SPECIAL PROJECT left out on 2026-12-23). Their capacity adds to the line's, except Finishing's. MP tersedia
+ * and Jam kerja are typed in (`edit`) on the screen Kapasitas line (`inPanel`, inside its container: no cards of their
+ * own); Finishing's follow Manpower until typed over (the user, 2026-12-22). */
 export function ExtraTables({
   data,
   edit,
@@ -206,17 +202,40 @@ export function ExtraTables({
     )
   })
   return inPanel ? (
-    <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
+    <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 xl:grid-cols-3">{tables}</div>
   ) : (
-    <div className="grid gap-[0.9375rem] md:grid-cols-2 2xl:grid-cols-4">{tables}</div>
+    <div className="grid gap-[0.9375rem] md:grid-cols-2 xl:grid-cols-3">{tables}</div>
   )
 }
 
-/** Data HR and QC samples, side by side on a wide screen. */
-export function HrAndQc({ data, edit }: { data: CapacityDay; edit?: Saved }) {
+/** Data HR, the whole width. `upload` (admin): Upload Data HR in its header, the HR manpower per line from an
+ * Excel file or pasted cells (the user, 2026-12-23). */
+export function DataHr({ data, edit, upload = false }: { data: CapacityDay; edit?: Saved; upload?: boolean }) {
+  const [uploading, setUploading] = useState(false)
   return (
-    <div className="grid shrink-0 gap-[0.9375rem] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <Card title="Data HR">
+    <>
+      {uploading && edit && (
+        <HrUpload day={data.date} current={data.hr} edit={edit} onClose={() => setUploading(false)} />
+      )}
+      <Card
+        title="Data HR"
+        className="shrink-0"
+        aside={
+          upload &&
+          edit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur()
+                setUploading(true)
+              }}
+              className="inline-flex h-10 items-center rounded-lg border border-blue bg-paper px-4 font-semibold text-blue shadow-sm hover:bg-blue-soft"
+            >
+              Upload Data HR
+            </button>
+          )
+        }
+      >
         <SheetGrid<CapacityHrRow, CapacityHrKey>
           label="Data HR per line"
           head="Line"
@@ -231,24 +250,9 @@ export function HrAndQc({ data, edit }: { data: CapacityDay; edit?: Saved }) {
         />
         <p className={`${panelBody} border-t border-line text-body-sm text-muted`}>
           Manpower menurut HR per line. Variance = semua MP yang diisi hari ini (termasuk absen / bantu dan
-          kelompok tambahan) dikurangi total HR.
+          kelompok tambahan selain Finishing) dikurangi total HR.
         </p>
       </Card>
-      <Card title="QC samples">
-        <SheetGrid<MenuRow & Partial<CapacityRow>, CapacityInputKey>
-          label="QC samples per line"
-          head="Line"
-          columns={QC_COLUMNS}
-          rows={data.rows}
-          rowKey={(r) => r.line ?? ''}
-          rowHead={(r) => r.line}
-          total={{ head: 'TOTAL', row: data.total }}
-          canEdit={edit !== undefined}
-          onSave={(r, field, value) =>
-            edit ? edit(capacityApi.setCells(data.date, r.line!, { [field]: value })) : notEditable()
-          }
-        />
-      </Card>
-    </div>
+    </>
   )
 }

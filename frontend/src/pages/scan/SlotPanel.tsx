@@ -78,7 +78,7 @@ function headline(slot: Slot, status: SlotStatus, receiving: boolean): Headline 
   return { text: status.problem ?? 'Periksa scan ini', tone: 'problem' }
 }
 
-/** What the box that is scanned now is called, for "Dapat di scan setelah … di-scan". */
+/** What the box that is scanned now is called, for "Dapat di-scan setelah … di-scan". */
 const NEED_LABEL: Record<Exclude<Need, null>, string> = {
   operator: 'Karyawan',
   barcode: 'Produk',
@@ -88,7 +88,7 @@ const NEED_LABEL: Record<Exclude<Need, null>, string> = {
 
 /** What an empty box is waiting for, in its middle: a barcode glyph and "Scan …". The box to scan
  * now has a blue glyph and dark text; a box that comes later says which box has
- * to be scanned first ("Dapat di scan setelah Karyawan di-scan"). */
+ * to be scanned first ("Dapat di-scan setelah Karyawan di-scan"). */
 function ScanPrompt({
   text,
   need,
@@ -130,7 +130,7 @@ function ScanPrompt({
           <svg
             viewBox="0 0 16 16"
             aria-hidden="true"
-            className="size-3.5"
+            className="size-3.5 shrink-0"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.6"
@@ -138,7 +138,7 @@ function ScanPrompt({
             <rect x="3" y="7" width="10" height="7" rx="1.5" />
             <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
           </svg>
-          Dapat di scan setelah {waitingFor} di-scan
+          Dapat di-scan setelah {waitingFor} di-scan
         </p>
       )}
     </div>
@@ -256,13 +256,17 @@ function Scanned({
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** Between two scan boxes: the order of the scan (down when the boxes stack, right in a row). */
-function FlowArrow() {
+/** Between two scan boxes: the order of the scan (down when the boxes stack, right side by side). `turn`: between
+ * the second and third box, which are on two rows in the 2 × 2, so there is no arrow there. */
+function FlowArrow({ turn = false }: { turn?: boolean }) {
   return (
-    <div aria-hidden="true" className="grid shrink-0 place-items-center self-center text-muted">
+    <div
+      aria-hidden="true"
+      className={`grid shrink-0 place-items-center self-center text-muted ${turn ? '@2xl:hidden @5xl:grid' : ''}`}
+    >
       <svg
         viewBox="0 0 24 24"
-        className="size-8 xl:-rotate-90"
+        className="size-8 @2xl:-rotate-90"
         fill="none"
         stroke="currentColor"
         strokeWidth="2.5"
@@ -459,7 +463,7 @@ export default function SlotPanel(props: SlotPanelProps) {
           only its width animates; the box keeps its width (20% of this row, `cqw`), clipped and faded, so
           nothing in it lays out again on every frame (the user, 2026-12-18: a grid change was choppy). */}
       <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_7rem_-_var(--demo-bar-h))] lg:gap-[0.9375rem]' : 'contents'}>
-      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[0.9375rem]' : 'flex flex-col'}>
+      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[0.9375rem]' : '@container flex flex-col'}>
         <div
           className={
             receiving
@@ -503,7 +507,10 @@ export default function SlotPanel(props: SlotPanelProps) {
           className={
             receiving
               ? 'flex flex-1 flex-col'
-              : 'flex flex-col gap-[0.6875rem] xl:flex-row xl:gap-[0.9375rem]'
+              : // Four in a row where each still gets about 200px, 2 × 2 below that, stacked on a phone. By the
+                // width of this row, not the window's: the open sidebar takes 200px (the user, 2026-12-23: at
+                // 1270px they were stacked and Menunggu Konfirmasi was below the fold).
+                'flex flex-col gap-[0.6875rem] @2xl:grid @2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @5xl:flex @5xl:flex-row @5xl:gap-[0.9375rem]'
           }
         >
           {/* /st5 needs no ID card: the product is scanned straight away. */}
@@ -563,7 +570,7 @@ export default function SlotPanel(props: SlotPanelProps) {
               <ScanPrompt text="Scan barcode proses" need={status.need} wanted="card" compact />
             )}
           </Field>
-          <FlowArrow />
+          <FlowArrow turn />
 
           <Field
             className="min-h-28 min-w-0 flex-1"

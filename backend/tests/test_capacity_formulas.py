@@ -14,6 +14,7 @@ from app.capacity_report import (
     hr_variance,
     total_row,
 )
+from app.report_export import MANPOWER_COLUMNS, MENU_COLUMNS
 
 # Per-line divisors in Menu row 13-16 (SELMA/SRI/ASTIN /190 and /180, DEV /212 and x0.8).
 SELMA_LIKE = Divisors(main=190, not_full_time=180, finishing=180, special_project=180)
@@ -320,3 +321,11 @@ def test_data_hr_variance() -> None:
     parwati = MENU_0702["PARWATI"][0]
     assert hr_variance(parwati, 26) == 0  # (23 + 2 + 1) - 26
     assert hr_variance(vera, None) is None
+
+
+def test_excel_has_no_special_project() -> None:
+    """The user, 2026-12-23: Special project is gone, from Export Excel too."""
+    headers = [text for group, header, _, _ in MENU_COLUMNS for text in (group, header)]
+    headers += [header for header, _, _ in MANPOWER_COLUMNS]
+    assert "SAMPLE REP/DEV" in headers
+    assert not [text for text in headers if "SPECIAL" in text]

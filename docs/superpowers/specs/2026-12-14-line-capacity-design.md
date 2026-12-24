@@ -41,6 +41,7 @@
 | PERCENTAGE | ACTUAL ÷ CAPACITY |
 | Total MP / Qty as per MP | semua MP (dengan tambahan); (Total MP × jam × 60) ÷ 212 × 0,9 |
 | Kapasitas tambahan | NOT FULL TIME, FINISHING, SPECIAL PROJECT: ROUNDUP(MP × jam × 60) ÷ 212,5; SAMPLE REP/DEV ÷ 230 |
+| FINISHING (user 2026-12-22) | MP = kolom Finishing Manpower, jam = Jam kerja line, selama tidak diketik (angka diketik menang, dikosongkan ikut lagi); kapasitasnya ditampilkan tetapi tidak ditambahkan lagi ke CAPACITY, Total MP semua kelompok dan variance Data HR (sudah di TOTAL MP) |
 | DEBT | otomatis: VARIANCE laporan sebelumnya dari line itu, tanpa debt-nya sendiri (SOP: "kolom debt harus sama dengan variance yang ada di report terakhir"; sheet Monhtly); bisa diketik menimpa |
 
 Kekurangan kemarin (variance negatif) menaikkan kapasitas hari ini. Line tanpa manpower atau jam di hari itu

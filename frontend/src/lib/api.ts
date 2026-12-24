@@ -917,6 +917,19 @@ export interface PartialItem {
   last_received_at: string | null
 }
 
+/** A product in the card WIP or Dikirim ke ST5: its pieces there and the latest scan (or send). */
+export interface StageItem extends PartialItem {
+  stage_qty: number
+  stage_at: string | null
+}
+
+/** One card of Laporan gudang: products, different SO numbers among them, pieces. */
+export interface ReportStage {
+  products: number
+  orders: number
+  pieces: number
+}
+
 // ---- shipment (mirrors Shipment* in app/schemas.py) ---------------------------------------
 
 export interface ShipmentMetrics {
@@ -1026,6 +1039,12 @@ export interface Report {
   products_total: number
   /** Products received in part (e.g. 4/8), newest receipt first, at most 200 (every one with `all`). */
   partial: PartialItem[]
+  /** The cards of Laporan gudang, as of now: at the line, sent and not received yet, received in
+   * part, received in full. Every piece is in one card; a product may be in several. */
+  stages: Record<'wip' | 'sent' | 'partial' | 'complete', ReportStage>
+  /** The products of the first two cards, latest first (the other two are in `products`). */
+  wip: StageItem[]
+  sent: StageItem[]
 }
 
 function query(params: Record<string, string | number | null | undefined>): string {
@@ -1138,9 +1157,9 @@ export interface CapacityComputed {
 
 export const CAPACITY_MP_KEYS = ['mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader'] as const
 export type CapacityMpKey = (typeof CAPACITY_MP_KEYS)[number]
-/** The cells the scans fill in while nothing is typed: manpower, Jam kerja and Tidak full time (workers gone
- * home early, the user, 2026-12-21). */
-export type CapacityScannedKey = CapacityMpKey | 'hours' | 'nft_mp' | 'nft_hours'
+/** The cells the scans fill in while nothing is typed: manpower, Jam kerja, Tidak full time (workers gone
+ * home early, the user, 2026-12-21) and Sample rep / dev (workers on sample jobs, the user, 2026-12-23). */
+export type CapacityScannedKey = CapacityMpKey | 'hours' | 'nft_mp' | 'nft_hours' | 'rep_mp' | 'rep_hours'
 
 export interface CapacityRow extends CapacityComputed {
   line: string
@@ -1151,14 +1170,17 @@ export interface CapacityRow extends CapacityComputed {
   /** auto: the variance of debt_from without its own debt; manual: typed; null: no earlier report. */
   debt_source: 'auto' | 'manual' | null
   debt_from: string | null
-  /** Workers from the scans (the user, 2026-12-19): each once a day, in the column of their first scan, or in
-   * Tidak full time (nft_mp) when gone home early; after the leader's edits in Detail operator. */
-  scanned_mp: Record<CapacityMpKey | 'nft_mp', number>
+  /** Workers from the scans (the user, 2026-12-19): in the column of their first scan, in Sample rep / dev
+   * (rep_mp) from MULAI to SELESAI of a job with ACCOUNT SAMPLE (a day gone by: in both, each with its hours),
+   * or in Tidak full time (nft_mp) when gone home early; after the leader's edits in Detail operator. */
+  scanned_mp: Record<CapacityMpKey | 'nft_mp' | 'rep_mp', number>
   /** The average Jam kerja of those workers: first scan to PULANG (else their last scan), breaks left out. */
   scanned_hours: number | null
   /** The average Jam kerja of the workers gone home early (Tidak full time). */
   scanned_nft_hours: number | null
-  /** Manpower, hours and Tidak full time cells shown from the scans (nothing typed over them). */
+  /** The average Jam kerja of the workers on sample jobs (Sample rep / dev). */
+  scanned_rep_hours: number | null
+  /** Manpower, hours, Tidak full time and Sample rep / dev cells shown from the scans (nothing typed over them). */
   scanned_fields: CapacityScannedKey[]
   updated_at: string | null
   updated_by: string | null
@@ -1183,6 +1205,29 @@ export interface MinutesStatus {
   imported_at: string | null
   imported_by: string | null
 }
+
+/** A row of Upload Data HR's table as read (mirrors HrPreviewRow in app/schemas.py). */
+export type HrPreviewRow = {
+  /** file: the Excel row; paste: the line of the pasted block (title row included). */
+  row: number
+  /** The LINE cell as written. */
+  line_text: string
+  /** The line of Kapasitas line; null = not in its list (SAROFA), left out. */
+  line: string | null
+  /** What blocks the import: a cell that is not a number, a line twice. */
+  problems: string[]
+} & Record<CapacityHrKey, number | null>
+
+export interface HrPreview {
+  source: 'file' | 'paste'
+  sheet: string
+  /** The Data HR columns found: only these are imported, the others stay as they are. */
+  columns: CapacityHrKey[]
+  rows: HrPreviewRow[]
+}
+
+/** A line to import: the cells sent are set (null empties one), the ones left out stay. */
+export type HrImportRow = { line: string } & Partial<Record<CapacityHrKey, number | null>>
 
 export interface CapacityDay {
   as_of: string
@@ -1273,8 +1318,9 @@ export interface MinutesAdminStatus extends MinutesStatus {
   products: MinutesMatch
 }
 
-/** Where a worker of the day counts in Kapasitas line: a manpower column, Tidak full time, or nowhere. */
-export type CapacityWorkerGroup = CapacityMpKey | 'nft' | 'none'
+/** Where a worker of the day counts in Kapasitas line: a manpower column, Tidak full time, Sample rep / dev, or
+ * nowhere. */
+export type CapacityWorkerGroup = CapacityMpKey | 'nft' | 'rep' | 'none'
 
 /** Detail operator (the user, 2026-12-21): a worker's day at the line stations as Kapasitas line counts it. */
 export interface CapacityWorker {
@@ -1284,6 +1330,10 @@ export interface CapacityWorker {
   /** Process of their first scan of the day: their column. */
   process_code: string
   process_name: string | null
+  /** Worked on a job whose kanban ACCOUNT is SAMPLE that day, from MULAI to SELESAI (the user, 2026-12-23). */
+  sample: boolean
+  /** The part of auto_hours on those sample jobs. */
+  sample_hours: number
   /** First activity (ID card or scan) and last (PULANG included). */
   first_at: string | null
   last_at: string | null
@@ -1330,6 +1380,14 @@ export const capacityApi = {
   /** Admin: a line's divisors (null = the setting). */
   setLine: (line: string, body: Partial<Record<CapacityLineDivisorKey, number | null>>) =>
     request<CapacityLine>(`/api/capacity/lines/${encodeURIComponent(line)}`, { method: 'PATCH', body }),
+  /** Admin: Upload Data HR, step 1 from an Excel file (sheet Menu of OutputFinal); nothing is written. */
+  hrPreview: (file: File) => upload<HrPreview>('/api/admin/import/data-hr/preview', file),
+  /** The same from cells copied in Excel and pasted (with or without the title row). */
+  hrPreviewText: (text: string) =>
+    request<HrPreview>('/api/admin/import/data-hr/preview-text', { method: 'POST', body: { text } }),
+  /** Upload Data HR, step 2: the lines confirmed (all or nothing); the sheet of `day` worked out again. */
+  importHr: (day: string, rows: HrImportRow[]) =>
+    request<CapacityDay>('/api/admin/import/data-hr', { method: 'POST', body: { date: day, rows } }),
   /** Admin: sheet MINUTE PRODUCE of the OutputFinal workbook. */
   importMinutes: (file: File) => upload<MinutesImportReport>('/api/admin/import/standard-minutes', file),
   minutesStatus: () => request<MinutesAdminStatus>('/api/admin/import/standard-minutes'),
@@ -1798,7 +1856,8 @@ export const readApi = {
     request<ProductionReport>(`/api/v1/report/production${query(params)}`, { apiKey }),
   report: (params: Record<string, string | null>, apiKey?: string) =>
     request<Report>(`/api/v1/report/st5${query(params)}`, { apiKey }),
-  /** "Produk di gudang" as an Excel file (every product, same filters as `report`). */
+  /** "Produk di gudang", or with `stage` one card's products, as an Excel file (every product, same
+   * filters as `report`). */
   reportProductsExcel: (params: Record<string, string | null>, apiKey?: string) =>
     download(`/api/v1/report/st5/products.xlsx${query(params)}`, 'produk-di-gudang.xlsx', { apiKey }),
   outputDaily: (params: Record<string, string | null>, apiKey?: string) =>

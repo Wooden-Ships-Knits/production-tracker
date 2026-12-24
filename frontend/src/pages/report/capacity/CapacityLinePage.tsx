@@ -4,7 +4,9 @@ import { readApi } from '../../../lib/api.ts'
 import { useAuth } from '../../../lib/auth.ts'
 import { dateFormat } from '../../../lib/intl.ts'
 import { useEventStream } from '../../../lib/useEventStream.ts'
+import FilterPanel from '../../../components/FilterPanel.tsx'
 import FilterSelect from '../../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../../components/filterText.ts'
 import { pageX } from '../../../components/page.ts'
 import { daysAgo } from '../PeriodFilter.tsx'
 import CapacityInput from './CapacityInput.tsx'
@@ -71,7 +73,7 @@ export default function CapacityLinePage() {
 
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the last card, also when the page scrolls. */}
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
-        <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+        <FilterPanel label="Filter" summary={filterSummary([rangeText(day, day, daysAgo(0)), line ? `Line ${line}` : 'Semua line'])}>
           <label className="grid gap-1 text-body-sm font-semibold text-muted">
             Hari
             <span className="flex items-center gap-2">
@@ -105,7 +107,7 @@ export default function CapacityLinePage() {
               options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
             />
           )}
-        </div>
+        </FilterPanel>
 
         {noLine ? (
           <p role="alert" className="shrink-0 rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">

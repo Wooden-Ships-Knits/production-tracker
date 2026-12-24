@@ -4,6 +4,7 @@ import { ownDevices, pickListener, storedChoice } from '../../lib/remoteTarget.t
 import CameraScanner from '../scan/CameraScanner.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { pageBleed, pageX, titleRow } from '../../components/page.ts'
+import { stationGroups } from './stationGroups.ts'
 
 // /hp: the phone is only the scanner of a station. What its camera reads goes to the computer
 // that has the same station open on /scan; operator, qty and the leader's confirmation all happen
@@ -165,7 +166,6 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
     }
   }, [attempt])
 
-  const lines = [...new Set((choices ?? []).map((c) => c.line.code))]
   return (
     <main className={`flex min-h-full flex-col gap-6 bg-snow py-6 text-ink ${pageX}`}>
       <header className={`sticky top-0 z-30 -mt-6 flex items-start gap-3 border-b border-line bg-snow pt-2 pb-3 ${pageBleed} ${pageX}`}>
@@ -202,34 +202,35 @@ function Picker({ onChosen }: { onChosen: (choice: StationChoice, deviceId: numb
         />
       )}
 
-      {lines.map((code) => (
-        <section key={code} aria-labelledby={`hp-line-${code}`}>
-          <h2 id={`hp-line-${code}`} className="font-display text-h3 text-muted">
-            Line {code}
+      {stationGroups(choices ?? []).map((group) => (
+        <section key={group.key} aria-labelledby={`hp-line-${group.key}`}>
+          <h2 id={`hp-line-${group.key}`} className="font-display text-h3 text-muted">
+            {group.title}
           </h2>
           <ul className="mt-2 grid gap-2">
-            {choices!
-              .filter((c) => c.line.code === code)
-              .map((choice) => (
-                <li key={choice.id}>
-                  <button
-                    type="button"
-                    onClick={() => void pick(choice)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-md hover:border-blue"
-                  >
-                    <span className="font-display text-h2">{choice.name}</span>
-                    {/* devices_online: computers that have this station open (recent heartbeat). */}
-                    {choice.devices_online > 0 ? (
-                      <span className="flex items-center gap-2 text-body-sm font-semibold text-kale-ink">
-                        <span className="size-2.5 rounded-full bg-kale" aria-hidden="true" />
-                        {choice.devices_online > 1 ? `${choice.devices_online} komputer aktif` : 'Komputer aktif'}
-                      </span>
-                    ) : (
-                      <span className="text-body-sm text-muted">Komputer belum dibuka</span>
-                    )}
-                  </button>
-                </li>
-              ))}
+            {group.stations.map((choice) => (
+              <li key={choice.id}>
+                <button
+                  type="button"
+                  onClick={() => void pick(choice)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-left shadow-md hover:border-blue"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-display text-h2">{choice.name}</span>
+                    {group.mixed && <span className="block text-body-sm text-muted">Line {choice.line.code}</span>}
+                  </span>
+                  {/* devices_online: computers that have this station open (recent heartbeat). */}
+                  {choice.devices_online > 0 ? (
+                    <span className="flex items-center gap-2 text-body-sm font-semibold text-kale-ink">
+                      <span className="size-2.5 rounded-full bg-kale" aria-hidden="true" />
+                      {choice.devices_online > 1 ? `${choice.devices_online} komputer aktif` : 'Komputer aktif'}
+                    </span>
+                  ) : (
+                    <span className="text-body-sm text-muted">Komputer belum dibuka</span>
+                  )}
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       ))}

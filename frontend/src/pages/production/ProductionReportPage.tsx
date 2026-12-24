@@ -16,7 +16,7 @@ import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import { Card, KpiGroup } from '../report/Card.tsx'
-import { cellX, panelBody, panelThead } from '../../components/panel.ts'
+import { cellX, panel, panelBody, panelThead } from '../../components/panel.ts'
 import AnalysisView from './AnalysisView.tsx'
 import ChannelCards from './ChannelCards.tsx'
 import ProblemList from './ProblemList.tsx'
@@ -26,7 +26,9 @@ import useSt5Hourly from './useSt5Hourly.ts'
 import useCardChoice from './useCardChoice.ts'
 import { useAuth } from '../../lib/auth.ts'
 import { hariChange, hariRange, hariText, orZero, percent, PROBLEM_LABEL, soRowKey, typeName } from './format.ts'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { PRODUKSI_TABS, produksiTabChange, type ProduksiTab } from '../report/laporanTabs.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
@@ -127,7 +129,7 @@ function realtimeSheets(data: ProductionReport, sos: ProductionSo[]) {
         { header: 'Tahap', value: (s) => s.label },
         { header: 'Opsional', value: (s) => (s.is_optional ? 'Ya' : 'Tidak') },
         { header: 'Target', value: (s) => orZero(s.target), kind: 'number' },
-        { header: 'Aktual', value: (s) => orZero(s.done), kind: 'number' },
+        { header: 'Actual', value: (s) => orZero(s.done), kind: 'number' },
         { header: '% target', value: (s) => pct(s.done, s.target), kind: 'number' },
         { header: 'Dikerjakan', value: (s) => orZero(s.in_progress), kind: 'number' },
         { header: 'Menunggu', value: (s) => orZero(s.waiting), kind: 'number' },
@@ -278,6 +280,8 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
 
   const totals = data?.totals
   const stages = data?.stages ?? []
+  // Nothing due in the days shown: a message with the way out instead of a row of zeros (the user, 2026-12-23).
+  const nothingDue = data !== null && !allDays && data.sos.length === 0 && !orZero(data.totals.target) && !orZero(data.totals.problems)
   // One row per order (style + color + size): count the SOs themselves.
   const soCount = new Set(data?.sos.map((so) => so.so_number)).size
   // Target and Diterima ST5 each show one number, picked from their title (the user, 2026-12-21).
@@ -336,7 +340,18 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
             detail={Boolean(user)}
           />
         )}
-        <div className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-sm" aria-label="Filter">
+        <FilterPanel
+          label="Filter"
+          summary={filterSummary([
+            typeName(productType),
+            rangeText(hariFrom, hariTo, today),
+            line && `Line ${line}`,
+            season,
+            account,
+            operator && (data?.operators.find((o) => o.badge === operator)?.name ?? operator),
+            outputDate !== today && `Output ${rangeText(outputDate, outputDate, today)}`,
+          ])}
+        >
           {/* One type at a time (no "Semua"): each has its own route. */}
           <FilterSelect
             label="Tipe produk"
@@ -407,7 +422,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               className="h-10 rounded-lg border border-line bg-paper px-3 text-body hover:border-blue"
             />
           </label>
-        </div>
+        </FilterPanel>
 
         {problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
@@ -416,7 +431,7 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
         )}
         {!data && !problem && <p className="text-muted">Memuat…</p>}
 
-        {totals && (
+        {totals && (user || !nothingDue) && (
           <section aria-label="Angka utama" className="grid gap-[0.9375rem]">
             {/* Target and Diterima ST5 show one number each, picked from their title (the user, 2026-12-21:
                 "just show 1 data, and user can choose"), with Output per jam's projection. A TV on a read key
@@ -431,31 +446,53 @@ export default function ProductionReportPage({ view }: { view: 'realtime' | 'ana
               </div>
             )}
             {/* The job's way to ST5 in one card (the user, 2026-12-21: "combine these data into one container"). */}
-            <div className={user ? 'grid' : 'grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-5'}>
-              {!user && targetCard}
-              <KpiGroup
-                label="Alur job"
-                className={user ? '' : 'sm:col-span-2 xl:col-span-3'}
-                items={[
-                  { label: 'Belum mulai', value: pcs(totals.not_started), unit: 'pcs', hint: `${pct(totals.not_started, totals.target)}% dari target kanban` },
-                  { label: 'Di line (WIP)', value: pcs(totals.in_line), unit: 'pcs', hint: `${pct(totals.in_line, totals.target)}% dari target kanban` },
-                  // Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not.
-                  { label: 'Kirim ke ST5', value: pcs(totals.sent), unit: 'pcs', hint: `${pct(totals.sent, totals.target)}% dari target kanban` },
-                ]}
-              />
-              {!user && receivedCard}
-              {/* No Masalah card (the user, 2026-12-21): the list of problems under Per SO says it. */}
-            </div>
+            {!nothingDue && (
+              <div className={user ? 'grid' : 'grid gap-[0.9375rem] sm:grid-cols-2 xl:grid-cols-5'}>
+                {!user && targetCard}
+                <KpiGroup
+                  label="Alur job"
+                  className={user ? '' : 'sm:col-span-2 xl:col-span-3'}
+                  items={[
+                    { label: 'Belum mulai', value: pcs(totals.not_started), unit: 'pcs', hint: `${pct(totals.not_started, totals.target)}% dari target kanban` },
+                    { label: 'Di line (WIP)', value: pcs(totals.in_line), unit: 'pcs', hint: `${pct(totals.in_line, totals.target)}% dari target kanban` },
+                    // Between the line and the warehouse: what the lines sent (Kirim ke ST5), received or not.
+                    { label: 'Kirim ke ST5', value: pcs(totals.sent), unit: 'pcs', hint: `${pct(totals.sent, totals.target)}% dari target kanban` },
+                  ]}
+                />
+                {!user && receivedCard}
+                {/* No Masalah card (the user, 2026-12-21): the list of problems under Per SO says it. */}
+              </div>
+            )}
           </section>
         )}
 
-        {data?.channels && <ChannelCards channels={data.channels} today={hariToday} />}
+        {nothingDue && (
+          <section aria-labelledby="nothing-due" className={`${panel} grid justify-items-center gap-3 px-5 py-12 text-center`}>
+            <h2 id="nothing-due" className="font-display text-h2">
+              Tidak ada job dengan HARI {hariToday ? 'hari ini' : 'di tanggal ini'}
+            </h2>
+            <p className="max-w-lg text-body text-muted">
+              {line || season || account || operator
+                ? 'Filter lain juga masih aktif, jadi job di luar pilihan itu tidak ikut dihitung.'
+                : 'HARI adalah hari job harus selesai menurut kanban.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => set({ hari: 'semua', hari_dari: '', hari_sampai: '' })}
+              className="h-10 rounded-lg border border-blue bg-paper px-5 text-body font-semibold text-blue shadow-sm hover:bg-blue-soft"
+            >
+              Lihat semua tanggal
+            </button>
+          </section>
+        )}
+
+        {data?.channels && !nothingDue && <ChannelCards channels={data.channels} today={hariToday} />}
 
         {/* Output per jam (the user, 2026-12-21: one tab with Realtime). A session only: a TV on a read key
             cannot read its reports. */}
         {user && <St5HourlySection report={hourly} date={outputDate} line={line} />}
 
-        {data && (
+        {data && !nothingDue && (
           <Card
             className="shrink-0"
             title="Per SO"

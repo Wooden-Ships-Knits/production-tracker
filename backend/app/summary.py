@@ -1109,6 +1109,26 @@ def seasons(session: Session) -> list[str]:
     return sorted((s for s in found if is_season(s)), key=_season_order)
 
 
+REPORT_STAGES = ("wip", "sent", "partial", "complete")
+
+
+def _stage_pieces(r: Any) -> dict[str, int]:
+    """A job's pieces in each card of Laporan gudang (the user, 2026-12-23). A piece is in one of
+    them: `wip` at the line (started, not sent and not received), `sent` by Kirim ke ST5 and not
+    received yet, then received, under `complete` when the whole kanban is in, else `partial`.
+    So a job of 8 with 2 received, 3 on their way and 3 at the line is in three cards. Pieces ST5
+    received without a Kirim ke ST5 have left the line too."""
+    received = min(r.received, r.qty)
+    sent = min(int(r.sent), r.qty)
+    whole = received >= r.qty
+    return {
+        "wip": max(min(r.worked, r.qty) - max(sent, received), 0),
+        "sent": max(sent - received, 0),
+        "partial": 0 if whole else received,
+        "complete": received if whole else 0,
+    }
+
+
 def report_st5(
     session: Session,
     filters: Filters,
@@ -1118,15 +1138,23 @@ def report_st5(
 ) -> dict[str, Any]:
     """What the warehouse received: totals, per channel (SY / Wholesale), per line, per
     collection, per day, and the barcodes not yet complete (e.g. 4/8). `season` may be several
-    (a list): any of them matches."""
+    (a list): any of them matches. `stages` are the page's cards (the user, 2026-12-23), see
+    `_stage_pieces`."""
     where, params = _where(filters)
     rows = session.execute(
         text(
             "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, p.season,"
             " p.collection, coalesce(p.channel, :empty) AS channel,"
             " coalesce(l.code, :empty) AS line_code, coalesce(pp.finished_qty, 0) AS received,"
-            " pp.last_finished_at"
+            " pp.last_finished_at, coalesce(w.pieces, 0) AS worked, w.last_at AS worked_at,"
+            " coalesce(t.pieces, 0) AS sent, t.last_at AS sent_at"
             " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
+            # The pieces the furthest process saw, and what the lines sent (Kirim ke ST5).
+            " LEFT JOIN (SELECT barcode, max(greatest(started_qty, finished_qty)) AS pieces,"
+            "   max(last_at) AS last_at"
+            "   FROM process_progress GROUP BY barcode) w ON w.barcode = p.barcode"
+            " LEFT JOIN (SELECT barcode, sum(qty) AS pieces, max(sent_at) AS last_at"
+            "   FROM st5_sent WHERE qty > 0 GROUP BY barcode) t ON t.barcode = p.barcode"
             " LEFT JOIN process_progress pp ON pp.barcode = p.barcode AND pp.process_code ="
             "  (SELECT rs.process_code FROM route_steps rs WHERE rs.product_type = p.product_type"
             "   ORDER BY rs.seq DESC LIMIT 1)"
@@ -1195,6 +1223,28 @@ def report_st5(
     products = {r.barcode for r in rows}
     received_products = sum(1 for b, pcs in in_period.items() if pcs > 0 and b in products)
 
+    in_stage: dict[str, list[tuple[Any, int]]] = {name: [] for name in REPORT_STAGES}
+    for r in rows:
+        for name, pieces in _stage_pieces(r).items():
+            if pieces > 0:
+                in_stage[name].append((r, pieces))
+
+    def stage(name: str) -> dict[str, int]:
+        found = in_stage[name]
+        return {
+            "products": len(found),
+            "orders": len({r.so_number for r, _ in found if r.so_number}),
+            "pieces": sum(pieces for _, pieces in found),
+        }
+
+    def stage_items(name: str, last: str) -> list[dict[str, Any]]:
+        """The stage's products, the latest activity there (column `last`) first."""
+        found = sorted(in_stage[name], key=lambda x: getattr(x[0], last) or never, reverse=True)
+        return [
+            {**item(r), "stage_qty": pieces, "stage_at": getattr(r, last)}
+            for r, pieces in found[:list_max]
+        ]
+
     def item(r: Any) -> dict[str, Any]:
         return {
             "barcode": r.barcode,
@@ -1240,4 +1290,7 @@ def report_st5(
         ],
         "products_total": len(at_warehouse),
         "partial": [item(r) for r in partial[:list_max]],
+        "stages": {name: stage(name) for name in REPORT_STAGES},
+        "wip": stage_items("wip", "worked_at"),
+        "sent": stage_items("sent", "sent_at"),
     }

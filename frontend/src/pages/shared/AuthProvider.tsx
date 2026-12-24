@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { authApi, type AuthUser } from '../../lib/api.ts'
 import { AuthContext, type Auth } from '../../lib/auth.ts'
+import { checkSession } from '../../lib/session.ts'
 
 /** Checks the session cookie once on load; login and logout update it for every screen. */
 export default function AuthProvider({ children }: { children: ReactNode }) {
@@ -8,10 +9,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let stop = false
-    authApi.me().then(
-      (me) => !stop && setUser(me),
-      () => !stop && setUser(null),
-    )
+    void checkSession(authApi.me).then((me) => !stop && setUser(me))
     return () => {
       stop = true
     }

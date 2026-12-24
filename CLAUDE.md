@@ -408,8 +408,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   §8.2, in pieces: v2 spec §3). Channel (SY / Wholesale) comes from the kanban ACCOUNT column
   (`importer.channel_of`). Season is only a code like F26 / S27 (`importer.SEASON_CODE`): Product Family
   'F27 - LUXE' is season F27 + collection LUXE, 'LUXE - CHRISTMAS' is a collection (the user, 2026-12-15;
-  migration `0027` read old rows again; until it runs, the season choices keep only codes, `summary.is_season`). Laporan gudang's cards are Produk lengkap and Produk belum lengkap
-  (to date); no Sudah diterima card, those two already split it (the user, 2026-12-15). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
+  migration `0027` read old rows again; until it runs, the season choices keep only codes, `summary.is_season`). Laporan gudang's cards
+  (the user, 2026-12-23; `stages` of `/api/v1/report/st5`, `summary._stage_pieces`, `report/StageCards.tsx`, `reportStages.ts`)
+  are WIP (at the line: started, not sent, not received), Dikirim ke ST5 (`st5_sent`, not received yet; not every piece sent,
+  as Realtime's card counts) and one card with Belum lengkap (received in part) next to Done (received in full). To date,
+  never the period; every piece is in one card, so a product may be in several. A card opens its products in the list below
+  (`?status=wip|dikirim|belum-lengkap|done`; none = Produk di gudang) and Export Excel follows it (`stage`). The list's card is as tall as its rows (at most
+  the height left) and its columns have set widths, so they stay in place from card to card (the user, 2026-12-23). No Sudah
+  diterima card, Belum lengkap and Done already split it (the user, 2026-12-15). The OutputFinal reports (per month, receipt log + pivot on `/laporan`;
   output per line per day, `/api/v1/report/output`, now feeds only the /st5 chart: the Output per line
   tab, moved to Laporan on 2026-12-11 with no number cards, held only the worker report, so
   `/laporan?tab=output` and `/dashboard-laporan?view=output` open `/performa-worker`) are in
@@ -436,12 +442,27 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the setting `full_day_hours` (Jam kerja penuh, 7, Pengaturan › Kapasitas line; read with its default) counts in
   Tidak full time instead (`nft_mp`, `nft_hours` = their average), today and on a day gone by
   (`capacity_report.scanned_workers`); a line that scans gets no Tidak full time from Salin dari hari sebelumnya.
+  Sample rep / dev (the user, 2026-12-23): a worker is there (`rep_mp` +1, not in their column) from the MULAI to the
+  SELESAI of a job whose kanban ACCOUNT says SAMPLE (`SAMPLE_ACCOUNT_SQL`, the kanban's SAMPLE WH0, not the report's
+  SAMPLE category, so PHOTOSHOOT is not), read from their `work_lots` (`_sample_days`); SELESAI of its last piece takes
+  them out again. Only the sample hours are its `rep_hours` ("bikin sample hanya 5 jam kita input hanya 5 jam lalu
+  sisanya masuk ke produksi biasa"). Today shows where each worker is right now (an open sample job counts up to now);
+  a day gone by keeps both parts, the sample hours there and the rest in their column or Tidak full time (under 15
+  minutes left: all sample), one person in two places counted once in Semua MP and Data HR's variance (`mp_shared`).
+  Their column is the process of their first scan on another job, if any. A job left open counts on a later day only
+  from the MULAI that continues it, or on its SELESAI's day. A SELESAI without MULAI or Jam Mulai has no sample hours.
+  Its capacity (÷ 230, DEV × 0,8) and MP add to the line's as before; a line that scans gets none of it from Salin dari
+  hari sebelumnya. A worker the leader moved counts there alone, for the whole day.
+  Finishing (the user, 2026-12-22): the table Finishing is Manpower's Finishing column at the line's Jam kerja
+  (`capacity_report.FOLLOWS`) until a number is typed in it, which wins (emptied it follows again); its Kapasitas is
+  shown but not added to the line's again, nor to Semua MP or Data HR's variance (`ADDED_GROUPS`): those operators are
+  already in Total MP, so the Manpower calculation is unchanged.
   Detail operator (`report/capacity/WorkerSheet.tsx`; the "Detail operator" button in the header, no link on Tidak
   full time; `GET /api/capacity/days/{date}/workers`) lists every worker of the day in one list, those in Tidak full
   time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
   (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
-  gudang) changes a worker's Bagian (a column, Tidak full time, Tidak dihitung) or Jam kerja
-  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0035`, change `master` `what=capacity_worker`; the
+  gudang) changes a worker's Bagian (a column, Tidak full time, Sample rep / dev, Tidak dihitung) or Jam kerja
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0035`, `0037` adds `rep`, change `master` `what=capacity_worker`; the
   scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
   Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
   such a line stays "belum diisi" (no capacity).
@@ -463,13 +484,24 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   opens that day, `/laporan?tab=kapasitas` redirects to `/kapasitas-line?day=`, `capacityLink`): for admin and gudang
   the screen shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
   `capacity/CapacityResult.tsx`) above the typed cells, and under them receipts of lines outside the list, Data
-  HR and QC samples (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import. The typed
+  HR (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import (the QC samples card and
+  QC SAMPLE DEV in Export Excel were removed, the user, 2026-12-23; `qc_sample_dev` stays in the database and the
+  API). The typed
   table has only the typed cells plus Total MP and Kapasitas (`fillColumns`; a leader, who gets no totals, also
   Actual and Variance); the sheet's per-line result table is not shown (the user, 2026-12-14). Export Excel
   (`/report/capacity.xlsx`, sheets Menu, Manpower and Data HR) is left of "Salin dari hari sebelumnya". Actuals
   come from the same receipts, and the sheet's formulas
   (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
   variance, typed over if needed). Rekap bulanan and /st5 (totals, its ST 5 chart) read it too.
+  Upload Data HR (the user, 2026-12-23; admin only, a button in Data HR's header; `app/hr_import.py`,
+  `POST /api/admin/import/data-hr/preview`, `.../preview-text`, `.../data-hr`; `capacity/HrUpload.tsx`, rules in
+  `hrImport.ts`): Data HR's numbers per line from an Excel file (the table whose title row is LINE followed only by
+  Data HR titles, so sheet Menu AB19 of OutputFinal and not Menu's daily table; or Kapasitas line's own export) or
+  from its cells pasted (with the title row by name, without it in the sheet's order, VARIANCE read past). The
+  pop-up shows each line before → after and writes only the lines that change and the file's columns (an empty
+  cell empties it, a column not in the file stays); a line outside the list (SAROFA) is left out; a cell that is
+  not a number or a line twice blocks it; all or nothing, change `import` `what=capacity_hr`. Not the Data HRD
+  roster: the numbers are the table's, typed in Excel.
   Performa worker is its own screen, `/performa-worker` in the menu's
   Laporan group (the user, 2026-12-12; `ReportPage workers`, same period and line filters; admin and
   gudang like /laporan), built on `app/worker_report.py`
@@ -699,7 +731,8 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 - Device tokens and API keys are stored as SHA-256 only; never log or return them after creation.
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
-  account is re-read on every request, so deactivating it logs it out. Three roles: `admin` opens
+  account is re-read on every request, so deactivating it logs it out. The page's session check asks again when the request got
+  no answer (`lib/session.ts`): only a 401 or a server that stays unreachable leads to /login. Three roles: `admin` opens
   everything; `leader` (has a `line_id`) opens /scan, /terima-benang, /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
   /st5, /hp, /dashboard, /laporan-gudang and only ST5 stations (`default_action = SELESAI`), and
@@ -789,7 +822,8 @@ them; back to page 1 on a filter or sort via `useColumnFilters` `key`, not on a 
 `lib/pagination.ts`). Admin › Produk pages on the server (`limit`/`offset`) with the same bar. Working queues
 stay whole: Menunggu Konfirmasi and Daftar terima (Konfirmasi / Simpan cover every row). Every `<select>` gets the filter dropdowns' chevron from `index.css` (the user, 2026-12-14): don't draw
 another arrow or set `appearance` on one. Every box and button of a filter row is `h-10` (40px): `FilterSelect`, date boxes, preset buttons, Season;
-one sized by its padding came out 37px and lifted its neighbours' labels (the user, 2026-12-18). A row's title is a plain
+one sized by its padding came out 37px and lifted its neighbours' labels (the user, 2026-12-18). The card
+around them is `components/FilterPanel.tsx`: on a phone it folds to one Filter button with what is chosen (`filterSummary`; the user, 2026-12-23). A row's title is a plain
 `span` in a `role="group"`, never fieldset + legend (a legend sits outside the grid gap). Admin pages build from `pages/admin/ui.tsx` + `styles.ts`: `PageHeader` is the /scan and /st5 title bar (white,
 `shadow-sm`, `pt-2 pb-[7px]`, pinned; the user, 2026-12-14), every block is a `Section`, which is that
 panel card spaced like the /st5 lists (the user, 2026-12-14): only the title and Export Excel (`aside`) in the

@@ -20,10 +20,10 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
   Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
   bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
-- **Kapasitas line**, tab di halaman Kanban (`/hari-ini?tab=kapasitas`; Laporan Line `/kapasitas-line` digabung ke sini
-  dan dialihkan): sheet Menu, per line per hari. Manpower dan jam diketik di sel kuning seperti di Excel (admin dan gudang
-  semua line, leader line-nya sendiri); actual dari ST5, capacity, variance dan debt dihitung. Admin dan gudang juga
-  melihat total Actual / Kapasitas / Variance, dan mengisi Data HR dan QC samples di tab yang sama.
+- **Kapasitas line** `/kapasitas-line`, menu sendiri di bawah Kanban: sheet Menu, per line per hari. Manpower dan jam terisi
+  dari scan dan bisa diketik di sel kuning seperti di Excel (admin dan gudang semua line, leader line-nya sendiri); actual
+  dari ST5, capacity, variance dan debt dihitung. Admin dan gudang juga melihat total Actual / Kapasitas / Variance dan
+  mengisi Data HR di halaman yang sama.
 - **Laporan produksi › Realtime** (dulu `/dashboard-laporan` dan `/laporan`, sekarang dialihkan ke `/laporan-produksi`): target
   kanban vs produksi di line, realtime, per tipe produk
   (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
@@ -163,7 +163,7 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/report/output`, `/report/output/monthly`, `/report/output/log` | Output ST5 per line per hari / bulan (SY, WH0, Sample, Swatch) dan log scan + pivot |
 | `/api/v1/report/production?product_type=` | Dashboard laporan: target kanban vs pcs per tahap, per SO, dan masalah (belum sampai ST5, ditahan, macet, qty tidak cocok) |
 | `/api/v1/analysis/output`, `/processes`, `/products`, `/workers`, `/options` | Analisis: pcs selesai per proses per hari + rencana, kinerja proses, posisi barang/SO/tipe, worker |
-| `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; daftar belum lengkap |
+| `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; `stages` (WIP, dikirim ke ST5, belum lengkap, done) dengan daftarnya |
 | `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |
 | `/api/v1/stream` | Realtime (Server-Sent Events): setiap perubahan (`scan`, `flag`, `warehouse`, `shipment`, `import`, `master`) dengan `id`, plus `station`; yang terlewat dikirim ulang setelah reconnect |

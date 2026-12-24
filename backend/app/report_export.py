@@ -25,7 +25,7 @@ COLUMNS = [
     ("Ukuran", 10),
     ("Line", 14),
     ("Account", 14),
-    ("Status penerimaan", 18),
+    ("Status", 18),
     ("QTY Diterima", 14),
     ("QTY Kanban", 12),
     ("Barcode", 18),
@@ -62,7 +62,7 @@ def products_xlsx(products: list[dict[str, Any]]) -> bytes:
                 _text(p["size"]),
                 _text(p["line_code"]),
                 _text(p["channel"]),
-                "Lengkap" if complete else "Belum lengkap",
+                "Done" if complete else "Belum lengkap",
                 p["received_qty"],
                 p["qty"],
                 p["barcode"],
@@ -75,6 +75,49 @@ def products_xlsx(products: list[dict[str, Any]]) -> bytes:
     for (cell,) in sheet.iter_rows(min_row=2, min_col=len(COLUMNS), max_col=len(COLUMNS)):
         cell.number_format = "dd/mm/yyyy hh:mm"
     return _finish(book, COLUMNS)
+
+
+# The last columns of the WIP and Dikirim ke ST5 lists: (sheet, status, pieces, time).
+_STAGES = {
+    "wip": ("WIP", "WIP", "QTY di line", "Scan terakhir"),
+    "sent": ("Dikirim ke ST5", "Dikirim ke ST5", "QTY dikirim", "Terakhir dikirim"),
+}
+
+
+def stage_xlsx(items: list[dict[str, Any]], stage: str) -> bytes:
+    """The products of the card WIP or Dikirim ke ST5 of Laporan gudang, laid out as
+    `products_xlsx` with the pieces at that stage."""
+    title, status, pieces, last = _STAGES[stage]
+    columns = [
+        *COLUMNS[:7],
+        (pieces, 14),
+        *COLUMNS[8:10],
+        (last, 18),
+    ]
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = title
+    sheet.append([name for name, _ in columns])
+    for p in items:
+        sheet.append(
+            [
+                _text(p["so_number"]),
+                _text(p["style"]),
+                _text(p["color"]),
+                _text(p["size"]),
+                _text(p["line_code"]),
+                _text(p["channel"]),
+                status,
+                p["stage_qty"],
+                p["qty"],
+                p["barcode"],
+                _local(p["stage_at"]),
+            ]
+        )
+    for (cell,) in sheet.iter_rows(min_row=2, min_col=len(columns), max_col=len(columns)):
+        cell.number_format = "dd/mm/yyyy hh:mm"
+    return _finish(book, columns)
 
 
 def _finish(book: Workbook, columns: list[tuple[str, int]]) -> bytes:
@@ -295,7 +338,8 @@ def _debt_from(r: dict[str, Any]) -> str | None:
     return f"variance {r['debt_from']:%d/%m/%Y}" if r.get("debt_from") else None
 
 
-# (group above, header as in sheet Menu, value, number format)
+# (group above, header as in sheet Menu, value, number format). SPECIAL PROJECT is
+# left out, here and in the daily log below (the user, 2026-12-23), as on the screen.
 MENU_COLUMNS: list[tuple[str, str, Getter, str | None]] = [
     ("", "LINE", _key("line"), None),
     ("", "KODE", _key("short_code"), None),
@@ -330,13 +374,10 @@ MENU_COLUMNS: list[tuple[str, str, Getter, str | None]] = [
     ("FINISHING", "MENPOWER AVAIL", _input("fin_mp"), "0.##"),
     ("FINISHING", "WORKING HOUR", _input("fin_hours"), "0.##"),
     ("FINISHING", "CAPACITY", _key("fin_capacity"), "0.0"),
-    ("SPECIAL PROJECT", "MENPOWER AVAIL", _input("sp_mp"), "0.##"),
-    ("SPECIAL PROJECT", "WORKING HOUR", _input("sp_hours"), "0.##"),
-    ("SPECIAL PROJECT", "CAPACITY", _key("sp_capacity"), "0.0"),
     ("SAMPLE REP/DEV", "MENPOWER AVAIL", _input("rep_mp"), "0.##"),
     ("SAMPLE REP/DEV", "WORKING HOUR", _input("rep_hours"), "0.##"),
     ("SAMPLE REP/DEV", "CAPACITY", _key("rep_capacity"), "0.0"),
-    ("QC SAMPLES", "QC SAMPLE DEV", _input("qc_sample_dev"), "0.##"),
+    # No QC SAMPLES / QC SAMPLE DEV (the user, 2026-12-23: its card is gone from Kapasitas line).
 ]
 
 
@@ -380,9 +421,6 @@ MANPOWER_COLUMNS: list[tuple[str, Getter, str | None]] = [
     ("MENPOWER FINISHING", _input("fin_mp"), "0.##"),
     ("HOUR FINISHING", _input("fin_hours"), "0.##"),
     ("CAPACITY FINISHING", _key("fin_capacity"), "0.0"),
-    ("MENPOWER SPECIAL PROJECT", _input("sp_mp"), "0.##"),
-    ("HOUR SPECIAL PROJECT", _input("sp_hours"), "0.##"),
-    ("CAPACITY SPECIAL PROJECT", _key("sp_capacity"), "0.0"),
     ("MENPOWER SAMPLE REP", _input("rep_mp"), "0.##"),
     ("HOUR SAMPLE REP", _input("rep_hours"), "0.##"),
     ("CAPACITY SAMPLE REP", _key("rep_capacity"), "0.0"),
@@ -462,19 +500,13 @@ def _manpower_sheet(sheet: Worksheet, rows: list[dict[str, Any]]) -> None:
 
 
 def _hr_sheet(sheet: Worksheet, day: dict[str, Any]) -> None:
+    """Data HR alone: the QC SAMPLE DEV table that stood under it was removed (the user,
+    2026-12-23), so it has the filter buttons of the other sheets again."""
     sheet.title = "Data HR"
     sheet.append([name for name, _ in HR_COLUMNS])
     for r in day["hr"]:
         sheet.append([r[key] for _, key in HR_COLUMNS])
-    sheet.append([])
-    start = sheet.max_row + 1
-    sheet.append(["LINE", "QC SAMPLE DEV"])
-    _bold_row(sheet, start)
-    for r in day["rows"]:
-        sheet.append([r["line"], r["inputs"]["qc_sample_dev"]])
-    sheet.append(["TOTAL", day["total"]["inputs"]["qc_sample_dev"]])
     _style(sheet, [(name, 12) for name, _ in HR_COLUMNS])
-    sheet.auto_filter.ref = None
 
 
 def capacity_xlsx(day: dict[str, Any] | None, rows: list[dict[str, Any]]) -> bytes:

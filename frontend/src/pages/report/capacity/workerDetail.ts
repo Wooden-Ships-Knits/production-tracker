@@ -1,17 +1,18 @@
-// Detail operator of Kapasitas line (the user, 2026-12-21): who makes the manpower, Jam kerja and Tidak full
-// time cells of a day, and the leader's edit of one worker (another column or nowhere, other hours). The
-// server works the cells out again from it (capacity_report.scanned_workers).
+// Detail operator of Kapasitas line (the user, 2026-12-21): who makes the manpower, Jam kerja, Tidak full
+// time and Sample rep / dev cells of a day, and the leader's edit of one worker (another column or nowhere,
+// other hours). The server works the cells out again from it (capacity_report.scanned_workers).
 import type { CapacityWorker, CapacityWorkerGroup } from '../../../lib/api.ts'
 import { excelFileName, sheet, type ExcelColumn, type ExcelSheet } from '../../../lib/excel.ts'
 import { numberFormat } from '../../../lib/intl.ts'
 
-/** The choices of Bagian, in the sheet's order, Tidak full time after the manpower columns. */
+/** The choices of Bagian, in the sheet's order: Tidak full time and Sample rep / dev after the manpower columns. */
 export const WORKER_GROUPS: { value: CapacityWorkerGroup; label: string }[] = [
   { value: 'mp_rajut', label: 'Rajut' },
   { value: 'mp_linking', label: 'Linking' },
   { value: 'mp_finishing', label: 'Finishing' },
   { value: 'mp_qc_leader', label: 'QC + leader' },
   { value: 'nft', label: 'Tidak full time' },
+  { value: 'rep', label: 'Sample rep / dev' },
   { value: 'none', label: 'Tidak dihitung' },
 ]
 
@@ -60,6 +61,7 @@ export function workerColumns(today: boolean): ExcelColumn<CapacityWorker>[] {
     { header: 'Tidak full time', value: (w) => (w.group === 'nft' ? 'Ya' : 'Tidak') },
     { header: 'Jam kerja', value: (w) => w.hours, kind: 'number' },
     { header: 'Jam kerja dari scan', value: (w) => w.auto_hours, kind: 'number' },
+    { header: 'Jam job sample', value: (w) => w.sample_hours, kind: 'number' },
     { header: 'Bagian', value: (w) => groupLabel(w.group) },
     { header: 'Bagian dari scan', value: (w) => groupLabel(w.auto_group) },
     { header: 'Diubah oleh', value: (w) => (w.edited ? w.updated_by : null) },

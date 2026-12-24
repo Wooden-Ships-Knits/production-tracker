@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { ApiError, readApi, type Report } from '../../lib/api.ts'
-import { num } from '../../lib/format.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import ProductTable from './ProductTable.tsx'
 import SeasonFilter from './SeasonFilter.tsx'
-import { Kpi } from './Card.tsx'
+import StageCards from './StageCards.tsx'
+import { STAGES, stageOf, stageRows } from './reportStages.ts'
 import { panel } from '../../components/panel.ts'
 import { OutputMonthlyTab, ReceiptLogTab, RemainingShipmentTab, WorkerPerformanceTab } from './OutputTabs.tsx'
 import PeriodFilter, { daysAgo } from './PeriodFilter.tsx'
@@ -16,7 +16,9 @@ import { performaWorkerLink } from './performaWorkerLink.ts'
 import { capacityLink } from './capacityLink.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { toast } from '../../components/ui/toast-manager.ts'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { filterSummary, rangeText } from '../../components/filterText.ts'
 import PageTabs from '../../components/PageTabs.tsx'
 import { GUDANG_TABS, type GudangTab } from './laporanTabs.ts'
 import { pageX } from '../../components/page.ts'
@@ -41,6 +43,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const line = params.get('line') ?? ''
   const season = params.get('season') ?? ''
   const tab: Tab = workers ? 'workers' : (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'ringkasan')
+  // The card whose products the list shows (`status=wip`); none = Produk di gudang.
+  const stage = stageOf(params.get('status'))
   const own = workers
   const screenTitle = workers ? 'Performa worker' : 'Laporan gudang'
   // A tab keeps the period and line.
@@ -64,6 +68,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+  // One array while the data is the same: the list filters and sorts only when it changes.
+  const products = useMemo(() => (report ? stageRows(report, stage) : []), [report, stage])
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const set = (changes: Record<string, string>) => {
@@ -132,11 +138,11 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     })
   const periodProps = { from, to, line, apiKey, tick, onAuth: askForKey, onLines: addLines }
 
-  // Export Excel of Produk di gudang: the page's filters, every product.
+  // Export Excel of the list on screen: the page's filters and the chosen card, every product.
   async function exportProducts() {
     try {
       await readApi.reportProductsExcel(
-        { from, to, channel: channel || null, line: line || null, season: season || null },
+        { from, to, channel: channel || null, line: line || null, season: season || null, stage },
         apiKey,
       )
     } catch (e) {
@@ -145,9 +151,8 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
     }
   }
 
-  const total = report?.total
   // Ringkasan and Performa worker fit the browser window: the page does not scroll, the last table
-  // (Produk di gudang, Performa worker) takes the height left and scrolls inside (on a very short
+  // (the products, Performa worker) takes the height left and scrolls inside (on a very short
   // window it keeps a minimum and the main area scrolls).
   const fit = tab === 'ringkasan' || tab === 'workers'
 
@@ -175,12 +180,18 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             place: an extra offset there pushed the bar 36px under the title (24px elsewhere, as on
             Penerimaan ST5). The `before` strip closes the 12px between the two bars, where the cards
             scrolling by showed through. */}
-        <div
+        <FilterPanel
+          label="Filter laporan"
+          summary={filterSummary([
+            tab === 'bulanan' ? monthLabel(month) : tab === 'sisa' ? rangeText(shipDate, shipDate, daysAgo(0)) : rangeText(from, to, daysAgo(0)),
+            tab === 'ringkasan' && channel,
+            tab !== 'sisa' && (line ? `Line ${line}` : 'Semua line'),
+            tab === 'ringkasan' && season.replaceAll(',', ', '),
+          ])}
           style={{ top: fit ? 0 : `calc(var(--demo-bar-h) + ${headerHeight}px + 0.75rem)` }}
-          className={`sticky z-20 flex shrink-0 flex-wrap items-end gap-4 rounded-xl border border-line bg-paper/95 px-5 py-4 shadow-md backdrop-blur ${
+          className={`sticky z-20 bg-paper/95 shadow-md backdrop-blur ${
             !fit ? "before:absolute before:-inset-x-3 before:-top-[0.8125rem] before:h-3 before:bg-snow before:content-['']" : ''
           }`}
-          aria-label="Filter laporan"
         >
           {tab === 'bulanan' && (
             <FilterSelect
@@ -230,7 +241,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
               onChange={(picked) => set({ season: picked.join(',') })}
             />
           )}
-        </div>
+        </FilterPanel>
 
         {tab === 'workers' && <WorkerPerformanceTab {...periodProps} />}
         {tab === 'bulanan' && <OutputMonthlyTab month={month} {...periodProps} />}
@@ -243,7 +254,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
           </p>
         )}
 
-        {tab !== 'ringkasan' ? null : !report || !total ? (
+        {tab !== 'ringkasan' ? null : !report ? (
           loading ? (
             <Loading text="Memuat laporan…" />
           ) : (
@@ -252,27 +263,25 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
           <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] transition-opacity ${loading ? 'opacity-60' : ''}`}>
-            {/* No Sudah diterima card: Produk lengkap and belum lengkap already split what was received
-                (the user, 2026-12-15). */}
-            <section aria-label="Ringkasan" className="grid shrink-0 gap-[0.9375rem] sm:grid-cols-2">
-              <Kpi label="Produk lengkap" value={num(total.complete)} tone="kale" hint="semua pcs sudah di gudang" />
-              <Kpi
-                label="Produk belum lengkap"
-                value={num(total.partial)}
-                tone={total.partial > 0 ? 'sun' : 'ink'}
-                hint="sebagian sudah diterima, mis. 4/8"
-              />
-            </section>
+            <StageCards
+              stages={report.stages}
+              current={stage}
+              onSelect={(next) => set({ status: next ? STAGES[next].slug : '' })}
+            />
 
-            {/* The products behind the numbers: every product at the warehouse, newest receipt first. */}
-            <section className={`${panel} flex min-h-80 flex-1 flex-col`}>
-              <ProductTable items={report.products} total={report.products_total} onExport={exportProducts} />
-            </section>
+            {/* The products behind the numbers: the chosen card's, else every product at the warehouse. */}
+            <div className="flex min-h-[27.5rem] flex-1 sm:min-h-96 flex-col gap-[0.9375rem]">
+              {/* As tall as its rows, at most the height left (then the rows scroll inside). */}
+              <section className={`${panel} flex min-h-0 flex-col`}>
+                <ProductTable key={stage ?? ''} items={products} stage={stage} onExport={exportProducts} />
+              </section>
 
-            <p className="shrink-0 text-body-sm text-muted">
-              Produk lengkap dan belum lengkap dihitung sampai saat ini. Data per{' '}
-              {dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.as_of))}.
-            </p>
+              <p className="shrink-0 text-body-sm text-muted">
+                Angka di atas dihitung sampai saat ini, tidak mengikuti Periode. Satu produk bisa masuk ke lebih dari
+                satu kotak kalau pcs-nya ada di tahap yang berbeda. Data per{' '}
+                {dateFormat({ dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.as_of))}.
+              </p>
+            </div>
           </div>
         )}
       </main>

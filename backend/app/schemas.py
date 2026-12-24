@@ -948,6 +948,30 @@ class ReceivedItem(PartialItem):
     period_qty: int
 
 
+class StageItem(PartialItem):
+    """A product in the WIP or Dikirim ke ST5 card: its pieces there and the latest scan (or
+    Kirim ke ST5) that put them there."""
+
+    stage_qty: int
+    stage_at: datetime | None
+
+
+class ReportStage(BaseModel):
+    products: int
+    orders: int = Field(description="Different SO numbers among the products")
+    pieces: int
+
+
+class ReportStages(BaseModel):
+    """The cards of Laporan gudang, as of now (the period does not matter). Every piece is in one
+    card, so a product whose pieces are in several stages counts in each."""
+
+    wip: ReportStage = Field(description="At the line: started, not sent, not received")
+    sent: ReportStage = Field(description="Kirim ke ST5 done, not received by ST5 yet")
+    partial: ReportStage = Field(description="Received by ST5 in part, e.g. 4/8")
+    complete: ReportStage = Field(description="Received by ST5 in full")
+
+
 class Report(BaseModel):
     as_of: datetime
     from_: dt.date = Field(alias="from")
@@ -969,6 +993,11 @@ class Report(BaseModel):
     # Products received in part (e.g. 4/8), newest receipt first, at most 200 (every one with
     # ?all=1).
     partial: list[PartialItem]
+    stages: ReportStages
+    # The products of the cards WIP and Dikirim ke ST5, latest first, at most 200 (every one with
+    # ?all=1); the ones of the other two cards are in `products`.
+    wip: list[StageItem]
+    sent: list[StageItem]
 
     model_config = {"populate_by_name": True, "serialize_by_alias": True}
 
@@ -1975,8 +2004,8 @@ class CapacityInputs(BaseModel):
     output_sample_rep: float | None = None
     nft_mp: float | None = None
     nft_hours: float | None = None
-    fin_mp: float | None = None
-    fin_hours: float | None = None
+    fin_mp: float | None = Field(default=None, description="FINISHING MP: typed, else mp_finishing")
+    fin_hours: float | None = Field(default=None, description="FINISHING hours: typed, else hours")
     sp_mp: float | None = None
     sp_hours: float | None = None
     rep_mp: float | None = None
@@ -2021,6 +2050,48 @@ class CapacityHrIn(BaseModel):
     qc_leader: float | None = _mp()
     total: float | None = _mp()
     mechanic: float | None = _mp()
+
+
+CapacityHrField = Literal["rajut", "linking", "finishing", "qc_leader", "total", "mechanic"]
+
+
+class HrPreviewRow(BaseModel):
+    """A row of Upload Data HR's table as read (app/hr_import.py)."""
+
+    row: int = Field(description="Excel row (a file) or pasted line, title row included")
+    line_text: str = Field(description="The LINE cell as written")
+    line: str | None = Field(description="The line of Kapasitas line; null = not in it, left out")
+    rajut: float | None
+    linking: float | None
+    finishing: float | None
+    qc_leader: float | None
+    total: float | None
+    mechanic: float | None
+    problems: list[str] = Field(description="What blocks the import (not a number, a line twice)")
+
+
+class HrPreview(BaseModel):
+    source: Literal["file", "paste"]
+    sheet: str
+    columns: list[CapacityHrField] = Field(
+        description="The Data HR columns found: only these are imported"
+    )
+    rows: list[HrPreviewRow]
+
+
+class HrPasteIn(BaseModel):
+    text: str = Field(max_length=1024 * 1024, description="Cells copied from Excel")
+
+
+class HrImportLine(CapacityHrIn):
+    """A line to import: the cells sent are set (null empties one), the rest stay."""
+
+    line: str = Field(min_length=1, max_length=40)
+
+
+class HrImportIn(BaseModel):
+    date: dt.date = Field(description="The day whose sheet is returned")
+    rows: list[HrImportLine] = Field(min_length=1, max_length=100)
 
 
 class CapacityLineIn(BaseModel):
@@ -2092,19 +2163,30 @@ class CapacityComputed(BaseModel):
 
 
 CapacityScannedField = Literal[
-    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "hours", "nft_mp", "nft_hours"
+    "mp_rajut",
+    "mp_linking",
+    "mp_finishing",
+    "mp_qc_leader",
+    "hours",
+    "nft_mp",
+    "nft_hours",
+    "rep_mp",
+    "rep_hours",
 ]
 
 
 class CapacityScannedMp(BaseModel):
-    """Workers counted from the scans: each once a day, in the column of their first scan, or in
-    Tidak full time (nft_mp) when gone home early; after the leader's edits (Detail operator)."""
+    """Workers counted from the scans: in the column of their first scan, in Sample rep / dev
+    (rep_mp) from MULAI to SELESAI of a job with ACCOUNT SAMPLE (a day gone by: in both, each with
+    its hours), or in Tidak full time (nft_mp) when gone home early; after the leader's edits
+    (Detail operator)."""
 
     mp_rajut: int
     mp_linking: int
     mp_finishing: int
     mp_qc_leader: int
     nft_mp: int
+    rep_mp: int
 
 
 class CapacityRow(CapacityComputed):
@@ -2126,9 +2208,12 @@ class CapacityRow(CapacityComputed):
     scanned_nft_hours: float | None = Field(
         description="The average Jam kerja of the workers gone home early (Tidak full time)"
     )
+    scanned_rep_hours: float | None = Field(
+        description="The average Jam kerja of the workers on sample jobs (Sample rep / dev)"
+    )
     scanned_fields: list[CapacityScannedField] = Field(
-        description="Manpower, hours and Tidak full time cells shown from the scans (nothing typed"
-        " over them)"
+        description="Manpower, hours, Tidak full time and Sample rep / dev cells shown from the"
+        " scans (nothing typed over them)"
     )
     updated_at: datetime | None
     updated_by: str | None
@@ -2140,7 +2225,7 @@ class CapacityTotal(CapacityComputed):
 
 
 CapacityWorkerGroup = Literal[
-    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "nft", "none"
+    "mp_rajut", "mp_linking", "mp_finishing", "mp_qc_leader", "nft", "rep", "none"
 ]
 
 
@@ -2152,6 +2237,10 @@ class CapacityWorker(BaseModel):
     line: str
     process_code: str = Field(description="Process of their first scan of the day: their column")
     process_name: str | None
+    sample: bool = Field(
+        description="Worked on a job whose kanban ACCOUNT is SAMPLE that day (MULAI to SELESAI)"
+    )
+    sample_hours: float = Field(description="The part of auto_hours on those sample jobs")
     first_at: datetime | None = Field(description="First activity: ID card or scan")
     last_at: datetime | None = Field(description="Last activity, PULANG included")
     pulang_at: datetime | None = Field(description="PULANG, when it is their last activity")

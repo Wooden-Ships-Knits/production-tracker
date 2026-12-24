@@ -1804,14 +1804,14 @@ function Kiosk({
           {outputSpan && <span className="text-body-sm text-muted">{outputSpan}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Realtime only while the period counts today; no words after it (#82: they repeated the chart). */}
+          {/* Live only while the period counts today; no words after it (#82: they repeated the chart). */}
           {outputLive && (
             <p className="flex items-center gap-2 text-body text-muted">
               <span
                 className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
                 aria-hidden="true"
               />
-              {outputStream === 'live' ? 'Realtime' : 'Menyambung…'}
+              {outputStream === 'live' ? 'Live' : 'Menyambung…'}
             </p>
           )}
           <button

@@ -17,12 +17,10 @@ const td = `${cellX} py-2 whitespace-nowrap`
 const button =
   'h-9 rounded-lg border border-line bg-paper px-3 text-body-sm font-semibold text-blue hover:border-blue hover:bg-blue-soft'
 
-// Detail, Edit and Riwayat edit stay in view at the right edge while the wide table scrolls sideways,
-// each in its own column of a fixed width, so a button is always in the same place.
-const detailCol = 'sticky right-64 w-24 min-w-24 shadow-[-1px_0_0_var(--color-line)]'
-const editCol = 'sticky right-40 w-24 min-w-24'
-const historyCol = 'sticky right-0 w-40 min-w-40 max-w-40'
-const none = <span className="inline-flex h-9 items-center px-2 text-muted">–</span>
+// Detail, Edit and Riwayat stay in view at the right edge while the wide table scrolls sideways, in one column
+// (the user, 2026-12-23: a column each hid the ones from Status on at 1270px). Edit keeps its place when a row
+// has none, so a button is always in the same place.
+const actionCol = 'sm:sticky sm:right-0 w-68 min-w-68 max-w-68 sm:shadow-[-1px_0_0_var(--color-line)]'
 const date = (iso: string) => dateFormat({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
 const isAction = (a: string | null): a is Action => a === 'MULAI' || a === 'SELESAI'
 
@@ -107,9 +105,9 @@ const logSheet = (rows: LogRow[]) =>
   )
 
 /** Tab Data transaksi of Transaksi: every transaction of the period as it is now (cancelled, refused and
- * held ones too), newest first, with its column filters; column Detail opens the job (its processes,
- * sends to ST5 and scans; the user, 2026-12-19), column Edit where this account may edit it, and
- * column Riwayat edit (✎ Diedit N×, only once edited) opens its timeline from the read-only log. */
+ * held ones too), newest first, with its column filters; the last column has Detail, which opens the job (its
+ * processes, sends to ST5 and scans; the user, 2026-12-19), Edit where this account may edit it, and
+ * Riwayat (N×, only once edited), which opens its timeline from the read-only log. */
 export default function TransactionList({
   rows: all,
   period,
@@ -182,15 +180,13 @@ export default function TransactionList({
                   <th className={th}>{column('by', 'Oleh')}</th>
                   <th className={`${th} text-right`}>{column('original', 'Qty awal')}</th>
                   <th className={th}>{column('note', 'Keterangan')}</th>
-                  <th className={`${th} ${detailCol} bg-snow`}>Detail</th>
-                  <th className={`${th} ${editCol} bg-snow`}>Edit</th>
-                  <th className={`${th} ${historyCol} bg-snow`}>{column('edited', 'Riwayat edit')}</th>
+                  <th className={`${th} ${actionCol} bg-snow`}>{column('edited', 'Detail, edit, riwayat')}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={23} className={`${cellX} py-4 text-body text-muted`}>
+                    <td colSpan={21} className={`${cellX} py-4 text-body text-muted`}>
                       Tidak ada transaksi yang cocok dengan filter.
                     </td>
                   </tr>
@@ -229,32 +225,31 @@ export default function TransactionList({
                         {r.reason ?? r.note ?? '–'}
                       </span>
                     </td>
-                    <td className={`${td} ${detailCol} bg-paper`}>
-                      <button type="button" className={button} onClick={() => onDetail(r)}>
-                        Detail
-                      </button>
-                    </td>
-                    <td className={`${td} ${editCol} bg-paper`}>
-                      {r.can_edit ? (
-                        <button type="button" className={button} onClick={() => onEdit(r)}>
-                          Edit
+                    <td className={`${td} ${actionCol} bg-paper`}>
+                      <div className="flex h-9 items-center gap-1">
+                        <button type="button" className={button} onClick={() => onDetail(r)}>
+                          Detail
                         </button>
-                      ) : (
-                        none
-                      )}
-                    </td>
-                    <td className={`${td} ${historyCol} bg-paper`}>
-                      {r.edits > 0 ? (
-                        <button
-                          type="button"
-                          className="h-9 rounded-lg px-2 text-body-sm font-semibold text-sun-ink underline-offset-2 hover:underline"
-                          onClick={() => onHistory(r)}
-                        >
-                          ✎ Diedit {r.edits}×
-                        </button>
-                      ) : (
-                        none
-                      )}
+                        <span className="w-16 shrink-0">
+                          {r.can_edit ? (
+                            <button type="button" className={button} onClick={() => onEdit(r)}>
+                              Edit
+                            </button>
+                          ) : (
+                            <span className="px-3 text-muted">–</span>
+                          )}
+                        </span>
+                        {r.edits > 0 && (
+                          <button
+                            type="button"
+                            title={`Diedit ${r.edits}×, lihat riwayatnya`}
+                            className="h-9 rounded-lg px-2 text-body-sm font-semibold text-sun-ink underline-offset-2 hover:underline"
+                            onClick={() => onHistory(r)}
+                          >
+                            ✎ Riwayat {r.edits}×
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

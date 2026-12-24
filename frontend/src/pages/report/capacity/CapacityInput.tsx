@@ -4,7 +4,7 @@ import ExportButton from '../../../components/ExportButton.tsx'
 import { panel, panelHeader, panelTitle } from '../../../components/panel.ts'
 import { Loading } from '../../../components/ui/loading.tsx'
 import { toast } from '../../../components/ui/toast-manager.ts'
-import { CapacitySheet, ExtraTables, HrAndQc } from './CapacitySheet.tsx'
+import { CapacitySheet, DataHr, ExtraTables } from './CapacitySheet.tsx'
 import { CapacityTotals, DivisorsCard, MinutesImport, OtherLines } from './CapacityResult.tsx'
 import { ofLine, shortDay } from './capacityColumns.ts'
 import type { CapacityDayState } from './useCapacityDay.ts'
@@ -23,9 +23,9 @@ interface Props {
   /** The day's sheet (`useCapacityDay`), loaded by the page, whose Line filter lists its lines. */
   capacity: CapacityDayState
   /** Admin and the warehouse account: also what was Laporan Line, the day's Actual / Kapasitas / Variance,
-   * Data HR and QC samples. */
+   * and Data HR. */
   full: boolean
-  /** Admin: also the divisors per line and the MINUTE PRODUCE import. */
+  /** Admin: also Upload Data HR, the divisors per line and the MINUTE PRODUCE import. */
   isAdmin: boolean
 }
 
@@ -33,8 +33,8 @@ interface Props {
  * page from 2026-12-14): the yellow cells of the sheet Menu and its four extra groups are typed in here,
  * every line by an admin or the warehouse account, their own line by a line leader. Laporan Line joined it
  * on 2026-12-14 ("gabungin aja di kanban"): for admin and the warehouse account the day's totals above,
- * Data HR, QC samples and (admin) divisors and MINUTE PRODUCE below. Day and line are the page's filters.
- * Every cell is saved when it is left, so there is no Simpan. */
+ * Data HR and (admin) divisors and MINUTE PRODUCE below (QC samples' card removed, the user, 2026-12-23).
+ * Day and line are the page's filters. Every cell is saved when it is left, so there is no Simpan. */
 export default function CapacityInput({ dayText, today, day, line, ownLine, capacity, full, isAdmin }: Props) {
   const { data, problem, saved, load } = capacity
   const [copying, setCopying] = useState(false)
@@ -137,7 +137,7 @@ export default function CapacityInput({ dayText, today, day, line, ownLine, capa
       {full && data && ready && (
         <>
           <OtherLines data={data} />
-          <HrAndQc data={data} edit={saved} />
+          <DataHr data={data} edit={saved} upload={isAdmin} />
           {isAdmin && <DivisorsCard data={data} saved={saved} />}
           {isAdmin && <MinutesImport onImported={() => void load()} />}
         </>
