@@ -597,7 +597,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `wip_summary`'s processes over the jobs whose kanban line (`coalesce(lines.code, kanban_line)`) stands for one of
   the TV's lines (`line_display.line_codes_of`, a tandem once on both, a moved job at its planned line), every job when
   `lines` is null. Pengaturan's "Proses yang tampil" hides processes per TV (`pt.tv.proses`, the codes switched off,
-  `parseTvOff` / `tvOffToKeep`); pieces still at a hidden one are named in the card's title row. To keep every line and
+  `parseTvOff` / `tvOffToKeep`); pieces still at a hidden one are named in the card's title row. It orders them too (the
+  user, 2026-12-24: "tambahkan editablenya, urutannya juga"): ▲ / ▼ per process, ST5 always last (never moved nor
+  passed, "Selalu terakhir"), Kembalikan urutan; kept as `pt.tv.urutan` only when it differs from the system's order
+  (`inTvOrder` / `tvOrderToKeep` / `moveProcess` in `tv/tvBoard.ts`; a process not in it goes after the one before it in
+  the system's order). The order changes only the card, not the numbers or the bottleneck. To keep every line and
   TOTAL in view under it, Output per line's rows go down to 2.75rem (TOTAL 3.5rem) once they fill the panel, MP beside
   the line's name.
 - **Where a job's pieces are** (the user, 2026-12-23: "integrasikan status menunggu dan antri ini ke flow line

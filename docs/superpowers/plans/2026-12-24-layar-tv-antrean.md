@@ -787,7 +787,7 @@ Spec section "Urutan". Frontend only.
     expect(codes(inTvOrder(card, ['KNIT', 'STAMP', 'LINKING', 'FIN', 'QC', 'ST5']))).toEqual(['KNIT', 'STAMP', 'LINKING', 'FIN', 'QC', 'ST5'])
     // FIN and QC were not kept (added later): each after the one before it in the system's order.
     expect(codes(inTvOrder(card, ['STAMP', 'KNIT', 'LINKING']))).toEqual(['STAMP', 'KNIT', 'LINKING', 'FIN', 'QC', 'ST5'])
-    expect(codes(inTvOrder(card, ['ST5', 'GONE', 'QC']))).toEqual(['QC', 'KNIT', 'LINKING', 'FIN', 'STAMP', 'ST5'])
+    expect(codes(inTvOrder(card, ['ST5', 'GONE', 'QC']))).toEqual(['KNIT', 'LINKING', 'FIN', 'QC', 'STAMP', 'ST5'])
   })
 
   it('keeps an order only when it is not the system’s', () => {

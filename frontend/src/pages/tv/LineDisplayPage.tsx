@@ -27,10 +27,13 @@ import {
   itemSo,
   lineLabels,
   parseTvLines,
+  inTvOrder,
   parseTvOff,
+  parseTvOrder,
   percent,
   TV_LINES_KEY,
   TV_OFF_KEY,
+  TV_ORDER_KEY,
   weekText,
   type BoardRow,
   type HourCell,
@@ -113,6 +116,8 @@ export default function LineDisplayPage() {
   const [lines, setLines] = useState<string[] | null>(() => parseTvLines(localStorage.getItem(TV_LINES_KEY)))
   // The processes this TV leaves out of Antrean per proses (Pengaturan, the user, 2026-12-24), kept on the device.
   const [off, setOff] = useState<string[]>(() => parseTvOff(localStorage.getItem(TV_OFF_KEY)))
+  // And in which order (the user, 2026-12-24: "urutannya juga"); none = the system's.
+  const [order, setOrder] = useState<string[]>(() => parseTvOrder(localStorage.getItem(TV_ORDER_KEY)))
   const [settings, setSettings] = useState(false)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Only the latest read lands: an answer for the lines before a change never overwrites the new one.
@@ -142,13 +147,16 @@ export default function LineDisplayPage() {
     }
   }, [apiKey, lines])
 
-  const save = (next: string[] | null, hidden: string[]) => {
+  const save = (next: string[] | null, hidden: string[], ordered: string[]) => {
     if (next) localStorage.setItem(TV_LINES_KEY, JSON.stringify(next))
     else localStorage.removeItem(TV_LINES_KEY)
     if (hidden.length) localStorage.setItem(TV_OFF_KEY, JSON.stringify(hidden))
     else localStorage.removeItem(TV_OFF_KEY)
+    if (ordered.length) localStorage.setItem(TV_ORDER_KEY, JSON.stringify(ordered))
+    else localStorage.removeItem(TV_ORDER_KEY)
     setLines(next)
     setOff(hidden)
+    setOrder(ordered)
     setSettings(false)
   }
   useEffect(() => () => void (reload.current && clearTimeout(reload.current)), [])
@@ -192,7 +200,7 @@ export default function LineDisplayPage() {
         <p className={`m-auto ${text.body} text-muted`}>{problem ? `Belum bisa dimuat: ${problem}` : 'Memuat data produksi…'}</p>
       ) : (
         <>
-          <TvQueue processes={data.queue} off={off} />
+          <TvQueue processes={inTvOrder(data.queue, order)} off={off} />
           {/* No number cards above the board for now (the user, 2026-12-23). */}
           <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_31rem] gap-5">
             <div className="flex min-h-0 flex-col gap-5">
@@ -209,6 +217,7 @@ export default function LineDisplayPage() {
           value={lines}
           processes={data.queue}
           off={off}
+          order={order}
           onSave={save}
           onClose={() => setSettings(false)}
         />

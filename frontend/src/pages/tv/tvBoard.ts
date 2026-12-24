@@ -240,6 +240,53 @@ export const parseTvOff = (raw: string | null): string[] => keptCodes(raw)
 export const tvOffToKeep = (off: ReadonlySet<string>, processes: readonly WipProcess[]): string[] =>
   processes.map((p) => p.process_code).filter((code) => off.has(code))
 
+// Urutan (the user, 2026-12-24: "tambahkan editablenya, urutannya juga"): the order of Antrean per proses on this TV,
+// kept as the codes in that order only while it differs from the system's.
+export const TV_ORDER_KEY = 'pt.tv.urutan'
+
+/** The order kept on this device, the codes; anything unreadable is the system's (none). */
+export const parseTvOrder = (raw: string | null): string[] => keptCodes(raw)
+
+const isSt5 = (p: WipProcess) => p.waiting_kind === 'to_st5'
+
+/** The card's processes in this TV's order: the kept codes as kept, a code no longer on the card dropped, a process
+ * not among them (added later) right after the one before it in the system's order (first when none is); ST5, the
+ * warehouse set apart at the end, always last. */
+export function inTvOrder(processes: readonly WipProcess[], order: readonly string[]): WipProcess[] {
+  const byCode = new Map(processes.map((p) => [p.process_code, p]))
+  const out = order.flatMap((code) => byCode.get(code) ?? [])
+  processes.forEach((p, i) => {
+    if (out.includes(p)) return
+    const before = processes
+      .slice(0, i)
+      .reverse()
+      .find((q) => out.includes(q))
+    out.splice(before ? out.indexOf(before) + 1 : 0, 0, p)
+  })
+  return [...out.filter((p) => !isSt5(p)), ...out.filter(isSt5)]
+}
+
+/** What Simpan keeps of the order: the codes as chosen, none while that is the system's order. */
+export function tvOrderToKeep(chosen: readonly WipProcess[], processes: readonly WipProcess[]): string[] {
+  const codes = chosen.map((p) => p.process_code)
+  const system = inTvOrder(processes, []).map((p) => p.process_code)
+  return codes.length === system.length && codes.every((code, i) => code === system[i]) ? [] : codes
+}
+
+/** Whether the process at `i` can go one place up (-1) or down (+1): not past an end, ST5 never moves nor is passed. */
+export function canMove(list: readonly WipProcess[], i: number, by: -1 | 1): boolean {
+  const here = list[i]
+  const there = list[i + by]
+  return here !== undefined && there !== undefined && !isSt5(here) && !isSt5(there)
+}
+
+/** The list with the process at `i` one place up (-1) or down (+1), as it was when it cannot move. */
+export function moveProcess(list: readonly WipProcess[], i: number, by: -1 | 1): WipProcess[] {
+  const next = [...list]
+  if (canMove(list, i, by)) [next[i], next[i + by]] = [list[i + by]!, list[i]!]
+  return next
+}
+
 /** The widest number of the card in characters ("1.234" is 5), for one size of number that fits every cell; ST5's
  * one number has the cell's two halves. */
 export function queueChars(processes: readonly WipProcess[]): number {
