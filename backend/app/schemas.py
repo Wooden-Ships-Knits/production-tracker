@@ -884,18 +884,65 @@ class JobDetail(BaseModel):
 class WipProcess(BaseModel):
     process_code: str
     name: str
+    word: str = Field(description="As the floor says it: Rajut, Linking, Attach header")
     labels: dict[str, str] = Field(description="Label per product type (STATUS Persection)")
+    waiting_kind: Literal["not_started", "queue", "to_st5"] = Field(
+        description="What waiting here means: a job begun whose pieces are not started yet (the"
+        " first process), finished the step before (a queue), or done and not received (ST5)"
+    )
     waiting_qty: int = Field(description="Finished the step before, not started here yet")
+    waiting_jobs: int = Field(description="The jobs those pieces are of")
     in_progress_qty: int = Field(description="Started here, not finished yet (pieces)")
     paused_qty: int = Field(description="Of those, held overnight: the worker has not come back")
     avg_minutes_today: float | None = Field(description="Mean MULAI→SELESAI today")
-    is_bottleneck: bool
+    is_bottleneck: bool = Field(description="The longest queue of the line's processes")
+
+
+class WipLineQueue(BaseModel):
+    line: str | None = Field(description="Planned line, else the kanban's LINE text")
+    jobs: int = Field(description="Started jobs not fully received yet")
+    waiting: dict[str, int] = Field(description="Pieces waiting per process code, no zeros")
+    bottleneck: str | None = Field(description="The process of its longest queue; null = no queue")
+    queue_qty: int = Field(description="The pieces of that queue")
 
 
 class WipSummary(BaseModel):
     as_of: datetime
     line: str | None
     processes: list[WipProcess]
+    lines: list[WipLineQueue] = Field(description="Per line, the longest queue first")
+
+
+class WipJob(BaseModel):
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    line: str | None = Field(description="Planned line, else the kanban's LINE text")
+    target_date: dt.date | None = Field(description="HARI")
+    qty: int
+    waiting_qty: int = Field(description="Its pieces waiting for the process")
+    in_progress_qty: int = Field(description="Its pieces being worked on there")
+    waiting_since: datetime | None = Field(
+        description="Its last SELESAI at a step before the process; null when not started, or"
+        " when nothing of it waits"
+    )
+    account: str | None = Field(description="The kanban ACCOUNT column (WH0, SY, …)")
+    stock: str | None = Field(description="The kanban STOCK? column: ASAP, PRE PRODUCE, …")
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        description="How the SO ships (sf_shipping.py); none for SY"
+    )
+    est_shipment: str | None = Field(
+        description="Salesforce's Est. Shipment of the SO ('01-05 FCL')"
+    )
+
+
+class WipJobs(BaseModel):
+    as_of: datetime
+    line: str | None
+    process_code: str
+    rows: list[WipJob]
 
 
 class OutputProcess(BaseModel):
@@ -1006,6 +1053,7 @@ class Dashboard(BaseModel):
     as_of: datetime
     line: str | None
     season: str
+    lines: list[str] = Field(description="Every line's code, for the Line filter")
     wip: WipSummary
     output: OutputHourly
     stations: list[StationStatus]

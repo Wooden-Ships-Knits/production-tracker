@@ -1,6 +1,7 @@
 import type { FeedItem } from '../../lib/api.ts'
-import { panel, panelBody, panelHeader } from '../../components/panel.ts'
-import { clock } from './format.ts'
+import { panelBody } from '../../components/panel.ts'
+import DashboardCard from './DashboardCard.tsx'
+import { clock, num } from './format.ts'
 
 function status(item: FeedItem): { text: string; className: string } {
   if (item.status === 'REJECTED') return { text: `✕ ${item.reason ?? 'Ditolak'}`, className: 'text-red' }
@@ -12,44 +13,34 @@ function status(item: FeedItem): { text: string; className: string } {
 /** Latest scans from every station; new ones slide in from the stream. */
 export default function ScanFeed({ items, fresh }: { items: FeedItem[]; fresh: Set<string> }) {
   return (
-    <section aria-labelledby="feed-title" className={panel}>
-      {/* The TV keeps its larger title size, in the same band as every other card. */}
-      <header className={panelHeader}>
-        <h2 id="feed-title" className="font-display text-3xl font-bold">
-          Scan terbaru
-        </h2>
-      </header>
+    <DashboardCard title="Scan terbaru">
       {items.length === 0 ? (
-        <p className={`${panelBody} text-lg text-muted`}>Belum ada scan.</p>
+        <p className={`${panelBody} text-body text-muted`}>Belum ada scan.</p>
       ) : (
-        <ol className="py-1" aria-live="polite">
+        <ol className="divide-y divide-line" aria-live="polite">
           {items.map((item) => {
             const s = status(item)
             const p = item.product
             return (
-              <li
-                key={item.scan_id}
-                className={`border-t border-line px-5 py-1.5 text-base first:border-t-0 ${
-                  fresh.has(item.scan_id) ? 'animate-[feed-in_1.6s_ease-out]' : ''
-                }`}
-              >
-                <p className="flex items-baseline gap-3">
-                  <span className="tabular-nums text-muted">{clock(item.scanned_at)}</span>
-                  <span className="font-semibold">{item.station_name ?? 'Import'}</span>
-                  <span className={`ml-auto truncate font-semibold ${s.className}`}>{s.text}</span>
+              <li key={item.scan_id} className={`px-5 py-2 ${fresh.has(item.scan_id) ? 'animate-[feed-in_1.6s_ease-out]' : ''}`}>
+                <p className="flex items-baseline gap-2 text-body">
+                  <span className="shrink-0 text-body-sm tabular-nums text-muted">{clock(item.scanned_at)}</span>
+                  <span className="truncate font-semibold">{p?.style ?? item.barcode}</span>
+                  {item.qty !== null && <span className="ml-auto shrink-0 tabular-nums">{num(item.qty)} pcs</span>}
                 </p>
-                <p className="flex items-baseline gap-3">
-                  <span className="truncate">
-                    {[item.action, item.process_label, item.part].filter(Boolean).join(' ')}
-                    <span className="text-muted"> {p?.style ?? item.barcode}</span>
+                <p className="flex items-baseline gap-2 text-body-sm">
+                  <span className="truncate text-muted">
+                    {[item.action, item.process_label, item.part].filter(Boolean).join(' ') || (item.station_name ?? 'Import')}
                   </span>
-                  {item.qty !== null && <span className="ml-auto shrink-0 tabular-nums">{item.qty} pcs</span>}
+                  <span className={`ml-auto max-w-[60%] shrink-0 truncate font-semibold ${s.className}`} title={s.text}>
+                    {s.text}
+                  </span>
                 </p>
               </li>
             )
           })}
         </ol>
       )}
-    </section>
+    </DashboardCard>
   )
 }

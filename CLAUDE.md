@@ -13,6 +13,7 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
 `docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
+`docs/superpowers/specs/2026-12-24-dashboard-line-design.md` for Dashboard line's cards,
 `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
@@ -592,6 +593,31 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
   choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
   route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.
+- **Antrean per proses on Dashboard line** (the user, 2026-12-24: "status knit udah selesai lanjut ke linking … berapa
+  barang yang masih belum dikerjakan di linking", to see the bottleneck, on the dashboard; `/dashboard`,
+  `summary.wip_summary`, `ProcessStrip.tsx`): each process's big number is its queue, counted from the same places as
+  Status Barang (`stages.at_processes`), nothing stored: a queue is no status in the database, it follows from the
+  MULAI / SELESAI pieces. `waiting_kind` says what waiting means: `not_started` at the first process (a begun job's
+  pieces not started), `queue`, `to_st5` at ST5 (done, not received; QC FINAL has no column, no line scans it). The
+  bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A process with
+  pieces opens its jobs, waiting and in work each their column, the waiting ones on top, then the one due first
+  (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`; the user, 2026-12-24: Embro, 0 waiting and 4 in work, opened
+  nothing); each job with its Account (SY, WH0), Stock? and FCL/AIR, an FCL order's container under it, named and read as
+  on /st5 (`sf_shipping`, `ShipInfo.tsx`; the user, 2026-12-24); the Line filter is `?line=`.
+  Its look is Stitch's "Pilihan A" (the user, 2026-12-24): arrows in route order, queue and pieces in work side by side and
+  as big, one bar of both on the line's scale (`barParts` in `queueText.ts`), "… belum dilanjutkan hari ini" = `paused_qty`. Atur tampilan switches
+  processes off on the device (`off` of the card in `layout.ts`; the user, 2026-12-24: not every process is in use all the
+  time); pieces still at one are named under the strip and stay in the total, never silently gone.
+  Every started job counts, also without HARI, so a number may be higher than Status Barang's list of a HARI range.
+- **Dashboard line's cards** (the user, 2026-12-24: "buat jadi editable per part2nya", "line2 mana aja yg bottleneck";
+  designed in Stitch; spec `docs/superpowers/specs/2026-12-24-dashboard-line-design.md`): eight cards on 12 columns
+  (`pages/dashboard/layout.ts` `CARD_NAMES` / `DEFAULT_LAYOUT`, drawn by `CardGrid.tsx` in `DashboardCard.tsx`), in the
+  app's type sizes (Layar TV is the TV's screen). Atur tampilan moves (handle or arrow keys), widens (Kecil, Sedang,
+  Lebar, Penuh) and hides them, kept per device (`pt.dashboard.tampilan`; the default keeps nothing); Rep sample and Belum
+  lengkap di gudang are hidden by default and read only while shown. A new card goes in `layout.ts` and the page's
+  `card` switch. **Bottleneck per line** (`LineQueues.tsx`, `wip.lines`, `summary._line_queues`): each line's longest
+  `queue`, worst line first, a job at its kanban line also when another line works on it. Barang di antrean
+  (`QueueJobs.tsx`) lists the bottleneck's jobs by `waiting_since`, the last SELESAI at a step before it.
 - **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
   information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
@@ -753,8 +779,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
   `frontend/src/lib/auth.ts` (`SCREENS`); a TV with a read key may show /dashboard without login.
-  Dashboard line (/dashboard) is not in the sidebar (the user, 2026-12-14; `GROUPS` in `AppShell.tsx`): its
-  address still opens it.
+  Dashboard line (/dashboard) is the sidebar's first entry and the page the website opens on ("/", and a login that
+  came from no other page: `firstScreen`), for every role (the user, 2026-12-24; out of the sidebar from 2026-12-14).
+  A kiosk keeps opening /scan or /st5 by its address (manifest `start_url` = /scan). The groups are `sidebarGroups` in
+  `pages/shared/sidebar.ts`: a new screen goes in one.
 - **CSRF**: browser writes need `X-Requested-With: fetch` (`app/main.py`); Bearer (device) and
   `X-API-Key` requests are exempt.
 - **Kiosk input**: no focused inputs on `/scan`; scans are detected by key timing (`lib/scanner.ts`,

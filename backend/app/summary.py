@@ -3,7 +3,8 @@ process_progress, work_lots and scan_events; definitions follow spec §8.2 and v
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, NamedTuple
 
@@ -13,10 +14,11 @@ from sqlalchemy.orm import Session
 from app import sf_shipping
 from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
+from app.errors import ApiError
 from app.importer import SEASON_CODE
 from app.progress import load_progress, step_values
-from app.routing import load_route
-from app.stages import brief_stages, places_of_jobs
+from app.routing import SKIPPED_BEFORE_SENDING, load_route
+from app.stages import at_processes, brief_stages, places_of_jobs, process_word
 
 
 def local_day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -922,36 +924,98 @@ def _labels(session: Session) -> dict[str, dict[str, str]]:
     return labels
 
 
-def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
-    """Pieces of started, not yet fully received products by where they are: in progress at a
-    process (started there, not finished) or waiting for it (finished at the mandatory step before,
-    not yet reached here). Bottleneck = most pieces, ties broken by the longest time today."""
-    cte, params = _cum_cte(
-        {"line": line},
-        extra="EXISTS (SELECT 1 FROM process_progress x WHERE x.barcode = p.barcode)",
-    )
+@dataclass(frozen=True)
+class OnTheWay:
+    """A started job not fully received: its line (planned, else the kanban's LINE text, as
+    `wip_jobs` names it) and its pieces per process, waiting for it and being worked on there."""
+
+    line: str | None
+    waiting: dict[str, int]
+    working: dict[str, int]
+
+
+def _jobs_on_the_way(
+    session: Session, line: str | None
+) -> tuple[dict[str, OnTheWay], dict[str, str]]:
+    """The started jobs not fully received (stages.at_processes, the places of Status Barang), and
+    what waiting means (`waiting_kind`) per process where it is not a plain queue."""
+    cte, params = _cum_cte({"line": line}, extra=HAS_PROGRESS)
     rows = session.execute(
         text(
-            cte + " SELECT barcode, qty, process_code, seq, is_optional, st, fi, reached, done"
-            " FROM cum ORDER BY barcode, seq"
+            cte + " SELECT c.barcode, c.product_type, c.qty, c.process_code, c.reached, c.done,"
+            " coalesce(l.code, p.kanban_line) AS line"
+            " FROM cum c JOIN products p ON p.barcode = c.barcode"
+            " LEFT JOIN lines l ON l.id = p.line_id"
         ),
         params,
     ).all()
-    waiting: dict[str, int] = defaultdict(int)
-    working: dict[str, int] = defaultdict(int)
-    by_product: dict[str, list[Any]] = defaultdict(list)
+    per_job: dict[str, dict[str, Any]] = defaultdict(dict)
     for r in rows:
-        by_product[r.barcode].append(r)
-    for steps in by_product.values():
-        qty = steps[0].qty
-        if steps[-1].done >= qty:
-            continue  # fully received at the last step
-        available = qty
-        for s in steps:
-            working[s.process_code] += max(0, s.st - s.fi)
-            if not s.is_optional:
-                waiting[s.process_code] += max(0, available - s.reached)
-                available = s.done
+        per_job[r.barcode][r.process_code] = r
+    routes = {t: load_route(session, t) for t in {r.product_type for r in rows}}
+    jobs = {}
+    kinds: dict[str, str] = {}
+    for route in routes.values():
+        if route is not None:
+            kinds[next(s for s in route.steps if not s.is_optional).process_code] = "not_started"
+            kinds[route.steps[-1].process_code] = "to_st5"
+    for barcode, at in per_job.items():
+        any_step = next(iter(at.values()))
+        route = routes[any_step.product_type]
+        if route is None:
+            continue
+        waiting, working = at_processes(route, at, any_step.qty)
+        if waiting or working:
+            jobs[barcode] = OnTheWay(any_step.line, waiting, working)
+    return jobs, kinds
+
+
+def _line_queues(
+    jobs: Iterable[OnTheWay], kinds: Mapping[str, str], order: Sequence[str], known: Iterable[str]
+) -> list[dict[str, Any]]:
+    """Where each line is held up (the user, 2026-12-24: "aku juga ingin tau line2 mana aja yg
+    bottleneck"): its longest queue, by the rule of `wip_summary`. The longest one first, then the
+    lines without a queue by name; `known` lines are listed also with nothing on the way. Of two
+    queues as long, the one further along the route (`order`)."""
+    waiting: dict[str | None, dict[str, int]] = {code: defaultdict(int) for code in known}
+    count: dict[str | None, int] = defaultdict(int)
+    for job in jobs:
+        at = waiting.setdefault(job.line, defaultdict(int))
+        count[job.line] += 1
+        for code, pcs in job.waiting.items():
+            at[code] += pcs
+    out = []
+    for line, at in waiting.items():
+        queues = [c for c in order if at.get(c) and kinds.get(c, "queue") == "queue"]
+        worst = max(queues, key=lambda c: (at[c], order.index(c)), default=None)
+        out.append(
+            {
+                "line": line,
+                "jobs": count[line],
+                "waiting": dict(at),
+                "bottleneck": worst,
+                "queue_qty": at[worst] if worst else 0,
+            }
+        )
+    return sorted(out, key=lambda r: (-r["queue_qty"], r["line"] is None, r["line"] or ""))
+
+
+def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
+    """Pieces of started, not yet fully received products by where they are, as Status Barang says
+    it (app/stages.py): in progress at a process or waiting for it (finished at the step before,
+    not started here). The bottleneck is the process with the longest queue (the user, 2026-12-24:
+    done at one process, not taken up by the next), so neither the first one (its pieces are not
+    started) nor ST5 (they left the line); ties broken by the longest time today."""
+    jobs, kinds = _jobs_on_the_way(session, line)
+    waiting: dict[str, int] = defaultdict(int)
+    waiting_jobs: dict[str, int] = defaultdict(int)
+    working: dict[str, int] = defaultdict(int)
+    for job in jobs.values():
+        for code, pcs in job.waiting.items():
+            waiting[code] += pcs
+            waiting_jobs[code] += 1
+        for code, pcs in job.working.items():
+            working[code] += pcs
 
     day_start, day_end = local_day_bounds(today_local())
     line_filter = (
@@ -989,27 +1053,94 @@ def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
     labels = _labels(session)
     out = []
     for p in _production_processes(session):
+        if p.code == SKIPPED_BEFORE_SENDING:
+            continue  # QC FINAL: no line scans it, its pieces wait for ST5
         minutes = avg.get(p.code)
         out.append(
             {
                 "process_code": p.code,
                 "name": p.name,
+                "word": process_word(p.code, p.name),
                 "labels": labels.get(p.code, {}),
+                "waiting_kind": kinds.get(p.code, "queue"),
                 "waiting_qty": waiting.get(p.code, 0),
+                "waiting_jobs": waiting_jobs.get(p.code, 0),
                 "in_progress_qty": working.get(p.code, 0),
                 "paused_qty": int(paused.get(p.code, 0)),
                 "avg_minutes_today": round(float(minutes), 1) if minutes is not None else None,
                 "is_bottleneck": False,
             }
         )
-    busy = [p for p in out if p["waiting_qty"] + p["in_progress_qty"] > 0]
-    if busy:
-        worst = max(
-            busy,
-            key=lambda p: (p["waiting_qty"] + p["in_progress_qty"], p["avg_minutes_today"] or 0),
-        )
+    queues = [p for p in out if p["waiting_kind"] == "queue" and p["waiting_qty"] > 0]
+    if queues:
+        worst = max(queues, key=lambda p: (p["waiting_qty"], p["avg_minutes_today"] or 0))
         worst["is_bottleneck"] = True
-    return {"as_of": now_utc(), "line": line, "processes": out}
+    known = [line] if line else _line_codes(session)
+    order = [p["process_code"] for p in out]
+    return {
+        "as_of": now_utc(),
+        "line": line,
+        "processes": out,
+        "lines": _line_queues(jobs.values(), kinds, order, known),
+    }
+
+
+def _line_codes(session: Session) -> list[str]:
+    return list(session.scalars(text("SELECT code FROM lines ORDER BY code")))
+
+
+def wip_jobs(session: Session, process_code: str, line: str | None = None) -> dict[str, Any]:
+    """The jobs behind a process's two numbers in `wip_summary`, waiting for it and being worked on
+    there (the user, 2026-12-24: Embro, 0 and 4, opened no list), the one due first (HARI) on top;
+    the jobs without HARI last. `waiting_since` is the job's last SELESAI at a step before the
+    process (so of its newest waiting piece); none for a job waiting to be started, or of which
+    nothing waits. Each job says whose it is and how it ships, as at ST5 (the user, 2026-12-24:
+    "shippingnya, asap, preproduce, sy atau wh0 nya"): the kanban's ACCOUNT and STOCK?, and FCL /
+    AIR of its SO (sf_shipping)."""
+    if process_code not in {p.code for p in _production_processes(session)}:
+        raise ApiError(404, "unknown_process", "Proses tidak dikenal")
+    jobs, _ = _jobs_on_the_way(session, line)
+    here = {
+        b: (j.waiting.get(process_code, 0), j.working.get(process_code, 0)) for b, j in jobs.items()
+    }
+    rows = session.execute(
+        text(
+            "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, p.target_date,"
+            " p.channel, nullif(btrim(p.note), '') AS stock,"
+            # A job of before the ACCOUNT was kept has its channel alone.
+            " coalesce(nullif(btrim(p.account), ''),"
+            "  CASE p.channel WHEN 'Wholesale' THEN 'WH0' ELSE p.channel END) AS account,"
+            " coalesce(l.code, p.kanban_line) AS line,"
+            " (SELECT max(pp.last_finished_at) FROM process_progress pp"
+            "   JOIN route_steps s ON s.product_type = p.product_type"
+            "    AND s.process_code = pp.process_code"
+            "   JOIN route_steps here ON here.product_type = p.product_type"
+            "    AND here.process_code = :process AND s.seq < here.seq"
+            "   WHERE pp.barcode = p.barcode) AS waiting_since"
+            " FROM products p LEFT JOIN lines l ON l.id = p.line_id"
+            f" WHERE {HAS_PROGRESS}"
+            " ORDER BY p.target_date NULLS LAST, p.so_number NULLS LAST, p.style, p.color, p.size,"
+            " p.barcode"
+        ),
+        {"process": process_code},
+    ).all()
+    return {
+        "as_of": now_utc(),
+        "line": line,
+        "process_code": process_code,
+        "rows": [
+            {
+                **r._mapping,
+                "waiting_qty": waiting,
+                "in_progress_qty": working,
+                "waiting_since": r.waiting_since if waiting else None,
+                **sf_shipping.of(r.so_number, r.channel),
+            }
+            for r in rows
+            for waiting, working in [here.get(r.barcode, (0, 0))]
+            if waiting or working
+        ],
+    }
 
 
 def output_hourly(session: Session, line: str | None, day: date) -> dict[str, Any]:
@@ -1072,6 +1203,8 @@ def dashboard(session: Session, line: str | None) -> dict[str, Any]:
         "line": line,
         # Season the dashboard summarises (admin setting), e.g. F27 for the rep samples.
         "season": get_setting(session, "dashboard_season"),
+        # The Line filter's choices.
+        "lines": _line_codes(session),
         "wip": wip_summary(session, line),
         "output": output_hourly(session, line, today_local()),
         "stations": station_statuses(session, line),

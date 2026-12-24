@@ -12,7 +12,16 @@ from fastapi.testclient import TestClient
 from app import sf_shipping
 from app.clock import now_utc
 from app.config import get_settings
-from tests.factories import Stations, auth, make_operator, make_product, pair_all, scan
+from tests.factories import (
+    Stations,
+    auth,
+    make_operator,
+    make_product,
+    pair_all,
+    reader,
+    scan,
+    set_progress,
+)
 
 WH, SY, BLANK = "2000000001", "2000000002", "2000000003"
 
@@ -130,3 +139,24 @@ def test_not_configured_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sf_shipping, "_read", never)
     assert sf_shipping.configured() is False
     assert sf_shipping.refresh() is False
+
+
+def test_a_process_s_jobs_say_how_they_ship(client: TestClient, st: Stations) -> None:
+    """The user, 2026-12-24: "tambahkan informasi lainnya seperti shippingnya, asap, preproduce, sy
+    atau wh0 nya", in Dashboard line's list of a process."""
+    sf_shipping.set_for_tests({"74124": "01-05 FCL"})
+    make_product("2000000004", so_number="74300", channel="Wholesale")  # no ACCOUNT kept
+    make_product("2000000005", so_number="74301")
+    for barcode in (WH, SY, BLANK, "2000000004", "2000000005"):
+        set_progress(barcode, "KNIT", finished=1)
+    rows = client.get("/api/v1/wip/LINKING/jobs", headers=reader()).json()["rows"]
+    said = {
+        r["barcode"]: (r["account"], r["stock"], r["shipping"], r["est_shipment"]) for r in rows
+    }
+    assert said == {
+        WH: ("WH0", "ASAP URGENT", "FCL", "01-05 FCL"),
+        SY: ("SY", "PRE PRODUCE", None, None),  # Shopify's order, not Salesforce's
+        BLANK: ("WH0", None, None, None),
+        "2000000004": ("WH0", None, None, None),
+        "2000000005": (None, None, None, None),
+    }

@@ -1,8 +1,12 @@
 import ExportButton from '../../components/ExportButton.tsx'
-import { cellX, panel, panelBody, panelHeader, panelThead } from '../../components/panel.ts'
+import { panelThead } from '../../components/panel.ts'
 import type { OutputHourly, OutputProcess } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
+import DashboardCard from './DashboardCard.tsx'
 import { hourLabel, num } from './format.ts'
+
+// Closer than other tables' cells: fifteen columns in half the page.
+const cell = 'px-1.5 py-2'
 
 /** The board as a sheet: per process the target, the pieces of each hour (blank for hours still to
  * come, as on screen) and the day's total. */
@@ -27,82 +31,87 @@ function hourlySheet(output: OutputHourly, currentHour: number) {
 }
 
 /** Hour-by-hour production board: SELESAI per process per hour against the hourly target. */
-export default function HourlyBoard({ output, currentHour }: { output: OutputHourly; currentHour: number }) {
+export default function HourlyBoard({
+  output,
+  currentHour,
+  words,
+}: {
+  output: OutputHourly
+  currentHour: number
+  /** A process's word of the floor (Rajut), per code. */
+  words: Record<string, string>
+}) {
   // Hours before the line's first scan today are not "below target": the line had not started.
   const active = output.processes.flatMap((p) => Object.keys(p.by_hour).map(Number))
   const firstActiveHour = active.length ? Math.min(...active) : currentHour
   return (
-    <section aria-labelledby="hourly-title" className={panel}>
-      <header className={panelHeader}>
-        <h2 id="hourly-title" className="font-display text-3xl font-bold">
-          Output per jam hari ini
-        </h2>
+    <DashboardCard
+      title="Output per jam hari ini"
+      aside={
         <ExportButton
           fileName={excelFileName(['Dashboard line', 'Output per jam', output.line && `Line ${output.line}`], factoryToday())}
           sheets={() => [hourlySheet(output, currentHour)]}
           disabled={output.processes.length === 0}
         />
-      </header>
-      <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-lg tabular-nums">
+      }
+    >
+      <div className="flex-1 overflow-x-auto">
+        <table className="w-full border-collapse text-body tabular-nums">
           <thead className={panelThead}>
-            <tr className="text-left text-base text-muted">
-              <th scope="col" className={`${cellX} py-2 font-medium`}>
+            <tr className="text-body-sm text-muted">
+              <th scope="col" className={`${cell} text-left font-semibold`}>
                 Proses
               </th>
-              <th scope="col" className={`${cellX} py-2 font-medium`}>
-                Target
+              <th scope="col" className={`${cell} text-right font-semibold whitespace-nowrap`}>
+                Target/jam
               </th>
               {output.hours.map((h) => (
                 <th
                   key={h}
                   scope="col"
-                  className={`${cellX} py-2 text-right font-medium ${h === currentHour ? 'rounded-t-lg bg-blue text-paper' : ''}`}
+                  aria-current={h === currentHour ? 'time' : undefined}
+                  className={`${cell} text-right font-semibold ${h === currentHour ? 'bg-blue text-paper' : ''}`}
                 >
                   {hourLabel(h)}
                 </th>
               ))}
-              <th scope="col" className={`${cellX} py-2 text-right font-medium`}>
+              <th scope="col" className={`${cell} text-right font-semibold`}>
                 Total
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-line">
             {output.processes.map((p) => (
-              <tr key={p.process_code} className="border-t border-line">
-                <th scope="row" className={`border-t border-line ${cellX} py-2 text-left font-display text-2xl font-semibold`}>
-                  {p.name}
+              <tr key={p.process_code}>
+                <th scope="row" className={`${cell} text-left font-semibold whitespace-nowrap`}>
+                  {words[p.process_code] ?? p.name}
                 </th>
-                <td className={`border-t border-line ${cellX} py-2 text-muted`}>
-                  {p.target_per_hour !== null ? `${num(p.target_per_hour)}/jam` : '–'}
-                </td>
+                <td className={`${cell} text-right text-muted`}>{p.target_per_hour !== null ? num(p.target_per_hour) : '–'}</td>
                 {output.hours.map((h) => {
                   const qty = p.by_hour[String(h)] ?? 0
                   const past = h < currentHour
                   const future = h > currentHour
-                  const below =
-                    past && h >= firstActiveHour && p.target_per_hour !== null && qty < p.target_per_hour
+                  const below = past && h >= firstActiveHour && p.target_per_hour !== null && qty < p.target_per_hour
                   return (
                     <td
                       key={h}
-                      className={`border-t border-line ${cellX} py-2 text-right ${h === currentHour ? 'bg-blue-soft font-bold' : ''} ${
-                        below ? 'text-sun-ink' : future ? 'text-line-strong' : ''
+                      className={`${cell} text-right ${h === currentHour ? 'bg-blue-soft font-bold' : ''} ${
+                        below ? 'font-semibold text-sun-ink' : future ? 'text-line-strong' : qty === 0 ? 'text-muted' : ''
                       }`}
                     >
                       {future && qty === 0 ? '·' : below ? `▼${num(qty)}` : num(qty)}
                     </td>
                   )
                 })}
-                <td className={`border-t border-line ${cellX} py-2 text-right font-bold`}>{num(p.total_qty)}</td>
+                <td className={`${cell} text-right font-bold`}>{num(p.total_qty)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className={`${panelBody} border-t border-line text-base text-muted`}>
-        <span className="font-semibold text-sun-ink">▼</span> di bawah target jam itu (dihitung sejak scan pertama hari
-        ini). Kolom terang adalah jam sekarang.
+      <p className="border-t border-line px-5 py-2 text-body-sm text-muted">
+        <span className="font-semibold text-sun-ink">▼</span> di bawah target jam itu, dihitung sejak scan pertama hari ini.
       </p>
-    </section>
+    </DashboardCard>
   )
 }

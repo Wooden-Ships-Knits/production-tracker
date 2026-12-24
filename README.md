@@ -14,7 +14,9 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   menyusul dicatat lewat **Terima sisa** di batch yang sama. Kalau benang sebuah job kurang, scan barcode jobnya:
   **Tambah benang** dengan alasan (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan
   worker. Kedua daftar bisa diekspor ke Excel. Terpisah dari alur Produksi.
-- **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
+- **Dashboard line** `/dashboard?line=PARWATI`: antrean per proses dan bottleneck per line, update realtime; kartunya bisa dipindah,
+  dilebarkan dan disembunyikan, dan proses yang tidak dipakai bisa dimatikan (Atur tampilan, tersimpan per perangkat). Menu paling atas, dan halaman yang terbuka
+  saat website dibuka.
 - **Laporan produksi** `/laporan-produksi` (admin): Realtime dan Analisis, lihat di bawah.
 - **Laporan gudang** `/laporan-gudang` (admin dan gudang): barang yang diterima ST5 dibanding kanban, per kanal SY dan
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
@@ -165,7 +167,7 @@ curl -H "X-API-Key: $KEY" "$BASE/api/v1/report/st5?season=F27&from=2026-12-01&to
 | `/api/v1/report/production?product_type=` | Dashboard laporan: target kanban vs pcs per tahap, per SO, dan masalah (belum sampai ST5, ditahan, macet, qty tidak cocok) |
 | `/api/v1/analysis/output`, `/processes`, `/products`, `/workers`, `/options` | Analisis: pcs selesai per proses per hari + rencana, kinerja proses, posisi barang/SO/tipe, worker |
 | `/api/v1/report/st5` | Laporan gudang: diterima vs kanban per kanal, line, koleksi, hari; `stages` (WIP, dikirim ke ST5, belum lengkap, done) dengan daftarnya |
-| `/api/v1/wip`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
+| `/api/v1/wip`, `/api/v1/wip/{process}/jobs`, `/api/v1/output/hourly`, `/api/v1/stations`, `/api/v1/scans/recent` | Data andon (`/wip`: antrean per proses, `is_bottleneck` = antrean terpanjang, `lines` = antrean dan bottleneck tiap line; `/wip/{process}/jobs`: job yang menunggu dan yang dikerjakan di proses itu, sejak kapan menunggu, dan `account`, `stock`, `shipping`, `est_shipment`-nya; `/scans/recent?channel=` hanya scan produk kanal itu; tiap baris membawa `product.channel` dan `so_number`) |
 | `/api/v1/dashboard` | Semua data andon dalam satu request |
 | `/api/v1/stream` | Realtime (Server-Sent Events): setiap perubahan (`scan`, `flag`, `warehouse`, `shipment`, `import`, `master`) dengan `id`, plus `station`; yang terlewat dikirim ulang setelah reconnect |
 | `/api/v1/changes?after=` | Perubahan yang sama untuk dashboard yang polling dari server |

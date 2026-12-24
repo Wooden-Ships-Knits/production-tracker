@@ -17,29 +17,32 @@ describe('who opens which screen', () => {
     expect(canOpen(leader, '/st5')).toBe(false)
     expect(canOpen(leader, '/laporan-produksi')).toBe(false)
     expect(canOpen(leader, '/laporan-gudang')).toBe(false)
-    expect(firstScreen(leader)).toBe('/scan')
+  })
+
+  it('the website opens on Dashboard line, for every role (the user, 2026-12-24)', () => {
+    for (const role of ['admin', 'leader', 'warehouse'] as const) expect(firstScreen(user(role))).toBe('/dashboard')
   })
 
   it('the warehouse opens ST5 and its reports, not the line kiosk or the settings', () => {
     const warehouse = user('warehouse')
     expect(screensFor(warehouse).map((s) => s.to)).toEqual([
+      '/dashboard',
       '/st5',
       '/hari-ini',
       '/kapasitas-line',
       '/hp',
-      '/dashboard',
       '/layar-tv',
       '/laporan-gudang',
       '/shipment',
       '/performa-worker',
       '/transaksi',
     ])
-    expect(firstScreen(warehouse)).toBe('/st5')
   })
 
   it('Terima benang is right under Produksi, for the leader and the admin only (the user, 2026-12-23)', () => {
     for (const role of ['admin', 'leader'] as const) {
-      expect(screensFor(user(role)).map((s) => s.to).slice(0, 2)).toEqual(['/scan', '/terima-benang'])
+      const paths = screensFor(user(role)).map((s) => s.to)
+      expect(paths.indexOf('/terima-benang')).toBe(paths.indexOf('/scan') + 1)
     }
     expect(canOpen(user('warehouse'), '/terima-benang')).toBe(false)
   })

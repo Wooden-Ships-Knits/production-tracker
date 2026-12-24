@@ -27,7 +27,7 @@ export default function RequireRole({
   }
   if (screen && !canOpen(user, screen)) {
     const first = firstScreen(user)
-    const label = screensFor(user).find((s) => s.to === first)?.label ?? 'Produksi'
+    const label = screensFor(user).find((s) => s.to === first)?.label ?? 'Dashboard line'
     return <NoAccess who={whoText(user)} allowed={allowedText(screen)} to={first} label={label} />
   }
   return children

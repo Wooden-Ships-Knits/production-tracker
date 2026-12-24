@@ -2,27 +2,10 @@ import { Menu } from '@base-ui/react/menu'
 import { Fragment, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import logo from '../../assets/pt-in-fashion-logo.png'
-import { initials, roleText, screensFor, useAuth } from '../../lib/auth.ts'
+import { initials, roleText, useAuth } from '../../lib/auth.ts'
 import { ADMIN_NAV } from '../admin/adminNav.ts'
 import DemoGate from './DemoGate.tsx'
-import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
-
-/** The sidebar's groups, top to bottom (the first has no heading); a group the user may open nothing
- * of is left out. Laporan produksi and Laporan gudang are two entries (the user, 2026-12-14). Dashboard
- * line (/dashboard, the andon on the TVs) is not in the sidebar (the user, 2026-12-14); its address still
- * opens it. */
-const GROUPS: { key: string; title?: string; paths: string[] }[] = [
-  {
-    key: 'main',
-    paths: ['/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/layar-tv', '/hp'],
-  },
-  {
-    key: 'reports',
-    title: 'Laporan',
-    paths: ['/laporan-produksi', '/laporan-gudang', '/shipment', '/performa-worker', '/transaksi'],
-  },
-  { key: 'manage', title: 'Kelola', paths: ['/admin'] },
-]
+import { SIDEBAR_KEY, SidebarContext, sidebarGroups } from './sidebar.ts'
 
 const icon = (d: string) => (
   <svg
@@ -52,6 +35,8 @@ const ICONS: Record<string, ReactNode> = {
   '/hari-ini': icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4'),
   // A person: the manpower each line's capacity is worked out from (the user, 2026-12-22).
   '/kapasitas-line': icon('M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'),
+  // Four tiles: the dashboard's cards, which can be arranged (the user, 2026-12-24).
+  '/dashboard': icon('M4 4h7v9H4zM15 4h5v5h-5zM15 13h5v7h-5zM4 17h7v3H4z'),
   // A TV on its stand: the board on the floor's 50-inch TV (the user, 2026-12-22).
   '/layar-tv': icon('M3 5h18v12H3zM8 21h8M12 17v4'),
   '/hp': icon('M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2'),
@@ -97,10 +82,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (next) localStorage.removeItem(SIDEBAR_KEY)
     else localStorage.setItem(SIDEBAR_KEY, 'wide')
   }
-  const screens = screensFor(user)
-  const groups = GROUPS.map((g) => ({ ...g, items: screens.filter((s) => g.paths.includes(s.to)) })).filter(
-    (g) => g.items.length > 0,
-  )
+  const groups = sidebarGroups(user)
   // Literal classes for both shapes (Tailwind only sees whole class names): folded = always the rail,
   // else wide with the rail below lg (no folding there, so no animation).
   const wide = collapsed ? 'opacity-0' : 'max-lg:opacity-0'

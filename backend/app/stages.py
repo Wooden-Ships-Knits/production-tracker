@@ -36,13 +36,18 @@ WORDS = {
     "HDR_CREATE": "Buat header",
     "HDR_PRINT": "Print header",
     "HDR_RECEIVED": "Header diterima",
+    "ST5": "ST5",
 }
 NOT_STARTED = "Belum mulai"
 TO_ST5 = "Menunggu ST5"
 
 
 def word_of(step: Step) -> str:
-    return WORDS.get(step.process_code) or step.label.capitalize()
+    return process_word(step.process_code, step.label)
+
+
+def process_word(code: str, name: str) -> str:
+    return WORDS.get(code) or name.capitalize()
 
 
 def _after(verb: str, word: str) -> str:
@@ -105,6 +110,27 @@ def job_stages(route: Route, at: Mapping[str, Any], qty: int) -> tuple[list[Stag
     if send is not final:
         add("to_st5", "to_st5", TO_ST5, 2 * len(main) + 1, done(send) - received)
     return out, received
+
+
+def at_processes(
+    route: Route, at: Mapping[str, Any], qty: int
+) -> tuple[dict[str, int], dict[str, int]]:
+    """One job's pieces per process, waiting for it and being worked on there (Dashboard line's
+    queues; the user, 2026-12-24), from the same places as `job_stages`: "Antri linking" waits for
+    LINKING, "Menunggu ST5" for the last step, and what has not reached the first step a job must
+    go through (not started, or still at a swatch's header steps) for that step."""
+    stages, _ = job_stages(route, at, qty)
+    first = next((i for i, s in enumerate(route.steps) if not s.is_optional), 0)
+    waiting: dict[str, int] = defaultdict(int)
+    working: dict[str, int] = defaultdict(int)
+    for s in stages:
+        if s.rank < 2 * first + 2:  # before the first step's "Sedang"
+            waiting[route.steps[first].process_code] += s.pcs
+        elif s.kind == "to_st5":
+            waiting[route.steps[-1].process_code] += s.pcs
+        else:
+            (waiting if s.kind == "queue" else working)[s.key.partition(":")[2]] += s.pcs
+    return dict(waiting), dict(working)
 
 
 def merge_stages(groups: Iterable[Iterable[Stage]]) -> list[Stage]:

@@ -72,6 +72,22 @@ export function ShipLine({ stock, shipping, est }: Info) {
   )
 }
 
+/** Dashboard line's FCL/AIR cell (the user, 2026-12-24): the mode, an FCL order's container by its day under it. */
+export function ShippingText({ shipping, est }: Pick<Info, 'shipping' | 'est'>) {
+  const container = containerDay(shipping, est)
+  if (!shipping) return <>–</>
+  return (
+    <>
+      {shipping}
+      {container && (
+        <span className="block text-body-sm text-muted" title={estTitle(est)}>
+          Container {container}
+        </span>
+      )}
+    </>
+  )
+}
+
 /** A list's Stock? cell. */
 export function StockText({ stock }: Pick<Info, 'stock'>) {
   if (!stock) return <>–</>
