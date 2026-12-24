@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ClientOrderItem, ClientOrderRow, St5Hourly, St5HourlyHour, St5HourlyLine } from '../lib/api.ts'
+import type { ClientOrderItem, ClientOrderRow, St5Hourly, St5HourlyHour, St5HourlyLine, WipProcess } from '../lib/api.ts'
 import {
   boardRows,
   clientNote,
@@ -9,10 +9,13 @@ import {
   itemSo,
   lineLabels,
   parseTvLines,
+  parseTvOff,
   percent,
+  queueChars,
   scrollLoop,
   targetNowNote,
   tvLinesToKeep,
+  tvOffToKeep,
   weekText,
 } from '../pages/tv/tvBoard.ts'
 
@@ -245,6 +248,43 @@ describe('the lines a TV shows', () => {
     expect(tvLinesToKeep(new Set(choices), choices)).toBeNull()
     expect(tvLinesToKeep(new Set(), choices)).toBeNull()
     expect(tvLinesToKeep(new Set(['BALI', 'IMA']), choices)).toEqual(['IMA'])
+  })
+})
+
+describe('the processes a TV shows', () => {
+  const proc = (code: string, over: Partial<WipProcess> = {}): WipProcess => ({
+    process_code: code,
+    name: code,
+    word: code,
+    labels: {},
+    waiting_kind: 'queue',
+    waiting_qty: 0,
+    waiting_jobs: 0,
+    in_progress_qty: 0,
+    paused_qty: 0,
+    avg_minutes_today: null,
+    is_bottleneck: false,
+    ...over,
+  })
+
+  it('reads the codes switched off, anything unreadable as none', () => {
+    expect(parseTvOff('["STAMP"," embro ","STAMP"]')).toEqual(['STAMP', 'EMBRO'])
+    expect(parseTvOff(null)).toEqual([])
+    expect(parseTvOff('')).toEqual([])
+    expect(parseTvOff('"STAMP"')).toEqual([])
+    expect(parseTvOff('[1, "", "QC"]')).toEqual(['QC'])
+  })
+
+  it('keeps the card’s processes switched off, in its order', () => {
+    const card = [proc('KNIT'), proc('STAMP'), proc('LINKING')]
+    expect(tvOffToKeep(new Set(['LINKING', 'STAMP', 'GONE']), card)).toEqual(['STAMP', 'LINKING'])
+    expect(tvOffToKeep(new Set(), card)).toEqual([])
+  })
+
+  it('sizes the numbers by the widest, ST5 with a whole cell for its one', () => {
+    expect(queueChars([])).toBe(1)
+    expect(queueChars([proc('KNIT', { waiting_qty: 111, in_progress_qty: 1234 })])).toBe(5)
+    expect(queueChars([proc('QC', { waiting_qty: 7 }), proc('ST5', { waiting_kind: 'to_st5', waiting_qty: 12345 })])).toBe(3)
   })
 })
 

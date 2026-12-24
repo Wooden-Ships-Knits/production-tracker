@@ -8,6 +8,7 @@ import type {
   ClientOrderTally,
   St5Hourly,
   St5HourlyHour,
+  WipProcess,
 } from '../../lib/api.ts'
 import { dateFormat, numberFormat } from '../../lib/intl.ts'
 import { pcs } from '../production/st5Hourly.ts'
@@ -203,16 +204,21 @@ export function lineLabels(lines: ClientOrderLine[], max = 2): { chips: { key: s
  * floor may show its own lines, a TV on a read key too. Absent = every line. */
 export const TV_LINES_KEY = 'pt.tv.lines'
 
-/** The lines kept on the device; anything unreadable, or no line, is every line (null). */
-export function parseTvLines(raw: string | null): string[] | null {
+/** Codes kept on the device as a JSON list: trimmed, in capitals, once each; anything unreadable is none. */
+function keptCodes(raw: string | null): string[] {
   try {
     const kept: unknown = JSON.parse(raw ?? '')
-    if (!Array.isArray(kept)) return null
-    const lines = [...new Set(kept.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim().toUpperCase()))]
-    return lines.length ? lines : null
+    if (!Array.isArray(kept)) return []
+    return [...new Set(kept.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim().toUpperCase()))]
   } catch {
-    return null
+    return []
   }
+}
+
+/** The lines kept on the device; anything unreadable, or no line, is every line (null). */
+export function parseTvLines(raw: string | null): string[] | null {
+  const lines = keptCodes(raw)
+  return lines.length ? lines : null
 }
 
 /** What Simpan keeps: every line ticked (or none) is every line, so a line added to Kapasitas line later
@@ -220,6 +226,29 @@ export function parseTvLines(raw: string | null): string[] | null {
 export function tvLinesToKeep(ticked: ReadonlySet<string>, choices: readonly string[]): string[] | null {
   const lines = choices.filter((c) => ticked.has(c))
   return lines.length === 0 || lines.length === choices.length ? null : lines
+}
+
+// Proses yang tampil (the user, 2026-12-24): the processes a TV leaves out of Antrean per proses, kept as the codes
+// switched off, so a process added later shows.
+export const TV_OFF_KEY = 'pt.tv.proses'
+
+/** The processes switched off on this device; anything unreadable is none. A code no longer on the card hides
+ * nothing. */
+export const parseTvOff = (raw: string | null): string[] => keptCodes(raw)
+
+/** What Simpan keeps: the card's processes switched off, in its order; none is nothing to keep. */
+export const tvOffToKeep = (off: ReadonlySet<string>, processes: readonly WipProcess[]): string[] =>
+  processes.map((p) => p.process_code).filter((code) => off.has(code))
+
+/** The widest number of the card in characters ("1.234" is 5), for one size of number that fits every cell; ST5's
+ * one number has the cell's two halves. */
+export function queueChars(processes: readonly WipProcess[]): number {
+  const widths = processes.flatMap((p) =>
+    p.waiting_kind === 'to_st5'
+      ? [Math.ceil(pcs(p.waiting_qty).length / 2)]
+      : [pcs(p.waiting_qty).length, pcs(p.in_progress_qty).length],
+  )
+  return Math.max(1, ...widths)
 }
 
 /** How far the client list scrolls by itself: rem per second (24px at 1080p), slow enough to read. */
