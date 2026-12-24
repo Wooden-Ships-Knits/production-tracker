@@ -5,15 +5,15 @@ day, month first, and its mode: '01-05 FCL' (a full sea container, 5 January), '
 copies Salesforce into its warehouse on reports-vm (database shopify, schema salesforce), the copy
 the wholesale dashboard reads; its SHIPPING_SQL reads the mode the same way (FCL first, then AIR).
 
-`SALESFORCE_DATABASE_URL` (a read-only role that may read salesforce.sales_order alone,
-deploy/warehouse-role.sql) is read every `SF_SHIPPING_MINUTES` into memory, like the shipment feed
+`SALESFORCE_DATABASE_URL` (a read-only role, deploy/warehouse-role.sql; of the orders it reads
+salesforce.sales_order) is read every `SF_SHIPPING_MINUTES` into memory, like the shipment feed
 (one backend process, nothing stored, a restart reads it again): each SO key (shipment.so_key, so
 the kanban's 74124 is Salesforce's SO-261119-0074124) with its order's Est. Shipment. A read that
 fails keeps the last good one and logs why. SY jobs are Shopify orders ('#265964'), not
 Salesforce's: they have none. Empty URL: off, every job shows none.
 
 The same read keeps each SO's client, the order's Ship To Name (the wholesale dashboard's fallback
-for the account's name; the role may read sales_order alone), for Layar TV's order completion per
+for the account's name; the role may not read the accounts), for Layar TV's order completion per
 client (app/line_display.py; the user, 2026-12-22).
 """
 

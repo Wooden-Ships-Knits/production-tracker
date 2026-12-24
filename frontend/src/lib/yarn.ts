@@ -1,6 +1,6 @@
-// Terima benang's forms and texts (spec docs/superpowers/specs/2026-12-23-yarn-receiving-design.md). The server
+// Terima benang's forms and texts (spec docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md). The server
 // checks the same rules (app/yarn.py); here they say what is missing before Simpan.
-import type { YarnBatch, YarnExtraRow, YarnReceiptItem, YarnRow } from './api.ts'
+import type { YarnExtraRow, YarnJob, YarnReceiptItem, YarnRow, YarnScan } from './api.ts'
 import { num } from './format.ts'
 import { newScanId } from './stationStore.ts'
 
@@ -30,43 +30,55 @@ export const isBarcode = (name: string) => /^\d{8,}$/.test(name)
 
 export const grams = (n: number) => `${num(n)} g`
 
-// ---- Terima batch ----
+// ---- Terima benang per kanban item ----
 
-/** One yarn of the form. `left` = the rest of the estimate for a yarn the batch already has (its name and
- * estimate are fixed then), null for a new one. */
+/** One yarn of the form. */
 export interface YarnFormRow {
   /** The entry's id, so pressing Simpan again after a network error stores it once. */
   id: string
   yarn: string
+  /** Typed: the need of a yarn the item's list does not give. */
   estimate: string
   qty: string
-  left: number | null
+  /** What `qty` started with (what is left), so an untouched form is not "changed". */
+  start: string
+  /** The item's own yarn (its name is fixed), or null for one added with "+ Benang lain". */
+  of: { need: number | null; received: number; left: number | null } | null
 }
 
-export const newRow = (): YarnFormRow => ({ id: newScanId(), yarn: '', estimate: '', qty: '', left: null })
+export const newRow = (): YarnFormRow => ({ id: newScanId(), yarn: '', estimate: '', qty: '', start: '', of: null })
 
-/** The rows the form starts with: an empty one for a new batch, else what is left of the batch's yarns. */
-export const rowsFor = (batch: YarnBatch | null): YarnFormRow[] =>
-  batch === null
-    ? [newRow()]
-    : batch.yarns
-        .filter((y) => y.left_g > 0)
-        .map((y) => ({ ...newRow(), yarn: y.yarn, estimate: String(y.estimate_g), left: y.left_g }))
+/** The rows the form starts with: every yarn not complete yet, its grams filled in with what is left of the need. */
+export const rowsFor = (job: Pick<YarnJob, 'yarns'>): YarnFormRow[] =>
+  job.yarns
+    .filter((y) => y.left_g !== 0)
+    .map((y) => {
+      const start = y.left_g === null ? '' : String(y.left_g)
+      return { ...newRow(), yarn: y.yarn, qty: start, start, of: { need: y.estimate_g, received: y.received_g, left: y.left_g } }
+    })
 
-/** No grams typed for this yarn: it is left out of the save. */
-const isEmpty = (row: YarnFormRow) => !row.qty.trim() && (row.left !== null || !row.estimate.trim())
+/** No grams for this yarn: it is left out of the save. */
+const isEmpty = (row: YarnFormRow) => !row.qty.trim() && !row.estimate.trim()
 
 /** The yarns left out of the save, by name. */
 export const skipped = (rows: YarnFormRow[]) => rows.filter((r) => isEmpty(r) && r.yarn.trim()).map((r) => yarnName(r.yarn))
 
 /** Something was typed that is not saved yet. */
 export const isDirty = (rows: YarnFormRow[]) =>
-  rows.some((r) => r.qty.trim() !== '' || (r.left === null && (r.yarn.trim() !== '' || r.estimate.trim() !== '')))
+  rows.some((r) => r.qty !== r.start || r.estimate.trim() !== '' || (r.of === null && r.yarn.trim() !== ''))
+
+/** A barcode scanned while a gram box had the focus. */
+const gramText = (text: string, what: string) =>
+  /\d{8,}$/.test(text.trim()) ? 'ada barcode di kotak gram, hapus dulu' : `isi ${what} dalam gram`
 
 /** What stops Simpan, or null. */
-export function formProblem(batch: YarnBatch | null, rows: YarnFormRow[]): string | null {
+export function formProblem(job: Pick<YarnJob, 'yarns'>, rows: YarnFormRow[]): string | null {
   const filled = rows.filter((r) => !isEmpty(r))
-  if (filled.length === 0) return batch ? 'Isi jumlah yang diterima' : 'Isi benang, estimasi, dan jumlah yang diterima'
+  if (filled.length === 0) {
+    return job.yarns.length > 0 && job.yarns.every((y) => y.left_g === 0)
+      ? 'Semua benang sudah diterima, lebihnya lewat Tambah benang'
+      : 'Isi jumlah yang diterima'
+  }
   if (filled.length > MAX_YARNS) return `Paling banyak ${MAX_YARNS} benang sekali simpan`
   const seen = new Set<string>()
   for (const row of filled) {
@@ -75,14 +87,15 @@ export function formProblem(batch: YarnBatch | null, rows: YarnFormRow[]): strin
     if (isBarcode(name)) return `${name} adalah barcode, bukan nama benang`
     if (seen.has(name)) return `${name} ada dua kali`
     seen.add(name)
-    const before = batch?.yarns.find((y) => y.yarn === name)
-    if (row.left === null && before) {
-      return before.left_g > 0 ? `${name} ada dua kali` : `${name} sudah lengkap di batch ini`
-    }
-    if (gramsOf(row.estimate) === null) return `${name}: isi estimasi dalam gram`
+    const known = job.yarns.find((y) => y.yarn === name)
+    if (row.of === null && known) return known.left_g === 0 ? `${name} sudah lengkap untuk kanban ini` : `${name} ada dua kali`
+    if ((row.of?.need ?? null) === null && gramsOf(row.estimate) === null) return `${name}: ${gramText(row.estimate, 'kebutuhan')}`
     const qty = gramsOf(row.qty)
-    if (qty === null) return `${name}: isi jumlah diterima dalam gram`
-    if (row.left !== null && qty > row.left) return `${name}: sisa estimasi ${grams(row.left)}, lebihnya lewat Tambah benang`
+    if (qty === null) return `${name}: ${gramText(row.qty, 'jumlah diterima')}`
+    // The first hand-over may be more than the need (a whole cone); the rest only up to it.
+    if (row.of && row.of.received > 0 && row.of.left !== null && qty > row.of.left) {
+      return `${name}: sisa kebutuhan ${grams(row.of.left)}, lebihnya lewat Tambah benang`
+    }
   }
   return null
 }
@@ -91,12 +104,31 @@ export function formProblem(batch: YarnBatch | null, rows: YarnFormRow[]): strin
 export const itemsOf = (rows: YarnFormRow[]): YarnReceiptItem[] =>
   rows
     .filter((r) => !isEmpty(r))
-    .map((r) => ({
-      entry_id: r.id,
-      yarn: yarnName(r.yarn),
-      estimate_g: gramsOf(r.estimate) ?? 0,
-      qty_g: gramsOf(r.qty) ?? 0,
-    }))
+    .map((r) => {
+      const item = { entry_id: r.id, yarn: yarnName(r.yarn), qty_g: gramsOf(r.qty) ?? 0 }
+      const typed = gramsOf(r.estimate)
+      return typed === null ? item : { ...item, estimate_g: typed }
+    })
+
+// ---- scanned more than once ----
+
+/** A scanner that reads one label twice: the same barcode this soon after it opened is the same scan. */
+export const SAME_SCAN_MS = 3000
+
+/** This scan of the item, when it was not the first and nobody said why yet; null = nothing to ask. */
+export const repeatOf = (job: Pick<YarnJob, 'scans'>, scanId: string | null): YarnScan | null =>
+  job.scans.find((s) => s.scan_id === scanId && s.number > 1 && s.reason_code === null) ?? null
+
+/** What stops the answer to "Kenapa discan lagi?", or null. */
+export function repeatProblem(reason: string, note: string): string | null {
+  if (!reason) return 'Pilih alasannya dulu'
+  if (reason !== OTHER_REASON) return null
+  if (/\d{8,}$/.test(note.trim())) return 'Ada barcode di kotak penjelasan, hapus dulu'
+  return note.trim().length < MIN_NOTE ? `Tulis penjelasannya (minimal ${MIN_NOTE} huruf)` : null
+}
+
+/** "3x", or "–" for yarn from before scans were counted. */
+export const scanCount = (r: Pick<YarnRow, 'scans'>) => (r.scans > 0 ? `${r.scans}x` : '–')
 
 // ---- Tambah benang ----
 
@@ -128,7 +160,7 @@ export function extraProblem(f: ExtraForm): string | null {
 
 // ---- the lists ----
 
-/** "+60 g (15%)", "−150 g (38%)": how far a total is from its estimate. */
+/** "+60 g (15%)", "−150 g (38%)": how far a total is from what is needed. */
 export function differenceText(total: number, estimate: number): string {
   const diff = total - estimate
   if (diff === 0) return '0 g'

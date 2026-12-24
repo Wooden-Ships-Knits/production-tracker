@@ -2959,30 +2959,30 @@ class DemoReset(BaseModel):
     job: DemoJob
 
 
-# ---- Terima benang (spec 2026-12-23-yarn-receiving-design.md) --------------------------------
+# ---- Terima benang (spec 2026-12-24-yarn-per-kanban-design.md) -------------------------------
 
 # Whole grams, at most 100 kg: a barcode scanned into a gram box is refused, never saved.
 Grams = Annotated[int, Field(ge=1, le=100_000)]
-YarnName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+YarnName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class YarnReceiptItem(BaseModel):
     entry_id: uuid.UUID = Field(description="Idempotency key: the same id is stored once")
     yarn: YarnName
-    estimate_g: Grams = Field(
-        description="For the whole batch; the first receipt's stays when more is received"
+    estimate_g: Grams | None = Field(
+        default=None,
+        description="What the whole item needs, typed; read only for a yarn whose need is unknown",
     )
     qty_g: Grams
 
 
 class YarnReceiptIn(BaseModel):
-    """The yarns of one batch a line received from the yarn warehouse, all or none."""
+    """The yarns a line took at the yarn warehouse for one kanban item, all or none."""
 
-    batch_id: uuid.UUID = Field(
-        description="Made by the client: a new id is a new batch, a known one the rest of it"
-    )
-    line: str | None = Field(default=None, description="Admin, new batch: the receiving line")
+    barcode: str = Field(max_length=64)
+    line: str | None = Field(default=None, description="Admin: the receiving line's code")
     items: list[YarnReceiptItem] = Field(min_length=1, max_length=60)
+    demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
 
 
 class YarnExtraIn(BaseModel):
@@ -3001,6 +3001,22 @@ class YarnExtraIn(BaseModel):
         default=None, max_length=64, description="Whose mistake it was; none = not a worker's"
     )
     demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
+
+
+class YarnScanIn(BaseModel):
+    """A kanban item scanned at the yarn warehouse (Penerimaan)."""
+
+    scan_id: uuid.UUID = Field(description="Idempotency key: the same id is one scan")
+    barcode: str = Field(max_length=64)
+    line: str | None = Field(default=None, description="Admin: the receiving line's code")
+    demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
+
+
+class YarnScanReasonIn(BaseModel):
+    reason_code: str = Field(description="One of the item's `scan_reasons`")
+    note: str | None = Field(
+        default=None, max_length=500, description="Explanation; required for LAINNYA"
+    )
 
 
 class YarnCancelIn(BaseModel):
@@ -3031,7 +3047,7 @@ class YarnReceiptOut(BaseModel):
 
 
 class YarnBatchOut(BaseModel):
-    """One delivery to a line."""
+    """One delivery to a line, from before yarn was received per kanban item (2026-12-24)."""
 
     batch_id: uuid.UUID
     number: int = Field(description="1, 2, 3 … per line")
@@ -3055,11 +3071,15 @@ class YarnJobWorker(YarnWorker):
 class YarnProduct(BaseModel):
     barcode: str
     product_type: str
+    sku: str | None
     so_number: str | None
     style: str | None
     color: str | None
     size: str | None
     qty: int
+    account: str | None
+    stock: str | None = Field(description="The kanban's STOCK? cell")
+    target_date: dt.date | None = Field(description="The kanban's HARI")
     planned_line: str | None = Field(description="The line the kanban planned the job for")
     image_thumb_url: str | None
 
@@ -3072,29 +3092,87 @@ class YarnJobExtra(BaseModel):
     at: datetime
 
 
+class YarnJobYarn(BaseModel):
+    yarn: str
+    needed: bool = Field(description="On the item's list of materials; false = another yarn")
+    estimate_g: int | None = Field(
+        description="What the whole item needs, else what it was received with; none = unknown"
+    )
+    received_g: int = Field(description="At every line")
+    left_g: int | None = Field(description="Of the estimate, not received yet")
+
+
+class YarnMaterial(BaseModel):
+    """Another material on the item's list (buttons, zips), not received here."""
+
+    name: str
+    qty: float | None = Field(description="For the whole item, in the list's own unit")
+
+
+class YarnJobReceipt(YarnReceiptOut):
+    line: str
+
+
+class YarnScanOut(BaseModel):
+    scan_id: uuid.UUID
+    number: int = Field(description="1 = the item's first scan; from 2 on it needs a reason")
+    line: str
+    actor: str
+    at: datetime
+    reason_code: str | None = Field(description="None on a repeat = nobody said why")
+    reason: str | None
+    note: str | None
+
+
+class YarnScanReasonChoice(BaseModel):
+    code: str
+    label: str
+    next: Literal["EXTRA", "CLOSE"] | None = Field(
+        description="What the screen does after it: open Tambah benang, close the item, or show it"
+    )
+
+
 class YarnJob(BaseModel):
-    """A job Tambah benang is recorded for."""
+    """One kanban item at the yarn warehouse."""
 
     product: YarnProduct
     line: str = Field(description="The line that takes the yarn")
-    suggested: list[str] = Field(description="The job's colours, one yarn each")
+    source: Literal["KANBAN", "SALESFORCE"] | None = Field(
+        description="Where its list of materials was read; none = there is no list"
+    )
+    problem: str | None = Field(description="Why there is no list, or what it misses")
+    yarns: list[YarnJobYarn]
+    others: list[YarnMaterial]
+    receipts: list[YarnJobReceipt] = Field(description="Cancelled ones too, newest first")
+    suggested: list[str] = Field(description="Yarn names for Tambah benang")
     workers: list[YarnJobWorker] = Field(description="Who scanned this job, most pieces first")
     line_workers: list[YarnWorker] = Field(description="The line's active workers")
     extras: list[YarnJobExtra] = Field(description="Already added for it at this line")
+    scans: list[YarnScanOut] = Field(description="Its scans at every line, newest first")
+    so_scanned: int = Field(description="Other kanban items of the same SO scanned already")
+    scan_reasons: list[YarnScanReasonChoice] = Field(description="Why an item is scanned again")
 
 
 class YarnRow(BaseModel):
-    """One yarn of one batch."""
+    """One yarn of one kanban item, or of a batch from before 2026-12-24 (then no job)."""
 
-    batch_id: uuid.UUID
-    number: int
-    line: str
-    batch_at: datetime
+    batch_id: uuid.UUID | None
+    number: int | None = Field(description="The batch's")
+    barcode: str | None
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int | None = Field(description="Pieces of the kanban item")
+    line: str = Field(description="Who received it; several with a comma")
+    at: datetime = Field(description="Its latest receipt in the period")
     yarn: str
     estimate_g: int
     received_g: int
     left_g: int
     cancelled: bool = Field(description="Every receipt of it was cancelled")
+    scans: int = Field(description="How often the kanban item was scanned, whenever; 0 for a batch")
+    scan_reasons: list[str] = Field(description="Why it was scanned again, oldest first")
 
 
 class YarnExtraRow(BaseModel):
@@ -3131,7 +3209,7 @@ class YarnReason(BaseModel):
 
 
 class YarnList(BaseModel):
-    rows: list[YarnRow] = Field(description="Yarns of batches received in the period, whole totals")
+    rows: list[YarnRow] = Field(description="Yarns received in the period, whole totals")
     extras: list[YarnExtraRow] = Field(description="The period's Tambah benang, cancelled ones too")
     lines: list[YarnLine] = Field(description="The lines the account may choose")
     reasons: list[YarnReason]
@@ -3139,4 +3217,4 @@ class YarnList(BaseModel):
 
 class YarnCancelOut(BaseModel):
     entry_id: uuid.UUID
-    batch: YarnBatchOut | None = Field(description="The receipt's batch as it is now")
+    batch: YarnBatchOut | None = Field(description="An old receipt's batch as it is now")

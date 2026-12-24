@@ -2648,7 +2648,7 @@ export const demoApi = {
     }),
 }
 
-// ---- Terima benang (spec 2026-12-23-yarn-receiving-design.md): whole grams per line + job + yarn ----
+// ---- Terima benang (specs 2026-12-24-yarn-per-kanban-design.md, 2026-12-23-yarn-receiving-design.md): whole grams ----
 
 export interface YarnCancelled {
   reason: string
@@ -2674,7 +2674,7 @@ export interface YarnReceipt {
   cancelled: YarnCancelled | null
 }
 
-/** One delivery from the yarn warehouse to a line, for many styles. */
+/** One delivery to a line, from before yarn was received per kanban item (2026-12-24): read and cancelled only. */
 export interface YarnBatch {
   batch_id: string
   /** 1, 2, 3 … per line. */
@@ -2694,42 +2694,107 @@ export interface YarnWorker {
 export interface YarnProduct {
   barcode: string
   product_type: string
+  sku: string | null
   so_number: string | null
   style: string | null
   color: string | null
   size: string | null
   qty: number
+  account: string | null
+  /** The kanban's STOCK? cell. */
+  stock: string | null
+  /** The kanban's HARI, "2026-12-24". */
+  target_date: string | null
   /** The line the kanban planned the job for. */
   planned_line: string | null
   image_thumb_url: string | null
 }
 
-/** A job Tambah benang is recorded for. */
+export interface YarnJobYarn {
+  yarn: string
+  /** On the item's list of materials; false = another yarn. */
+  needed: boolean
+  /** What the whole item needs, else what it was received with; null = unknown. */
+  estimate_g: number | null
+  /** At every line. */
+  received_g: number
+  left_g: number | null
+}
+
+/** One time a kanban item was scanned at the yarn warehouse. */
+export interface YarnScan {
+  scan_id: string
+  /** 1, 2, 3 … of this item. */
+  number: number
+  line: string
+  actor: string
+  at: string
+  /** Why it was scanned again; null = the first scan, or not answered yet. */
+  reason_code: string | null
+  reason: string | null
+  note: string | null
+}
+
+export interface YarnScanReasonChoice {
+  code: string
+  label: string
+  /** What follows: the pop-up Tambah benang, the item is closed, or null = go on. */
+  next: 'EXTRA' | 'CLOSE' | null
+}
+
+/** One kanban item at the yarn warehouse: what it needs, what it got. */
 export interface YarnJob {
   product: YarnProduct
   /** The line that takes the yarn. */
   line: string
-  /** The job's colours, one yarn each. */
+  /** Where its list of materials was read; null = there is no list. */
+  source: 'KANBAN' | 'SALESFORCE' | null
+  /** Why there is no list, or what it misses. */
+  problem: string | null
+  yarns: YarnJobYarn[]
+  /** The other materials of the list (buttons, zips), not received here. */
+  others: { name: string; qty: number | null }[]
+  /** Cancelled ones too, newest first. */
+  receipts: (YarnReceipt & { line: string })[]
+  /** Yarn names for Tambah benang. */
   suggested: string[]
   /** Who scanned this job and with what ("KNIT · Badan depan"), most pieces first. */
   workers: (YarnWorker & { processes: string[] })[]
   line_workers: YarnWorker[]
   /** Already added for it at this line. */
   extras: { entry_id: string; yarn: string; qty_g: number; reason: string; at: string }[]
+  /** Every scan of it at Penerimaan, newest first. */
+  scans: YarnScan[]
+  /** How many other items of its SO were scanned already. */
+  so_scanned: number
+  /** The choices for "Kenapa discan lagi?". */
+  scan_reasons: YarnScanReasonChoice[]
 }
 
-/** One yarn of one batch, with its whole totals. */
+/** One yarn of one kanban item, or of an old batch (then `barcode` is null), with its whole totals. */
 export interface YarnRow {
-  batch_id: string
-  number: number
+  batch_id: string | null
+  number: number | null
+  barcode: string | null
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  /** Pieces of the kanban item. */
+  qty: number | null
+  /** Who received it; several with a comma. */
   line: string
-  batch_at: string
+  /** Its latest receipt in the period. */
+  at: string
   yarn: string
   estimate_g: number
   received_g: number
   left_g: number
   /** Every receipt of it was cancelled. */
   cancelled: boolean
+  /** How often the kanban item was scanned, and why again (oldest first). */
+  scans: number
+  scan_reasons: string[]
 }
 
 /** One Tambah benang. */
@@ -2773,7 +2838,8 @@ export interface YarnList {
 export interface YarnReceiptItem {
   entry_id: string
   yarn: string
-  estimate_g: number
+  /** What the whole item needs, typed; only for a yarn whose need is unknown. */
+  estimate_g?: number
   qty_g: number
 }
 
@@ -2798,12 +2864,18 @@ export const yarnApi = {
   batch: (batchId: string) => request<YarnBatch>(`/api/yarn/batches/${batchId}`),
   /** `line` null: a leader's own, for an admin the job's planned line. */
   job: (code: string, line: string | null) => request<YarnJob>(`/api/yarn/jobs/${encodeURIComponent(code)}${query({ line })}`),
+  /** A kanban item scanned at Penerimaan: counted, and the item as `job` gives it. The same `scan_id` counts once. */
+  scan: (body: { scan_id: string; barcode: string; line: string | null; demo?: boolean }) =>
+    request<YarnJob>('/api/yarn/scans', { method: 'POST', body }),
+  /** Why the item was scanned again. */
+  explainScan: (scanId: string, body: { reason_code: string; note: string | null }) =>
+    request<YarnJob>(`/api/yarn/scans/${scanId}/reason`, { method: 'POST', body }),
   worker: (badge: string) => request<YarnWorker>(`/api/yarn/workers/${encodeURIComponent(badge)}`),
-  /** `batch_id` made here: a new one is a new batch (of `line`), a known one the rest of it. */
-  receive: (body: { batch_id: string; line: string | null; items: YarnReceiptItem[] }) =>
-    request<YarnBatch>('/api/yarn/receipts', { method: 'POST', body }),
+  /** The yarns taken for one kanban item, all or none; the item as it is now. */
+  receive: (body: { barcode: string; line: string; items: YarnReceiptItem[]; demo?: boolean }) =>
+    request<YarnJob>('/api/yarn/receipts', { method: 'POST', body }),
   addExtra: (body: YarnExtraIn) => request<YarnJob>('/api/yarn/extras', { method: 'POST', body }),
-  /** `batch`: the receipt's batch as it is now (null for a Tambah benang). */
+  /** `batch`: an old receipt's batch as it is now, else null. */
   cancel: (entryId: string, reason: string) =>
     request<{ entry_id: string; batch: YarnBatch | null }>(`/api/yarn/entries/${entryId}/cancel`, {
       method: 'POST',

@@ -64,11 +64,11 @@ class Settings(BaseSettings):
     # Off on a laptop that uses the production database (docker-compose.prod-db.yml): a read that
     # changes what is shown writes an `import` change row there.
     enable_shipment_sources: bool = True
-    # FCL / AIR on /st5 (app/sf_shipping.py): web-apps' Salesforce copy (database shopify on
-    # reports-vm, the wholesale dashboard's), read with a role that may only read
-    # salesforce.sales_order (deploy/warehouse-role.sql). The address holds the password: .env only,
-    # never returned or logged. Empty: no FCL / AIR. Read with the broker every
-    # `sf_shipping_minutes`.
+    # FCL / AIR on /st5 (app/sf_shipping.py) and the yarn a kanban item needs (app/yarn_needs.py):
+    # web-apps' Salesforce copy (database shopify on reports-vm, the wholesale dashboard's), read
+    # with a role that may only read the three tables of deploy/warehouse-role.sql. The address
+    # holds the password: .env only, never returned or logged. Empty: no FCL / AIR and no yarn list.
+    # Read with the broker every `sf_shipping_minutes`.
     salesforce_database_url: str = ""
     sf_shipping_minutes: int = 10
     # The demo bar (spec 2026-12-21-demo-bar-design.md): on only together with the database marker

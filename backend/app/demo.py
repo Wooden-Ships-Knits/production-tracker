@@ -39,6 +39,7 @@ from app.schemas import (
 )
 from app.transfers import correct_transfer, send_to_st5, sent_qty, unsent_qty
 from app.yarn import cancel as cancel_yarn
+from app.yarn import forget_demo_scans as forget_scans
 
 MARKER = "demo_database"
 DEMO_SENDER = "demo"  # sent_by of a demo send
@@ -178,6 +179,7 @@ def demo_rows(session: Session, barcode: str) -> int:
                 "     + (SELECT count(*) FROM st5_sent t"
                 f"         WHERE t.barcode = :b AND {DEMO_SEND} AND t.qty > 0)"
                 "     + (SELECT count(*) FROM yarn_active y WHERE y.barcode = :b AND y.demo)"
+                "     + (SELECT count(*) FROM yarn_scans y WHERE y.barcode = :b AND y.demo)"
             ),
             {"b": barcode, "d": DEMO_SENDER},
         )
@@ -532,5 +534,6 @@ def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
     for entry_id in entries:
         cancel_yarn(session, user, entry_id, RESET_REASON)
         cancelled += 1
+    cancelled += forget_scans(session, code)
     session.expire_all()
     return {"cancelled": cancelled, "job": job_view(session, code)}

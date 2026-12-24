@@ -2,10 +2,10 @@
 more than 5 months ago goes, once nothing was ever done with it.
 
 A job with any history stays: a scan (scan_events is append-only and keeps its barcode), progress,
-a work lot, a Kirim ke ST5, a warehouse event or a Tambah benang. Those are production records
-the reports read (Laporan gudang, Rekap bulanan, Performa worker), and the scans could not be
-deleted anyway. A job without HARI is never deleted. The backend prunes once an hour, like the
-change feed.
+a work lot, a Kirim ke ST5, a warehouse event, a yarn receipt or scan or a Tambah benang. Those are
+production records the reports read (Laporan gudang, Rekap bulanan, Performa worker), and the scans
+could not be deleted anyway. A job without HARI is never deleted. The backend prunes once an hour,
+like the change feed.
 """
 
 import asyncio
@@ -34,6 +34,7 @@ WITH gone AS (
       AND NOT EXISTS (SELECT 1 FROM st5_transfers x WHERE x.barcode = p.barcode)
       AND NOT EXISTS (SELECT 1 FROM warehouse_events x WHERE x.barcode = p.barcode)
       AND NOT EXISTS (SELECT 1 FROM yarn_entries x WHERE x.barcode = p.barcode)
+      AND NOT EXISTS (SELECT 1 FROM yarn_scans x WHERE x.barcode = p.barcode)
     RETURNING 1
 )
 SELECT count(*) FROM gone

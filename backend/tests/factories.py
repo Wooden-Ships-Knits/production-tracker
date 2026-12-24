@@ -1,5 +1,6 @@
 """Small helpers that put rows straight into the test database and drive the station API."""
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -150,9 +151,11 @@ def make_product(
     account: str | None = None,
     kanban_line: str | None = None,
     note: str | None = None,
+    sku: str | None = None,
+    cells: dict[str, str] | None = None,
 ) -> None:
     """A kanban job; `kanban_line` is its LINE text when that line has no stations here (IMA);
-    `note` its STOCK? cell (ASAP, PRE PRODUCE)."""
+    `note` its STOCK? cell (ASAP, PRE PRODUCE); `cells` its kanban row by title."""
     if product_code is None:
         product_code = "SWATCH59Y2W235" if product_type == "SWATCH" else "K59Y2W235"
     with get_engine().begin() as conn:
@@ -160,10 +163,11 @@ def make_product(
             sa.text(
                 "INSERT INTO products (barcode, product_type, so_number, product_code, style,"
                 " color, size, qty, season, collection, rep_name, upc, channel, account, line_id,"
-                " kanban_line, note)"
+                " kanban_line, note, sku, kanban_cells)"
                 " VALUES (:barcode, :product_type, :so_number, :product_code, :style, :color,"
                 " :size, :qty, :season, :collection, :rep_name, :upc, :channel, :account,"
-                " (SELECT id FROM lines WHERE code = :line), :kanban_line, :note)"
+                " (SELECT id FROM lines WHERE code = :line), :kanban_line, :note, :sku,"
+                " CAST(:cells AS jsonb))"
             ),
             {
                 "barcode": barcode,
@@ -183,6 +187,8 @@ def make_product(
                 "line": line,
                 "kanban_line": kanban_line or line,
                 "note": note,
+                "sku": sku,
+                "cells": json.dumps(cells) if cells else None,
             },
         )
 

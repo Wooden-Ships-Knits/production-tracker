@@ -10,9 +10,10 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
 - **Terima benang** `/terima-benang` (admin dan leader line-nya sendiri): benang dari gudang benang, dalam gram,
-  diterima per batch (satu batch untuk banyak style): nama benang, estimasi dan jumlah yang diterima. Sisa yang
-  menyusul dicatat lewat **Terima sisa** di batch yang sama. Kalau benang sebuah job kurang, scan barcode jobnya:
-  **Tambah benang** dengan alasan (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan
+  diterima per kanban: scan barcode kanban di gudang benang, benang yang dibutuhkan dan gramnya langsung muncul, lalu
+  Simpan. Daftar benangnya dari kolom BOM di kanban, atau dari BOM Salesforce menurut SKU (`SALESFORCE_DATABASE_URL`,
+  lihat "FCL / AIR"); tanpa daftar, kebutuhannya diketik. Sisa yang menyusul dicatat lewat **Terima sisa**. Kalau
+  benangnya kurang: **Tambah benang** dengan alasan (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan
   worker. Kedua daftar bisa diekspor ke Excel. Terpisah dari alur Produksi.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan produksi** `/laporan-produksi` (admin): Realtime dan Analisis, lihat di bawah.
@@ -271,6 +272,9 @@ rm deploy_key deploy_key.pub
 
   ```bash
   docker exec -i warehouse-postgres psql -U postgres -d shopify -v pw="'<password>'" < deploy/warehouse-role.sql
+  # role yang sudah ada (dibuat sebelum 2026-12-24) belum boleh membaca daftar benang; sekali saja:
+  #   docker exec -i warehouse-postgres psql -U postgres -d shopify \
+  #     -c "GRANT SELECT ON salesforce.product, salesforce.product_detail TO tracker_reader"
   # .env (produksi, dan staging di ~/production-tracker-dev bila ikut):
   #   SALESFORCE_DATABASE_URL=postgresql://tracker_reader:<password>@postgres:5432/shopify
   sh deploy/update.sh   # atau deploy berikutnya; commit yang sama: docker compose -f ... up -d backend

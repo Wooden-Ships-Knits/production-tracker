@@ -13,6 +13,7 @@ import random
 import sys
 import uuid
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -84,10 +85,11 @@ def seed_demo() -> None:
     with session_factory()() as session:
         _demo_leader(session)
         if session.scalar(select(Product.barcode).where(Product.barcode.like("99%")).limit(1)):
-            orders = _demo_orders(session)
+            orders, yarns = _demo_orders(session), _demo_yarns(session)
             print(
-                f"Demo data already present; {orders} shipment orders added."
-                if orders
+                f"Demo data already present; {orders} shipment orders and the yarns of {yarns}"
+                " jobs added."
+                if orders or yarns
                 else "Demo data already present, nothing to do."
             )
             return
@@ -135,6 +137,8 @@ def seed_demo() -> None:
                             target_date=today_local() + timedelta(days=n % 22 - 7),
                         )
                     )
+        for product in products:
+            product.kanban_cells = _yarn_cells(product)
         session.add_all(products)
 
         for process, qty in (("KNIT", 40), ("FIN", 35), ("QC_FINAL", 30), ("ST5", 30)):
@@ -174,6 +178,39 @@ def _demo_leader(session: Session) -> None:
     )
     session.commit()
     print(f"Demo leader login: {DEMO_LEADER_USERNAME} (password in app/seed.py)")
+
+
+def _yarn_cells(product: Product) -> dict[str, str]:
+    """A made-up list of materials for a demo job, in the kanban's BOM columns (app/yarn_needs.py):
+    its colour's yarn, a second yarn, and buttons on a sweater. Kilograms for the whole job."""
+    swatch = product.product_type == "SWATCH"
+    main, second = (Decimal("0.012"), Decimal("0.004")) if swatch else ("0.245", "0.068")
+    cells = {
+        "QTY": str(product.qty),
+        "PRODUCT: BOM1 GAVE/EXTRA": f"YDM DEMO {product.color}",
+        "BOM1TTL": str(Decimal(main) * product.qty),
+        "PRODUCT: BOM2 GAVE/EXTRA": "YDM DEMO MOHAIR WHITE",
+        "BOM2TTL": str(Decimal(second) * product.qty),
+    }
+    if not swatch:
+        cells["PRODUCT: BOM3 GAVE/EXTRA"] = "XBP DEMO BUTTON 15MM"
+        cells["BOM3TTL"] = str(5 * product.qty)
+    return cells
+
+
+def _demo_yarns(session: Session) -> int:
+    """The demo jobs without kanban cells get their made-up yarns (Terima benang)."""
+    jobs = session.scalars(
+        select(Product).where(
+            Product.barcode.like("99%"),
+            Product.so_number.like("SO-DEMO-%"),
+            Product.kanban_cells.is_(None),
+        )
+    ).all()
+    for product in jobs:
+        product.kanban_cells = _yarn_cells(product)
+    session.commit()
+    return len(jobs)
 
 
 def _demo_orders(session: Session) -> int:

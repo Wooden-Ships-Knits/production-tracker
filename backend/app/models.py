@@ -437,6 +437,36 @@ class YarnEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class YarnScan(Base):
+    """A kanban item opened by a scan at the yarn warehouse (migration 0040). Append-only, but for
+    the demo bar's."""
+
+    __tablename__ = "yarn_scans"
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
+    line_id: Mapped[int] = mapped_column(Integer, ForeignKey("lines.id"))
+    actor: Mapped[str] = mapped_column(Text)
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class YarnScanReason(Base):
+    """Why a kanban item was scanned again (migration 0040), one per scan. Append-only."""
+
+    __tablename__ = "yarn_scan_reasons"
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("yarn_scans.scan_id"), primary_key=True
+    )
+    reason_code: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class YarnCancellation(Base):
     """A wrong yarn entry taken back (migration 0036), one per entry. Append-only."""
 

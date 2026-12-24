@@ -1,4 +1,4 @@
-"""Terima benang (spec 2026-12-23-yarn-receiving-design.md): the line's leader (own line) and
+"""Terima benang (spec 2026-12-24-yarn-per-kanban-design.md): the line's leader (own line) and
 admins (every line); the ST5 warehouse account not at all."""
 
 import uuid
@@ -20,6 +20,8 @@ from app.schemas import (
     YarnJob,
     YarnList,
     YarnReceiptIn,
+    YarnScanIn,
+    YarnScanReasonIn,
     YarnWorker,
 )
 
@@ -40,8 +42,9 @@ def yarn_list(
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """The yarns of batches received in the factory days asked (whole totals) and the period's
-    Tambah benang, newest first; at most 366 days."""
+    """The yarns received for kanban items (and in the batches before them) in the factory days
+    asked, with their whole totals, and the period's Tambah benang, newest first; at most 366
+    days."""
     return yarn.listing(session, user, day_from, day_to, line)
 
 
@@ -61,7 +64,8 @@ def yarn_batch(
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """One delivery to a line: its yarns and every receipt, cancelled ones too."""
+    """A delivery from before yarn was received per kanban item (2026-12-24): its yarns and every
+    receipt, cancelled ones too."""
     return yarn.batch(session, user, batch_id)
 
 
@@ -72,7 +76,8 @@ def yarn_job(
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """A job (barcode, or a UPC of exactly one job) for Tambah benang, with who worked on it."""
+    """A kanban item (barcode, or a UPC of exactly one job): the yarns it needs, received and left,
+    and who worked on it (Tambah benang)."""
     return yarn.job(session, user, code, line)
 
 
@@ -86,14 +91,38 @@ def yarn_worker(
     return yarn.worker(session, badge)
 
 
-@router.post("/receipts", response_model=YarnBatchOut)
+@router.post("/scans", response_model=YarnJob)
+def yarn_scan(
+    body: YarnScanIn,
+    user: SessionUser = Depends(yarn_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """A kanban item scanned at the yarn warehouse: counted, and the item as `/jobs/{code}`. From
+    its second scan on it needs a reason."""
+    marked = body.demo and demo.environment(session)
+    return yarn.scan(session, user, body, demo=marked)
+
+
+@router.post("/scans/{scan_id}/reason", response_model=YarnJob)
+def yarn_scan_reason(
+    scan_id: uuid.UUID,
+    body: YarnScanReasonIn,
+    user: SessionUser = Depends(yarn_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Why the item was scanned again (`scan_reasons` of the item)."""
+    return yarn.explain_scan(session, user, scan_id, body.reason_code, body.note)
+
+
+@router.post("/receipts", response_model=YarnJob)
 def yarn_receive(
     body: YarnReceiptIn,
     user: SessionUser = Depends(yarn_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """The yarns of a batch the line received, all or none: a new batch, or the rest of one."""
-    return yarn.receive(session, user, body)
+    """The yarns handed over for one kanban item, all or none."""
+    marked = body.demo and demo.environment(session)
+    return yarn.receive(session, user, body, demo=marked)
 
 
 @router.post("/extras", response_model=YarnJob)

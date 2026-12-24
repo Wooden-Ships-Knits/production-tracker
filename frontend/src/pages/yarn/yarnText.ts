@@ -20,6 +20,10 @@ export const ghost = 'h-12 rounded-lg px-5 text-body-lg font-semibold hover:bg-s
 export const fullDate = (iso: string) =>
   dateFormat({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
 
+/** The kanban's HARI, "2026-12-24" as "Kam, 24 Des". */
+export const targetDay = (day: string | null) =>
+  day ? dateFormat({ weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`)) : '–'
+
 export interface JobName {
   so_number: string | null
   style: string | null

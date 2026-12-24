@@ -372,9 +372,9 @@ def test_reset_cancels_the_leaders_send_of_a_kiosk_demo_scan(demo: TestClient, s
     assert (out["job"]["sent"], out["job"]["demo_rows"]) == (0, 0)
 
 
-def test_reset_cancels_the_demo_extra_yarn_only(demo: TestClient) -> None:
-    """Terima benang (spec 2026-12-23): a Tambah benang after the bar's scan goes with Reset; one
-    recorded without the bar stays."""
+def test_reset_cancels_the_demo_yarn_only(demo: TestClient) -> None:
+    """Terima benang (spec 2026-12-24): a receipt or Tambah benang after the bar's scan goes with
+    Reset; one recorded without the bar stays."""
 
     def add(yarn: str, marked: bool) -> None:
         body = {
@@ -390,8 +390,29 @@ def test_reset_cancels_the_demo_extra_yarn_only(demo: TestClient) -> None:
 
     add("NIGHT NAVY", True)
     add("RED PAPRIKA", False)
+    item = {"entry_id": str(uuid.uuid4()), "yarn": "NIGHT NAVY", "estimate_g": 400, "qty_g": 400}
+    body = {"barcode": JOB, "items": [item], "demo": True}
+    assert demo.post("/api/yarn/receipts", json=body, headers=CSRF).status_code == 200
+    assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 2
+    out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
+    assert (out["cancelled"], out["job"]["demo_rows"]) == (2, 0)
+    job = demo.get(f"/api/yarn/jobs/{JOB}").json()
+    assert [r["cancelled"]["reason"] for r in job["receipts"]] == ["Reset demo"]
+    assert [y["yarn"] for y in job["extras"]] == ["RED PAPRIKA"]
+
+
+def test_reset_forgets_the_demo_scans_of_terima_benang(demo: TestClient) -> None:
+    """The bar's scans go, so the job's next scan is its first again; a real one stays."""
+
+    def scanned(marked: bool) -> Any:
+        body = {"scan_id": str(uuid.uuid4()), "barcode": JOB, "demo": marked}
+        return demo.post("/api/yarn/scans", json=body, headers=CSRF).json()["scans"]
+
+    scanned(False)
+    again = scanned(True)[0]["scan_id"]
+    said = {"reason_code": "CEK_DATA"}
+    assert demo.post(f"/api/yarn/scans/{again}/reason", json=said, headers=CSRF).status_code == 200
     assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 1
     out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
     assert (out["cancelled"], out["job"]["demo_rows"]) == (1, 0)
-    job = demo.get(f"/api/yarn/jobs/{JOB}").json()
-    assert [y["yarn"] for y in job["extras"]] == ["RED PAPRIKA"]
+    assert [s["number"] for s in demo.get(f"/api/yarn/jobs/{JOB}").json()["scans"]] == [1]

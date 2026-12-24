@@ -1,13 +1,15 @@
-"""Terima benang (spec 2026-12-23-yarn-receiving-design.md): the yarn a line receives from the yarn
-warehouse, in whole grams, and the yarn added later with a reason.
+"""Terima benang (spec 2026-12-24-yarn-per-kanban-design.md, over 2026-12-23's):
+the yarn a line takes at the yarn warehouse, in whole grams, and the yarn added later with a reason.
 
-Yarn comes in batches, each for many styles (the user, 2026-12-23): a batch names no job, only its
-yarns, each with the estimate typed from the warehouse's paper and what was received (RECEIPT). The
-rest of a delivery is received on the same batch up to that estimate. Yarn taken on top of it is an
-EXTRA (Tambah benang) of the job where it was spoiled or short, with one of REASONS and, when it was
-a worker's mistake, that worker. The tables are append-only: a wrong entry gets a yarn_cancellations
-row, and every sum reads the view yarn_active. Separate from Produksi: no scan waits for yarn, yarn
-is never pieces.
+Per kanban item (the user, 2026-12-24; per batch the day before): its barcode is scanned at the yarn
+warehouse and shows at once which yarns it needs and how many grams (app/yarn_needs.py); what is
+handed over is a RECEIPT of that job, in parts if need be, up to what it needs. Yarn taken on top of
+it is an EXTRA (Tambah benang) of the job where it was spoiled or short, with one of REASONS and,
+when it was a worker's mistake, that worker. Receipts of the batches before stay readable and can be
+cancelled. The tables are append-only: a wrong entry gets a yarn_cancellations row, and every sum
+reads the view yarn_active. Every scan of an item is kept too (yarn_scans), and from the second one
+on the leader says why it is scanned again (SCAN_REASONS). Separate from Produksi: no scan waits
+for yarn, yarn is never pieces.
 """
 
 import re
@@ -15,20 +17,30 @@ import uuid
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app import changes, product_photos
 from app.clock import today_local
 from app.deps import SessionUser, check_line_access
 from app.errors import ApiError
-from app.models import Line, Operator, Product, YarnBatch, YarnCancellation, YarnEntry
+from app.models import (
+    Line,
+    Operator,
+    Product,
+    YarnBatch,
+    YarnCancellation,
+    YarnEntry,
+    YarnScan,
+    YarnScanReason,
+)
 from app.scan_corrections import line_workers
 from app.scans import planned_line
-from app.schemas import YarnExtraIn, YarnReceiptIn
-from app.shipment import find_product
+from app.schemas import YarnExtraIn, YarnReceiptIn, YarnScanIn
+from app.shipment import find_product, so_key
 from app.summary import NET_SCAN_QTY, local_day_bounds
 from app.worker_report import part_label
+from app.yarn_needs import Needs, needs_of
 
 OTHER = "LAINNYA"
 MIN_NOTE = 5
@@ -50,6 +62,21 @@ REASONS: dict[str, tuple[str, bool | None]] = {
     "ESTIMASI_KURANG": ("Estimasi kurang", False),
     OTHER: ("Lainnya", None),
 }
+
+# Why a kanban item is scanned a second time or more (the user, 2026-12-24), as the dropdown lists
+# them; the same rules as REASONS. The second value is what the screen does next (YarnJob).
+SCAN_REASONS: dict[str, tuple[str, str | None]] = {
+    "AMBIL_SISA": ("Ambil sisa benang", None),
+    "BELUM_DISIMPAN": ("Scan sebelumnya belum disimpan", None),
+    "BENANG_KURANG": ("Benang kurang atau rusak, perlu tambahan", "EXTRA"),
+    "CEK_DATA": ("Cek data benang saja", None),
+    "SALAH_SCAN": ("Salah scan", "CLOSE"),
+    OTHER: ("Lainnya", None),
+}
+
+
+def scan_reason_text(code: str | None) -> str | None:
+    return SCAN_REASONS[code][0] if code in SCAN_REASONS else code
 
 
 def reason_text(code: str | None) -> str:
@@ -120,7 +147,7 @@ def yarn_names(session: Session, user: SessionUser, line_code: str | None) -> li
     return sorted(names)
 
 
-# ---- one batch -------------------------------------------------------------------------------
+# ---- one batch (until 2026-12-24) ------------------------------------------------------------
 
 _TOTALS = """
 SELECT yarn, (array_agg(estimate_g ORDER BY created_at, entry_id))[1] AS estimate_g,
@@ -185,7 +212,7 @@ def batch(session: Session, user: SessionUser, batch_id: uuid.UUID) -> dict[str,
     return _batch_view(session, found)
 
 
-# ---- one job, for Tambah benang --------------------------------------------------------------
+# ---- one job ---------------------------------------------------------------------------------
 
 
 def _job_workers(session: Session, barcode: str) -> list[dict[str, Any]]:
@@ -211,12 +238,95 @@ def _job_workers(session: Session, barcode: str) -> list[dict[str, Any]]:
     return sorted(workers.values(), key=lambda w: -int(w["n"]))
 
 
-def _job_view(session: Session, product: Product, line: Line) -> dict[str, Any]:
+_JOB_RECEIPTS = """
+SELECT e.entry_id, e.yarn, e.estimate_g, e.qty_g, l.code AS line, e.actor, e.created_at AS at,
+       c.reason AS c_reason, c.actor AS c_actor, c.created_at AS c_at
+FROM yarn_entries e
+JOIN lines l ON l.id = e.line_id
+LEFT JOIN yarn_cancellations c ON c.entry_id = e.entry_id
+WHERE e.barcode = :b AND e.kind = 'RECEIPT'
+ORDER BY e.created_at DESC, e.yarn, e.entry_id
+"""
+
+
+def _with_cancelled(r: Any) -> dict[str, Any]:
+    row = dict(r._mapping)
+    reason, actor, at = row.pop("c_reason"), row.pop("c_actor"), row.pop("c_at")
+    row["cancelled"] = {"reason": reason, "actor": actor, "at": at} if at else None
+    return row
+
+
+def _job_yarns(
+    product: Product, needs: Needs, receipts: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The item's yarns: what it needs (in the BOM's order), what was received at any line, what is
+    left. Without a list its colours, whose grams (`estimate_g` None) the leader types; and always
+    every other yarn received for it, with the estimate it was received with."""
+    received: dict[str, int] = {}
+    estimates: dict[str, int] = {}
+    for r in receipts:  # newest first
+        if r["cancelled"] is None:
+            received[r["yarn"]] = received.get(r["yarn"], 0) + r["qty_g"]
+            estimates.setdefault(r["yarn"], r["estimate_g"])
+    names = list(needs.yarns) or colour_yarns(product.color)
+    names += sorted(y for y in received if y not in names)
+    rows = []
+    for yarn in names:
+        estimate = needs.yarns.get(yarn) or estimates.get(yarn)
+        have = received.get(yarn, 0)
+        rows.append(
+            {
+                "yarn": yarn,
+                "needed": yarn in needs.yarns,
+                "estimate_g": estimate,
+                "received_g": have,
+                "left_g": None if estimate is None else max(0, estimate - have),
+            }
+        )
+    return rows
+
+
+def _job_receipts(session: Session, barcode: str) -> list[dict[str, Any]]:
+    return [_with_cancelled(r) for r in session.execute(text(_JOB_RECEIPTS), {"b": barcode})]
+
+
+_JOB_SCANS = """
+SELECT s.scan_id, row_number() OVER (ORDER BY s.created_at, s.scan_id) AS number, l.code AS line,
+       s.actor, s.created_at AS at, r.reason_code, r.note
+FROM yarn_scans s
+JOIN lines l ON l.id = s.line_id
+LEFT JOIN yarn_scan_reasons r ON r.scan_id = s.scan_id
+WHERE s.barcode = :b
+ORDER BY number DESC
+"""
+
+
+def _so_scanned(session: Session, product: Product) -> int:
+    """The other kanban items of its SO scanned already: only told, an SO has many items."""
+    if not so_key(product.so_number):
+        return 0
+    return int(
+        session.scalar(
+            text(
+                "SELECT count(DISTINCT s.barcode) FROM yarn_scans s"
+                " JOIN products p ON p.barcode = s.barcode"
+                " WHERE so_key(p.so_number) = so_key(:so) AND p.barcode <> :b"
+            ),
+            {"so": product.so_number, "b": product.barcode},
+        )
+        or 0
+    )
+
+
+def _job_view(session: Session, product: Product, line: Line, needs: Needs) -> dict[str, Any]:
     photo = None if product.image_url else product_photos.find(session, product)
+    receipts = _job_receipts(session, product.barcode)
+    yarns = _job_yarns(product, needs, receipts)
     extras = session.execute(
         text(
             "SELECT entry_id, yarn, qty_g, reason_code, created_at AS at FROM yarn_active"
-            " WHERE barcode = :b AND line_id = :l ORDER BY created_at DESC, entry_id"
+            " WHERE kind = 'EXTRA' AND barcode = :b AND line_id = :l"
+            " ORDER BY created_at DESC, entry_id"
         ),
         {"b": product.barcode, "l": line.id},
     )
@@ -224,28 +334,47 @@ def _job_view(session: Session, product: Product, line: Line) -> dict[str, Any]:
         "product": {
             "barcode": product.barcode,
             "product_type": product.product_type,
+            "sku": product.sku,
             "so_number": product.so_number,
             "style": product.style,
             "color": product.color,
             "size": product.size,
             "qty": product.qty,
+            "account": product.account,
+            "stock": product.note,
+            "target_date": product.target_date,
             "planned_line": planned_line(session, product),
             "image_thumb_url": product.image_url or (photo["thumb_url"] if photo else None),
         },
         "line": line.code,
-        "suggested": colour_yarns(product.color),
+        "source": needs.source,
+        "problem": needs.problem,
+        "yarns": yarns,
+        "others": needs.others,
+        "receipts": receipts,
+        "suggested": [y["yarn"] for y in yarns],
         "workers": _job_workers(session, product.barcode),
         "line_workers": [
             {"badge": w.badge_code, "name": w.nickname or w.name}
             for w in line_workers(session, line.id)
         ],
         "extras": [{**r._mapping, "reason": reason_text(r.reason_code)} for r in extras],
+        "scans": [
+            {**r._mapping, "reason": scan_reason_text(r.reason_code)}
+            for r in session.execute(text(_JOB_SCANS), {"b": product.barcode})
+        ],
+        "so_scanned": _so_scanned(session, product),
+        "scan_reasons": [
+            {"code": code, "label": label, "next": then}
+            for code, (label, then) in SCAN_REASONS.items()
+        ],
     }
 
 
 def job(session: Session, user: SessionUser, code: str, line_code: str | None) -> dict[str, Any]:
     product = _product(session, code)
-    return _job_view(session, product, _line(session, user, line_code, product))
+    line = _line(session, user, line_code, product)
+    return _job_view(session, product, line, needs_of(product))
 
 
 def _operator(session: Session, badge: str) -> Operator:
@@ -266,10 +395,10 @@ def worker(session: Session, badge: str) -> dict[str, str]:
 # ---- writes ----------------------------------------------------------------------------------
 
 
-def _lock(session: Session, line_id: int) -> None:
-    """One writer per line: batch numbers run on, and two receipts at once never both take what is
-    left of an estimate. Its own key: yarn never waits for the line's scans."""
-    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"yarn:{line_id}"})
+def _lock(session: Session, about: str) -> None:
+    """One writer per job (or old batch): two receipts at once never both take what is left. Its own
+    key: yarn never waits for the scans."""
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"yarn:{about}"})
 
 
 def _stored(session: Session, entry_id: uuid.UUID, **sent: Any) -> bool:
@@ -287,25 +416,77 @@ def _stored(session: Session, entry_id: uuid.UUID, **sent: Any) -> bool:
     return True
 
 
-def receive(session: Session, user: SessionUser, body: YarnReceiptIn) -> dict[str, Any]:
-    """The yarns of one batch a line received, all or none: a new batch, or the rest of one. A yarn
-    received before goes on up to its first estimate. Commits."""
-    found = session.get(YarnBatch, body.batch_id)
-    line_id = found.line_id if found else _line(session, user, body.line, None).id
-    check_line_access(user, line_id)
-    _lock(session, line_id)
-    # Sent twice at once: the second waited for the lock and finds the batch the first one made.
-    found = found or session.get(YarnBatch, body.batch_id)
+def scan(
+    session: Session, user: SessionUser, body: YarnScanIn, *, demo: bool = False
+) -> dict[str, Any]:
+    """A kanban item scanned at the yarn warehouse: kept, whether or not yarn is received after it,
+    so a second scan is seen. Returns the item. Commits."""
+    product = _product(session, body.barcode)
+    line = _line(session, user, body.line, product)
+    needs = needs_of(product)  # before the lock: it may read Salesforce
+    _lock(session, product.barcode)
+    found = session.get(YarnScan, body.scan_id)
+    if found is not None and found.barcode != product.barcode:
+        raise ApiError(409, "already_saved", "Scan ini sudah tercatat untuk kanban lain")
     if found is None:
-        last = session.scalar(
-            select(func.max(YarnBatch.number)).where(YarnBatch.line_id == line_id)
+        session.add(
+            YarnScan(
+                scan_id=body.scan_id,
+                barcode=product.barcode,
+                line_id=line.id,
+                demo=demo,
+                actor=user.name,
+            )
         )
-        found = YarnBatch(
-            batch_id=body.batch_id, line_id=line_id, number=(last or 0) + 1, actor=user.name
-        )
-        session.add(found)
         session.flush()
-    have = {t["yarn"]: t for t in _totals(session, found.batch_id)}
+        changes.record(session, "yarn", line_id=line.id, barcode=product.barcode, what="scan")
+    session.commit()
+    return _job_view(session, product, line, needs)
+
+
+def explain_scan(
+    session: Session, user: SessionUser, scan_id: uuid.UUID, code: str, note: str | None
+) -> dict[str, Any]:
+    """Why the item was scanned again. Said once: the same answer again changes nothing, another
+    one is refused. Returns the item. Commits."""
+    found = session.get(YarnScan, scan_id)
+    if found is None:
+        raise ApiError(404, "scan_not_found", "Scan ini tidak ditemukan")
+    check_line_access(user, found.line_id)
+    note = (note or "").strip() or None
+    if code not in SCAN_REASONS:
+        raise ApiError(422, "bad_reason", "Pilih alasan dari daftar")
+    if code == OTHER and len(note or "") < MIN_NOTE:
+        raise ApiError(
+            422, "note_required", f"Tulis penjelasan untuk Lainnya (minimal {MIN_NOTE} huruf)"
+        )
+    _lock(session, found.barcode)
+    said = session.get(YarnScanReason, scan_id)
+    if said is None:
+        session.add(YarnScanReason(scan_id=scan_id, reason_code=code, note=note, actor=user.name))
+        session.flush()
+        changes.record(session, "yarn", line_id=found.line_id, barcode=found.barcode, what="scan")
+    elif (said.reason_code, said.note) != (code, note):
+        raise ApiError(409, "already_saved", "Alasan scan ini sudah tersimpan")
+    session.commit()
+    product, line = session.get(Product, found.barcode), session.get(Line, found.line_id)
+    assert product is not None and line is not None  # foreign keys
+    return _job_view(session, product, line, needs_of(product))
+
+
+def receive(
+    session: Session, user: SessionUser, body: YarnReceiptIn, *, demo: bool = False
+) -> dict[str, Any]:
+    """The yarns handed over for one kanban item, all or none. The first receipt of a yarn may be
+    above what the item needs (a cone is not cut); after it only what is left, the rest is Tambah
+    benang. Commits."""
+    product = _product(session, body.barcode)
+    line = _line(session, user, body.line, product)
+    needs = needs_of(product)  # before the lock: it may read Salesforce
+    _lock(session, product.barcode)
+    have = {
+        y["yarn"]: y for y in _job_yarns(product, needs, _job_receipts(session, product.barcode))
+    }
     seen: set[str] = set()
     written = False
     for item in body.items:
@@ -313,35 +494,39 @@ def receive(session: Session, user: SessionUser, body: YarnReceiptIn) -> dict[st
         if yarn in seen:
             raise ApiError(422, "duplicate_yarn", f"{yarn} ada dua kali")
         seen.add(yarn)
-        if _stored(session, item.entry_id, yarn=yarn, estimate_g=item.estimate_g, qty_g=item.qty_g):
+        if _stored(session, item.entry_id, barcode=product.barcode, yarn=yarn, qty_g=item.qty_g):
             continue
         before = have.get(yarn)
-        if before is not None and item.qty_g > before["left_g"]:
+        estimate = (before["estimate_g"] if before else None) or item.estimate_g
+        if estimate is None:
+            raise ApiError(422, "estimate_required", f"{yarn}: isi dulu berapa gram kebutuhannya")
+        if before and before["received_g"] > 0 and item.qty_g > before["left_g"]:
             left = before["left_g"]
             raise ApiError(
                 422,
                 "over_estimate",
-                f"{yarn}: sisa estimasi {left} g; lebihnya dicatat lewat Tambah benang",
+                f"{yarn}: tinggal {left} g dari kebutuhan; lebihnya dicatat lewat Tambah benang",
                 details={"left_g": left},
             )
         session.add(
             YarnEntry(
                 entry_id=item.entry_id,
                 kind="RECEIPT",
-                line_id=line_id,
-                batch_id=found.batch_id,
+                line_id=line.id,
+                barcode=product.barcode,
                 yarn=yarn,
-                estimate_g=before["estimate_g"] if before else item.estimate_g,
+                estimate_g=estimate,
                 qty_g=item.qty_g,
+                demo=demo,
                 actor=user.name,
             )
         )
         written = True
     if written:
         session.flush()
-        changes.record(session, "yarn", line_id=line_id, batch=found.number, what="receipt")
+        changes.record(session, "yarn", line_id=line.id, barcode=product.barcode, what="receipt")
     session.commit()
-    return _batch_view(session, found)
+    return _job_view(session, product, line, needs)
 
 
 def add_extra(
@@ -362,7 +547,7 @@ def add_extra(
     badge = (body.operator_badge or "").strip() or None
     if badge is not None:
         badge = _operator(session, badge).badge_code
-    _lock(session, line.id)
+    _lock(session, product.barcode)
     entry = {
         "barcode": product.barcode,
         "yarn": yarn,
@@ -385,7 +570,7 @@ def add_extra(
         session.flush()
         changes.record(session, "yarn", line_id=line.id, barcode=product.barcode, what="extra")
     session.commit()
-    return _job_view(session, product, line)
+    return _job_view(session, product, line, needs_of(product))
 
 
 def cancel(session: Session, user: SessionUser, entry_id: uuid.UUID, reason: str) -> dict[str, Any]:
@@ -395,7 +580,7 @@ def cancel(session: Session, user: SessionUser, entry_id: uuid.UUID, reason: str
     if entry is None:
         raise ApiError(404, "entry_not_found", "Catatan benang ini tidak ditemukan")
     check_line_access(user, entry.line_id)
-    _lock(session, entry.line_id)
+    _lock(session, entry.barcode or str(entry.batch_id))
     found = session.get(YarnBatch, entry.batch_id) if entry.batch_id else None
     if session.get(YarnCancellation, entry_id) is None:
         session.add(YarnCancellation(entry_id=entry_id, reason=reason.strip(), actor=user.name))
@@ -406,33 +591,67 @@ def cancel(session: Session, user: SessionUser, entry_id: uuid.UUID, reason: str
     return {"entry_id": entry_id, "batch": _batch_view(session, found) if found else None}
 
 
+def forget_demo_scans(session: Session, barcode: str) -> int:
+    """Reset job ini: the demo bar's scans of the job go, so its next scan is the first again (the
+    trigger lets only those be deleted). How many. Commits."""
+    demo = "SELECT scan_id FROM yarn_scans WHERE barcode = :b AND demo"
+    session.execute(
+        text(f"DELETE FROM yarn_scan_reasons WHERE scan_id IN ({demo})"), {"b": barcode}
+    )
+    gone = session.scalars(
+        text("DELETE FROM yarn_scans WHERE barcode = :b AND demo RETURNING line_id"), {"b": barcode}
+    ).all()
+    if gone:
+        changes.record(session, "yarn", line_id=gone[0], barcode=barcode, what="scan")
+    session.commit()
+    return len(gone)
+
+
 # ---- the lists -------------------------------------------------------------------------------
 
-# A batch's yarn with a receipt in the period, with its whole totals (the rest received today shows
-# the full batch, not half of it). One whose receipts were all cancelled stays, as cancelled.
+# A job's yarn (or an old batch's) with a receipt in the period, with its whole totals (the rest
+# received today shows the full item, not half of it). One whose receipts were all cancelled stays,
+# as cancelled.
 _ROWS = """
 WITH hit AS (
-    SELECT DISTINCT batch_id, yarn FROM yarn_entries
+    SELECT batch_id, barcode, yarn, max(created_at) AS at FROM yarn_entries
     WHERE kind = 'RECEIPT' AND created_at >= :start AND created_at < :end
       AND (CAST(:line AS integer) IS NULL OR line_id = :line)
+    GROUP BY batch_id, barcode, yarn
 ), totals AS (
-    SELECT e.batch_id, e.yarn,
-           (array_agg(e.estimate_g ORDER BY e.created_at, e.entry_id)
-                FILTER (WHERE c.entry_id IS NULL))[1] AS estimate_g,
-           coalesce(sum(e.qty_g) FILTER (WHERE c.entry_id IS NULL), 0)::int AS received_g
+    SELECT h.batch_id, h.barcode, h.yarn, h.at,
+           -- a batch kept its first estimate; a job's follows what it needs, so its latest
+           CASE WHEN h.batch_id IS NOT NULL THEN
+               (array_agg(e.estimate_g ORDER BY e.created_at, e.entry_id)
+                    FILTER (WHERE c.entry_id IS NULL))[1]
+           ELSE
+               (array_agg(e.estimate_g ORDER BY e.created_at DESC, e.entry_id)
+                    FILTER (WHERE c.entry_id IS NULL))[1]
+           END AS estimate_g,
+           coalesce(sum(e.qty_g) FILTER (WHERE c.entry_id IS NULL), 0)::int AS received_g,
+           string_agg(DISTINCT l.code, ', ') AS line
     FROM hit h
-    JOIN yarn_entries e ON e.batch_id = h.batch_id AND e.yarn = h.yarn
+    JOIN yarn_entries e ON e.kind = 'RECEIPT' AND e.yarn = h.yarn
+         AND (e.batch_id = h.batch_id OR e.barcode = h.barcode)
+    JOIN lines l ON l.id = e.line_id
     LEFT JOIN yarn_cancellations c ON c.entry_id = e.entry_id
-    GROUP BY e.batch_id, e.yarn
+    GROUP BY h.batch_id, h.barcode, h.yarn, h.at
 )
-SELECT b.batch_id, b.number, l.code AS line, b.created_at AS batch_at, t.yarn,
-       coalesce(t.estimate_g, 0) AS estimate_g, t.received_g,
+SELECT t.batch_id, b.number, t.barcode, p.so_number, p.style, p.color, p.size, p.qty,
+       t.line, t.at, t.yarn, coalesce(t.estimate_g, 0) AS estimate_g, t.received_g,
        greatest(coalesce(t.estimate_g, 0) - t.received_g, 0) AS left_g,
-       t.estimate_g IS NULL AS cancelled
+       t.estimate_g IS NULL AS cancelled, n.scans, n.codes
 FROM totals t
-JOIN yarn_batches b ON b.batch_id = t.batch_id
-JOIN lines l ON l.id = b.line_id
-ORDER BY b.created_at DESC, b.batch_id, t.yarn
+CROSS JOIN LATERAL (
+    SELECT count(*)::int AS scans,
+           coalesce(array_agg(r.reason_code ORDER BY s.created_at)
+                        FILTER (WHERE r.scan_id IS NOT NULL), '{}') AS codes
+    FROM yarn_scans s LEFT JOIN yarn_scan_reasons r ON r.scan_id = s.scan_id
+    WHERE s.barcode = t.barcode
+) n
+LEFT JOIN yarn_batches b ON b.batch_id = t.batch_id
+LEFT JOIN products p ON p.barcode = t.barcode
+ORDER BY max(t.at) OVER (PARTITION BY t.batch_id, t.barcode) DESC, t.barcode, t.batch_id, t.yarn
 """
 
 _EXTRAS = """
@@ -451,11 +670,15 @@ ORDER BY e.created_at DESC, e.entry_id
 """
 
 
-def _extra_row(r: Any) -> dict[str, Any]:
+def _row(r: Any) -> dict[str, Any]:
     row = dict(r._mapping)
-    reason, actor, at = row.pop("c_reason"), row.pop("c_actor"), row.pop("c_at")
+    row["scan_reasons"] = [scan_reason_text(code) for code in row.pop("codes")]
+    return row
+
+
+def _extra_row(r: Any) -> dict[str, Any]:
+    row = _with_cancelled(r)
     row["reason"] = reason_text(row["reason_code"])
-    row["cancelled"] = {"reason": reason, "actor": actor, "at": at} if at else None
     return row
 
 
@@ -478,7 +701,7 @@ def listing(
         "line": line.id if line else None,
     }
     return {
-        "rows": [dict(r._mapping) for r in session.execute(text(_ROWS), params)],
+        "rows": [_row(r) for r in session.execute(text(_ROWS), params)],
         "extras": [_extra_row(r) for r in session.execute(text(_EXTRAS), params)],
         "lines": [{"code": x.code, "name": x.name} for x in session.scalars(choices)],
         "reasons": [

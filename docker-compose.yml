@@ -48,7 +48,8 @@ services:
       WH0_SHEET_TAB: ${WH0_SHEET_TAB:-Shipment Plan}
       SHOPIFY_DRIVE_FILE_ID: ${SHOPIFY_DRIVE_FILE_ID:-}
       GOOGLE_CREDENTIALS_PATH: ${GOOGLE_CREDENTIALS_PATH:-}
-      # FCL / AIR on /st5: web-apps' Salesforce copy, read only (app/sf_shipping.py). On reports-vm
+      # FCL / AIR on /st5 (app/sf_shipping.py) and Terima benang's yarn list (app/yarn_needs.py): web-apps'
+      # Salesforce copy, read only. On reports-vm
       # deploy/update.sh adds docker-compose.warehouse.yml, the network it is on, when this is set.
       SALESFORCE_DATABASE_URL: ${SALESFORCE_DATABASE_URL:-}
       # The demo bar (spec 2026-12-21-demo-bar-design.md): staging's .env only. Also needs the database marker.

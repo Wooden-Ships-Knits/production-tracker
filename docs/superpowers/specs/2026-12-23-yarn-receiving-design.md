@@ -1,5 +1,8 @@
 # Terima benang: yarn a line receives from the yarn warehouse
 
+**Receiving per batch was replaced on 2026-12-24 by receiving per kanban item: `2026-12-24-yarn-per-kanban-design.md`.
+Tambah benang and the rest below still hold.**
+
 The user, 2026-12-23: "tambahkan flow 1 lagi di line production yaitu flow terima benang dari gudang benang. ini
 terpisah dari Produksi. Tambahkan sidebar baru untuk ini. lalu track juga benangnya berapa. … leader bisa aja
 nambah benang (benang kurang dari estimasi). Ini terjadi jika worker melakukan kesalahan jadi benangnya terbuang.

@@ -2,14 +2,24 @@ import { useState } from 'react'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import { field } from './yarnText.ts'
 
-/** The start of Tambah benang: the barcode of the job that needs more yarn, scanned with no box focused, or typed. */
-export default function ExtraCard({ opening, onOpen }: { opening: boolean; onOpen: (barcode: string) => void }) {
+/** Where both tabs start: a kanban item's barcode, scanned with no box focused, or typed. */
+export default function ScanCard({
+  title,
+  prompt,
+  opening,
+  onOpen,
+}: {
+  title: string
+  prompt: string
+  opening: boolean
+  onOpen: (barcode: string) => void
+}) {
   const [typed, setTyped] = useState('')
   return (
-    <section aria-labelledby="extra-title" className={panel}>
+    <section aria-labelledby="yarn-scan-title" className={panel}>
       <header className={panelHeader}>
-        <h2 id="extra-title" className={panelTitle}>
-          Tambah benang
+        <h2 id="yarn-scan-title" className={panelTitle}>
+          {title}
         </h2>
       </header>
       <form
@@ -17,17 +27,17 @@ export default function ExtraCard({ opening, onOpen }: { opening: boolean; onOpe
         onSubmit={(e) => {
           e.preventDefault()
           if (!typed.trim() || opening) return
-          // No box keeps the focus, so the next scan (an ID card in the pop-up) is read.
+          // No box keeps the focus, so the next scan is read.
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
           onOpen(typed.trim())
           setTyped('')
         }}
       >
-        <p className="text-body-lg">Scan barcode job yang benangnya kurang</p>
+        <p className="text-body-lg">{prompt}</p>
         <span className="text-body text-muted">atau</span>
         <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
           <input
-            aria-label="Barcode job"
+            aria-label="Barcode kanban"
             className={`${field} w-60 min-w-0 tabular-nums max-sm:flex-1`}
             placeholder="ketik barcode"
             autoComplete="off"

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError, yarnApi, type YarnBatch } from '../../lib/api.ts'
+import { ApiError, yarnApi } from '../../lib/api.ts'
 import { MIN_CANCEL_REASON } from '../../lib/yarn.ts'
 import { field } from './yarnText.ts'
 
@@ -12,8 +12,7 @@ export default function CancelForm({
 }: {
   entryId: string
   onClose: () => void
-  /** With the receipt's batch as it is now (null for a Tambah benang). */
-  onCancelled: (batch: YarnBatch | null) => void
+  onCancelled: () => void
 }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -25,7 +24,8 @@ export default function CancelForm({
     setBusy(true)
     setError(null)
     try {
-      onCancelled((await yarnApi.cancel(entryId, reason.trim())).batch)
+      await yarnApi.cancel(entryId, reason.trim())
+      onCancelled()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi')
       setBusy(false)

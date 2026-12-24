@@ -13,7 +13,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
 `docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
-`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
+`docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md` for Terima benang (over
+`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md`, whose Tambah benang still holds).
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -118,21 +119,31 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
-- **Terima benang** (the user, 2026-12-23; `/terima-benang`, admin and leader, right under Produksi; `app/yarn.py`,
-  `routers/yarn.py`, `pages/yarn/`, migration `0036`, spec `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md`):
-  the yarn a line gets from the yarn warehouse, in whole grams, apart from Produksi: not a route step, it changes no
-  progress, queue or WIP, and MULAI never asks for it. Received per **batch**, one delivery for many styles (the user,
-  2026-12-23: "terima batch"), which names no job: `yarn_batches` (number per line) and one RECEIPT per yarn. Which
-  styles a batch is for comes later from the yarn warehouse's Excel; don't guess it. The estimate is typed with a
-  yarn's first receipt and stays that one's; the first may be above it, the rest of the batch (Terima sisa) only up to
-  it (`over_estimate`). EXTRA = Tambah benang, for the **job** with the problem (its barcode scanned on either tab opens
-  the pop-up), tied to no batch: always with a reason of `yarn.REASONS` (served by the API, not mirrored in the frontend;
-  LAINNYA needs an explanation of 5 letters, mirrored in `lib/yarn.ts`), whose second value presets "Kesalahan
-  worker?"; Ya needs the worker (`operator_badge`: who scanned the job, an ID card, a NIK). No limit, no approval.
-  `yarn_name`: upper case, single spaces. All tables are append-only: a wrong entry is cancelled with a reason, stays in
-  the lists as Dibatalkan and is recorded again; every sum reads the view `yarn_active`, never `yarn_entries`.
-  `entry_id` / `batch_id` from the browser make a retry idempotent (`already_saved` when it differs). A job planned for
-  another line is accepted with a warning and counts at the receiving line. Change type `yarn` (`batch` or `barcode`).
+- **Terima benang** (the user, 2026-12-23, per kanban item since 2026-12-24: "di gudang benang scan per item kanban …
+  langsung muncul data benang apa saja yang diperlukan"; `/terima-benang`, admin and leader, right under Produksi;
+  `app/yarn.py`, `app/yarn_needs.py`, `routers/yarn.py`, `pages/yarn/`, migrations `0036`, `0039`, `0040`, specs
+  `2026-12-24-yarn-per-kanban-design.md` over `2026-12-23-yarn-receiving-design.md`): the yarn a line gets from the
+  yarn warehouse, in whole grams, apart from Produksi: not a route step, it changes no progress, queue or WIP, and MULAI
+  never asks for it. The barcode of a kanban item shows the yarns it needs (`needs_of`: BOM columns of its
+  `kanban_cells` when the sheet has them (MASTER DATA has none), else Salesforce's BOM of its SKU × qty, read from
+  web-apps' copy on a scan and kept 10 minutes; a material whose code starts with Y is a yarn), "Diterima sekarang"
+  filled in with what is left, so a hand-over as planned is only Simpan. No list: the reason is shown, the item's
+  colours are offered and the need is typed (`estimate_required`), never guessed, and receiving never waits for
+  Salesforce. One RECEIPT per yarn, counted per item over every line; the first may be above the need, the rest (Terima
+  sisa) only up to it (`over_estimate`). Batches (2026-12-23) are only read and cancelled ("Batch N" in the list).
+  EXTRA = Tambah benang for the item with the problem (button on its card, or a scan on that tab): always with a reason
+  of `yarn.REASONS` (served by the API, not mirrored in the frontend; LAINNYA needs an explanation of 5 letters,
+  mirrored in `lib/yarn.ts`), whose second value presets "Kesalahan worker?"; Ya needs the worker (`operator_badge`:
+  who scanned the job, an ID card, a NIK). No limit, no approval. No box on the page takes the focus by itself (the next
+  scan must be read); a scan with changed, unsaved numbers is refused. `yarn_name`: upper case, single spaces. All tables
+  are append-only: a wrong entry is cancelled with a reason, stays in the lists as Dibatalkan and is recorded again;
+  every sum reads the view `yarn_active`, never `yarn_entries`. `entry_id` from the browser makes a retry idempotent
+  (`already_saved` when it differs). An item planned for another line is accepted with a warning and counts at the
+  receiving line. Every scan at Penerimaan is kept (`yarn_scans`, `POST /api/yarn/scans`; the user, 2026-12-24): from an
+  item's second scan on its card says how often it was scanned and asks why with a dropdown (`yarn.SCAN_REASONS`, served
+  by the API; `yarn_scan_reasons`, `RepeatScan.tsx`) before its yarns show; other items of the same SO are only told
+  (`so_scanned`). Terima sisa and the tab Tambah benang are no scans. A scan (`what=scan`) never rereads the open form.
+  Change type `yarn` (`barcode`; `batch` for an old batch's cancel).
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
@@ -164,8 +175,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
   target is refused (`demo_backwards`), Reset is the way back. A page that takes a job's barcode alone registers with
-  `lib/demoPage.ts` (Terima benang: "Scan ke Tambah benang"); a Tambah benang saved from it carries
-  `yarn_entries.demo` and Reset cancels it (a batch names no job, so it is never demo). `make dev-demo` runs on `tracker_demo`, a copy of the
+  `lib/demoPage.ts` (Terima benang: "Scan ke Terima benang" / "Scan ke Tambah benang", by tab); a receipt or a Tambah
+  benang saved from it carries `yarn_entries.demo` and Reset cancels it. `make dev-demo` runs on `tracker_demo`, a copy of the
   local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
@@ -597,7 +608,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
   ('01-05 FCL', month first; the user chose to read it there, 2026-12-22): `app/sf_shipping.py` reads web-apps'
   Salesforce copy (database shopify on reports-vm, the wholesale dashboard's; `SALESFORCE_DATABASE_URL`, role
-  `tracker_reader` of `deploy/warehouse-role.sql`, SELECT on `salesforce.sales_order` only) every
+  `tracker_reader` of `deploy/warehouse-role.sql`, SELECT on `salesforce.sales_order`, and since
+  2026-12-24 `salesforce.product` / `product_detail` for Terima benang) every
   `SF_SHIPPING_MINUTES` (10) into memory like the shipment feed (one backend process, nothing stored, no
   migration; a failed read keeps the last good one), SO key → Est. Shipment, mode as the dashboard's
   `SHIPPING_SQL` (FCL first, then AIR). Never for SY jobs (Shopify '#265964'). `product_brief` and

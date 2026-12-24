@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { YarnBatch } from '../lib/api.ts'
+import type { YarnJob } from '../lib/api.ts'
 import {
   differenceText,
   extraProblem,
@@ -9,26 +9,31 @@ import {
   isDirty,
   itemsOf,
   newRow,
+  repeatOf,
+  repeatProblem,
   rowStatus,
   rowsFor,
+  scanCount,
   skipped,
   totalsOf,
   type ExtraForm,
 } from '../lib/yarn.ts'
 
-/** A batch with 150 g of NIGHT NAVY still to come and RED PAPRIKA complete. */
-const half: YarnBatch = {
-  batch_id: 'b1',
-  number: 3,
-  line: 'PARWATI',
-  at: '2026-12-23T06:00:00Z',
-  yarns: [
-    { yarn: 'NIGHT NAVY', estimate_g: 400, received_g: 250, left_g: 150 },
-    { yarn: 'RED PAPRIKA', estimate_g: 100, received_g: 100, left_g: 0 },
-  ],
-  entries: [],
-}
-const row = (yarn: string, estimate: string, qty: string) => ({ ...newRow(), yarn, estimate, qty })
+const yarn = (name: string, estimate_g: number | null, received_g = 0) => ({
+  yarn: name,
+  needed: true,
+  estimate_g,
+  received_g,
+  left_g: estimate_g === null ? null : Math.max(0, estimate_g - received_g),
+})
+type Item = Pick<YarnJob, 'yarns'>
+/** A kanban item nothing was received for yet. */
+const fresh: Item = { yarns: [yarn('YCA NIGHT NAVY', 346), yarn('YCA RED PAPRIKA', 120)] }
+/** 150 g of NIGHT NAVY still to come, RED PAPRIKA complete. */
+const half: Item = { yarns: [yarn('NIGHT NAVY', 400, 250), yarn('RED PAPRIKA', 100, 100)] }
+/** No list of materials: its colour, with a need nobody knows. */
+const unknown: Item = { yarns: [yarn('KALE', null)] }
+const row = (name: string, estimate: string, qty: string) => ({ ...newRow(), yarn: name, estimate, qty })
 
 describe('grams as typed', () => {
   it('takes whole grams, with or without thousands dots', () => {
@@ -42,37 +47,65 @@ describe('grams as typed', () => {
   })
 })
 
-describe('the form of a batch', () => {
-  it('starts empty for a new batch, with only what is left for one received before', () => {
-    expect(rowsFor(null).map((r) => [r.yarn, r.estimate, r.qty, r.left])).toEqual([['', '', '', null]])
-    expect(rowsFor(half).map((r) => [r.yarn, r.estimate, r.left])).toEqual([['NIGHT NAVY', '400', 150]])
+describe('the form of a kanban item', () => {
+  it('starts with every yarn it needs, filled in with what is left', () => {
+    expect(rowsFor(fresh).map((r) => [r.yarn, r.qty])).toEqual([
+      ['YCA NIGHT NAVY', '346'],
+      ['YCA RED PAPRIKA', '120'],
+    ])
+    expect(rowsFor(half).map((r) => [r.yarn, r.qty])).toEqual([['NIGHT NAVY', '150']])
+    expect(rowsFor(unknown).map((r) => [r.yarn, r.estimate, r.qty])).toEqual([['KALE', '', '']])
   })
-  it('saves the rows that are filled in and names the ones left out', () => {
-    expect(formProblem(null, rowsFor(null))).toBe('Isi benang, estimasi, dan jumlah yang diterima')
-    const rows = [row(' night  navy', '4000', '4.100'), row('red paprika', '', ''), newRow()]
-    expect(formProblem(null, rows)).toBeNull()
-    expect(skipped(rows)).toEqual(['RED PAPRIKA'])
-    expect(itemsOf(rows)).toEqual([{ entry_id: rows[0]!.id, yarn: 'NIGHT NAVY', estimate_g: 4000, qty_g: 4100 }])
+  it('a hand-over as planned is saved without typing anything', () => {
+    const rows = rowsFor(fresh)
+    expect(isDirty(rows)).toBe(false)
+    expect(formProblem(fresh, rows)).toBeNull()
+    expect(itemsOf(rows)).toEqual([
+      { entry_id: rows[0]!.id, yarn: 'YCA NIGHT NAVY', qty_g: 346 },
+      { entry_id: rows[1]!.id, yarn: 'YCA RED PAPRIKA', qty_g: 120 },
+    ])
   })
-  it('a half-filled row, a barcode as a name or the same yarn twice stops the save', () => {
-    expect(formProblem(null, [row('NAVY', '400', '')])).toBe('NAVY: isi jumlah diterima dalam gram')
-    expect(formProblem(null, [row('NAVY', '', '400')])).toBe('NAVY: isi estimasi dalam gram')
-    expect(formProblem(null, [row('', '5', '5')])).toBe('Isi nama benang')
-    expect(formProblem(null, [row('100874124183', '5', '5')])).toBe('100874124183 adalah barcode, bukan nama benang')
-    expect(formProblem(null, [row('NAVY', '5', '5'), row('navy ', '5', '5')])).toBe('NAVY ada dua kali')
+  it('an emptied yarn is left out and named', () => {
+    const [navy, red] = rowsFor(fresh)
+    const rows = [navy!, { ...red!, qty: '' }]
+    expect(isDirty(rows)).toBe(true)
+    expect(formProblem(fresh, rows)).toBeNull()
+    expect(skipped(rows)).toEqual(['YCA RED PAPRIKA'])
+    expect(itemsOf(rows)).toHaveLength(1)
+    expect(formProblem(fresh, [{ ...navy!, qty: '' }])).toBe('Isi jumlah yang diterima')
   })
-  it('the rest of a batch stops at the estimate; another yarn may join', () => {
-    const [navy] = rowsFor(half)
-    expect(formProblem(half, [{ ...navy!, qty: '150' }, row('KALE', '50', '50')])).toBeNull()
-    expect(formProblem(half, [{ ...navy!, qty: '151' }])).toBe('NIGHT NAVY: sisa estimasi 150 g, lebihnya lewat Tambah benang')
-    expect(formProblem(half, [navy!, row('red paprika', '5', '5')])).toBe('RED PAPRIKA sudah lengkap di batch ini')
-    expect(formProblem(half, [navy!, row('night navy', '5', '5')])).toBe('NIGHT NAVY ada dua kali')
+  it('the first hand-over may be more than the need, the rest only up to it', () => {
+    const [navy] = rowsFor(fresh)
+    expect(formProblem(fresh, [{ ...navy!, qty: '400' }])).toBeNull()
+    const [rest] = rowsFor(half)
+    expect(formProblem(half, [{ ...rest!, qty: '151' }])).toBe('NIGHT NAVY: sisa kebutuhan 150 g, lebihnya lewat Tambah benang')
   })
-  it('knows when something was typed', () => {
-    expect(isDirty(rowsFor(null))).toBe(false)
-    expect(isDirty(rowsFor(half))).toBe(false)
-    expect(isDirty([row('NAVY', '', '')])).toBe(true)
-    expect(isDirty([{ ...rowsFor(half)[0]!, qty: '1' }])).toBe(true)
+  it('asks for the need only where the list does not give it', () => {
+    const [kale] = rowsFor(unknown)
+    expect(formProblem(unknown, [{ ...kale!, qty: '90' }])).toBe('KALE: isi kebutuhan dalam gram')
+    expect(formProblem(unknown, [{ ...kale!, estimate: '100' }])).toBe('KALE: isi jumlah diterima dalam gram')
+    const filled = [{ ...kale!, estimate: '100', qty: '90' }]
+    expect(formProblem(unknown, filled)).toBeNull()
+    expect(itemsOf(filled)).toEqual([{ entry_id: kale!.id, yarn: 'KALE', estimate_g: 100, qty_g: 90 }])
+  })
+  it('another yarn may join; a barcode as a name or the same yarn twice stops the save', () => {
+    const rest = rowsFor(half)
+    expect(formProblem(half, [...rest, row(' kale ', '50', '50')])).toBeNull()
+    expect(formProblem(half, [...rest, row('', '5', '5')])).toBe('Isi nama benang')
+    expect(formProblem(half, [...rest, row('100874124183', '5', '5')])).toBe('100874124183 adalah barcode, bukan nama benang')
+    expect(formProblem(half, [...rest, row('red paprika', '5', '5')])).toBe('RED PAPRIKA sudah lengkap untuk kanban ini')
+    expect(formProblem(half, [...rest, row('night navy', '5', '5')])).toBe('NIGHT NAVY ada dua kali')
+    expect(isDirty([...rest, newRow()])).toBe(false)
+    expect(isDirty([...rest, row('KALE', '', '')])).toBe(true)
+  })
+  it('says so when a barcode was scanned into a gram box', () => {
+    const [navy] = rowsFor(fresh)
+    expect(formProblem(fresh, [{ ...navy!, qty: '346100874124183' }])).toBe('YCA NIGHT NAVY: ada barcode di kotak gram, hapus dulu')
+  })
+  it('a complete item has nothing left to save', () => {
+    const done: Item = { yarns: [yarn('NIGHT NAVY', 400, 420)] }
+    expect(rowsFor(done)).toEqual([])
+    expect(formProblem(done, [])).toBe('Semua benang sudah diterima, lebihnya lewat Tambah benang')
   })
 })
 
@@ -96,19 +129,56 @@ describe('Tambah benang', () => {
 })
 
 describe('the lists', () => {
-  it('says how much more or less, and the share of the estimate', () => {
+  it('says how much more or less, and the share of the need', () => {
     expect(differenceText(460, 400)).toBe('+60 g (15%)')
     expect(differenceText(400, 400)).toBe('0 g')
     expect(differenceText(250, 400)).toBe('−150 g (38%)')
   })
-  it('says where a yarn of a batch stands', () => {
+  it('says where a yarn stands', () => {
     expect(rowStatus({ cancelled: false, left_g: 0 })).toBe('Lengkap')
     expect(rowStatus({ cancelled: false, left_g: 150 })).toBe('Belum lengkap')
     expect(rowStatus({ cancelled: true, left_g: 0 })).toBe('Dibatalkan')
   })
   it('adds up, without what was cancelled', () => {
-    expect(totalsOf([...half.yarns, { estimate_g: 0, received_g: 0, left_g: 0 }])).toEqual({ estimate: 500, received: 350, left: 150 })
+    expect(totalsOf([
+        { estimate_g: 400, received_g: 250, left_g: 150 },
+        { estimate_g: 100, received_g: 100, left_g: 0 },
+        { estimate_g: 0, received_g: 0, left_g: 0 },
+      ])).toEqual({ estimate: 500, received: 350, left: 150 })
     const cancelled = { reason: 'Salah ketik', actor: 'Parwati', at: '' }
     expect(extraTotal([{ qty_g: 60, cancelled: null }, { qty_g: 900, cancelled }])).toBe(60)
+  })
+})
+
+describe('scanned more than once', () => {
+  const scan = (number: number, reason_code: string | null = null) => ({
+    scan_id: `s${number}`,
+    number,
+    line: 'IMA',
+    actor: 'Ima',
+    at: '2026-12-24T01:00:00Z',
+    reason_code,
+    reason: reason_code,
+    note: null,
+  })
+
+  it('asks why only for the scan that opened the item, from the second one on', () => {
+    expect(repeatOf({ scans: [scan(1)] }, 's1')).toBeNull()
+    expect(repeatOf({ scans: [scan(2), scan(1)] }, 's2')?.number).toBe(2)
+    expect(repeatOf({ scans: [scan(2, 'AMBIL_SISA'), scan(1)] }, 's2')).toBeNull()
+    // Opened with Terima sisa: nothing was scanned, an older repeat is not asked about.
+    expect(repeatOf({ scans: [scan(2), scan(1)] }, null)).toBeNull()
+  })
+
+  it('needs a reason, and an explanation for Lainnya', () => {
+    expect(repeatProblem('', '')).toBe('Pilih alasannya dulu')
+    expect(repeatProblem('AMBIL_SISA', '')).toBeNull()
+    expect(repeatProblem('LAINNYA', 'cek')).toBe('Tulis penjelasannya (minimal 5 huruf)')
+    expect(repeatProblem('LAINNYA', 'cek 9900000000109')).toBe('Ada barcode di kotak penjelasan, hapus dulu')
+    expect(repeatProblem('LAINNYA', 'cek ulang')).toBeNull()
+  })
+
+  it('counts the scans, none for yarn from before they were counted', () => {
+    expect([scanCount({ scans: 0 }), scanCount({ scans: 3 })]).toEqual(['–', '3x'])
   })
 })
