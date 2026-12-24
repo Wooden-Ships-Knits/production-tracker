@@ -8,8 +8,7 @@
 
 **Tech Stack:** FastAPI + SQLAlchemy (text SQL) + Postgres, pytest; React 19 + Tailwind 4, vitest.
 
-Spec: `docs/superpowers/specs/2026-12-24-layar-tv-antrean-design.md`. Branch `feat/tv-queue` (worktree
-`/Users/dzawil/Dzawil/production-tracker-shipment`).
+Spec: `docs/superpowers/specs/2026-12-24-layar-tv-antrean-design.md`. Branch `feat/tv-queue`.
 
 Two corrections to the spec, made in Task 6:
 
@@ -21,17 +20,13 @@ Two corrections to the spec, made in Task 6:
 
 ## Commands
 
-Backend tests (no local Python 3.12; a throwaway Postgres on the `pt-shipment` stack's network):
+Backend tests (in the backend image, no local Python 3.12):
 
 ```bash
-/private/tmp/claude-501/s/835751509885/scratchpad/t/one.sh -q tests/test_andon.py tests/test_line_display.py
+make test-backend ARGS="tests/test_andon.py tests/test_line_display.py"
 ```
 
-Every backend check (ruff, format, mypy strict, all tests in 4 parts):
-
-```bash
-/private/tmp/claude-501/s/835751509885/scratchpad/t/test-all.sh
-```
+Every backend check (ruff, format, mypy strict, all tests): `make lint` and `make test`.
 
 Frontend (in `frontend/`): `npx vitest run src/test/tvBoard.test.ts`, then `npm run lint`, `npm run build`, `npx vitest run`.
 
@@ -745,7 +740,7 @@ git commit -m "feat(layar-tv): Antrean per proses across the top of the board" -
 
 - [ ] **Step 1: Look at it** on the local stack (`http://127.0.0.1:5291/layar-tv`, backend reloads from the worktree):
   screenshots at 1920 x 1080 and 3840 x 2160 (Playwright from `../to-do-list/frontend/node_modules/playwright-core`,
-  system Chrome, the session cookie of `scratchpad/cj`). Check: the card one row, numbers in their cells, the
+  system Chrome, logged in as admin). Check: the card one row, numbers in their cells, the
   bottleneck pill, ST5 set apart, every line and TOTAL of Output per line in view, nothing scrolling the page.
   Then Pengaturan: switch Stamp off (the line under the row when it has pieces), two lines only (fewer rows at 4.5rem),
   every process off (the sentence). Fix what is off, then commit with the change.
