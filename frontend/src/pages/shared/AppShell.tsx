@@ -12,7 +12,10 @@ import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
  * line (/dashboard, the andon on the TVs) is not in the sidebar (the user, 2026-12-14); its address still
  * opens it. */
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
-  { key: 'main', paths: ['/scan', '/st5', '/hari-ini', '/kapasitas-line', '/layar-tv', '/hp'] },
+  {
+    key: 'main',
+    paths: ['/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/layar-tv', '/hp'],
+  },
   {
     key: 'reports',
     title: 'Laporan',
@@ -42,6 +45,8 @@ const ICONS: Record<string, ReactNode> = {
   '/scan': icon(
     'M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z',
   ),
+  // A cone of yarn with its thread: what the line gets from the yarn warehouse (the user, 2026-12-23).
+  '/terima-benang': icon('M9 3h4l4 15H5zM3 21h16M8 7.5l6 1.5M6.8 12l8.4 2M17 18c4 0 4-5 2-7'),
   '/st5': icon('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'),
   // A calendar with a tick: what is due today.
   '/hari-ini': icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4'),

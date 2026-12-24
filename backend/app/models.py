@@ -393,3 +393,54 @@ class St5TransferCorrection(Base):
     reason: Mapped[str] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class YarnBatch(Base):
+    """Terima benang (migration 0036): one delivery from the yarn warehouse to a line, for many
+    styles. Append-only."""
+
+    __tablename__ = "yarn_batches"
+
+    batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    line_id: Mapped[int] = mapped_column(Integer, ForeignKey("lines.id"))
+    number: Mapped[int] = mapped_column(Integer)  # 1, 2, 3 … per line
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class YarnEntry(Base):
+    """Grams of one yarn (migration 0036): received in a batch (RECEIPT) or taken on top for a job,
+    with a reason (EXTRA). Append-only; the view yarn_active leaves out the cancelled ones."""
+
+    __tablename__ = "yarn_entries"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    line_id: Mapped[int] = mapped_column(Integer, ForeignKey("lines.id"))
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("yarn_batches.batch_id")
+    )
+    barcode: Mapped[str | None] = mapped_column(Text, ForeignKey("products.barcode"))
+    yarn: Mapped[str] = mapped_column(Text)
+    estimate_g: Mapped[int | None] = mapped_column(Integer)
+    qty_g: Mapped[int] = mapped_column(Integer)
+    reason_code: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    # EXTRA: the worker whose mistake it was; NULL = not a worker's mistake.
+    operator_badge: Mapped[str | None] = mapped_column(Text)
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class YarnCancellation(Base):
+    """A wrong yarn entry taken back (migration 0036), one per entry. Append-only."""
+
+    __tablename__ = "yarn_cancellations"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("yarn_entries.entry_id"), primary_key=True
+    )
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

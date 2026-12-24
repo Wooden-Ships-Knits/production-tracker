@@ -44,7 +44,7 @@ def json_value(value: Any) -> str:
 
 
 def record(session: Session, type_: str, *, line_id: int | None = None, **keys: Any) -> None:
-    """Note a change of `type_` (scan, flag, warehouse, transfer, shipment, import, master);
+    """Note a change of `type_` (scan, flag, warehouse, transfer, yarn, shipment, import, master);
     written when the session commits. `line_id`: the line it concerns, None for every line."""
     if not session.in_transaction():
         session.begin()  # so a rollback() before any SQL still drops it (_drop_pending)
