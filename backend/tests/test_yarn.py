@@ -402,10 +402,13 @@ def test_a_repeat_gets_one_reason(leader: TestClient) -> None:
     third = scan_item(leader).json()["scans"][0]["scan_id"]
     said = explain(leader, third, "LAINNYA", " Cone tertukar ").json()["scans"][0]
     assert (said["reason"], said["note"]) == ("Lainnya", "Cone tertukar")
-    # The list says so at every yarn received for the item, and an old batch has no scans.
+    # The list says so at every yarn received for the item, also of a repeat nobody explained; an
+    # old batch has no scans.
+    scan_item(leader)
     old_batch()
     rows = {r["yarn"]: (r["scans"], r["scan_reasons"]) for r in listing(leader)["rows"]}
-    assert rows == {YCA: (3, ["Ambil sisa benang", "Lainnya"]), NAVY: (0, [])}
+    said_why = ["Ambil sisa benang", "Lainnya: Cone tertukar", None]
+    assert rows == {YCA: (4, said_why), NAVY: (0, [])}
 
 
 def test_other_items_of_the_so_are_told_not_counted(leader: TestClient) -> None:

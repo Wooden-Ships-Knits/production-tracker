@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
-import { panel, panelBody, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
+import { panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import { usePagination } from '../../components/usePagination.tsx'
 import type { YarnExtraRow } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
@@ -15,10 +15,9 @@ const statusOf = (r: YarnExtraRow) => (r.cancelled ? 'Dibatalkan' : 'Tercatat')
 
 const COLUMNS: FilterColumn<YarnExtraRow>[] = [
   { key: 'date', label: 'Tanggal', value: (r) => fullDate(r.at), sortBy: (r) => r.at },
-  { key: 'time', label: 'Jam', value: (r) => hhmm(r.at), sortBy: (r) => r.at },
   { key: 'so', label: 'SO', value: (r) => shortSo(r.so_number) ?? '–' },
   { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
-  { key: 'color', label: 'Color', value: (r) => r.color ?? '–' },
+  { key: 'color', label: 'Warna', value: (r) => r.color ?? '–' },
   { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
   { key: 'line', label: 'Line', value: (r) => r.line },
   { key: 'yarn', label: 'Benang', value: (r) => r.yarn },
@@ -37,7 +36,7 @@ const extraSheet = (rows: YarnExtraRow[]) =>
       { header: 'SO', value: (r) => r.so_number },
       { header: 'Barcode', value: (r) => r.barcode },
       { header: 'Style', value: (r) => r.style },
-      { header: 'Color', value: (r) => r.color },
+      { header: 'Warna', value: (r) => r.color },
       { header: 'Size', value: (r) => r.size },
       { header: 'Line', value: (r) => r.line },
       { header: 'Benang', value: (r) => r.yarn },
@@ -54,7 +53,7 @@ const extraSheet = (rows: YarnExtraRow[]) =>
   )
 
 /** Every Tambah benang of the period, newest first: which job, why, and whose mistake when it was a worker's. A
- * cancelled one stays in the list, out of the total. */
+ * cancelled one stays in the list, out of the total. Drawn only when the period has any. */
 export default function ExtraList({
   rows: all,
   period,
@@ -86,85 +85,77 @@ export default function ExtraList({
           disabled={rows.length === 0}
         />
       </header>
-      {all.length === 0 ? (
-        <p className={`${panelBody} text-body-lg text-muted`}>
-          {loading ? 'Memuat benang tambahan…' : 'Tidak ada tambah benang di periode ini.'}
+      <div ref={paged.top} className={`scroll-mt-32 overflow-x-auto transition-opacity ${loading ? 'opacity-60' : ''}`}>
+        <table className="w-full border-collapse text-body">
+          <thead className={panelThead}>
+            <tr>
+              <th className={th}>{column('date', 'Tanggal')}</th>
+              <th className={th}>{column('so', 'SO')}</th>
+              <th className={th}>{column('style', 'Style')}</th>
+              <th className={th}>{column('color', 'Warna')}</th>
+              <th className={th}>{column('size', 'Size')}</th>
+              {showLine && <th className={th}>{column('line', 'Line')}</th>}
+              <th className={th}>{column('yarn', 'Benang')}</th>
+              <th className={`${th} text-right`}>{column('qty', 'Jumlah')}</th>
+              <th className={th}>{column('reason', 'Alasan')}</th>
+              <th className={th}>{column('worker', 'Worker')}</th>
+              <th className={th}>{column('note', 'Penjelasan')}</th>
+              <th className={th}>{column('actor', 'Dicatat oleh')}</th>
+              <th className={`${th} ${actionCol} bg-snow`}>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={13} className={`${td} text-muted`}>
+                  Tidak ada tambahan yang cocok dengan filter.
+                </td>
+              </tr>
+            )}
+            {paged.rows.map((r) => (
+              <tr key={r.entry_id} className={`border-t border-line ${r.cancelled ? 'text-muted' : ''}`}>
+                <td className={`${td} tabular-nums`}>
+                  {fullDate(r.at)} <span className="text-muted">{hhmm(r.at)}</span>
+                </td>
+                <td className={td} title={r.so_number ?? undefined}>
+                  {shortSo(r.so_number) ?? '–'}
+                </td>
+                <td className={td}>{r.style ?? '–'}</td>
+                <td className={td}>{r.color ?? '–'}</td>
+                <td className={td}>{r.size ?? '–'}</td>
+                {showLine && <td className={td}>{r.line}</td>}
+                <td className={`${td} font-semibold`}>{r.yarn}</td>
+                <td className={`${td} ${right} ${r.cancelled ? 'line-through' : 'font-semibold'}`}>{grams(r.qty_g)}</td>
+                <td className={td}>{r.reason}</td>
+                <td className={td} title={r.operator_badge ? `NIK ${r.operator_badge}` : 'Bukan kesalahan worker'}>
+                  {workerOf(r)}
+                </td>
+                <td className={td}>
+                  <span className="block max-w-80 truncate" title={r.note ?? undefined}>
+                    {r.note ?? '–'}
+                  </span>
+                </td>
+                <td className={td}>{r.actor}</td>
+                <td className={`${td} ${actionCol} bg-paper`}>
+                  {r.cancelled ? (
+                    <span title={`${r.cancelled.reason} (${r.cancelled.actor}, ${dayTime(r.cancelled.at)})`}>– Dibatalkan</span>
+                  ) : (
+                    <button type="button" className={rowButton} onClick={() => onCancel(r)}>
+                      Batalkan
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <footer className={panelFooter}>
+        <p>
+          Total <strong className="tabular-nums">{grams(total)}</strong>
         </p>
-      ) : (
-        <>
-          <div ref={paged.top} className={`scroll-mt-32 overflow-x-auto transition-opacity ${loading ? 'opacity-60' : ''}`}>
-            <table className="w-full border-collapse text-body">
-              <thead className={panelThead}>
-                <tr>
-                  <th className={th}>{column('date', 'Tanggal')}</th>
-                  <th className={th}>{column('time', 'Jam')}</th>
-                  <th className={th}>{column('so', 'SO')}</th>
-                  <th className={th}>{column('style', 'Style')}</th>
-                  <th className={th}>{column('color', 'Color')}</th>
-                  <th className={th}>{column('size', 'Size')}</th>
-                  {showLine && <th className={th}>{column('line', 'Line')}</th>}
-                  <th className={th}>{column('yarn', 'Benang')}</th>
-                  <th className={`${th} text-right`}>{column('qty', 'Jumlah')}</th>
-                  <th className={th}>{column('reason', 'Alasan')}</th>
-                  <th className={th}>{column('worker', 'Worker')}</th>
-                  <th className={th}>{column('note', 'Penjelasan')}</th>
-                  <th className={th}>{column('actor', 'Dicatat oleh')}</th>
-                  <th className={`${th} ${actionCol} bg-snow`}>Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={14} className={`${td} text-muted`}>
-                      Tidak ada tambahan yang cocok dengan filter.
-                    </td>
-                  </tr>
-                )}
-                {paged.rows.map((r) => (
-                  <tr key={r.entry_id} className={`border-t border-line ${r.cancelled ? 'text-muted' : ''}`}>
-                    <td className={`${td} tabular-nums`}>{fullDate(r.at)}</td>
-                    <td className={`${td} tabular-nums`}>{hhmm(r.at)}</td>
-                    <td className={td} title={r.so_number ?? undefined}>
-                      {shortSo(r.so_number) ?? '–'}
-                    </td>
-                    <td className={td}>{r.style ?? '–'}</td>
-                    <td className={td}>{r.color ?? '–'}</td>
-                    <td className={td}>{r.size ?? '–'}</td>
-                    {showLine && <td className={td}>{r.line}</td>}
-                    <td className={`${td} font-semibold`}>{r.yarn}</td>
-                    <td className={`${td} ${right} ${r.cancelled ? 'line-through' : 'font-semibold'}`}>{grams(r.qty_g)}</td>
-                    <td className={td}>{r.reason}</td>
-                    <td className={td} title={r.operator_badge ? `NIK ${r.operator_badge}` : 'Bukan kesalahan worker'}>
-                      {workerOf(r)}
-                    </td>
-                    <td className={td}>
-                      <span className="block max-w-80 truncate" title={r.note ?? undefined}>
-                        {r.note ?? '–'}
-                      </span>
-                    </td>
-                    <td className={td}>{r.actor}</td>
-                    <td className={`${td} ${actionCol} bg-paper`}>
-                      {r.cancelled ? (
-                        <span title={`${r.cancelled.reason} (${r.cancelled.actor}, ${dayTime(r.cancelled.at)})`}>– Dibatalkan</span>
-                      ) : (
-                        <button type="button" className={rowButton} onClick={() => onCancel(r)}>
-                          Batalkan
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <footer className={panelFooter}>
-            <p>
-              Total <strong className="tabular-nums">{grams(total)}</strong>
-            </p>
-            {paged.inlinePager}
-          </footer>
-        </>
-      )}
+        {paged.inlinePager}
+      </footer>
     </section>
   )
 }

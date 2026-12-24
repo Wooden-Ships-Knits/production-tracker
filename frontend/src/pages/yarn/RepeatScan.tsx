@@ -1,12 +1,13 @@
 import { useState, type KeyboardEvent } from 'react'
 import { ApiError, yarnApi, type YarnJob, type YarnScan, type YarnScanReasonChoice } from '../../lib/api.ts'
 import { dayTime, shortSo } from '../../lib/format.ts'
-import { OTHER_REASON, repeatProblem } from '../../lib/yarn.ts'
+import { OTHER_REASON, repeatProblem, scanWhy } from '../../lib/yarn.ts'
 import { field } from './yarnText.ts'
 
 const GO_ON = { EXTRA: 'Lanjut ke Tambah benang', CLOSE: 'Tutup kanban ini' }
 
-/** Scans of a kanban item, newest first: when, who, for which line, and why again. */
+/** Scans of a kanban item on its card, newest first: when, who, for which line, and why again. Detail has them as a
+ * table (`DetailSheet`). */
 export function ScanHistory({ scans }: { scans: YarnScan[] }) {
   return (
     <ol className="grid gap-1 text-body" aria-label="Riwayat scan, yang terbaru di atas">
@@ -19,8 +20,8 @@ export function ScanHistory({ scans }: { scans: YarnScan[] }) {
           </span>
           {s.number > 1 && (
             <span className={s.reason ? '' : 'text-sun-ink'}>
-              · {s.reason ?? '! Alasan belum diisi'}
-              {s.note && `: ${s.note}`}
+              · {s.reason === null && '! '}
+              {scanWhy(s)}
             </span>
           )}
         </li>
@@ -104,7 +105,7 @@ export default function RepeatScan({
             >
               <div className="flex flex-wrap items-end gap-3">
                 <label className="grid gap-1 text-body font-semibold max-sm:w-full">
-                  Kenapa discan lagi?
+                  Alasan scan ulang
                   <select
                     className={`${field} w-80 font-normal max-sm:w-full`}
                     value={reason}

@@ -5,10 +5,10 @@ import { usePagination } from '../../components/usePagination.tsx'
 import type { YarnRow } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { hhmm, num, shortSo } from '../../lib/format.ts'
-import { differenceText, grams, rowStatus, scanCount, totalsOf } from '../../lib/yarn.ts'
+import { differenceText, grams, repeatReasons, rowStatus, totalsOf } from '../../lib/yarn.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
-import { actionCol, fullDate, right, rowButton, td, th } from './yarnText.ts'
+import { actionCol, fullDate, repeatBar, repeatCell, repeatRow, right, rowButton, td, th } from './yarnText.ts'
 
 /** "SO 74124"'s number, or the batch of a receipt from before yarn was received per kanban item. */
 const jobOf = (r: YarnRow) => (r.barcode === null ? `Batch ${r.number}` : (shortSo(r.so_number) ?? '–'))
@@ -24,11 +24,10 @@ const COLUMNS: FilterColumn<YarnRow>[] = [
   { key: 'size', label: 'Size', value: (r) => r.size ?? '–' },
   { key: 'line', label: 'Line', value: (r) => r.line },
   { key: 'yarn', label: 'Benang', value: (r) => r.yarn },
-  { key: 'estimate', label: 'Butuh', value: (r) => num(r.estimate_g), sortBy: (r) => byNumber(r.estimate_g) },
+  { key: 'estimate', label: 'Permintaan', value: (r) => num(r.estimate_g), sortBy: (r) => byNumber(r.estimate_g) },
   { key: 'received', label: 'Diterima', value: (r) => num(r.received_g), sortBy: (r) => byNumber(r.received_g) },
   { key: 'difference', label: 'Selisih', value: differenceOf, sortBy: (r) => byNumber(r.received_g - r.estimate_g) },
   { key: 'status', label: 'Status', value: rowStatus },
-  { key: 'scans', label: 'Scan', value: scanCount, sortBy: (r) => byNumber(r.scans) },
 ]
 
 const yarnSheet = (rows: YarnRow[]) =>
@@ -44,12 +43,12 @@ const yarnSheet = (rows: YarnRow[]) =>
       { header: 'Qty (pcs)', value: (r) => r.qty, kind: 'number' },
       { header: 'Line', value: (r) => r.line },
       { header: 'Benang', value: (r) => r.yarn },
-      { header: 'Butuh (g)', value: (r) => r.estimate_g, kind: 'number' },
+      { header: 'Permintaan (g)', value: (r) => r.estimate_g, kind: 'number' },
       { header: 'Diterima (g)', value: (r) => r.received_g, kind: 'number' },
       { header: 'Selisih (g)', value: (r) => r.received_g - r.estimate_g, kind: 'number' },
       { header: 'Status', value: rowStatus },
       { header: 'Jumlah scan', value: (r) => r.scans || null, kind: 'number' },
-      { header: 'Alasan scan ulang', value: (r) => r.scan_reasons.join(', ') || null },
+      { header: 'Alasan scan ulang', value: (r) => repeatReasons(r).join(', ') || null },
     ],
     rows,
   )
@@ -60,9 +59,10 @@ const STATUS = {
   Dibatalkan: { glyph: '–', look: 'text-muted' },
 }
 
-/** Tab Penerimaan: the yarns with a receipt in the period, one row per kanban item and yarn with its whole totals,
+/** The yarns with a receipt in the period, one row per kanban item and yarn with its whole totals,
  * the newest first; a batch from before 2026-12-24 reads "Batch 3" and has only Detail. Terima sisa while some of the
- * need is still to come, and Detail (every receipt, Batalkan). */
+ * need is still to come, and Detail (every scan and receipt, Batalkan). An item scanned more than once is orange, how often on
+ * hover; the times and reasons of its scans are in Detail (the user, 2026-12-24: no line and no column with them here). */
 export default function YarnList({
   rows: all,
   period,
@@ -115,18 +115,17 @@ export default function YarnList({
                   <th className={th}>{column('size', 'Size')}</th>
                   {showLine && <th className={th}>{column('line', 'Line')}</th>}
                   <th className={th}>{column('yarn', 'Benang')}</th>
-                  <th className={`${th} text-right`}>{column('estimate', 'Butuh')}</th>
+                  <th className={`${th} text-right`}>{column('estimate', 'Permintaan')}</th>
                   <th className={`${th} text-right`}>{column('received', 'Diterima')}</th>
                   <th className={`${th} text-right`}>{column('difference', 'Selisih')}</th>
                   <th className={th}>{column('status', 'Status')}</th>
-                  <th className={th}>{column('scans', 'Scan')}</th>
                   <th className={`${th} ${actionCol} bg-snow`}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={13} className={`${td} text-muted`}>
+                    <td colSpan={12} className={`${td} text-muted`}>
                       Tidak ada benang yang cocok dengan filter.
                     </td>
                   </tr>
@@ -134,10 +133,16 @@ export default function YarnList({
                 {paged.rows.map((r) => {
                   const status = rowStatus(r)
                   const { glyph, look } = STATUS[status]
+                  const again = r.scans > 1
                   return (
-                    <tr key={`${r.batch_id ?? r.barcode}|${r.yarn}`} className={`border-t border-line ${r.cancelled ? 'text-muted' : ''}`}>
-                      <td className={`${td} tabular-nums`}>
+                    <tr
+                      key={`${r.batch_id ?? r.barcode}|${r.yarn}`}
+                      title={again ? `Discan ${r.scans}x, alasannya di Detail` : undefined}
+                      className={`border-t border-line ${again ? repeatRow : ''} ${r.cancelled ? 'text-muted' : ''}`}
+                    >
+                      <td className={`${td} tabular-nums ${again ? repeatBar : ''}`}>
                         {fullDate(r.at)} <span className="text-muted">{hhmm(r.at)}</span>
+                        {again && <span className="sr-only">, discan {r.scans}x</span>}
                       </td>
                       <td className={`${td} tabular-nums`} title={r.so_number ?? undefined}>
                         {jobOf(r)}
@@ -153,14 +158,7 @@ export default function YarnList({
                       <td className={`${td} ${look}`}>
                         {glyph} {status}
                       </td>
-                      <td
-                        className={`${td} tabular-nums ${r.scans > 1 ? 'font-semibold text-sun-ink' : 'text-muted'}`}
-                        title={r.scans > 1 ? r.scan_reasons.join(', ') || 'Alasan belum diisi' : undefined}
-                      >
-                        {r.scans > 1 && '! '}
-                        {scanCount(r)}
-                      </td>
-                      <td className={`${td} ${actionCol} bg-paper`}>
+                      <td className={`${td} ${actionCol} ${again ? repeatCell : 'bg-paper'}`}>
                         <span className="flex gap-2">
                           <button type="button" className={rowButton} onClick={() => onDetail(r)}>
                             Detail
@@ -180,7 +178,7 @@ export default function YarnList({
           </div>
           <footer className={panelFooter}>
             <p>
-              Butuh <strong className="tabular-nums">{grams(totals.estimate)}</strong>
+              Permintaan <strong className="tabular-nums">{grams(totals.estimate)}</strong>
               {' · '}Diterima <strong className="tabular-nums">{grams(totals.received)}</strong>
               {' · '}Belum diterima <strong className="tabular-nums">{grams(totals.left)}</strong>
             </p>

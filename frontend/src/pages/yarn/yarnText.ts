@@ -9,6 +9,13 @@ export const right = 'text-right tabular-nums'
 /** The buttons' column stays in view at the right edge while a wide table scrolls sideways; on a phone
  * they would cover it, so there they scroll along. */
 export const actionCol = 'sm:sticky sm:right-0 sm:shadow-[-1px_0_0_var(--color-line)]'
+/** A row of an item scanned more than once (the user, 2026-12-24: "highlight baris tersebut dengan warna orange"); the
+ * list says how often on hover, Detail every scan. */
+export const repeatRow = 'bg-sun-soft'
+/** The same orange on a cell that stays in view, which must cover what scrolls under it. */
+export const repeatCell = 'bg-paper bg-linear-to-r from-sun-soft to-sun-soft'
+/** The orange bar at the start of such a row. */
+export const repeatBar = 'shadow-[inset_4px_0_0_var(--color-sun)]'
 export const field =
   'h-10 rounded-lg border border-line bg-paper px-3 text-body text-ink hover:border-blue focus:border-blue focus:outline-none'
 export const rowButton =

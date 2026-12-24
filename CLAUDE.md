@@ -131,7 +131,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   colours are offered and the need is typed (`estimate_required`), never guessed, and receiving never waits for
   Salesforce. One RECEIPT per yarn, counted per item over every line; the first may be above the need, the rest (Terima
   sisa) only up to it (`over_estimate`). Batches (2026-12-23) are only read and cancelled ("Batch N" in the list).
-  EXTRA = Tambah benang for the item with the problem (button on its card, or a scan on that tab): always with a reason
+  EXTRA = Tambah benang for the item with the problem (button on its card, or the repeat-scan reason BENANG_KURANG; no
+  tab of its own since 2026-12-24, the user: one flow from one scan; its list stands under the receipts): always with a reason
   of `yarn.REASONS` (served by the API, not mirrored in the frontend; LAINNYA needs an explanation of 5 letters,
   mirrored in `lib/yarn.ts`), whose second value presets "Kesalahan worker?"; Ya needs the worker (`operator_badge`:
   who scanned the job, an ID card, a NIK). No limit, no approval. No box on the page takes the focus by itself (the next
@@ -139,10 +140,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   are append-only: a wrong entry is cancelled with a reason, stays in the lists as Dibatalkan and is recorded again;
   every sum reads the view `yarn_active`, never `yarn_entries`. `entry_id` from the browser makes a retry idempotent
   (`already_saved` when it differs). An item planned for another line is accepted with a warning and counts at the
-  receiving line. Every scan at Penerimaan is kept (`yarn_scans`, `POST /api/yarn/scans`; the user, 2026-12-24): from an
+  receiving line. Every scan is kept (`yarn_scans`, `POST /api/yarn/scans`; the user, 2026-12-24): from an
   item's second scan on its card says how often it was scanned and asks why with a dropdown (`yarn.SCAN_REASONS`, served
-  by the API; `yarn_scan_reasons`, `RepeatScan.tsx`) before its yarns show; other items of the same SO are only told
-  (`so_scanned`). Terima sisa and the tab Tambah benang are no scans. A scan (`what=scan`) never rereads the open form.
+  by the API; `yarn_scan_reasons`, `RepeatScan.tsx`) before its yarns show; in the list the item's
+  rows are orange, how often on hover (no Scan column and no line with the reasons, the user, 2026-12-24; Export has both
+  as columns), and Detail's Riwayat scan has every scan with its time, who and why (`scanWhy`); other items of the same SO are only told
+  (`so_scanned`). The scan box and the item it opens are one card (`ScanCard.tsx` around `ReceiveCard.tsx`); Kecilkan
+  folds it to its title with the item's state (`foldedNote`), any scan or Terima sisa opens it. Terima sisa is no scan. A scan (`what=scan`) never rereads the open form.
   Change type `yarn` (`barcode`; `batch` for an old batch's cancel).
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
@@ -175,7 +179,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
   target is refused (`demo_backwards`), Reset is the way back. A page that takes a job's barcode alone registers with
-  `lib/demoPage.ts` (Terima benang: "Scan ke Terima benang" / "Scan ke Tambah benang", by tab); a receipt or a Tambah
+  `lib/demoPage.ts` (Terima benang: "Scan ke Terima benang"); a receipt or a Tambah
   benang saved from it carries `yarn_entries.demo` and Reset cancels it. `make dev-demo` runs on `tracker_demo`, a copy of the
   local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's

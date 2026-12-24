@@ -1,12 +1,11 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { panelThead } from '../../components/panel.ts'
 import { ApiError, yarnApi, type YarnReceipt, type YarnScan } from '../../lib/api.ts'
-import { dayTime } from '../../lib/format.ts'
-import { differenceText, grams } from '../../lib/yarn.ts'
+import { dayTime, hhmm } from '../../lib/format.ts'
+import { differenceText, grams, scanWhy } from '../../lib/yarn.ts'
 import CancelForm from './CancelForm.tsx'
-import { ScanHistory } from './RepeatScan.tsx'
 import YarnDialog from './YarnDialog.tsx'
-import { ghost, jobSub, jobText, right, rowButton, td, th } from './yarnText.ts'
+import { fullDate, ghost, jobSub, jobText, repeatBar, repeatRow, right, rowButton, td, th } from './yarnText.ts'
 
 /** What a Detail is of: a kanban item (seen from the line that received it), or a batch from before 2026-12-24. */
 export type DetailOf = { barcode: string; line: string | null } | { batchId: string }
@@ -17,7 +16,8 @@ interface Detail {
   yarns: { yarn: string; estimate_g: number | null; received_g: number }[]
   /** `line`: who received it, when that may differ per receipt. */
   entries: (YarnReceipt & { line?: string; mayCancel: boolean })[]
-  scans: YarnScan[]
+  /** The first one first; null = a batch, which was never scanned. */
+  scans: YarnScan[] | null
 }
 
 async function read(of: DetailOf, admin: boolean): Promise<Detail> {
@@ -28,7 +28,7 @@ async function read(of: DetailOf, admin: boolean): Promise<Detail> {
       sub: `Line ${batch.line} · ${dayTime(batch.at)} · dari sebelum benang diterima per kanban`,
       yarns: batch.yarns,
       entries: batch.entries.map((e) => ({ ...e, mayCancel: true })),
-      scans: [],
+      scans: null,
     }
   }
   const job = await yarnApi.job(of.barcode, of.line)
@@ -38,8 +38,53 @@ async function read(of: DetailOf, admin: boolean): Promise<Detail> {
     yarns: job.yarns,
     // A leader cancels only what their own line received (the server checks it too).
     entries: job.receipts.map((e) => ({ ...e, mayCancel: admin || e.line === job.line })),
-    scans: job.scans,
+    scans: [...job.scans].reverse(),
   }
+}
+
+const cell = 'px-2.5 py-2 align-top'
+
+/** Every scan of the item, the first one first: which one, when, who and, from the second on, why again under the
+ * line's name (no column of its own); those are orange like its row in the list (the user, 2026-12-24). */
+function Scans({ scans }: { scans: YarnScan[] }) {
+  if (scans.length === 0) {
+    return <p className="text-body text-muted">Tidak ada scan yang tercatat: benang ini diterima sebelum scan mulai dihitung.</p>
+  }
+  return (
+    <div className="overflow-x-auto rounded-lg border border-line">
+      <table className="w-full border-collapse text-body">
+        <thead className={panelThead}>
+          <tr>
+            <th className={th}>Scan</th>
+            <th className={th}>Waktu</th>
+            <th className={`${th} w-3/5`}>Oleh</th>
+          </tr>
+        </thead>
+        <tbody>
+          {scans.map((s) => {
+            const why = scanWhy(s)
+            return (
+              <tr key={s.scan_id} className={`border-t border-line first:border-t-0 ${why ? repeatRow : ''}`}>
+                <td className={`${cell} whitespace-nowrap font-semibold ${why ? repeatBar : ''}`}>Ke-{s.number}</td>
+                <td className={`${cell} tabular-nums`}>
+                  {fullDate(s.at)} <span className="font-semibold">{hhmm(s.at)}</span>
+                </td>
+                <td className={`${cell} break-words`}>
+                  {s.actor} <span className="whitespace-nowrap text-muted">· line {s.line}</span>
+                  {why && (
+                    <span className={`mt-0.5 block font-semibold ${s.reason === null ? 'text-sun-ink' : ''}`}>
+                      {s.reason === null && '! '}
+                      {why}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 /** One receipt, with Batalkan while it still counts. */
@@ -63,7 +108,7 @@ function Receipt({ entry, onCancelled }: { entry: Detail['entries'][number]; onC
       </div>
       <p className="text-body">
         Diterima oleh <span className="font-semibold">{entry.actor}</span>
-        {entry.line && <> · line {entry.line}</>} · kebutuhan {grams(entry.estimate_g)}
+        {entry.line && <> · line {entry.line}</>} · permintaan {grams(entry.estimate_g)}
       </p>
       {gone && (
         <p className="text-body text-muted">
@@ -75,8 +120,8 @@ function Receipt({ entry, onCancelled }: { entry: Detail['entries'][number]; onC
   )
 }
 
-/** Detail of a kanban item's yarn: what it needs and got of each yarn, and every receipt (cancelled ones too), newest
- * first, then every scan of it and why it was scanned again. A wrong receipt is cancelled here, with a reason, and recorded again. */
+/** Detail of a kanban item's yarn: what it needs and got of each yarn, every scan of it and why it was scanned again, and
+ * every receipt (cancelled ones too), newest first. A wrong receipt is cancelled here, with a reason, and recorded again. */
 export default function DetailSheet({
   of,
   admin,
@@ -133,7 +178,7 @@ export default function DetailSheet({
                 <thead className={panelThead}>
                   <tr>
                     <th className={th}>Benang</th>
-                    <th className={`${th} text-right`}>Butuh</th>
+                    <th className={`${th} text-right`}>Permintaan</th>
                     <th className={`${th} text-right`}>Diterima</th>
                     <th className={`${th} text-right`}>Selisih</th>
                   </tr>
@@ -151,26 +196,31 @@ export default function DetailSheet({
               </table>
             </div>
           )}
-          <ol className="grid gap-3" aria-label="Penerimaan, yang terbaru di atas">
-            {detail.entries.map((e) => (
-              <Receipt
-                key={e.entry_id}
-                entry={e}
-                onCancelled={() => {
-                  setAgain((n) => n + 1)
-                  onChanged()
-                }}
-              />
-            ))}
-          </ol>
-          {detail.scans.length > 0 && (
+          {detail.scans && (
             <section aria-labelledby="yarn-scans-title" className="grid gap-2">
               <h3 id="yarn-scans-title" className="text-h4 font-semibold">
                 Riwayat scan
               </h3>
-              <ScanHistory scans={detail.scans} />
+              <Scans scans={detail.scans} />
             </section>
           )}
+          <section aria-labelledby="yarn-receipts-title" className="grid gap-2">
+            <h3 id="yarn-receipts-title" className="text-h4 font-semibold">
+              Riwayat penerimaan
+            </h3>
+            <ol className="grid gap-3" aria-label="Penerimaan, yang terbaru di atas">
+              {detail.entries.map((e) => (
+                <Receipt
+                  key={e.entry_id}
+                  entry={e}
+                  onCancelled={() => {
+                    setAgain((n) => n + 1)
+                    onChanged()
+                  }}
+                />
+              ))}
+            </ol>
+          </section>
         </div>
       )}
     </YarnDialog>

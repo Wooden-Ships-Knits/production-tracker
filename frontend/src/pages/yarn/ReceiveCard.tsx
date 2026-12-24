@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
+import { panelFooter, panelThead } from '../../components/panel.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import { ApiError, yarnApi, type YarnJob, type YarnScanReasonChoice } from '../../lib/api.ts'
 import { shortSo } from '../../lib/format.ts'
@@ -29,8 +29,8 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** One kanban item at the yarn warehouse (the user, 2026-12-24): which yarns it needs, how many grams, what was
  * received, and "Diterima sekarang" already filled in with what is left, so a hand-over as planned is only Simpan.
  * Without a list of materials its colours are shown and the need is typed. An item scanned again first asks why
- * (RepeatScan); its yarns show once that is answered. The page gives it a new `key` for every
- * item opened. */
+ * (RepeatScan); its yarns show once that is answered. It stands in the scan's own card (ScanCard; the user,
+ * 2026-12-24: one container). The page gives it a new `key` for every item opened. */
 export default function ReceiveCard({
   job,
   scan,
@@ -63,7 +63,7 @@ export default function ReceiveCard({
   const [rows, setRows] = useState<YarnFormRow[]>(() => rowsFor(job))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const card = useRef<HTMLElement>(null)
+  const card = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
   // The yarn just added, whose name gets the focus once its row is on screen.
@@ -140,8 +140,8 @@ export default function ReceiveCard({
 
   const estimateBox = (r: YarnFormRow) => (
     <input
-      placeholder="kebutuhan"
-      aria-label={`${yarnName(r.yarn) || 'Benang baru'}: kebutuhan, dalam gram`}
+      placeholder="permintaan"
+      aria-label={`${yarnName(r.yarn) || 'Benang baru'}: permintaan, dalam gram`}
       inputMode="numeric"
       autoComplete="off"
       className={gramCell}
@@ -163,34 +163,30 @@ export default function ReceiveCard({
   const other = product.planned_line && product.planned_line !== job.line ? product.planned_line : null
 
   return (
-    <section ref={card} aria-labelledby="receive-title" className={`${panel} scroll-mt-32`}>
-      <header className={panelHeader}>
-        <h2 id="receive-title" className={panelTitle}>
-          Benang untuk kanban ini
-        </h2>
-        {!asking && (
-          <button
-            type="button"
-            className={rowButton}
-            disabled={busy}
-            onClick={(e) => {
-              e.currentTarget.blur()
-              onExtra()
-            }}
-          >
-            Tambah benang
-          </button>
-        )}
-      </header>
-
+    <div ref={card} role="group" aria-labelledby="receive-title" className="scroll-mt-32 border-t border-line">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4">
         {product.image_thumb_url && (
           <img src={product.image_thumb_url} alt="" className="size-20 shrink-0 rounded-lg border border-line object-cover" />
         )}
         <div className="grid min-w-0 flex-1 basis-72 gap-3">
-          <p className="text-h3 font-semibold">
-            {[product.style, product.color].filter(Boolean).join(' · ') || product.barcode}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h3 id="receive-title" className="text-h3 font-semibold">
+              {[product.style, product.color].filter(Boolean).join(' · ') || product.barcode}
+            </h3>
+            {!asking && (
+              <button
+                type="button"
+                className={rowButton}
+                disabled={busy}
+                onClick={(e) => {
+                  e.currentTarget.blur()
+                  onExtra()
+                }}
+              >
+                Tambah benang
+              </button>
+            )}
+          </div>
           <dl className="flex flex-wrap gap-x-7 gap-y-2">
             <Fact label="SO">{shortSo(product.so_number) ?? '–'}</Fact>
             <Fact label="Size">{product.size ?? '–'}</Fact>
@@ -219,7 +215,7 @@ export default function ReceiveCard({
             <p className="rounded-lg bg-sun-soft px-4 py-2.5 text-body text-sun-ink">
               ! {job.problem}
               {job.yarns.some((y) => y.estimate_g === null) || job.yarns.length === 0
-                ? '. Isi kebutuhan dan jumlahnya sendiri, dalam gram.'
+                ? '. Isi permintaan dan jumlahnya sendiri, dalam gram.'
                 : '.'}
             </p>
           )}
@@ -246,7 +242,7 @@ export default function ReceiveCard({
               <thead className={`${panelThead} max-sm:hidden`}>
                 <tr>
                   <th className={th}>Benang</th>
-                  <th className={`${th} text-right`}>Butuh (g)</th>
+                  <th className={`${th} text-right`}>Permintaan (g)</th>
                   <th className={`${th} text-right`}>Sudah diterima</th>
                   <th className={`${th} text-right`}>Diterima sekarang (g)</th>
                   <th className={`${th} w-full`} aria-label="Hapus" />
@@ -266,7 +262,7 @@ export default function ReceiveCard({
                           estimateBox(row)
                         ) : (
                           <>
-                            <span className={phoneLabel}>butuh </span>
+                            <span className={phoneLabel}>permintaan </span>
                             <span className="font-semibold">{y.estimate_g === null ? '–' : grams(y.estimate_g)}</span>
                           </>
                         )}
@@ -387,6 +383,6 @@ export default function ReceiveCard({
           </footer>
         </form>
       )}
-    </section>
+    </div>
   )
 }

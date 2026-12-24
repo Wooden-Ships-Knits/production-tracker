@@ -89,12 +89,12 @@ export function formProblem(job: Pick<YarnJob, 'yarns'>, rows: YarnFormRow[]): s
     seen.add(name)
     const known = job.yarns.find((y) => y.yarn === name)
     if (row.of === null && known) return known.left_g === 0 ? `${name} sudah lengkap untuk kanban ini` : `${name} ada dua kali`
-    if ((row.of?.need ?? null) === null && gramsOf(row.estimate) === null) return `${name}: ${gramText(row.estimate, 'kebutuhan')}`
+    if ((row.of?.need ?? null) === null && gramsOf(row.estimate) === null) return `${name}: ${gramText(row.estimate, 'permintaan')}`
     const qty = gramsOf(row.qty)
     if (qty === null) return `${name}: ${gramText(row.qty, 'jumlah diterima')}`
     // The first hand-over may be more than the need (a whole cone); the rest only up to it.
     if (row.of && row.of.received > 0 && row.of.left !== null && qty > row.of.left) {
-      return `${name}: sisa kebutuhan ${grams(row.of.left)}, lebihnya lewat Tambah benang`
+      return `${name}: sisa permintaan ${grams(row.of.left)}, lebihnya lewat Tambah benang`
     }
   }
   return null
@@ -119,7 +119,7 @@ export const SAME_SCAN_MS = 3000
 export const repeatOf = (job: Pick<YarnJob, 'scans'>, scanId: string | null): YarnScan | null =>
   job.scans.find((s) => s.scan_id === scanId && s.number > 1 && s.reason_code === null) ?? null
 
-/** What stops the answer to "Kenapa discan lagi?", or null. */
+/** What stops the answer to "Alasan scan ulang", or null. */
 export function repeatProblem(reason: string, note: string): string | null {
   if (!reason) return 'Pilih alasannya dulu'
   if (reason !== OTHER_REASON) return null
@@ -127,8 +127,32 @@ export function repeatProblem(reason: string, note: string): string | null {
   return note.trim().length < MIN_NOTE ? `Tulis penjelasannya (minimal ${MIN_NOTE} huruf)` : null
 }
 
-/** "3x", or "–" for yarn from before scans were counted. */
-export const scanCount = (r: Pick<YarnRow, 'scans'>) => (r.scans > 0 ? `${r.scans}x` : '–')
+export const NO_REASON = 'Alasan belum diisi'
+/** Why the item was scanned again, one per repeat, oldest first; "Scan ke-3: …" once there are several. */
+export function repeatReasons(r: Pick<YarnRow, 'scan_reasons'>): string[] {
+  const said = r.scan_reasons.map((reason) => reason ?? NO_REASON)
+  return said.length > 1 ? said.map((reason, i) => `Scan ke-${i + 2}: ${reason}`) : said
+}
+
+/** Why this scan of the item was made, with what was typed for Lainnya; null = its first scan, which needs no reason. */
+export function scanWhy(s: Pick<YarnScan, 'number' | 'reason' | 'note'>): string | null {
+  if (s.number === 1) return null
+  if (s.reason === null) return NO_REASON
+  return s.note ? `${s.reason}: ${s.note}` : s.reason
+}
+
+/** What the folded card "Scan barcode kanban" says about the item inside: the question left open, yarn not saved yet
+ * (typed or only filled in), or that it has everything. */
+export function foldedNote(
+  job: Pick<YarnJob, 'yarns'> | null,
+  asking: boolean,
+  dirty: boolean,
+): { text: string; tone: 'muted' | 'sun' | 'kale' } {
+  if (!job) return { text: 'Scanner tetap bisa dipakai', tone: 'muted' }
+  if (asking) return { text: `! ${NO_REASON}`, tone: 'sun' }
+  const complete = job.yarns.length > 0 && job.yarns.every((y) => y.left_g === 0)
+  return complete && !dirty ? { text: '✓ Lengkap', tone: 'kale' } : { text: '! Belum disimpan', tone: 'sun' }
+}
 
 // ---- Tambah benang ----
 

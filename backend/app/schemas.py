@@ -3172,7 +3172,10 @@ class YarnRow(BaseModel):
     left_g: int
     cancelled: bool = Field(description="Every receipt of it was cancelled")
     scans: int = Field(description="How often the kanban item was scanned, whenever; 0 for a batch")
-    scan_reasons: list[str] = Field(description="Why it was scanned again, oldest first")
+    scan_reasons: list[str | None] = Field(
+        description="Why it was scanned again: one per scan after the first, oldest first, with its"
+        " explanation ('Lainnya: ...'); none = nobody said why"
+    )
 
 
 class YarnExtraRow(BaseModel):

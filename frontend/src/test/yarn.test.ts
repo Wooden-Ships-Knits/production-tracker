@@ -4,6 +4,7 @@ import {
   differenceText,
   extraProblem,
   extraTotal,
+  foldedNote,
   formProblem,
   gramsOf,
   isDirty,
@@ -11,9 +12,10 @@ import {
   newRow,
   repeatOf,
   repeatProblem,
+  repeatReasons,
   rowStatus,
   rowsFor,
-  scanCount,
+  scanWhy,
   skipped,
   totalsOf,
   type ExtraForm,
@@ -78,11 +80,11 @@ describe('the form of a kanban item', () => {
     const [navy] = rowsFor(fresh)
     expect(formProblem(fresh, [{ ...navy!, qty: '400' }])).toBeNull()
     const [rest] = rowsFor(half)
-    expect(formProblem(half, [{ ...rest!, qty: '151' }])).toBe('NIGHT NAVY: sisa kebutuhan 150 g, lebihnya lewat Tambah benang')
+    expect(formProblem(half, [{ ...rest!, qty: '151' }])).toBe('NIGHT NAVY: sisa permintaan 150 g, lebihnya lewat Tambah benang')
   })
   it('asks for the need only where the list does not give it', () => {
     const [kale] = rowsFor(unknown)
-    expect(formProblem(unknown, [{ ...kale!, qty: '90' }])).toBe('KALE: isi kebutuhan dalam gram')
+    expect(formProblem(unknown, [{ ...kale!, qty: '90' }])).toBe('KALE: isi permintaan dalam gram')
     expect(formProblem(unknown, [{ ...kale!, estimate: '100' }])).toBe('KALE: isi jumlah diterima dalam gram')
     const filled = [{ ...kale!, estimate: '100', qty: '90' }]
     expect(formProblem(unknown, filled)).toBeNull()
@@ -106,6 +108,28 @@ describe('the form of a kanban item', () => {
     const done: Item = { yarns: [yarn('NIGHT NAVY', 400, 420)] }
     expect(rowsFor(done)).toEqual([])
     expect(formProblem(done, [])).toBe('Semua benang sudah diterima, lebihnya lewat Tambah benang')
+  })
+})
+
+describe('scanWhy', () => {
+  it('has a reason from the second scan on', () => {
+    expect(scanWhy({ number: 1, reason: null, note: null })).toBeNull()
+    expect(scanWhy({ number: 2, reason: null, note: null })).toBe('Alasan belum diisi')
+    expect(scanWhy({ number: 2, reason: 'Ambil sisa benang', note: null })).toBe('Ambil sisa benang')
+    expect(scanWhy({ number: 3, reason: 'Lainnya', note: 'Cone tertukar' })).toBe('Lainnya: Cone tertukar')
+  })
+})
+
+describe('the folded card', () => {
+  it('says what waits inside', () => {
+    const done: Item = { yarns: [yarn('KALE', 100, 100)] }
+    expect(foldedNote(null, false, false).text).toBe('Scanner tetap bisa dipakai')
+    expect(foldedNote(done, true, false).text).toBe('! Alasan belum diisi')
+    expect(foldedNote(done, false, false).text).toBe('✓ Lengkap')
+    expect(foldedNote(done, false, true).text).toBe('! Belum disimpan')
+    expect(foldedNote(half, false, false).text).toBe('! Belum disimpan')
+    expect(foldedNote(unknown, false, false).text).toBe('! Belum disimpan')
+    expect(foldedNote({ yarns: [] }, false, false).text).toBe('! Belum disimpan')
   })
 })
 
@@ -178,7 +202,12 @@ describe('scanned more than once', () => {
     expect(repeatProblem('LAINNYA', 'cek ulang')).toBeNull()
   })
 
-  it('counts the scans, none for yarn from before they were counted', () => {
-    expect([scanCount({ scans: 0 }), scanCount({ scans: 3 })]).toEqual(['–', '3x'])
+  it('says why an item was scanned again, per scan once there are several', () => {
+    expect(repeatReasons({ scan_reasons: [] })).toEqual([])
+    expect(repeatReasons({ scan_reasons: ['Ambil sisa benang'] })).toEqual(['Ambil sisa benang'])
+    expect(repeatReasons({ scan_reasons: ['Ambil sisa benang', null] })).toEqual([
+      'Scan ke-2: Ambil sisa benang',
+      'Scan ke-3: Alasan belum diisi',
+    ])
   })
 })

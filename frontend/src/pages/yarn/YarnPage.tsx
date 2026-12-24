@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import PageTabs from '../../components/PageTabs.tsx'
 import { pageX, titleRow } from '../../components/page.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import {
@@ -20,7 +19,7 @@ import { registerDemoPage } from '../../lib/demoPage.ts'
 import { num } from '../../lib/format.ts'
 import { newScanId } from '../../lib/stationStore.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import { extraTotal, grams, repeatOf, SAME_SCAN_MS, totalsOf } from '../../lib/yarn.ts'
+import { extraTotal, foldedNote, grams, repeatOf, SAME_SCAN_MS, totalsOf } from '../../lib/yarn.ts'
 import { Kpi } from '../report/Card.tsx'
 import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
 import { useScanner } from '../scan/useScanner.ts'
@@ -32,13 +31,7 @@ import ReceiveCard from './ReceiveCard.tsx'
 import ScanCard from './ScanCard.tsx'
 import YarnDialog from './YarnDialog.tsx'
 import YarnList from './YarnList.tsx'
-import { ghost, jobText } from './yarnText.ts'
-
-const TABS = [
-  { key: 'penerimaan', label: 'Penerimaan' },
-  { key: 'tambahan', label: 'Tambah benang' },
-] as const
-type Tab = (typeof TABS)[number]['key']
+import { ghost, jobSub, jobText } from './yarnText.ts'
 
 const EMPTY: YarnData = { rows: [], extras: [], lines: [], reasons: [] }
 /** The kanban item on screen; `scan`: the scan that opened it, null = opened with Terima sisa. */
@@ -52,7 +45,8 @@ const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Tidak te
 /** Terima benang (the user, 2026-12-24; spec docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md): at the yarn
  * warehouse a kanban item's barcode is scanned and shows at once which yarns it needs, in grams; what is handed over is
  * received for that item. Every scan is counted: from an item's second one on, the page first asks why it is scanned
- * again (the user, 2026-12-24). On the tab Tambah benang a scan opens the pop-up for more yarn, with its reason and worker.
+ * again (the user, 2026-12-24). Tambah benang (more yarn, with its reason and worker) starts from that same item's card,
+ * and its list stands under the receipts: one flow from one scan, no tab of its own (the user, 2026-12-24).
  * Apart from Produksi: nothing here changes a job's processes. A leader records for their own line, an admin for the
  * line chosen in the title bar (else the item's planned one). */
 export default function YarnPage() {
@@ -62,7 +56,6 @@ export default function YarnPage() {
   const from = params.get('from') ?? daysAgo(0)
   const to = params.get('to') ?? daysAgo(0)
   const line = admin ? params.get('line') || null : null
-  const tab: Tab = params.get('tab') === 'tambahan' ? 'tambahan' : 'penerimaan'
 
   const [data, setData] = useState<YarnData>(EMPTY)
   const [names, setNames] = useState<string[]>([])
@@ -72,7 +65,10 @@ export default function YarnPage() {
   // The kanban item on screen. `card` counts up for a fresh form every time one is opened.
   const [open, setOpen] = useState<Opened | null>(null)
   const [card, setCard] = useState(0)
+  // The scan's card is folded to its title (Kecilkan; the user, 2026-12-24). Open again on every load and every scan.
+  const [folded, setFolded] = useState(false)
   const saving = useRef(false)
+  const extras = useRef<HTMLDivElement>(null)
   const [opening, setOpening] = useState(false)
   const [extra, setExtra] = useState<{ job: YarnJob; demo: boolean } | null>(null)
   const [detail, setDetail] = useState<DetailOf | null>(null)
@@ -177,10 +173,12 @@ export default function YarnPage() {
     toast.add({ title: 'Bukan barcode kanban', description: `${raw}: scan barcode produk dari kanban`, type: 'error' })
     return null
   }
-  /** Penerimaan: show the item and the yarns it needs. A scan is counted (`rest`: "Terima sisa" of the list is not). */
+  /** Show the item and the yarns it needs. A scan is counted (`rest`: "Terima sisa" of the list is not). */
   async function openItem(raw: string, { demo = false, rest }: { demo?: boolean; rest?: { line: string | null } } = {}) {
     const barcode = barcodeOf(raw)
     if (!barcode) return
+    // Whatever comes of it (its yarns, the question why, numbers not saved yet) is in the card.
+    setFolded(false)
     if (!rest) {
       if (sent.current?.busy && sent.current.code === barcode) return
       if (open && opened.current?.code === barcode && Date.now() - opened.current.at < SAME_SCAN_MS) return
@@ -241,45 +239,36 @@ export default function YarnPage() {
     showItem(now)
     if (next === 'EXTRA') setExtra(now)
   }
-  /** Tambah benang: the pop-up for this item. */
-  async function openExtra(raw: string, demo = false) {
-    const barcode = barcodeOf(raw)
-    if (!barcode) return
-    setOpening(true)
-    try {
-      setExtra({ job: await yarnApi.job(barcode, line), demo })
-    } catch (e) {
-      toast.add({ title: 'Kanban tidak bisa dibuka', description: `${barcode}: ${messageOf(e)}`, type: 'error' })
-    } finally {
-      setOpening(false)
-    }
-  }
-  const receiving = tab === 'penerimaan'
   const popup = extra !== null || detail !== null || cancelling !== null
   function onScan(code: string, demo = false) {
-    if (popup) return
-    if (receiving) void openItem(code, { demo })
-    else if (!opening) void openExtra(code, demo)
+    if (!popup) void openItem(code, { demo })
   }
   useScanner((code) => onScan(code))
   const scanDemo = useEffectEvent((barcode: string) => onScan(barcode, true))
   useEffect(() => {
     if (popup) return
-    return registerDemoPage({ label: receiving ? 'Terima benang' : 'Tambah benang', scan: (barcode) => scanDemo(barcode) })
-  }, [popup, receiving])
+    return registerDemoPage({ label: 'Terima benang', scan: (barcode) => scanDemo(barcode) })
+  }, [popup])
 
   /** The admin's line: the item on screen is received for it too, unless numbers were typed for the line before. */
   function chooseLine(next: string) {
     if (asking) {
+      setFolded(false)
       askFirst()
       return
     }
     if (open && dirty) {
+      setFolded(false)
       toast.add({ title: 'Benang yang diisi belum disimpan', description: 'Tekan Simpan atau Batal dulu, lalu ganti line', type: 'error' })
       return
     }
     showItem(null)
     set({ line: next })
+  }
+  function showExtras() {
+    // The card keeps no focus, so the scanner's next Enter never presses it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    extras.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
   const detailOf = (row: YarnRow): DetailOf =>
     // Received by several lines ("IMA, PARWATI"): seen from the first.
@@ -293,7 +282,7 @@ export default function YarnPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-page z-30 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 border-b border-line bg-paper pt-2 pb-[7px] text-ink shadow-sm ${pageX}`}>
         <div className={`${titleRow} justify-between`}>
           <h1 className="font-display text-h2">Terima benang</h1>
           {admin && (
@@ -319,25 +308,20 @@ export default function YarnPage() {
             </label>
           )}
         </div>
-        <PageTabs
-          label="Terima benang"
-          tabs={TABS}
-          current={tab}
-          onSelect={(next) => set({ tab: next === 'tambahan' ? next : '' })}
-        />
       </header>
 
       <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
         <ScanCard
-          key={tab}
-          title={receiving ? 'Scan barcode kanban' : 'Tambah benang'}
-          prompt={receiving ? 'Scan barcode kanban untuk melihat benang yang dibutuhkan' : 'Scan barcode kanban yang benangnya kurang'}
           opening={opening}
           onOpen={(barcode) => onScan(barcode)}
-        />
-        {/* Kept while the other tab is open: numbers typed for an item are not lost. */}
-        {open && (
-          <div hidden={!receiving} className="min-w-0">
+          folded={folded}
+          onFold={setFolded}
+          note={{
+            ...foldedNote(open?.job ?? null, asking, dirty),
+            item: open && `${jobText(open.job.product)} · ${jobSub(open.job.product)}`,
+          }}
+        >
+          {open && (
             <ReceiveCard
               key={card}
               job={open.job}
@@ -356,8 +340,8 @@ export default function YarnPage() {
               onExtra={() => setExtra(open)}
               onClose={() => showItem(null)}
             />
-          </div>
-        )}
+          )}
+        </ScanCard>
 
         <div
           className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-md"
@@ -372,36 +356,36 @@ export default function YarnPage() {
           </p>
         )}
 
-        {receiving ? (
-          <>
-            <div className="grid gap-[0.9375rem] sm:grid-cols-3">
-              <Kpi label="Dibutuhkan" value={num(totals.estimate)} unit="g" hint="Benang yang diterima di periode ini" />
-              <Kpi
-                label="Diterima"
-                value={num(totals.received)}
-                unit="g"
-                hint={totals.left > 0 ? `Belum diterima ${grams(totals.left)}` : 'Tanpa benang tambahan'}
-              />
-              <Kpi
-                label="Tambahan"
-                value={num(added)}
-                unit="g"
-                tone={added > 0 ? 'sun' : 'ink'}
-                hint={added === 0 ? 'Tidak ada tambah benang' : totals.estimate > 0 ? `${share}% dari kebutuhan` : 'Di periode ini'}
-                onClick={() => set({ tab: 'tambahan' })}
-              />
-            </div>
-            <YarnList
-              rows={data.rows}
-              period={period}
-              loading={loading}
-              showLine={showLine}
-              onRest={(row) => void openItem(row.barcode!, { rest: { line: admin ? row.line.split(',')[0]!.trim() : null } })}
-              onDetail={(row) => setDetail(detailOf(row))}
-            />
-          </>
-        ) : (
-          <ExtraList rows={data.extras} period={period} loading={loading} showLine={showLine} onCancel={setCancelling} />
+        <div className="grid gap-[0.9375rem] sm:grid-cols-3">
+          <Kpi label="Permintaan" value={num(totals.estimate)} unit="g" hint="Benang yang diterima di periode ini" />
+          <Kpi
+            label="Diterima"
+            value={num(totals.received)}
+            unit="g"
+            hint={totals.left > 0 ? `Belum diterima ${grams(totals.left)}` : 'Tanpa benang tambahan'}
+          />
+          <Kpi
+            label="Tambahan"
+            value={num(added)}
+            unit="g"
+            tone={added > 0 ? 'sun' : 'ink'}
+            hint={added === 0 ? 'Tidak ada tambah benang' : totals.estimate > 0 ? `${share}% dari permintaan` : 'Di periode ini'}
+            onClick={data.extras.length > 0 ? showExtras : undefined}
+          />
+        </div>
+        <YarnList
+          rows={data.rows}
+          period={period}
+          loading={loading}
+          showLine={showLine}
+          onRest={(row) => void openItem(row.barcode!, { rest: { line: admin ? row.line.split(',')[0]!.trim() : null } })}
+          onDetail={(row) => setDetail(detailOf(row))}
+        />
+        {/* Most days have none: the card Tambahan says so, and the list is left out. */}
+        {data.extras.length > 0 && (
+          <div ref={extras} className="min-w-0 scroll-mt-32">
+            <ExtraList rows={data.extras} period={period} loading={loading} showLine={showLine} onCancel={setCancelling} />
+          </div>
         )}
       </main>
 
@@ -462,6 +446,7 @@ export default function YarnPage() {
               onCancelled={() => {
                 toast.add({ title: 'Tambah benang dibatalkan', type: 'success' })
                 setCancelling(null)
+                reread()
                 void load()
               }}
             />

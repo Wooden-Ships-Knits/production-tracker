@@ -2767,7 +2767,7 @@ export interface YarnJob {
   scans: YarnScan[]
   /** How many other items of its SO were scanned already. */
   so_scanned: number
-  /** The choices for "Kenapa discan lagi?". */
+  /** The choices for "Alasan scan ulang". */
   scan_reasons: YarnScanReasonChoice[]
 }
 
@@ -2792,9 +2792,10 @@ export interface YarnRow {
   left_g: number
   /** Every receipt of it was cancelled. */
   cancelled: boolean
-  /** How often the kanban item was scanned, and why again (oldest first). */
+  /** How often the kanban item was scanned. */
   scans: number
-  scan_reasons: string[]
+  /** Why again, one per scan after the first, oldest first ("Lainnya: cone tertukar"); null = nobody said why. */
+  scan_reasons: (string | null)[]
 }
 
 /** One Tambah benang. */

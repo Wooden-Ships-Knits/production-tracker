@@ -499,13 +499,13 @@ def receive(
         before = have.get(yarn)
         estimate = (before["estimate_g"] if before else None) or item.estimate_g
         if estimate is None:
-            raise ApiError(422, "estimate_required", f"{yarn}: isi dulu berapa gram kebutuhannya")
+            raise ApiError(422, "estimate_required", f"{yarn}: isi dulu berapa gram permintaannya")
         if before and before["received_g"] > 0 and item.qty_g > before["left_g"]:
             left = before["left_g"]
             raise ApiError(
                 422,
                 "over_estimate",
-                f"{yarn}: tinggal {left} g dari kebutuhan; lebihnya dicatat lewat Tambah benang",
+                f"{yarn}: tinggal {left} g dari permintaan; lebihnya dicatat lewat Tambah benang",
                 details={"left_g": left},
             )
         session.add(
@@ -640,12 +640,12 @@ WITH hit AS (
 SELECT t.batch_id, b.number, t.barcode, p.so_number, p.style, p.color, p.size, p.qty,
        t.line, t.at, t.yarn, coalesce(t.estimate_g, 0) AS estimate_g, t.received_g,
        greatest(coalesce(t.estimate_g, 0) - t.received_g, 0) AS left_g,
-       t.estimate_g IS NULL AS cancelled, n.scans, n.codes
+       t.estimate_g IS NULL AS cancelled, n.scans, n.codes, n.notes
 FROM totals t
 CROSS JOIN LATERAL (
     SELECT count(*)::int AS scans,
-           coalesce(array_agg(r.reason_code ORDER BY s.created_at)
-                        FILTER (WHERE r.scan_id IS NOT NULL), '{}') AS codes
+           array_agg(r.reason_code ORDER BY s.created_at, s.scan_id) AS codes,
+           array_agg(r.note ORDER BY s.created_at, s.scan_id) AS notes
     FROM yarn_scans s LEFT JOIN yarn_scan_reasons r ON r.scan_id = s.scan_id
     WHERE s.barcode = t.barcode
 ) n
@@ -672,7 +672,12 @@ ORDER BY e.created_at DESC, e.entry_id
 
 def _row(r: Any) -> dict[str, Any]:
     row = dict(r._mapping)
-    row["scan_reasons"] = [scan_reason_text(code) for code in row.pop("codes")]
+    codes, notes = row.pop("codes") or [], row.pop("notes") or []
+    # The first scan needs no reason; every later one has its place, also while nobody said why.
+    row["scan_reasons"] = [
+        f"{scan_reason_text(code)}: {note}" if note else scan_reason_text(code)
+        for code, note in zip(codes[1:], notes[1:], strict=True)
+    ]
     return row
 
 

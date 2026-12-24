@@ -12,9 +12,12 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
 - **Terima benang** `/terima-benang` (admin dan leader line-nya sendiri): benang dari gudang benang, dalam gram,
   diterima per kanban: scan barcode kanban di gudang benang, benang yang dibutuhkan dan gramnya langsung muncul, lalu
   Simpan. Daftar benangnya dari kolom BOM di kanban, atau dari BOM Salesforce menurut SKU (`SALESFORCE_DATABASE_URL`,
-  lihat "FCL / AIR"); tanpa daftar, kebutuhannya diketik. Sisa yang menyusul dicatat lewat **Terima sisa**. Kalau
-  benangnya kurang: **Tambah benang** dengan alasan (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan
-  worker. Kedua daftar bisa diekspor ke Excel. Terpisah dari alur Produksi.
+  lihat "FCL / AIR"); tanpa daftar, permintaannya diketik. Sisa yang menyusul dicatat lewat **Terima sisa**. Kalau
+  benangnya kurang: tombol **Tambah benang** di kanban yang sama (tanpa tab sendiri), dengan alasan
+  (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan worker. Kanban yang discan
+  lagi ditanya alasannya; barisnya jadi oranye, dan **Detail** menampilkan jam dan alasan setiap scan.
+  Kotak scan bisa dikecilkan, scan berikutnya membukanya lagi. Kedua daftar bisa diekspor ke Excel. Terpisah dari
+  alur Produksi.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan produksi** `/laporan-produksi` (admin): Realtime dan Analisis, lihat di bawah.
 - **Laporan gudang** `/laporan-gudang` (admin dan gudang): barang yang diterima ST5 dibanding kanban, per kanal SY dan
