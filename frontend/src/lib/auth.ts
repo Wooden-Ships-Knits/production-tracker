@@ -13,7 +13,7 @@ export const SCREENS = [
   // Its own entry (the user, 2026-12-22; a Kanban tab from 2026-12-14): a leader fills in their own line.
   { to: '/kapasitas-line', label: 'Kapasitas line', note: 'Manpower dan kapasitas tiap line per hari', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun', roles: ['admin', 'leader', 'warehouse'] },
-  { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV', roles: ['admin', 'leader', 'warehouse'] },
+  { to: '/dashboard', label: 'Dashboard line', note: 'Antrean per proses dan bottleneck tiap line', roles: ['admin', 'leader', 'warehouse'] },
   // The board for the 50-inch TV on the floor (the user, 2026-12-22): every line, full window; a TV may open
   // it on a read key too.
   { to: '/layar-tv', label: 'Layar TV', note: 'Output per jam, target, performa line dan order klien', roles: ['admin', 'leader', 'warehouse'] },

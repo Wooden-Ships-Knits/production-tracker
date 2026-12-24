@@ -20,6 +20,9 @@ screen since 2026-12-22):
 | Scan terbaru, Stasiun | as before | Kecil |
 | Rep sample, Belum lengkap di gudang | as before; read only while shown | hidden |
 
+It is in the sidebar for every role, before Layar TV (the user, 2026-12-24: "tambah sidebar dashboardnya"; left out of it
+from 2026-12-14).
+
 Any number of a queue opens its jobs (`QueueSheet.tsx`), from Bottleneck per line that line's only.
 
 ## Bottleneck per line
