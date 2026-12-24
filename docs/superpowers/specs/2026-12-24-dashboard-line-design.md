@@ -37,6 +37,8 @@ is one cell, as in Barang di antrean: with a column each, Dikerjakan and Qty fel
 
 Redesigned in the same Stitch project the same day (the user: "redesign pakai stitch"; two designs, "pakai yang A", the
 other one a table with bars). The processes are arrows, one to the next; ST5, the warehouse, is set apart by a line.
+Their names are `text-h1` (the user, the same day: "gedein lagi font untuk Rajut Linking dllnya"; 14px before); a long
+one, or one with the Bottleneck label, may take a second line.
 
 - Two numbers side by side, as big: what waits there ("menunggu"; "belum mulai" at Rajut) and the pieces in work
   ("dikerjakan"; the user before that: "edit qty yg sedang dikerjakan itu lebih stand out juga"). The bottleneck's queue is

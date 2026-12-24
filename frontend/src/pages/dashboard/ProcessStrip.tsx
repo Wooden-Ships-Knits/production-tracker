@@ -130,7 +130,7 @@ export default function ProcessStrip({
                     />
                   )}
                   <span className="flex flex-wrap content-start items-center justify-between gap-x-2 gap-y-1">
-                    <span className="text-body-lg font-semibold">{p.word}</span>
+                    <span className="text-h1">{p.word}</span>
                     {amber && (
                       <span className="rounded-md bg-sun/15 px-1.5 py-0.5 text-caption font-bold whitespace-nowrap text-sun-ink">▲ Bottleneck</span>
                     )}
