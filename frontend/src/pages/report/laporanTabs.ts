@@ -30,7 +30,7 @@ export const isProduksiTab = (tab: string | null): tab is ProduksiTab =>
 /** The tab of /laporan-produksi a link asks for, Realtime when it asks for none or another. */
 export const produksiTab = (tab: string | null): ProduksiTab => (isProduksiTab(tab) ? tab : 'realtime')
 
-/** A Performa produksi tab (Output … Balance shipment), drawn by PerformancePage. */
+/** A Performa produksi tab (Output … WIP & estimasi), drawn by PerformancePage. */
 export const isPerformanceTab = (tab: ProduksiTab): tab is PerformanceTab =>
   tab !== 'realtime' && tab !== 'analisis'
 

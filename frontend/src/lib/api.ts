@@ -1892,26 +1892,6 @@ export interface WipEstimate {
   factory: { jobs: number; wip: number; sections: WipSection[]; finish_date: string | null }
 }
 
-export interface BalanceCounts {
-  orders: number
-  order_qty: number
-  received: number
-  balance: number
-  packed: number
-  overdue: number
-  over: number
-}
-
-export interface ShipmentBalance {
-  as_of: string
-  from: string
-  to: string
-  today: string
-  by_line: (BalanceCounts & { line: string })[]
-  by_date: (BalanceCounts & { date: string })[]
-  total: BalanceCounts
-}
-
 export const readApi = {
   performance: (params: Record<string, string | null>) =>
     request<PerformanceReport>(`/api/v1/performance${query(params)}`),
@@ -1930,8 +1910,6 @@ export const readApi = {
   shipmentPivot: (params: { from: string | null; to: string | null }) =>
     request<ShipmentPivot>(`/api/v1/report/shipment-pivot${query(params)}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
-  performanceShipment: (params: Record<string, string | null>) =>
-    request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
   dashboard: (line: string | null, apiKey?: string) =>
     request<Dashboard>(`/api/v1/dashboard${query({ line })}`, { apiKey }),
   wipJobs: (process: string, line: string | null, apiKey?: string) =>

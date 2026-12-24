@@ -7,7 +7,6 @@ import {
   type PerfHourRow,
   type PerformanceReport,
   type PerfRow,
-  type ShipmentBalance,
   type TransfersHourly,
   type WipEstimate,
   type WipLine,
@@ -38,7 +37,6 @@ import {
   defaultRange,
   hourLabel,
   int,
-  monthRange,
   pct,
   periodKind,
   periodLabel,
@@ -704,64 +702,6 @@ function WipTab({ data, fileName }: { data: WipEstimate; fileName: string }) {
   )
 }
 
-// ---- Balance shipment ----------------------------------------------------------------------
-
-function ShipmentTab({ data, fileName, searching }: { data: ShipmentBalance; fileName: string; searching: boolean }) {
-  const noMatch = 'Tidak ada order yang cocok dengan pencarian di periode ini.'
-  type Row = ShipmentBalance['by_line'][number] | ShipmentBalance['by_date'][number]
-  const counts: Column<Row>[] = [
-    { header: 'Order', numeric: true, cell: (r) => int(r.orders) },
-    { header: 'Qty order', numeric: true, cell: (r) => int(r.order_qty) },
-    { header: 'Diterima ST5', numeric: true, cell: (r) => int(r.received) },
-    { header: 'Balance', numeric: true, cell: (r) => <strong>{int(r.balance)}</strong> },
-    { header: 'Terlambat', numeric: true, cell: (r) => (r.overdue ? <span className="text-red">{int(r.overdue)}</span> : muted('0')) },
-    { header: 'Packed', numeric: true, cell: (r) => int(r.packed) },
-    { header: '% diterima', numeric: true, cell: (r) => pct(r.order_qty ? r.received / r.order_qty : null) },
-  ]
-  const t = data.total
-  const foot = ['Pabrik', int(t.orders), int(t.order_qty), int(t.received), int(t.balance), int(t.overdue), int(t.packed), pct(t.order_qty ? t.received / t.order_qty : null)]
-  const countExcel: ExcelColumn<Row>[] = [
-    { header: 'Order', value: (r) => r.orders, kind: 'number' },
-    { header: 'Qty order', value: (r) => r.order_qty, kind: 'number' },
-    { header: 'Diterima ST5', value: (r) => r.received, kind: 'number' },
-    { header: 'Balance', value: (r) => r.balance, kind: 'number' },
-    { header: 'Terlambat', value: (r) => r.overdue, kind: 'number' },
-    { header: 'Packed', value: (r) => r.packed, kind: 'number' },
-  ]
-  const sheets = (): ExcelSheet[] => [
-    sheet<Row>('Per line', [{ header: 'Line', value: (r) => ('line' in r ? r.line : '') }, ...countExcel], data.by_line),
-    sheet<Row>('Per tanggal', [{ header: 'Tanggal kirim', value: (r) => ('date' in r ? r.date : ''), kind: 'date' }, ...countExcel], data.by_date),
-  ]
-  return (
-    <div className="grid gap-[0.9375rem]">
-      <div className="grid gap-[0.9375rem] sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Qty order" value={int(t.order_qty)} unit="pcs" hint={`${int(t.orders)} order dengan tanggal kirim di periode`} />
-        <Kpi label="Diterima ST5" value={int(t.received)} unit="pcs" hint={`${pct(t.order_qty ? t.received / t.order_qty : null)} dari qty order`} />
-        <Kpi label="Balance" value={int(t.balance)} unit="pcs" hint="Qty order belum diterima" />
-        <Kpi label="Terlambat" value={int(t.overdue)} unit="pcs" hint="Balance dengan tanggal kirim sebelum hari ini" tone={t.overdue ? 'sun' : 'ink'} />
-      </div>
-      <Card title="Balance per line" note={muted('line di plan shipment')} aside={<ExportButton fileName={fileName} sheets={sheets} />}>
-        <Table<Row>
-          columns={[{ header: 'Line', cell: (r) => ('line' in r ? r.line : '') }, ...counts]}
-          rows={data.by_line}
-          rowKey={(r) => ('line' in r ? r.line : '')}
-          foot={foot}
-          empty={searching ? noMatch : 'Tidak ada order dengan tanggal kirim di periode ini. Plan shipment (RAW Master Updated) diimport di Pengaturan › Shipment.'}
-        />
-      </Card>
-      <Card title="Balance per tanggal kirim" note={muted('T, atau K bila T kosong')}>
-        <Table<Row>
-          columns={[{ header: 'Tanggal kirim', cell: (r) => ('date' in r ? dayText(r.date) : '') }, ...counts]}
-          rows={data.by_date}
-          rowKey={(r) => ('date' in r ? r.date : '')}
-          foot={foot}
-          empty={searching ? noMatch : 'Tidak ada order dengan tanggal kirim di periode ini.'}
-        />
-      </Card>
-    </div>
-  )
-}
-
 // ---- the page ------------------------------------------------------------------------------
 
 const clock = dateFormat({ hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' })
@@ -783,20 +723,16 @@ function DateRange({ from, to, onChange }: { from: string; to: string; onChange:
   )
 }
 
-/** Performa produksi (the user, 2026-12-18): output, efficiency, hourly transfers, WIP with its finish
- * estimate and the shipment balance, for the factory, a line, a section, an operator. Its tabs are tabs of
+/** Performa produksi (the user, 2026-12-18): output, efficiency, hourly transfers and WIP with its finish
+ * estimate, for the factory, a line, a section, an operator. Its tabs are tabs of
  * Laporan produksi (/laporan-produksi?tab=output …; the user, 2026-12-18), next to Realtime and Analisis. */
 export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
   const [params, setParams] = useSearchParams()
   const kind = periodKind(params.get('periode'))
   const by = byKind(params.get('per'))
   const line = params.get('line') ?? ''
-  // Balance shipment's one search (the user, 2026-12-18), worked out on the server over the orders, so
-  // the cards and both tables follow it; in the link as `cari`, sent once typing stops.
-  const cari = params.get('cari') ?? ''
-  const [typed, setTyped] = useState(cari)
   const today = factoryToday()
-  const range = tab === 'transfer' ? { from: today, to: today } : tab === 'shipment' ? monthRange(today) : defaultRange(kind, today)
+  const range = tab === 'transfer' ? { from: today, to: today } : defaultRange(kind, today)
   const from = params.get('dari') || range.from
   const to = params.get('sampai') || range.to
 
@@ -813,14 +749,6 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
       { replace: true },
     )
 
-  const applySearch = useEffectEvent((value: string) => {
-    if (value !== cari) set({ cari: value })
-  })
-  useEffect(() => {
-    const wait = setTimeout(() => applySearch(typed.trim()), 400)
-    return () => clearTimeout(wait)
-  }, [typed])
-
   const [lines, setLines] = useState<string[]>([])
   useEffect(() => {
     readApi.analysisOptions().then(
@@ -829,13 +757,12 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
     )
   }, [])
 
-  const perfKey = `${tab}|${from}|${to}|${kind}|${by}|${line}|${tab === 'shipment' ? cari : ''}`
+  const perfKey = `${tab}|${from}|${to}|${kind}|${by}|${line}`
   const report = useLoad<unknown>(() => {
     if (tab === 'output' || tab === 'efisiensi')
       return readApi.performance({ from, to, period: kind, by, line: line || null })
     if (tab === 'transfer') return readApi.performanceTransfers({ from, to, line: line || null })
-    if (tab === 'wip') return readApi.performanceWip(line || null)
-    return readApi.performanceShipment({ from, to, q: cari || null })
+    return readApi.performanceWip(line || null)
   }, perfKey)
 
   // New scans, receipts and sends change every tab: load again once they settle (5 s after the last
@@ -869,8 +796,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
       PERFORMANCE_TABS.find((t) => t.key === tab)?.label,
       tab === 'output' || tab === 'efisiensi' ? `per ${BY_OPTIONS.find((o) => o.value === by)?.label}` : null,
       tab === 'output' || tab === 'efisiensi' ? PERIOD_OPTIONS.find((o) => o.value === kind)?.label : null,
-      line && tab !== 'shipment' ? `Line ${line}` : null,
-      cari && tab === 'shipment' ? `cari ${cari}` : null,
+      line ? `Line ${line}` : null,
       tab !== 'wip' ? `${from} ${to}` : null,
     ],
     today,
@@ -904,7 +830,7 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
           summary={filterSummary([
             (tab === 'output' || tab === 'efisiensi') && `Per ${BY_OPTIONS.find((o) => o.value === by)?.label.toLowerCase()}`,
             tab !== 'wip' && rangeText(from, to, today),
-            tab === 'shipment' ? cari && `cari “${cari}”` : line ? `Line ${line}` : 'Semua line',
+            line ? `Line ${line}` : 'Semua line',
           ])}
         >
           {(tab === 'output' || tab === 'efisiensi') && (
@@ -914,20 +840,12 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
             </>
           )}
           {tab !== 'wip' && <DateRange from={from} to={to} onChange={(a, b) => set({ dari: a, sampai: b })} />}
-          {tab === 'shipment' && (
-            <label className="grid gap-1">
-              <span className="text-body-sm font-semibold text-muted">Cari</span>
-              <SearchInput label="Cari SO, style, warna, line" placeholder="SO, style, warna, size, line…" value={typed} onChange={setTyped} />
-            </label>
-          )}
-          {tab !== 'shipment' && (
-            <FilterSelect
-              label="Line"
-              value={line}
-              options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
-              onChange={(v) => set({ line: v })}
-            />
-          )}
+          <FilterSelect
+            label="Line"
+            value={line}
+            options={[{ value: '', label: 'Semua line' }, ...lines.map((l) => ({ value: l, label: l }))]}
+            onChange={(v) => set({ line: v })}
+          />
         </FilterPanel>
 
         {report.busy ? (
@@ -953,9 +871,6 @@ export default function PerformancePage({ tab }: { tab: PerformanceTab }) {
             <TransferTab data={data as TransfersHourly} fileName={fileName} />
           )}
           {data !== null && tab === 'wip' && 'factory' in (data as object) && <WipTab data={data as WipEstimate} fileName={fileName} />}
-          {data !== null && tab === 'shipment' && 'by_date' in (data as object) && (
-            <ShipmentTab data={data as ShipmentBalance} fileName={fileName} searching={cari !== ''} />
-          )}
         </Status>
         </div>
       </main>

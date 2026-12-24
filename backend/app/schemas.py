@@ -2931,36 +2931,6 @@ class WipEstimate(BaseModel):
     factory: WipFactory
 
 
-class BalanceCounts(BaseModel):
-    orders: int
-    order_qty: int
-    received: int = Field(description="Received at the last step, at most the order qty")
-    balance: int = Field(description="Order qty not received yet")
-    packed: int
-    overdue: int = Field(description="Balance of shipment dates before today")
-    over: int = Field(description="Received above the order qty")
-
-
-class BalanceLine(BalanceCounts):
-    line: str
-
-
-class BalanceDate(BalanceCounts):
-    date: dt.date
-
-
-class ShipmentBalance(BaseModel):
-    as_of: datetime
-    from_: dt.date = Field(alias="from")
-    to: dt.date
-    today: dt.date
-    by_line: list[BalanceLine]
-    by_date: list[BalanceDate]
-    total: BalanceCounts
-
-    model_config = _ALIASED
-
-
 # ---- Demo bar (spec 2026-12-21-demo-bar-design.md) ------------------------------------------
 
 

@@ -19,7 +19,7 @@ export const SCREENS = [
   // it on a read key too.
   { to: '/layar-tv', label: 'Layar TV', note: 'Output per jam, target, performa line dan order klien', roles: ['admin', 'leader', 'warehouse'] },
   // Two menu entries since the user's 2026-12-14 ask (one /laporan with grouped tabs before).
-  { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO, analisis, output, efisiensi, WIP, balance shipment', roles: ['admin'] },
+  { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO, analisis, output, efisiensi, WIP', roles: ['admin'] },
   { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },
   { to: '/shipment', label: 'Shipment', note: 'WH0 dan Shopify per line: complete dan WIP tiap tanggal kirim', roles: ['admin', 'warehouse'] },
   { to: '/performa-worker', label: 'Performa worker', note: 'Waktu kerja dan proses tiap worker', roles: ['admin', 'warehouse'] },

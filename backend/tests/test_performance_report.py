@@ -256,34 +256,9 @@ def test_wip_where_finished(
     assert (line["wip"], line["faf"], line["fah"]) == (6, faf, fah)
 
 
-def test_shipment_balance(client: TestClient, day: Any) -> None:
-    with get_engine().begin() as conn:
-        for so, qty, ship in (("SO-261119-0074124", 10, "2026-12-05"), ("SO-2", 3, "2026-12-20")):
-            conn.execute(
-                sa.text(
-                    "INSERT INTO orders (so_number, style, color, size, category, order_qty,"
-                    " ship_date, line_name)"
-                    " VALUES (:so, 'MERRY CREW CHUNKY', 'NIGHT NAVY/RED PAPRIKA', 'S/M', 'SY',"
-                    " :q, :d, 'PARWATI')"
-                ),
-                {"so": so, "q": qty, "d": ship},
-            )
-    body = get(client, "performance/shipment", **{"from": "2026-12-01", "to": "2026-12-31"})
-    # The job is the first order's job: 4 of 10 received, 6 left; the second order has 3 left.
-    assert body["total"]["order_qty"] == 13
-    assert (body["total"]["received"], body["total"]["balance"]) == (4, 9)
-    (line,) = body["by_line"]
-    assert (line["line"], line["orders"]) == ("PARWATI", 2)
-    assert [d["date"] for d in body["by_date"]] == ["2026-12-05", "2026-12-20"]
-    # One search for the whole tab: the kanban's short SO finds its order, words in any order.
-    month = {"from": "2026-12-01", "to": "2026-12-31"}
-    found = get(client, "performance/shipment", **month, q="74124")
-    assert (found["total"]["orders"], found["total"]["order_qty"]) == (1, 10)
-    assert [d["date"] for d in found["by_date"]] == ["2026-12-05"]
-    both = get(client, "performance/shipment", **month, q="chunky merry parwati")
-    assert both["total"]["orders"] == 2
-    none = get(client, "performance/shipment", **month, q="IMA")
-    assert (none["total"]["orders"], none["by_line"], none["by_date"]) == (0, [], [])
+def test_no_balance_shipment(client: TestClient) -> None:
+    """Balance shipment is gone (the user, 2026-12-24): the Shipment screen shows what ships."""
+    assert client.get("/api/v1/performance/shipment", headers=reader()).status_code == 404
 
 
 def test_one_line_shows_its_own_row(client: TestClient, day: Any) -> None:

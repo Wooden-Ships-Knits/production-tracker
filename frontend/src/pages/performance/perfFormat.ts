@@ -7,7 +7,6 @@ export const PERFORMANCE_TABS = [
   { key: 'efisiensi', label: 'Efisiensi' },
   { key: 'transfer', label: 'Transfer per jam' },
   { key: 'wip', label: 'WIP & estimasi' },
-  { key: 'shipment', label: 'Balance shipment' },
 ] as const
 export type PerformanceTab = (typeof PERFORMANCE_TABS)[number]['key']
 export const performanceTab = (tab: string | null): PerformanceTab =>
@@ -47,14 +46,6 @@ export function defaultRange(kind: PerfPeriodKind, today: string): { from: strin
   if (kind === 'month') return { from: `${today.slice(0, 4)}-01-01`, to: today }
   if (kind === 'year') return { from: `${Number(today.slice(0, 4)) - 2}-01-01`, to: today }
   return { from: shift(today, -13), to: today }
-}
-
-/** This month's first and last day (Balance shipment's default). */
-export function monthRange(today: string): { from: string; to: string } {
-  const first = `${today.slice(0, 7)}-01`
-  const next = parse(first)
-  next.setUTCMonth(next.getUTCMonth() + 1)
-  return { from: first, to: shift(iso(next), -1) }
 }
 
 const monthYear = dateFormat({ month: 'short', year: 'numeric', timeZone: 'UTC' })

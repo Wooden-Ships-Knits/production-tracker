@@ -1,6 +1,6 @@
 """Performa produksi (spec docs/superpowers/specs/2026-12-18-production-performance-design.md):
-output, efficiency, productivity, capacity, hourly transfers, WIP with its finish estimate and the
-shipment balance, for the factory, a line, a section and an operator, per day, week, month or year.
+output, efficiency, productivity, capacity, hourly transfers and WIP with its finish estimate,
+for the factory, a line, a section and an operator, per day, week, month or year.
 
 Sections are the four manpower groups the lines type in on Kapasitas line (`line_capacity_days`
 mp_rajut / mp_linking / mp_finishing / mp_qc_leader). Each has one main process whose garment
@@ -852,88 +852,4 @@ def wip_estimate(session: Session, line: str | None) -> dict[str, Any]:
             ],
             "finish_date": latest_finish,
         },
-    }
-
-
-# ---- shipment balance -----------------------------------------------------------------------
-
-
-def _order_matches(words: list[str], *fields: str | None) -> bool:
-    """Every word of the search somewhere in the order's texts, case ignored (none: every order)."""
-    text_ = "\n".join(f for f in fields if f).upper()
-    return all(w in text_ for w in words)
-
-
-def shipment_balance(
-    session: Session, day_from: date, day_to: date, query: str | None = None
-) -> dict[str, Any]:
-    """Orders whose shipment date (T, else K: `orders.plan_date`) is in [day_from, day_to], per
-    line of the plan and per date: order qty, received at the last step (capped at the order qty
-    for the balance), balance = what is still to receive, packed, and the overdue balance (a date
-    before today). `query` keeps the orders whose SO, style, colour, size, line, client or channel
-    hold every word of it (the user, 2026-12-18: one search for the whole tab), so the cards and
-    both tables count only those."""
-    rows = session.execute(
-        text(
-            "WITH "
-            + FINAL_STEP_CTE
-            + ", rec AS (SELECT p.order_key, sum(coalesce(pp.finished_qty, 0)) AS received"
-            "  FROM products p JOIN final_step f ON f.product_type = p.product_type"
-            "  LEFT JOIN process_progress pp"
-            "   ON pp.barcode = p.barcode AND pp.process_code = f.process_code"
-            "  GROUP BY p.order_key),"
-            " pk AS (SELECT order_key, sum(CASE kind WHEN 'PACK' THEN qty ELSE -qty END) AS packed"
-            "  FROM warehouse_events WHERE kind IN ('PACK', 'UNPACK') GROUP BY order_key)"
-            " SELECT o.order_key, o.plan_date, o.line_name, o.order_qty,"
-            " o.so_number, o.style, o.color, o.size, o.client, o.channel,"
-            " coalesce(rec.received, 0) AS received, coalesce(pk.packed, 0) AS packed"
-            " FROM orders o LEFT JOIN rec ON rec.order_key = o.order_key"
-            " LEFT JOIN pk ON pk.order_key = o.order_key"
-            " WHERE o.plan_date >= :a AND o.plan_date <= :b"
-        ),
-        {"a": day_from, "b": day_to},
-    ).all()
-    words = (query or "").upper().split()
-    if words:
-        rows = [
-            o
-            for o in rows
-            if _order_matches(
-                words, o.so_number, o.style, o.color, o.size, o.line_name, o.client, o.channel
-            )
-        ]
-    today = today_local()
-
-    def zero() -> dict[str, int]:
-        return dict.fromkeys(
-            ("orders", "order_qty", "received", "balance", "packed", "overdue", "over"), 0
-        )
-
-    by_line: dict[str, dict[str, int]] = defaultdict(zero)
-    by_date: dict[date, dict[str, int]] = defaultdict(zero)
-    total = zero()
-    for o in rows:
-        received = int(o.received)
-        balance = max(int(o.order_qty) - received, 0)
-        values = {
-            "orders": 1,
-            "order_qty": int(o.order_qty),
-            "received": min(received, int(o.order_qty)),
-            "balance": balance,
-            "packed": int(o.packed),
-            "overdue": balance if o.plan_date < today else 0,
-            "over": max(received - int(o.order_qty), 0),
-        }
-        for acc in (by_line[o.line_name or EMPTY_GROUP], by_date[o.plan_date], total):
-            for k, v in values.items():
-                acc[k] += v
-    order = _line_order(session)
-    return {
-        "as_of": now_utc(),
-        "from": day_from,
-        "to": day_to,
-        "today": today,
-        "by_line": [{"line": n, **by_line[n]} for n in _sorted_lines(by_line, order)],
-        "by_date": [{"date": d, **by_date[d]} for d in sorted(by_date)],
-        "total": total,
     }

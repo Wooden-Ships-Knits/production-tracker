@@ -651,9 +651,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `.env` sets the URL; tests blank it in `conftest.py`.
 - **Performa produksi** (the user, 2026-12-18; tabs of Laporan produksi, `/laporan-produksi?tab=output`, admin; it was
   its own screen `/performa-produksi`, which now redirects there, `performaProduksiLink`; `app/performance_report.py`,
-  `/api/v1/performance`, `/performance/transfers`, `/performance/wip`, `/performance/shipment`;
-  `pages/performance/`): tabs Output, Efisiensi, Transfer per jam, WIP & estimasi, Balance shipment, per factory /
-  line / section / operator and day / week / month / year. Sections are Kapasitas line's MP groups (Rajut KNIT,
+  `/api/v1/performance`, `/performance/transfers`, `/performance/wip`;
+  `pages/performance/`): tabs Output, Efisiensi, Transfer per jam, WIP & estimasi, per factory /
+  line / section / operator and day / week / month / year. Balance shipment was a tab too, removed (the user,
+  2026-12-24): the Shipment screen (`/shipment`) shows what ships. Sections are Kapasitas line's MP groups (Rajut KNIT,
   Linking, Finishing FIN, QC), each output = garment pieces at its main process on the scanning station's line;
   standard minutes per section from MINUTE PRODUCE's "... Minute" columns (`section_of_column`). The user's
   formulas: efficiency = earned standard minutes / actual minutes (MP x hours x 60 on Kapasitas line days; an
@@ -662,7 +663,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   factory calendar: the estimate only skips Sundays.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
-  Realtime (Output per jam in it since 2026-12-21) and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
+  Realtime (Output per jam in it since 2026-12-21) and Analisis (the former Dashboard laporan) and Performa produksi's four tabs after them (the user,
   2026-12-18; `PerformancePage`, `isPerformanceTab`; moving into or out of them clears `dari` / `sampai`,
   `produksiTabChange`), `/laporan-gudang` (`ReportPage`, admin and gudang) has
   Ringkasan, Rekap bulanan (one month at a time, filter Bulan `bulan=YYYY-MM`, its Kapasitas line card too; the

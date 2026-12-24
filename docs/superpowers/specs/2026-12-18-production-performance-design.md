@@ -9,7 +9,7 @@ Penerimaan ST5, Estimasi WIP Habis).
 
 Tab di Laporan produksi (`/laporan-produksi?tab=output`, admin; permintaan user 2026-12-18, sebelumnya layar
 sendiri `/performa-produksi`, yang sekarang dialihkan ke sana), `app/performance_report.py`, API
-`/api/v1/performance…`, tab Output · Efisiensi · Transfer per jam · WIP & estimasi · Balance shipment, setelah
+`/api/v1/performance…`, tab Output · Efisiensi · Transfer per jam · WIP & estimasi, setelah
 Realtime dan Analisis. Tanpa migrasi: semua dibaca
 dari data yang sudah ada; `planning_efficiency` (0,85) ada di `DEFAULT_SETTINGS` dan Pengaturan.
 
@@ -49,7 +49,8 @@ menit sama sekali atau tanpa MP: "belum lengkap".
   dan per hari.
 - **WIP & estimasi**: WIP sekarang (mulai, belum diterima ST5) per line kanban, di tiap section, setelah QC;
   estimasi selesai dan kapasitas memakai Kapasitas line terakhir yang diisi.
-- **Balance shipment**: order dengan tanggal kirim (T, else K) di rentang, per line plan dan per tanggal:
-  qty order, diterima (maks qty order), balance, terlambat (tanggal sebelum hari ini), packed.
+- **Balance shipment** (dihapus, permintaan user 2026-12-24; layar Shipment `/shipment` yang menunjukkan apa yang
+  dikirim): order dengan tanggal kirim (T, else K) di rentang, per line plan dan per tanggal: qty order, diterima
+  (maks qty order), balance, terlambat (tanggal sebelum hari ini), packed.
 
 Tidak ada kalender pabrik di sistem: estimasi hanya melewati hari Minggu.

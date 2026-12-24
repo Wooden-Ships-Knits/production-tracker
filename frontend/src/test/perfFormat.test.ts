@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultRange, monthRange, pct, periodLabel, performanceTab, shownHours, wholePcs } from '../pages/performance/perfFormat.ts'
+import { defaultRange, pct, periodLabel, performanceTab, shownHours, wholePcs } from '../pages/performance/perfFormat.ts'
 
 const zero = () => Array<number>(24).fill(0)
 
@@ -10,7 +10,6 @@ describe('Performa produksi', () => {
     expect(defaultRange('week', '2026-12-18')).toEqual({ from: '2026-10-26', to: '2026-12-18' })
     expect(defaultRange('month', '2026-12-18')).toEqual({ from: '2026-01-01', to: '2026-12-18' })
     expect(defaultRange('year', '2026-12-18')).toEqual({ from: '2024-01-01', to: '2026-12-18' })
-    expect(monthRange('2026-02-10')).toEqual({ from: '2026-02-01', to: '2026-02-28' })
   })
 
   it('titles the columns by period', () => {

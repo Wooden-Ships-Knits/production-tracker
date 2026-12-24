@@ -66,7 +66,6 @@ from app.schemas import (
     ReceiptLog,
     RecentScans,
     Report,
-    ShipmentBalance,
     ShipmentBoard,
     ShipmentPivot,
     ShipmentToday,
@@ -873,24 +872,3 @@ def performance_wip(
     """WIP now per line and section, its workload in standard minutes, the time to finish it with
     the line's latest manpower at the planning efficiency, and the capacity per section."""
     return performance_report.wip_estimate(session, line or None)
-
-
-@router.get("/performance/shipment", response_model=ShipmentBalance)
-def performance_shipment(
-    from_: date | None = Query(default=None, alias="from"),
-    to: date | None = None,
-    q: str | None = Query(default=None, max_length=200),
-    session: Session = Depends(get_session),
-) -> dict[str, Any]:
-    """Balance of the orders shipping in the range (default this month), per line and date; `q`
-    keeps the orders whose SO, style, colour, size, line, client or channel hold every word."""
-    today = today_local()
-    day_from = from_ or today.replace(day=1)
-    day_to = to or (day_from.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-    if day_to < day_from:
-        raise ApiError(422, "bad_range", "Tanggal akhir sebelum tanggal awal")
-    if (day_to - day_from).days >= performance_report.MAX_DAYS:
-        raise ApiError(
-            422, "bad_range", f"Periode paling panjang {performance_report.MAX_DAYS} hari"
-        )
-    return performance_report.shipment_balance(session, day_from, day_to, q)
