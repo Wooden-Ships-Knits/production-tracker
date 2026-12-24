@@ -11,7 +11,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-11-excel-flow-design.md` for parts, repairs and SELESAI without MULAI,
 `docs/superpowers/specs/2026-12-12-style-parts-design.md` for the parts each style has,
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
-`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5.
+`docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
+`docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -92,7 +93,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (admin every line and ST5 with filter Tempat, a leader their line, gudang ST5), a period of at most 62 days.
   **Data transaksi** (`GET /api/log/transactions`): every scan at the lines, Kirim ke ST5, receipt at ST5 (held /
   discarded too) and refused scan as it is now (cancelled ones stay, qty awal → sekarang), with Edit on any date in
-  the existing dialogs (`ReceiptEditDialog` `transfer` for a send) and Riwayat (the transaction's timeline). **Log**
+  the existing dialogs (`ReceiptEditDialog` `transfer` for a send), Riwayat (the transaction's timeline) and Detail
+  (the user, 2026-12-19, like the wholesale dashboard's pop-up; also on Kanban › Status Barang: the job and its steps as
+  every account sees them, with first start, last finish and workers, and its transactions of the account's scope whatever
+  their date, `GET /api/log/job/{barcode}`, `transaction_log.job`; read only, `log/ItemDetailSheet.tsx`). An edited
+  transaction's qty is marked ✎ and opens its Riwayat (`EditedQty.tsx`, in Data transaksi and Detail); the Log has quick
+  filters Diedit / Dibatalkan (a Batalkan edit) / Ditolak / Ditahan (`isQuick` in `logText.ts`), to review by exception. Its columns start
+  with /st5 Sudah disimpan hari ini's (Date … Stock?, Status; the row gives `account`, `stock` and `job_line` = the
+  kanban LINE text when no line has that code; the user, 2026-12-19), then the transaction's own (Jenis … Keterangan). **Log**
   (`GET /api/log/events`, `?target=` = one transaction's timeline whatever the date): the audit trail, one event per
   row (made, refused, sent, received, held, held decision, edited with before → after, who, why), **read only for
   every account** (the user, 2026-12-18: "log jangan diedit"): an edit is a new event, never a change of one. Read
@@ -101,10 +109,46 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   replayed per transaction (a production scan keeps added pieces as their own row in Data transaksi, as in Daftar
   Produksi; in the log they are the edit). Who confirmed a scan is `detail.confirmed_by` (the session's account
   name at `POST /api/scans`, `scans.process_scan(confirmed_by=)`; none for older scans and device-only clients).
-  **A send can be edited**: cancel or a lower qty (`transfers.correct_transfer`, `POST /api/transfers/{id}/correct`,
-  line's leader or admin, migration `0028`); every reader of sent pieces reads the view `st5_sent` (qty after edits,
+  **A send can be edited** like a receipt at ST5 (the user, 2026-12-21: "samakan semua fitur edit dari penerimaan
+  st5"; `transfers.correct_transfer`, `POST /api/transfers/{id}/correct`, line's leader or admin, migrations `0028`,
+  `0033`): cancel; Ubah qty lower, or higher up to the pieces of its scan not sent yet (`unsent_qty`, row `max_qty`;
+  a negative `st5_transfer_corrections.qty`); Ganti barcode: every piece taken back and sent from the right job's
+  SELESAI at its send step at the same line not sent yet, oldest first, all or nothing, at the original send's time
+  (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
+- **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
+  `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
+  bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
+  (Reset job ini). The bar runs the whole width above the sidebar and stays pinned at the top while the page scrolls (the
+  user, 2026-12-21; mounted in `AppShell.tsx`): it writes its height to `--demo-bar-h`, so the sidebar and a title bar
+  pinned to the window use `top-page` (not `top-0`) and a screen that fills the window `h-page` / `min-h-page` (not
+  `h-dvh`), all in `index.css`; sticky parts inside their own scroll box keep `top-0`. Its search takes words that must all match: barcode, UPC, line (code or kanban LINE text), SO,
+  style, colour ("parwati merry"). Terapkan makes the kiosk's flow from the start to the end (the user, 2026-12-21:
+  "buatkan sesuai flownya dari awal hingga akhir"), listed in the panel as Alur before it runs (`flowOf` in
+  `lib/demoPlan.ts`): the worker's ID card (a LOGIN `operator_events` row, as /scan sends; Reset leaves it), per process
+  its own process card (`demo._card`, else `process_code`), MULAI then SELESAI, Kirim ke ST5, the receipt at ST5; no
+  PULANG. The worker is picked from the line's workers or by scanning an ID card while the panel is open ("scan
+  karyawan"; `GET /api/demo/workers/{badge}`, any registered worker; captured before the /scan kiosk's scanner, so it
+  never becomes a kiosk scan); an unregistered badge is refused (`demo_unknown_worker`). On `/scan` and `/st5` the bar
+  scans into the kiosk instead by default ("Scan ke kiosk"; the user, 2026-12-21: Menunggu Konfirmasi stayed empty,
+  "sama kaya pas di scan"; "Langsung tercatat" is the API path): the kiosk registers itself (`lib/demoKiosk.ts`
+  `registerKiosk`), the bar feeds its `handleScan` the codes a worker scans (ID card, the step's `card`, MULAI /
+  SELESAI, the barcode; on /st5 the tag), waits for each draft (`draftAdded`) and sets its qty; nothing is written
+  until the leader's Konfirmasi (or Simpan), Kirim ke ST5 stays the leader's. Those drafts carry `demo: true`
+  (`ScanRequest.demo`, kept as `detail.demo` only where the demo is on), so Reset cancels them once confirmed, and
+  a leader's send of such a scan too (`demo.DEMO_SEND`). Every screen follows a Terapkan or Reset as it follows a scan: the
+  writes record the change feed (`scan`, `transfer`, `warehouse`) and the LOGIN notifies the andon; /scan shows it on
+  the kiosk of the job's line only (Sudah Dikonfirmasi lists that line's scans). Three guards, all needed: `DEMO_TOOLS=true`, the database marker `settings.demo_database`
+  (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
+  never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
+  (`DemoGate.tsx`). `/status` answers without a login too: `demo` (the first two guards) puts the bar's MODE DEMO
+  label, only the label, above the login page (`components/DemoLabel.tsx`; the user, 2026-12-21); `enabled` is the bar. Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
+  → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
+  drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
+  through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
+  target is refused (`demo_backwards`), Reset is the way back. `make dev-demo` runs on `tracker_demo`, a copy of the
+  local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
   LINE text, also for a line without stations here (migration `0014`; `planned_line` in the product
   brief = known line, else that text). On `/scan`, right after the product is found, a job planned
@@ -196,7 +240,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `RemoveSheet.tsx`, and scans wait while it is open). Rows can be ticked (a box per row, one in the header for all)
   and taken out together with "Hapus (N)" left of Simpan, asked first (`receivingManyAsk`; the user, 2026-12-19); each
   leaves as its own button would take it, and a tick box gives its focus back, so the next scan is read. "Sudah
-  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`); a product
+  disimpan hari ini" uses the columns of the OutputFinal sheet Menu (`GET /api/station/receipts`) plus the kanban's
+  STOCK? (`products.note`, `stock` in the receipt and the product brief; the user, 2026-12-19), which Daftar terima
+  shows too, with the job's Line (`jobLine`: the kanban's LINE), a Salesforce SO as its last 5 digits
+  (`salesforceSo`) and one-line notes, the sentence on hover ("jangan panjang2"), Keterangan the last column
+  before Aksi (the user, 2026-12-21); a product
   received more than once (same SO, style, colour, size, account, line; no SO: same barcode) is one row with
   the pieces added up and its latest time, and Detail opens each receipt with its time, qty and Edit
   (`receiptGroups.ts`; the user, 2026-12-18; filters and sort work on the receipts, Export stays one row each). There and in /scan Produksi
@@ -207,15 +255,30 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   a card above Daftar terima in the lists' look, closed until "Lihat laporan" and sliding open / shut (the user,
   2026-12-18); "like the one in the excel"): every line of Kapasitas line
   (VERA … DEV, its order) with an Actual output column, Kapasitas as a line drawn on top of it (the user,
-  2026-12-19) and Variance as a line, and under
-  the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
+  2026-12-19) and Variance as the gap between them (a dashed bracket beside the column up or down to
+  Kapasitas with its signed number, red short / green over; the user, 2026-12-19, a combo chart with gap
+  variance), and under the line names the table of the three, rounded like the sheet (`excelRound`); the numbers are Kapasitas
   line's (`/api/v1/report/capacity`, `st5Rows` in `report/st5Chart.ts`; a line without manpower has no
-  capacity or variance, "–"); the axis goes below 0 so a negative variance shows (the workbook cuts it
-  off at 0); `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
-  on every `scan` event of `/api/v1/stream` (session login).
+  capacity or variance, "–"); the axis holds only the columns and Kapasitas; `/api/v1/report/output` (receipts alone) only while Kapasitas line cannot be read; reloaded
+  on every `scan` event of `/api/v1/stream` (session login). Its periods (the user, 2026-12-22: "akumulasi dari hari
+  sebelumnya, mingguan, dan bulanan (dari tanggal 1)", then a range "supaya bisa fleksibel"), picked from the card's
+  title like Realtime's cards (`report/St5PeriodPicker.tsx`, `ST5_PERIODS`; no row of its own, so Daftar terima keeps
+  its height; a pick opens the card, is kept on the device as `pt.st5.periode` and leaves no focus behind for the
+  scanner): Hari ini as above, Hari sebelumnya (the last work day before today: a line filled in or a piece received,
+  within 31 days; that day's own numbers, debt included), Minggu ini (Monday to today) and Bulan ini (the 1st to today)
+  from `GET /api/v1/report/capacity/accumulated` (`capacity_report.capacity_accumulated`), and Rentang tanggal (two
+  dates and Tampilkan, at most 62 days up to today, `rangeProblem`) from `GET /api/v1/report/capacity/range`
+  (`capacity_range`: one day like Hari sebelumnya, more like a week); read only while the card is open on one of them
+  (again on a receipt at ST5, a receipt edit or Kapasitas line, and every 30 s); Realtime shows only while the period
+  counts today (`includesToday`). A week or a
+  month counts like Rekap bulanan: every piece received, capacity of the days each line was filled in without debt,
+  variance = the actual of those days − capacity; the column's part received on days without Kapasitas line is drawn
+  lighter (`St5Row.unfilled`, table row Di hari belum diisi), so the bracket ends at the solid part it is measured from.
   From 1024px `/st5` fills the window (the user, 2026-12-18; 2026-12-19): a top row of two columns, the Produk
-  box left (20%, its title level with the cards' titles; the product's photo after each scan until
-  "Sembunyikan gambar"; Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
+  box left (20%, its title level with the cards' titles; the product's photo after each scan, always (no
+  "Sembunyikan gambar" since 2026-12-19), filling the box, then the job as bullet points: Jenis, Warna, Size, SO,
+  Akun (SY / WH0), Line (`jobLine`: the kanban's LINE) and ST5 saved / qty, colons lined up and a long value
+  wrapping under itself, in pairs in two columns with Warna across both from 320px (`ProductFacts`; the user, 2026-12-21); Kecilkan folds it to a 64px strip, kept on the device as `pt.st5.produk`) and right
   (80%) Output ST5 its own height with Daftar terima the rest, and under that row Sudah disimpan hari ini the
   whole width (`SlotPanel` `below`); the row and that list half of the height each (at least 240px), their
   rows scrolling inside under a pinned header row.
@@ -273,9 +336,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   folder in `photo_folders`; a first listing of a big season takes minutes). A file name is the product
   (`F26 CHRISTMAS TREE CR CH RED CHILE GEMSTONE PINE HEATHERED T 0001.jpg`); CREW / CHUNKY / COTTON /
   LIGHTWEIGHT are shortened (`ABBR`), so both sides go through `slug`, and a name is matched from its start
-  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Best = swatch for a swatch,
-  own season, `rank` (still image, colour corrected, front T 0001 over model shots, doubles, AI, old or
-  cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
+  (`name_slug LIKE '-style-colour-%'`, else style alone = "Foto warna lain"). Only a picture of the garment
+  itself is ever shown (the user, 2026-12-21: "aku ingin yang ada bajunya aja"; `GARMENT`, `is_garment`): frame
+  T <number> in the file name or a STILL IMAGES folder, and swatches; a model shot (`0748`, `M0744`, `S 1303`,
+  `H7741`, `D M0549`), several garments (`T D 1004`) or one in a model's hands (`T M0124`) never: a colour only
+  on models gets the garment in another colour, none at all no photo. Best = swatch for a swatch, own season,
+  `rank` (still image, colour corrected, front T 0001, AI, old or cancelled folders), latest season. `product_brief` gives `image_url` / `image_thumb_url` / `image_match`
   (a typed `products.image_url` wins); `/api/photos/{id}?size=s|m` (any login) serves Dropbox's thumbnail,
   kept in memory. Shown on /st5 in the Produk box and as a thumbnail in Daftar terima. Off with
   `ENABLE_PHOTO_SYNC=false` (prod-db laptop) or without the key; tests blank `DROPBOX_APP_KEY`.
@@ -292,7 +358,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   planned line (a leader always gets their own; admin, warehouse and API keys choose). Progress is
   the furthest step with pieces and the cumulative pieces of `summary._cum_cte`, from confirmed
   scans only, so a job moves when the leader presses Konfirmasi (the page reloads on `scan` events).
-  The page has three tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=status` / `?tab=kapasitas`):
+  The page has two tabs (the user, 2026-12-14; `today/kanbanTabs.ts`, `?tab=status`):
   **Data Barang**, this list (it was titled "Target hari ini"), opened by default; **Status Barang** (the user,
   2026-12-16: "lebih simple"), every role, the same jobs, filters and search in a few columns (SO, Style, Warna,
   Size, Qty, Line (not for a leader, who sees only their own line; the user, 2026-12-16), HARI) with the
@@ -301,8 +367,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   piece has passed, every part touched at the furthest step, at least the furthest step; `kanban_today._working`),
   Progres (each one's pieces finished / qty, on the same line), Diterima and Status (`state` in words; `today/kanbanStatus.ts`; Di QC = a piece reached QC, Selesai QC =
   every piece finished `send_step`, the user, 2026-12-18; both lists are `JobList` in
-  `KanbanTodayPage.tsx`, each tab its own column filters); and **Kapasitas line** for whoever may fill it; the
-  line filter serves all, Kapasitas line keeps one day (`?day=`). Data Barang is the kanban's DATABARANG sheet as it is (the user,
+  `KanbanTodayPage.tsx`, each tab its own column filters). Kapasitas line was a third tab until the user's
+  2026-12-22 ask: it is its own sidebar entry now, and `/hari-ini?tab=kapasitas` opens it there (`KanbanRoute`
+  in `App.tsx`, `capacityLink`, same day and line). Data Barang is the kanban's DATABARANG sheet as it is (the user,
   2026-12-14: "samakan aja", the line's "Parwati 30 november" workbook): its columns, titles and cells, one
   line per job, nothing added (no progress or status columns; the API still returns them). The import keeps
   every cell of the kanban row as text by its title (`products.kanban_cells`, migration `0025`,
@@ -338,8 +405,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   SY / WH0 / SAMPLE (any other account) / SWATCH (product type), net of UNRECEIVE corrections; no
   manpower, capacity or minutes there. Those are **Kapasitas line** (`app/capacity_report.py`, migration
   `0024`, spec `docs/superpowers/specs/2026-12-14-line-capacity-design.md`): the OutputFinal sheet Menu per
-  line per day. Its input cells (yellow) are typed in on the Kanban page, in its tab Kapasitas line next to
-  Data Barang (`today/CapacityInput.tsx`, a tab; day and line follow the page's filters; admin and gudang every
+  line per day. Its input cells (yellow) are typed in on the screen Kapasitas line (`/kapasitas-line`, in the
+  sidebar under Kanban; the user, 2026-12-22, after a Kanban tab from 2026-12-14; `capacity/CapacityLinePage.tsx`
+  → `CapacityInput.tsx`; filters Hari `?day=` and Line, the sheet's lines; admin and gudang every
   line, a leader only their own line's row, also checked in `routers/capacity.py` `_check_line`; the user,
   2026-12-14). Manpower Rajut / Linking / Finishing / QC + leader also fills itself in from the scans (the user,
   2026-12-19; `capacity_report.scanned_mp`, worked out when read, nothing stored): each worker counts once a
@@ -376,7 +444,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   time first with a "Tidak full time" label (no tabs, the user, 2026-12-21), and Export Excel of that list
   (`workerSheets` in `workerDetail.ts`, built in the browser); the line's leader (or admin,
   gudang) changes a worker's Bagian (a column, Tidak full time, Sample rep / dev, Tidak dihitung) or Jam kerja
-  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0033`, `0034` adds `rep`, change `master` `what=capacity_worker`; the
+  (`PUT .../workers/{badge}`, `capacity_workers`, migration `0035`, `0036` adds `rep`, change `master` `what=capacity_worker`; the
   scans' own value or null = follow the scans again), and the cells are worked out from it; a typed cell still wins.
   Nothing scanned nor typed: manpower and Jam kerja read 0, not empty (the user, 2026-12-19; `DayInput.values`);
   such a line stays "belum diisi" (no capacity).
@@ -385,18 +453,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   ASTIN, "ASTIN - RUPI" / "ASTIN-RUPI" is a tandem whose pieces are half each line's, RUPIASIH is RUPI,
   "X - STOCK" is X; a text with any other part (BALI, ST5, STOK ST5) stays a line outside the list.
   `products.line_id` still keeps these texts unlinked. The Kanban page's Line filter lists those texts as written, so
-  the tab Kapasitas line maps them the same way (`capacityLinesOf` / `ofLine` in `capacityColumns.ts`: ASTIN (1 LINE)
+  Kapasitas line, opened from it with that line (`capacityLink`), maps them the same way (`capacityLinesOf` / `ofLine` in `capacityColumns.ts`: ASTIN (1 LINE)
   shows ASTIN, a tandem both lines with their totals added up; no note on either, the user, 2026-12-19).
-  PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0032`, kiosk `endShift`): other LOGOUTs (another
+  PULANG is a LOGOUT with `reason = 'PULANG'` (migration `0034`, kiosk `endShift`): other LOGOUTs (another
   worker's ID card, possibly the next morning for yesterday's worker) are never read as the end of a day.
   A typed cell wins (`DayInput.values`, read by every reader of the sheet and Performa produksi), emptied it
   shows the scans again (no label under these cells, the user, 2026-12-19); Salin dari hari sebelumnya copies no manpower or hours
   for a line that scans. One line (a leader, or the Line filter) never scrolls sideways (the user, 2026-12-14):
   `SheetGrid` `wrap` lays the column groups out as blocks that continue on the next row, and Enter goes to
   the next cell instead of down; every line together stays a table. Laporan Line (`/kapasitas-line`, its
-  own screen for a day) joined that tab (the user, 2026-12-14: "gabungin aja di kanban"; `/kapasitas-line?date=`
-  and `/laporan?tab=kapasitas` redirect to `/hari-ini?tab=kapasitas&day=`, `capacityLink`): for admin and gudang
-  the tab shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
+  own screen for a day) joined it (the user, 2026-12-14: "gabungin aja di kanban"; an old `/kapasitas-line?date=`
+  opens that day, `/laporan?tab=kapasitas` redirects to `/kapasitas-line?day=`, `capacityLink`): for admin and gudang
+  the screen shows the day's Actual / Kapasitas / Variance (every line, or the Line filter's;
   `capacity/CapacityResult.tsx`) above the typed cells, and under them receipts of lines outside the list, Data
   HR (typed in) and, admin only, the divisors per line and the MINUTE PRODUCE import (the QC samples card and
   QC SAMPLE DEV in Export Excel were removed, the user, 2026-12-23; `qc_sample_dev` stays in the database and the
@@ -433,10 +501,14 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `lib/workerPerformance.ts` (factory time, never the browser's zone).
 - **Time**: store UTC `timestamptz`; bucket days/hours with `APP_TIMEZONE` (Asia/Makassar) on
   `scanned_at` (device time corrected by the kiosk's clock offset). Never the server's local clock.
-- **Output per jam ST5** (the user, 2026-12-18, after the infashion-v2 dashboard; tab `per-jam` of Laporan produksi
-  after Realtime, `?tab=per-jam&tanggal=&line=`, admin; `app/st5_hourly.py`, `GET /api/v1/report/st5-hourly`,
+- **Output per jam ST5** (the user, 2026-12-18, after the infashion-v2 dashboard; part of Laporan produksi › Realtime
+  since 2026-12-21, "combine the Realtime tab with the Output per jam tab", under its number cards and above Per SO,
+  its day the filter Tanggal output `?tanggal=` (receipts, not the jobs' HARI), Line shared; a session only, not a TV
+  on a read key; an old `?tab=per-jam` opens Realtime; admin; `app/st5_hourly.py`, `GET /api/v1/report/st5-hourly`,
   `pages/production/St5Hourly*.tsx`): cards Target hari ini (Σ Kapasitas line capacity), Target saat ini (capacity ×
-  effective hours ÷ the line's Working Hour), Diterima ST5 (`receipt_rows`, kanban line, net of corrections) with
+  effective hours ÷ the line's Working Hour; Realtime's Target card shows one of Target kanban / hari ini / saat ini and its
+  Diterima ST5 card the HARI jobs' or the day's receipts, each picked from its title and kept on the device,
+  `HeadlineCards.tsx`, `cardChoices.ts`; the user, 2026-12-21), Diterima ST5 (`receipt_rows`, kanban line, net of corrections) with
   Efisiensi produksi, Proyeksi output (receipts ÷ effective × hours), per line then summed; the hours (from `work_start`, at least to the 18.00 hour; the user, 2026-12-18) against the
   previous work day and last Monday–Sunday's average. Effective hours count from the settings `work_start` /
   `work_breaks` (Pengaturan › Jam kerja, read with their defaults 07:00 and 12:00–13:00, no migration) and stop at
@@ -446,12 +518,68 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   rules in `productionToday.ts`): **Progress produksi & estimasi WIP**, every line of Kapasitas line (`lines` of the
   report, filled in or not: `mp`, `efficiency` per line) with actual / now / harian / gap and, today only, WIP & estimasi's
   WIP now, FAF / FAH (that WIP split by the kanban cell FINISHING, else DELIVER: `performance_report._FINISHING_OF_JOB`)
-  and EST. WIP HABIS (`finish_date`); and **Shipment hari ini** (`app/shipment_feed.py`, `GET /api/v1/report/shipment-today`):
+  and EST. SELESAI (`finish_date`, "EST. WIP HABIS" until 2026-12-21); and **Shipment hari ini** (`app/shipment_feed.py`, `GET /api/v1/report/shipment-today`):
   read from the factory's Google Sheet tab ST5 Live Feed (`SHIPMENT_SHEET_ID` in .env, shared by link, empty = no card;
   CSV via gviz every `SHIPMENT_FEED_MINUTES` with the broker), Target / Selesai (the sheet's ST5 log / AP complete) /
   Sisa per line x priority (1 Asap Sample … 5 Pre-container <season>) and per date basis (T = Actual Shipment, else
   Target Complete). Kept in memory, nothing stored (one backend process); a read that does not add up or is not today's
   keeps the last good one with its reason; a new read records `import` what=shipment_feed. Tests blank the id.
+- **Layar TV** (the user, 2026-12-22: the 50-inch TV on the floor; `/layar-tv`, sidebar after Kapasitas line, every
+  role and a TV on a read key; `pages/tv/`, `app/line_display.py`, `GET /api/v1/report/line-display`): today's Output
+  per jam ST5 (its lines carry `by_hour` and `hour_targets`, the capacity's share of each hour) as one board of lines x
+  hours with Selesai (the user, 2026-12-23: no number cards above it for now, no Target, Capaian or Efisiensi columns,
+  no legend; TOTAL pinned at the panel's bottom, the lines scrolling when they do not fit) under two deadlines, Target
+  tutup box and Target DHL/shipment (the user, 2026-12-23: 15.00 and 16.30; settings `box_close_at` / `shipment_at`,
+  Pengaturan › Layar TV, read with those defaults, no migration) each with its countdown by the second in factory
+  time ("5:41:12", then "Lewat 0:25:10" in red; `countdown` in `tv/tvBoard.ts`), and the jobs due this week
+  (HARI) per client in "Progress order minggu ini" (every style, no week's total): SY "Shopify (SY)", else
+  Salesforce's Ship To Name of the SO (`sf_shipping.client_of`, read with the Est. Shipment), else the ACCOUNT when not
+  WH0, else the SO; under each client a row per style of an SO at one line (the user, 2026-12-22: "tampilkan per
+  style nya saja"; the kanban plans a line per style, so an SO may be on several; a Shopify style over its orders):
+  the style, the line ("Pindah line IMA → PARWATI" once another line's stations scanned a job), the SO, and where its
+  pieces are, the furthest first ("Sedang rajut 4", "Antri linking 6", "Menunggu ST5", from `summary._cum_cte`), the
+  list scrolling up by itself (`tv/AutoScroll.tsx`). It covers the window and its root font size follows it (`html.tv-scale`, 16px at 1920 x 1080): the
+  one screen tied to the window's size, so a 1080p and a 4K TV show the same board. A gone hour under its rounded
+  target is ▼, from the row's first receipt of the day on (the andon's rule). Pengaturan (the user, 2026-12-23) picks
+  the lines a TV shows, kept on the device (`pt.tv.lines`, `tv/TvSettingsSheet.tsx`; each TV its own, a TV on a read
+  key too): `?line=` repeated, `line_display.tv_lines` (unknown codes dropped; none or all = every line, `lines` null),
+  and the board (`st5_hourly` `lines=`) and the week's orders (`on_lines`: a job at any line of its path,
+  a kanban text as the lines it stands for, `line_shares`) count those lines only; the date line names them.
+- **Where a job's pieces are** (the user, 2026-12-23: "integrasikan status menunggu dan antri ini ke flow line
+  produksi dan penerimaan ST5", then "terapkan semua": everywhere a job's status shows; `app/stages.py`): from
+  `summary._cum_cte` / `progress.step_values`'s reached and done a job's qty splits into Belum mulai, Sedang <proses>
+  (reached, not done), Antri <next step> (done at one step, not reached at the next non-optional one: after KNIT
+  "Antri linking", a swatch "Antri finishing") and Menunggu ST5 (done at `send_step`, not received); with the
+  received they add up to the qty. Confirmed scans only. `send_step` lives in `app/routing.py` (stages must not import
+  `transfers`, which imports `summary`). As `stages` (`JobStage`, furthest first, `merge_stages`) in: Layar TV, the
+  product brief (`scans.product_brief`; none in answers stored before), Status Barang's jobs (`kanban_today`,
+  `places`), and `ItemRow` (`summary.items_list` for the page's jobs only, `places_of_jobs`, and `item_detail`): the
+  read API's `/api/v1/items` and `/items/{barcode}` (a new field; `status_text` stays for the other dashboards),
+  Pengaturan › Produk and a job's Detail. Drawn by `components/JobStages.tsx` (`lib/stages.ts` `stagePills`,
+  `stagesText`): pills in the Produk box, on /scan under the colour and size with the scanned process card's queue and
+  work outlined plus Diterima ST5 (✓ once nothing is left on the line), on /st5 under the facts without Diterima (its
+  ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
+  choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
+  route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.
+- **FCL / AIR and STOCK? on /st5** (the user, 2026-12-22: "add the shipping information (FCL/AIR) and the status
+  information (asap/preproduce) on the ST5"): the status is the kanban's STOCK? cell (`products.note`: ASAP, ASAP
+  URGENT, PRE PRODUCE, PRE PRODUCE CONTAINER …), as written. FCL / AIR is only in Salesforce, the SO's Est. Shipment
+  ('01-05 FCL', month first; the user chose to read it there, 2026-12-22): `app/sf_shipping.py` reads web-apps'
+  Salesforce copy (database shopify on reports-vm, the wholesale dashboard's; `SALESFORCE_DATABASE_URL`, role
+  `tracker_reader` of `deploy/warehouse-role.sql`, SELECT on `salesforce.sales_order` only) every
+  `SF_SHIPPING_MINUTES` (10) into memory like the shipment feed (one backend process, nothing stored, no
+  migration; a failed read keeps the last good one), SO key → Est. Shipment, mode as the dashboard's
+  `SHIPPING_SQL` (FCL first, then AIR). Never for SY jobs (Shopify '#265964'). `product_brief` and
+  `/api/station/receipts` give `stock`, `shipping`, `est_shipment`; /st5 shows them as pills under the name in the
+  Produk box (ASAP warm, `ShipInfo.tsx`); in Daftar terima STOCK? is its Stock? column (ASAP warm, `StockText`) and
+  FCL / AIR a small line under the SO (no column of its own: one more pushed Hapus out of a 1440px screen); two
+  filterable columns in Sudah disimpan hari ini. FCL or AIR alone, never the Est.
+  Shipment's date, on screen or in Export (the user, 2026-12-22: "hilangkan tanggalnya"); an FCL order's container
+  is its own value, "Container 6 Jan" (the user, 2026-12-22: "tanggal kontainer FCL"; the Est. Shipment's day, month
+  first, `containerDay` in `lib/shipping.ts`): a pill in the Produk box and on that line under the SO, but no column
+  in Sudah disimpan hari ini nor in its Export (the user, 2026-12-22: "remove this column"). On reports-vm
+  `deploy/update.sh` adds `docker-compose.warehouse.yml` (the backend joins `report-generator_default`) only while
+  `.env` sets the URL; tests blank it in `conftest.py`.
 - **Performa produksi** (the user, 2026-12-18; tabs of Laporan produksi, `/laporan-produksi?tab=output`, admin; it was
   its own screen `/performa-produksi`, which now redirects there, `performaProduksiLink`; `app/performance_report.py`,
   `/api/v1/performance`, `/performance/transfers`, `/performance/wip`, `/performance/shipment`;
@@ -465,17 +593,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   factory calendar: the estimate only skips Sundays.
 - **Laporan produksi and Laporan gudang are two menu entries** (the user, 2026-12-14; one `/laporan` with
   grouped tabs before): `/laporan-produksi` (`LaporanPage.tsx` → `ProductionReportPage`, admin only) has
-  Realtime, Output per jam and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
+  Realtime (Output per jam in it since 2026-12-21) and Analisis (the former Dashboard laporan) and Performa produksi's five tabs after them (the user,
   2026-12-18; `PerformancePage`, `isPerformanceTab`; moving into or out of them clears `dari` / `sampai`,
   `produksiTabChange`), `/laporan-gudang` (`ReportPage`, admin and gudang) has
   Ringkasan, Rekap bulanan (one month at a time, filter Bulan `bulan=YYYY-MM`, its Kapasitas line card too; the
   user, 2026-12-18; `monthFilter.ts`), Log scan ST5, Sisa shipment; tabs underlined under the title (`components/PageTabs.tsx`, also Kanban's tabs and the admin pages' row of links
   while the sidebar is a rail: one tab style on every page; the user, 2026-12-16;
   `laporanTabs.ts`), each keeping the page's filters. Old `/laporan?tab=` links redirect (`laporanRedirect`:
-  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to the Kanban tab Kapasitas line,
+  a Produksi tab or an admin without a tab to Laporan produksi, `kapasitas` to Kapasitas line,
   `output` to Performa worker, the
   rest to Laporan gudang), `/dashboard-laporan` to Laporan produksi (`laporanLink`, `?view=output` still to
-  `/performa-worker`). Performa worker stays its own sidebar entry; Kapasitas line is a tab of Kanban.
+  `/performa-worker`). Performa worker stays its own sidebar entry; Kapasitas line is one too, under Kanban
+  (the user, 2026-12-22).
 - **Sidebar** (the user, 2026-12-14, like the wholesale dashboard; it was a drawer behind a menu button):
   `pages/shared/AppShell.tsx` wraps every route in `App.tsx`; a logged-in user gets a sticky sidebar with the
   screens of `SCREENS` in groups (none / Laporan / Kelola), the admin pages (`admin/adminNav.ts`) under
@@ -498,12 +627,18 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   scanned (an accepted scan whose net qty is still theirs, so not one an edit moved to another worker); its
   choices are the workers who scanned a job of the product type (`operators`, by name).
   The card Kirim ke ST5 (between Di line and Diterima; the user, 2026-12-15) is `totals.sent`, every piece of
-  `st5_transfers` of the jobs shown, received or still on its way. Problems are only a mismatch after a scan, never
+  `st5_transfers` of the jobs shown, received or still on its way. Under the number cards, SY (yellow) and WH0
+  (blue; the user, 2026-12-23; `channels`, `production/ChannelCards.tsx`): pieces received at ST5 / kanban qty of the
+  same jobs, so today's HARI by default and never above 100%; the channel is `importer.channel_of` of the ACCOUNT (SAMPLE WH0 =
+  WH0), another account (PHOTOSHOOT) is in neither card. Problems are only a mismatch after a scan, never
   time alone (the user, 2026-12-11: no `transit` / `stalled` rules, no red / amber level): `held` (a
   receipt held at ST5), `qty_mismatch` (all of an order's jobs vs its order qty) and
   `transfer_mismatch` (per job, received at the last step net of corrections vs Kirim ke ST5: more
   than sent, for jobs worked at a line here or sent; fewer than sent by the job's last receipt, a
-  later send is in transit; no time window).
+  later send is in transit; no time window). They are listed on screen in a red alert right under the title
+  (`production/ProblemList.tsx`; the user, 2026-12-21: the number card said 3 and showed none; the number
+  card was removed, the list made an alert like the wholesale dashboard's), and a row's SO opens the job with its
+  transactions (`log/ItemDetailSheet.tsx`, `subjectOf`).
 - **Dashboard laporan, Analisis** (`app/analysis_report.py`, spec
   `docs/superpowers/specs/2026-12-10-production-analysis-design.md`): pieces finished at the last step
   are net of corrections counted like `output_report` (a receipt's edit on the receipt's day), also
@@ -525,15 +660,39 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   A UPC used by exactly one job counts as that job. Packing and receipt corrections are append-only
   `warehouse_events` (corrections need a reason, never below packed); a closed shipment date
   (`shipment_closings`, only when every order is fully packed) locks receiving, packing and corrections.
-  There is no /shipment screen any more (the user, 2026-12-11; `/shipment` redirects to the first
-  screen): the board is Admin > Shipment, and /laporan "Sisa shipment" shows what a date still needs.
+  The board is Admin > Shipment, and /laporan "Sisa shipment" shows what a date still needs.
+- **Shipment** (the screen; the user, 2026-12-22, spec `docs/superpowers/specs/2026-12-22-shipment-pivot-design.md`):
+  `/shipment` in the sidebar's Laporan group, admin and gudang (a logged-in leader gets 403), the shipment pivot (ship
+  date > SO > status x line, complete / WIP) in the user's mockup A, for what ships today (the user, 2026-12-23: opens
+  on today; the Per SO table has the pivot's per line Complete and WIP, Total complete, Total WIP, Grand total). Two sources read every `SHIPMENT_PIVOT_MINUTES`
+  into memory (`app/shipment_sources.py`, last good read kept, like `shipment_feed`; off with `ENABLE_SHIPMENT_SOURCES=false` (`docker-compose.prod-db.yml`)): **WH0** for now = the reps'
+  PROBLEM LIST sheet, tab Shipment Plan (`WH0_SHEET_ID`, read with the Shopify service account; the user, 2026-12-23:
+  a released order leaves Paid Open Orders on its ship day), blocks of SHIP DATE > SO rows (`parse_wh0_plan`, the year
+  by weekday, `plan_day`; `#N/A` QTY = 0), else wholesale-dashboard's
+  `GET /api/export/paid-orders` (what its Paid Open Orders shows: PPIC's choice; `WHOLESALE_API_URL` / `_KEY` = its
+  `EXPORT_API_KEY`), ship date = its ship by, status = the job's kanban STOCK? (`stock_status`: ASAP…, PRE PRODUCE… → ASAP,
+  PREPRODUCE, empty WH0; an SO with both is a row each; the user, 2026-12-23: "untuk sekarang pakai STOCK? tapi di masa
+  depan itu bakal akan diotomasikan", not Salesforce's order type, which is Season Opening Order on nearly every SO); **Shopify** = the Drive xlsx LIST SHIPMENT
+  SHOPIFY, sheet MASTER (`SHOPIFY_DRIVE_FILE_ID`, service account key in `./credentials`, mounted read-only on
+  `/run/credentials`, so `GOOGLE_CREDENTIALS_PATH=/run/credentials/<file>.json`; drive.readonly), every row with an
+  ACTUAL SHIP, status SY. Complete = pieces received at ST5 (last step, net of corrections), WIP = the rest
+  (`app/shipment_pivot.py`): WH0 per SO from its jobs (`so_key`), units without a job in BELUM KANBAN, a job or row
+  without a line in TANPA LINE; Shopify per SKU + TARGET HARI (= the job's HARI, never a Wholesale job), receipts to the
+  oldest ship first over every row of the sheet (then the range is cut, so a filter never moves pieces), per the
+  sheet's LINE. A LINE with a note after a line's code is that line (`base_line`; the user, 2026-12-22: 'DEV (1LINE)',
+  'SRI - PO #304525' → DEV, SRI), one naming two lines ('ASTIN - RUPI') stays as written. A source value that cannot be read keeps that source's last good read with its reason. `GET
+  /api/v1/report/shipment-pivot?from=&to=` (default today, at most 92 days); totals in the browser
+  (`pages/shipment/shipmentPivot.ts`). Not Admin › Shipment's `shipment.shipment_board`.
 - **Master data** (processes, routes, line PARWATI, stations, settings) is inserted by migration
   `0002` from `app/master_data.py`; process cards and the ST5 default action by `0003`; the swatch
   processes (STAMP, ATTACH_HEADER), the new SWATCH route and `TYPED_CARDS` by `0016`; the STAMP /
 ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); the other lines (VERA, IMA,
   RINCE, RUPI, SELMA, SRI, ASTIN, DEV, the Kapasitas line codes) with PARWATI's line stations by `0026`
   (`OTHER_LINES`, `insert_other_lines`, which also links jobs whose kanban LINE is that code; the user,
-  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; the one ST5
+  2026-12-14, to backfill every line), not by `0002`, so tests keep line PARWATI alone; a kanban LINE that names a line
+  otherwise (`LINE_ALIASES`: RUPIASIH = RUPI, the user, 2026-12-19: "yang benar RUPI") is read as that
+  line's code on import (`kanban_line_text`, `line_code_of`): linked to it and RUPI on every screen, the cell as
+  written only in `kanban_cells`; migration `0032` did the same to the jobs before; the one ST5
   receives every line. A kiosk on a new device as admin joins the first station by line code (ASTIN). Editing
   that file does not change an existing database; use the admin pages (processes can be added and
   renamed there, their code never changes) or a new migration. Tests reset it with
@@ -578,7 +737,10 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
   nothing takes a station over. A remembered station the logged-in account may not use is let go and the
   device joins its own (`mayUseStation` in `lib/auth.ts`; the user, 2026-12-15: a leader after the admin stayed on
   ASTIN); drafts made at the old station become this one's when the outbox opens (`outbox.moveDrafts`,
-  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). Device auth is `current_device` / `current_station`
+  `movedDraft`: a Ya to another line's job is dropped when the job is this line's own). The admin picks the
+  line in the /scan title bar (`LinePicker.tsx`, the user, 2026-12-21: "admin bisa ganti linenya"; not on /st5, which
+  receives every line, nor for a leader): it lets go of the station and joins that line's first line station, as
+  AutoStation would; greyed out while a worker is logged in or a scan is half done. Device auth is `current_device` / `current_station`
   (`device_for_token`); station status (andon, admin, choices) aggregates the devices.
 - **Phone as scanner** (`/hp`, `app/remote.py`): the phone posts raw codes to
   `/api/stations/{id}/remote-scan`; the station computer reads `/api/station/remote-stream` (fetch +
@@ -630,7 +792,7 @@ action colour, `kale`/`sun`/`red` status): every screen is light, Red Hat Displa
 Code, 8px radius, soft shadows. Font sizes follow wholesale-dashboard's (page title 22px, section and card titles 15px, body 13px, secondary 12px; the user,
 2026-12-18: the content looked zoomed in next to it; the sidebar keeps 14px, a step up, as wholesale's), defined as
 `text-display`, `text-h1`…`text-h4`, `text-body-lg`, `text-body`, `text-body-sm`, `text-caption`, `text-code` in
-`index.css` (the kiosk and `/hp` use only these). Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
+`index.css` (the kiosk and `/hp` use only these). **UI scale** (the user, 2026-12-21: a smaller laptop looks like Chrome at 67%; 2026-12-22: the same at every window size and on every screen, as their /st5 screenshot on the MacBook: 90%; 95% was tried the same day and taken back): with a mouse the root font size is a fixed 90% (`index.css`, `14.4px` under `pointer: fine`, never tied to the window's width: a wider window showed a bigger UI; phones and tablets 100%), so size things in rem, never px (borders, hairline shadows and breakpoints excepted; Layar TV alone scales with the window, `html.tv-scale`); hand-drawn svg charts draw at `useUiScale` (`lib/uiScale.ts`) through a viewBox. Not CSS `zoom`: it put Base UI's popups beside their buttons and left `100dvh` screens short. Small status text uses the `*-ink` steps (`kale-ink`, `sun-ink`),
 and status is never colour alone (always a word or glyph). Every list/table card on every screen uses `components/panel.ts` (the Daftar Produksi look: title band
 20px in with a line under it, tables edge to edge with 10px cells on a grey header row, grey totals band;
 Excel buttons are `components/ExportButton.tsx`, "Export Excel"). Every list shows all its data a page

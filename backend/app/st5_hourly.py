@@ -12,7 +12,7 @@ filled in. Receipts are `output_report.receipt_rows` (net of corrections, by the
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -89,12 +89,32 @@ def _week_before(day: date) -> tuple[date, date]:
     return monday - timedelta(days=7), monday - timedelta(days=1)
 
 
+def _hour_target(
+    work: WorkTime, hour: int, capacity: float | None, hours: float | None
+) -> float | None:
+    """The line's capacity spread over its effective minutes: its part in `hour` (0 in a break or
+    after the line's day); none without a capacity."""
+    if capacity is None or not hours:
+        return None
+    cap = hours * 60
+    worked = work.effective((hour + 1) * 60, cap) - work.effective(hour * 60, cap)
+    return capacity * worked / cap
+
+
 def _ratio(a: float | None, b: float | None) -> float | None:
     return a / b if a is not None and b else None
 
 
-def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> dict[str, Any]:
-    """GET /api/v1/report/st5-hourly: the cards and the hours of one factory date, at `now`."""
+def st5_hourly(
+    session: Session,
+    day: date,
+    line: str | None,
+    now: datetime,
+    lines: Collection[str] | None = None,
+) -> dict[str, Any]:
+    """GET /api/v1/report/st5-hourly: the cards and the hours of one factory date, at `now`. One
+    `line`, or several `lines` (Layar TV's choice, the user, 2026-12-23); neither = every line."""
+    only = {line} if line is not None else (set(lines) if lines else None)
     tz = app_tz()
     local_now = now.astimezone(tz)
     today = local_now.date()
@@ -109,12 +129,12 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
 
     # Work hours of every filled line and day in the range, in this report's scope.
     _, days, _ = capacity_report.capacity_days(session, day, day)
-    rows = [r for r in days[day] if line is None or r["line"] == line]
+    rows = [r for r in days[day] if only is None or r["line"] in only]
     known = {r["line"] for r in days[day]}
     hours_of = {
         key: h
         for key, h in capacity_report.filled_hours(session, first, day).items()
-        if (line is None or key[1] == line) and key[1] in known
+        if (only is None or key[1] in only) and key[1] in known
     }
     ends: dict[date, float] = {}
     for (d, _code), h in hours_of.items():
@@ -127,14 +147,15 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
     # shared by its two lines (capacity_report.line_shares); any other text as it is.
     per_hour: dict[date, list[float]] = defaultdict(lambda: [0.0] * 24)
     by_line: dict[str, float] = defaultdict(float)
+    line_hours: dict[str, list[float]] = defaultdict(lambda: [0.0] * 24)
     last_at: datetime | None = None
     codes = capacity_report.capacity_codes(session)
     for r in receipt_rows(session, start, end, None):
         shares = capacity_report.line_shares(r.line_code, codes) or [
             (str(r.line_code or EMPTY_GROUP), 1.0)
         ]
-        if line is not None:
-            shares = [(code, share) for code, share in shares if code == line]
+        if only is not None:
+            shares = [(code, share) for code, share in shares if code in only]
             if not shares:
                 continue
         local = r.at.astimezone(tz)
@@ -143,8 +164,22 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
         if local.date() == day:
             for code, share in shares:
                 by_line[code] += qty * share
+                line_hours[code][local.hour] += qty * share
             if r.kind == "SCAN" and (last_at is None or r.at > last_at):
                 last_at = r.at
+
+    # The hours shown: from the work start to the latest line's end, at least to 18.00, and every
+    # hour with a receipt.
+    first_hour = work.start // 60
+    last_hour = (
+        math.ceil(ends[day] / 60) - 1 if day in ends else first_hour + DEFAULT_SPAN_HOURS - 1
+    )
+    busy = [h for h, q in enumerate(per_hour[day]) if q]
+    lo = min([first_hour, *busy])
+    hi = min(23, max([last_hour, LAST_HOUR_SHOWN, *busy]))
+    running = int(at // 60) if day == today else None
+    shown_hours = range(lo, hi + 1)
+    reached = [day < today or (day == today and h <= (running or 0)) for h in shown_hours]
 
     # The cards, line by line.
     lines_out = []
@@ -189,6 +224,13 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
                 "projection": line_projection,
                 "mp": r["total_mp"] if r["filled"] else None,
                 "efficiency": line_eff,
+                # The Layar TV board (the user, 2026-12-22): the line's receipts in each hour shown
+                # (null for an hour still to come) and its capacity's share of the hour.
+                "by_hour": [
+                    line_hours[r["line"]][h] if seen else None
+                    for h, seen in zip(shown_hours, reached, strict=True)
+                ],
+                "hour_targets": [_hour_target(work, h, capacity, hours) for h in shown_hours],
             }
         )
     received = sum(by_line.values())
@@ -205,16 +247,8 @@ def st5_hourly(session: Session, day: date, line: str | None, now: datetime) -> 
         None,
     )
     week_days = [d for d in work_days if week_from <= d <= week_to]
-    first_hour = work.start // 60
-    last_hour = (
-        math.ceil(ends[day] / 60) - 1 if day in ends else first_hour + DEFAULT_SPAN_HOURS - 1
-    )
-    busy = [h for h, q in enumerate(per_hour[day]) if q]
-    lo = min([first_hour, *busy])
-    hi = min(23, max([last_hour, LAST_HOUR_SHOWN, *busy]))
-    running = int(at // 60) if day == today else None
     hours_out = []
-    for h in range(lo, hi + 1):
+    for h in shown_hours:
         gone = day < today or (day == today and h < (running or 0))
         shown = gone or h == running
         actual = per_hour[day][h] if shown else None

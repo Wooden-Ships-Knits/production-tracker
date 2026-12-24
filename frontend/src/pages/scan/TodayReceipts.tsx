@@ -10,6 +10,7 @@ import { Loading } from '../../components/ui/loading.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { dateFormat } from '../../lib/intl.ts'
 import { groupReceipts, type ReceiptGroup } from './receiptGroups.ts'
+import { StockText } from './ShipInfo.tsx'
 
 const th = `${cellX} py-2 text-left text-caption font-semibold uppercase tracking-wide text-muted whitespace-nowrap`
 const td = `${cellX} py-2`
@@ -42,6 +43,8 @@ const receiptSheet = (items: StationReceipt[]) =>
       { header: 'Qty awal', value: (r) => r.original_qty, kind: 'number' },
       { header: 'Account', value: (r) => r.account },
       { header: 'Line', value: (r) => r.line },
+      { header: 'Stock?', value: (r) => r.stock ?? null },
+      { header: 'FCL/AIR', value: (r) => r.shipping ?? null },
       { header: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
       { header: 'Catatan', value: (r) => r.note },
     ],
@@ -58,12 +61,14 @@ const COLUMNS: FilterColumn<StationReceipt>[] = [
   { key: 'qty', label: 'Qty', value: (r) => String(r.qty === 0 ? r.original_qty : r.qty) },
   { key: 'account', label: 'Account', value: (r) => r.account ?? '–' },
   { key: 'line', label: 'Line', value: (r) => r.line ?? '–' },
+  { key: 'stock', label: 'Stock?', value: (r) => r.stock || '–' },
+  { key: 'shipping', label: 'FCL/AIR', value: (r) => r.shipping ?? '–' },
   { key: 'status', label: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
 ]
 
 /** /st5 "Sudah disimpan hari ini": the receipts of this station today, newest first, in the
  * columns of the OutputFinal sheet Menu (CODE, DATE, TIME, SO, STYLE, COLOR, SIZE, QTY, ACCOUNT,
- * LINE, STATUS), the SO by its number ("73809") and style and colour on one line each. A product received more than once is one row with the pieces added up, and its
+ * LINE, STATUS; plus the kanban STOCK?, the user, 2026-12-19), the SO by its number ("73809") and style and colour on one line each. A product received more than once is one row with the pieces added up, and its
  * Detail lists each receipt with its time and Edit (`receiptGroups.ts`). */
 export default function TodayReceipts({
   items,
@@ -92,7 +97,7 @@ export default function TodayReceipts({
   // sort work on the receipts, so a group stands where its first receipt does.
   const groups = useMemo(() => groupReceipts(rows), [rows])
   const aksi = Boolean(onEdit) || groups.some((g) => g.rows.length > 1)
-  const columns = aksi ? 11 : 10
+  const columns = aksi ? 13 : 12
   // Every receipt of the day is here; the table draws one page of products (Export takes every
   // filtered receipt, one row each, like the OutputFinal sheet).
   const paged = usePagination(groups, key, 'barang')
@@ -153,6 +158,8 @@ export default function TodayReceipts({
                 <th className={`${th} text-right`}>{column('qty', 'Qty')}</th>
                 <th className={th}>{column('account', 'Account')}</th>
                 <th className={th}>{column('line', 'Line')}</th>
+                <th className={th}>{column('stock', 'Stock?')}</th>
+                <th className={th}>{column('shipping', 'FCL/AIR')}</th>
                 <th className={th}>{column('status', 'Status')}</th>
                 {aksi && <th className={th}>Aksi</th>}
               </tr>
@@ -201,7 +208,9 @@ function QtyText({ r }: { r: StationReceipt }) {
   )
 }
 
-function StatusText({ r }: { r: StationReceipt }) {
+/** `wrap`: the note over as many lines as it needs (Detail's receipts, which give their column no
+ * width), else one line cut short with the whole note on hover. */
+function StatusText({ r, wrap = false }: { r: StationReceipt; wrap?: boolean }) {
   return (
     <>
       {r.qty === 0 ? (
@@ -210,7 +219,10 @@ function StatusText({ r }: { r: StationReceipt }) {
         <span className="font-semibold text-kale-ink">✓ {r.station}</span>
       )}
       {r.note && (
-        <span className="block max-w-56 truncate text-caption text-muted" title={r.note}>
+        <span
+          className={`block text-caption text-muted ${wrap ? 'whitespace-normal break-words' : 'max-w-56 truncate'}`}
+          title={r.note}
+        >
           {r.note}
         </span>
       )}
@@ -238,7 +250,9 @@ function StatusCell({ r }: { r: StationReceipt }) {
 const FOLD_MS = 280
 
 /** A detail cell's content, folded to no height while closed: the rows grow and shrink with it
- * (grid rows 0fr ↔ 1fr), so the table below slides instead of jumping. */
+ * (grid rows 0fr ↔ 1fr), so the table below slides instead of jumping. It adds no width to its
+ * column (`w-0 min-w-full`: as wide as the column the product rows made, a long note truncated), so
+ * opening Detail never shifts the columns (the user, 2026-12-21). */
 function Fold({
   open,
   className = '',
@@ -254,7 +268,7 @@ function Fold({
   return (
     <div
       style={{ transitionDuration: `${FOLD_MS}ms` }}
-      className={`grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.4,0,0.2,1)] ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      className={`grid w-0 min-w-full transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.4,0,0.2,1)] ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
     >
       <div className={`min-h-0 ${bleed ? 'overflow-x-visible overflow-y-clip' : 'overflow-hidden'}`}>
         <div className={`py-2 ${className}`}>{children}</div>
@@ -293,6 +307,10 @@ function ReceiptRow({
       <QtyCell r={r} />
       <td className={td}>{r.account ?? '–'}</td>
       <td className={td}>{r.line ?? '–'}</td>
+      <td className={td}>
+        <StockText stock={r.stock} />
+      </td>
+      <td className={td}>{r.shipping ?? '–'}</td>
       <StatusCell r={r} />
       {aksi && (
         <td className={td}>
@@ -369,6 +387,10 @@ function GroupRows({
         </td>
         <td className={td}>{head.account ?? '–'}</td>
         <td className={td}>{head.line ?? '–'}</td>
+        <td className={td}>
+          <StockText stock={head.stock} />
+        </td>
+        <td className={td}>{head.shipping ?? '–'}</td>
         <td className={`${td} whitespace-nowrap`}>
           {cancelled ? (
             <span className="font-semibold text-muted">Dibatalkan</span>
@@ -390,7 +412,11 @@ function GroupRows({
             >
               ▸
             </span>{' '}
-            {open ? 'Tutup' : 'Detail'}
+            {/* Both words in one grid cell, the hidden one keeping the button as wide as the longer. */}
+            <span className="inline-grid">
+              <span aria-hidden={open} className={`col-start-1 row-start-1 ${open ? 'invisible' : ''}`}>Detail</span>
+              <span aria-hidden={!open} className={`col-start-1 row-start-1 ${open ? '' : 'invisible'}`}>Tutup</span>
+            </span>
           </button>
         </td>
       </tr>
@@ -419,10 +445,10 @@ function GroupRows({
                 <QtyText r={r} />
               </Fold>
             </td>
-            <td colSpan={2} className={cell} />
+            <td colSpan={4} className={cell} />
             <td className={`${cell} whitespace-nowrap`}>
               <Fold open={open}>
-                <StatusText r={r} />
+                <StatusText r={r} wrap />
               </Fold>
             </td>
             <td className={cell}>

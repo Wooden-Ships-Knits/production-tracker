@@ -1,6 +1,7 @@
 import type { KanbanJob, KanbanState, KanbanWork } from '../../lib/api.ts'
 import { processPartLabel, shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
+import { stageChoices, stagePills, stagesText } from '../../lib/stages.ts'
 import type { FilterColumn } from '../scan/useColumnFilters.tsx'
 
 // Status Barang (the user, 2026-12-16): Data Barang's jobs, simpler: a few columns of the job and how far it
@@ -58,6 +59,16 @@ export const STATUS_COLUMNS: JobColumn[] = [
     value: (r) => r.working.map((w) => workProgress(w, r.qty)).join(', ') || EMPTY,
     // By the share done, a job not started first.
     sortBy: (r) => (r.current ? pad(Math.round((r.current.done / Math.max(r.qty, 1)) * 1e6)) : ''),
+  },
+  // Posisi (the user, 2026-12-23): where its pieces not received are, one place per line ("Antri linking 3",
+  // "Menunggu ST5 2"), as Layar TV and the kiosks say it; each place its own choice in the filter, the furthest
+  // place first when sorted.
+  {
+    key: 'posisi',
+    label: 'Posisi',
+    value: (r) => stagesText(stagePills(r.stages)) || EMPTY,
+    parts: (r) => (r.stages.length ? stageChoices(stagePills(r.stages)) : [EMPTY]),
+    sortBy: (r) => pad(r.stages[0]?.rank ?? 999), // nothing left on the line: the furthest
   },
   { key: 'received', label: 'Diterima', numeric: true, value: (r) => String(r.received), sortBy: (r) => pad(r.received) },
   {

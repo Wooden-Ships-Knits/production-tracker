@@ -198,6 +198,8 @@ def test_settings(admin: TestClient) -> None:
         "work_start": "07:00",
         "work_breaks": [["12:00", "13:00"]],
         "full_day_hours": 7,
+        "box_close_at": "15:00",
+        "shipment_at": "16:30",
     }
     res = admin.patch("/api/admin/settings", json={"sequence_mode": "strict"}, headers=CSRF)
     assert res.json()["sequence_mode"] == "strict"

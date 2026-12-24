@@ -15,6 +15,7 @@ import { capacityLink } from './pages/report/capacityLink.ts'
 const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage.tsx'))
 const AdminApp = lazy(() => import('./pages/admin/AdminApp.tsx'))
 const ReportPage = lazy(() => import('./pages/report/ReportPage.tsx'))
+const ShipmentPage = lazy(() => import('./pages/shipment/ShipmentPage.tsx'))
 const LaporanProduksiPage = lazy(() => import('./pages/report/LaporanPage.tsx'))
 const LaporanRedirect = lazy(() => import('./pages/report/LaporanPage.tsx').then((m) => ({ default: m.LaporanRedirect })))
 const PerformaProduksiRedirect = lazy(() =>
@@ -25,7 +26,9 @@ const DashboardLaporanRedirect = lazy(() =>
 )
 const RemoteScannerPage = lazy(() => import('./pages/remote/RemoteScannerPage.tsx'))
 const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
+const CapacityLinePage = lazy(() => import('./pages/report/capacity/CapacityLinePage.tsx'))
 const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
+const LineDisplayPage = lazy(() => import('./pages/tv/LineDisplayPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
 function FirstScreen() {
@@ -34,10 +37,11 @@ function FirstScreen() {
   return <Navigate to={firstScreen(user)} replace />
 }
 
-/** An old /kapasitas-line link: the Kanban page's tab Kapasitas line on the same day. */
-function CapacityRedirect() {
+/** Kanban; an old link to its tab Kapasitas line (until 2026-12-22) opens Kapasitas line's own screen. */
+function KanbanRoute() {
   const [params] = useSearchParams()
-  return <Navigate to={capacityLink(params)} replace />
+  if (params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
+  return <KanbanTodayPage />
 }
 
 export default function App() {
@@ -90,6 +94,15 @@ export default function App() {
             </RequireRole>
           }
         />
+        {/* Layar TV: the 50-inch TV's board, over the whole window; a TV on a read key needs no login. */}
+        <Route
+          path="/layar-tv"
+          element={
+            <RequireRole screen="/layar-tv" allowReadKey>
+              <LineDisplayPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="/laporan-produksi"
           element={
@@ -115,8 +128,16 @@ export default function App() {
             </RequireRole>
           }
         />
-        {/* Laporan Line joined the Kanban page's tab Kapasitas line (the user, 2026-12-14). */}
-        <Route path="/kapasitas-line" element={<CapacityRedirect />} />
+        {/* Kapasitas line: its own screen in the sidebar again (the user, 2026-12-22), after a Kanban tab
+            from 2026-12-14; an old /kapasitas-line?date= (Laporan Line) opens on that day. */}
+        <Route
+          path="/kapasitas-line"
+          element={
+            <RequireRole screen="/kapasitas-line">
+              <CapacityLinePage />
+            </RequireRole>
+          }
+        />
         {/* Performa produksi's tabs joined Laporan produksi (the user, 2026-12-18). */}
         <Route path="/performa-produksi" element={<PerformaProduksiRedirect />} />
         <Route
@@ -136,7 +157,7 @@ export default function App() {
           path="/hari-ini"
           element={
             <RequireRole screen="/hari-ini">
-              <KanbanTodayPage />
+              <KanbanRoute />
             </RequireRole>
           }
         />
@@ -148,8 +169,14 @@ export default function App() {
             </RequireRole>
           }
         />
-        {/* The Shipment screen is gone (the user, 2026-12-11): an old bookmark lands on the user's first screen. */}
-        <Route path="/shipment" element={<Navigate to="/" replace />} />
+        <Route
+          path="/shipment"
+          element={
+            <RequireRole screen="/shipment">
+              <ShipmentPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="/admin/*"
           element={

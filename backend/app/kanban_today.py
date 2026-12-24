@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session
 
 from app.clock import now_utc
 from app.importer import _header, _split_family, kanban_day
-from app.routing import load_route
+from app.routing import load_route, send_step
+from app.stages import places
 from app.summary import HAS_PROGRESS, _cum_cte, no_progress
-from app.transfers import send_step
 
 # Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 # columns in its order and with its titles (TT is hidden there), nothing added.
@@ -135,7 +135,7 @@ def _working(
 
 # The state of one job, in the order a line works through it. AT_QC: a piece reached QC, not every
 # piece finished there; AT_SEND: every piece finished the step the line sends to ST5 after (QC on a
-# sweater, ATT. HEADER on a swatch; transfers.send_step, the lines never scan QC FINAL), the user,
+# sweater, ATT. HEADER on a swatch; routing.send_step, the lines never scan QC FINAL), the user,
 # 2026-12-18: "udah masuk ke proses QC statusnya selesai".
 NOT_STARTED, IN_PROGRESS, AT_QC, AT_SEND, RECEIVED = (
     "not_started",
@@ -255,6 +255,8 @@ def kanban_today(
                 "target_date": job.target_date,
                 "current": current,
                 "working": _working(job.barcode, job.qty, steps, at, current, lanes),
+                # Where its pieces are, "Antri linking 3" (app/stages.py; the user, 2026-12-23).
+                "stages": places(route, at, job.qty),
                 "received": received,
                 "state": state,
                 "sheet": _sheet_row(job),

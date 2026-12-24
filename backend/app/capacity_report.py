@@ -421,7 +421,7 @@ def line_out(line: dict[str, Any]) -> dict[str, Any]:
 # in their column (or NOT FULL TIME), one person in two places (`mp_shared`, counted once in Total
 # MP of every group). Their column is the process of their first scan on another job, if any. The
 # leader may put any worker of the day in another column, Tidak full time, Sample rep / dev or
-# nowhere, or give them other hours (Detail operator; `capacity_workers`, migrations 0033, 0034):
+# nowhere, or give them other hours (Detail operator; `capacity_workers`, migrations 0035, 0036):
 # the cells follow.
 
 # Processes outside the line's manpower: PPIC's header steps and the warehouse.
@@ -1109,6 +1109,119 @@ def capacity_monthly(session: Session, year: int, last: date) -> dict[str, Any]:
         "by_month": [{"month": m, **out(c)} for m, c in sorted(by_month.items())],
         "total": out(total),
     }
+
+
+# "Hari sebelumnya" of the /st5 chart is the last work day within this many days before the day.
+PREVIOUS_LOOKBACK_DAYS = 31
+_PERIOD_PIECES = ("sy", "wh0", "sample", "swatch")
+_PERIOD_TYPED = ("service", "output_sample_rep")
+
+
+def _period(
+    days: Mapping[date, list[dict[str, Any]]], first: date, last: date, *, with_debt: bool
+) -> dict[str, Any]:
+    """Every line of the sheet over [first, last], as Rekap bulanan counts a month: actual = every
+    piece received (and typed SERVICE / OUTPUT SAMPLE REP), capacity = the days the line was filled
+    in, without debt (summed, the debt would count a shortfall twice), variance = the actual of
+    those days - capacity. `with_debt` (one day: Hari sebelumnya) takes the day's own capacity,
+    debt included, so it reads as the daily chart read that day."""
+    capacity_key = "capacity" if with_debt else "base_capacity"
+    acc: dict[str, dict[str, float]] = {}
+    order: list[tuple[str, str | None]] = []
+    work_days: set[date] = set()
+    day = first
+    while day <= last:
+        for r in days[day]:
+            if r["line"] not in acc:
+                acc[r["line"]] = defaultdict(float)
+                order.append((r["line"], r["short_code"]))
+            cell = acc[r["line"]]
+            cell["actual"] += r["actual"]
+            for key in _PERIOD_PIECES:
+                cell[key] += r[key]
+            for key in _PERIOD_TYPED:
+                cell[key] += _n(r["inputs"][key])
+            if r["filled"]:
+                work_days.add(day)
+                cell["days"] += 1
+                cell["actual_filled"] += r["actual"]
+                cell["capacity"] += r[capacity_key]
+        day += timedelta(days=1)
+
+    def out(cell: Mapping[str, float]) -> dict[str, Any]:
+        filled = int(cell.get("days", 0))
+        capacity = cell.get("capacity", 0.0) if filled else None
+        actual_filled = cell.get("actual_filled", 0.0)
+        return {
+            "days": filled,
+            "actual": cell.get("actual", 0.0),
+            "actual_filled": actual_filled,
+            "capacity": capacity,
+            "variance": actual_filled - capacity if capacity is not None else None,
+        }
+
+    rows = [
+        {
+            "line": line,
+            "short_code": short,
+            **out(acc[line]),
+            **{key: acc[line].get(key, 0.0) for key in (*_PERIOD_PIECES, *_PERIOD_TYPED)},
+        }
+        for line, short in order
+    ]
+    total: dict[str, float] = defaultdict(float)
+    for cell in acc.values():
+        for key, value in cell.items():
+            total[key] += value
+    return {
+        "first": first,
+        "last": last,
+        "with_debt": with_debt,
+        "rows": rows,
+        "total": {
+            **out(total),
+            "days": len(work_days),
+            "unfilled": sum(1 for r in rows if r["days"] == 0),
+        },
+    }
+
+
+def capacity_accumulated(session: Session, day: date) -> dict[str, Any]:
+    """GET /api/v1/report/capacity/accumulated, the /st5 chart's other periods (the user,
+    2026-12-22): Hari sebelumnya (the last work day before `day`: a day with a line filled in or a
+    piece received, else the day before), Minggu ini (Monday to `day`) and Bulan ini (the 1st to
+    `day`), every line of the sheet."""
+    first = day - timedelta(days=PREVIOUS_LOOKBACK_DAYS)
+    _, days, _ = capacity_days(session, first, day)
+    worked = [
+        d for d in sorted(days) if d < day and any(r["filled"] or r["actual"] != 0 for r in days[d])
+    ]
+    previous = worked[-1] if worked else day - timedelta(days=1)
+    week = day - timedelta(days=day.weekday())
+    month = day.replace(day=1)
+    return {
+        "as_of": now_utc(),
+        "date": day,
+        "previous": _period(days, previous, previous, with_debt=True),
+        "week": _period(days, week, day, with_debt=False),
+        "month": _period(days, month, day, with_debt=False),
+    }
+
+
+# A range picked on the /st5 chart (Pilih tanggal) holds at most this many days, as Transaksi.
+RANGE_MAX_DAYS = 62
+
+
+def capacity_range(session: Session, first: date, last: date) -> dict[str, Any]:
+    """GET /api/v1/report/capacity/range, the /st5 chart's Pilih tanggal (the user, 2026-12-22):
+    every line of the sheet over [first, last]; one day as the daily chart (its debt included),
+    more as Rekap bulanan (capacity of the days filled in, without debt)."""
+    if last < first:
+        raise ApiError(422, "bad_period", "Tanggal sampai harus sesudah tanggal dari")
+    if (last - first).days + 1 > RANGE_MAX_DAYS:
+        raise ApiError(422, "period_too_long", f"Periode paling lama {RANGE_MAX_DAYS} hari")
+    _, days, _ = capacity_days(session, first, last)
+    return _period(days, first, last, with_debt=first == last)
 
 
 # ---- writes -----------------------------------------------------------------------------------

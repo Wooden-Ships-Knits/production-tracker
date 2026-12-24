@@ -4,6 +4,8 @@ import {
   readApi,
   stationApi,
   type Action,
+  type CapacityAccumulated,
+  type CapacityPeriod,
   type CapacityDay,
   type CardOut,
   type FlagDecision,
@@ -40,7 +42,7 @@ import {
   type SlotPart,
   type SlotStatus,
 } from '../../lib/slot.ts'
-import { editMaxQty, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
+import { editMaxQty, jobLine, receiveQty, receivingProblems, type ReceivingLookup } from '../../lib/receiving.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
 import {
   localDay,
@@ -71,7 +73,21 @@ import RecentScans, { type ReceivingRow } from './RecentScans.tsx'
 import TodayReceipts from './TodayReceipts.tsx'
 import { useSheetHistory } from './useSheetHistory.ts'
 import LineOutputChart from '../report/LineOutputChart.tsx'
-import { st5Rows, type LineOutput } from '../report/st5Chart.ts'
+import St5PeriodPicker from '../report/St5PeriodPicker.tsx'
+import {
+  ST5_PERIOD_KEY,
+  includesToday,
+  monthStart,
+  parseSt5Choice,
+  periodRows,
+  periodSpan,
+  periodTitle,
+  weekStart,
+  st5Rows,
+  type LineOutput,
+  type St5Choice,
+  type St5Period,
+} from '../report/st5Chart.ts'
 import { panel, panelBody, panelHeader, panelTitle } from '../../components/panel.ts'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import {
@@ -89,7 +105,9 @@ import OvernightPanel from './OvernightPanel.tsx'
 import ResultOverlay, { type OverlayContent } from './ResultOverlay.tsx'
 import SlotPanel from './SlotPanel.tsx'
 import AutoStation from './AutoStation.tsx'
+import LinePicker from './LinePicker.tsx'
 import { useScanner } from './useScanner.ts'
+import { draftAdded, registerKiosk } from '../../lib/demoKiosk.ts'
 import { openRemoteStream } from '../../lib/remoteStream.ts'
 import { pageX } from '../../components/page.ts'
 import { numberFormat } from '../../lib/intl.ts'
@@ -226,11 +244,11 @@ export default function ScanPage({ kind = 'line' }: { kind?: KioskKind }) {
       key={stored.token}
       kind={kind}
       stored={stored}
-      onChangeStation={() => {
+      onChangeStation={(to) => {
         // Let go of the station (other devices on it carry on); fails quietly when the admin
-        // already removed this device.
+        // already removed this device. `to`: the admin chose another line's station (LinePicker).
         void stationApi.release(stored.token).catch(() => undefined)
-        setPreviousId(stored.station.id)
+        setPreviousId(to ?? stored.station.id)
         stationStore.saveStation(null, kind)
         setStored(null)
       }}
@@ -296,7 +314,16 @@ function issueOf(item: ScanItem): ReceivingIssue | null {
     barcode: p?.barcode ?? base.barcode,
     qty: r.qty ?? base.qty,
     product: p
-      ? { so: p.so_number, style: p.style, color: p.color, size: p.size, qty: p.qty, status: p.status_text }
+      ? {
+          so: p.so_number,
+          style: p.style,
+          color: p.color,
+          size: p.size,
+          line: jobLine(p),
+          stock: p.stock ?? null,
+          qty: p.qty,
+          status: p.status_text,
+        }
       : null,
     kind: r.result === 'FLAGGED' ? 'held' : 'rejected',
     reason: r.reason,
@@ -319,9 +346,10 @@ function Kiosk({
 }: {
   kind: KioskKind
   stored: StoredStation
-  onChangeStation: () => void
+  onChangeStation: (to?: number) => void
 }) {
   const { token, station } = stored
+  const { user } = useAuth()
   // /st5: every scan is a receipt at this station's process; no ID card, no process card or SELESAI.
   const receiving = kind === 'receiving'
   const [operator, setOperatorState] = useState<StoredOperator | null>(() =>
@@ -413,10 +441,18 @@ function Kiosk({
   const [storing, setStoring] = useState(false)
   // /st5: today's output per line from what is saved (the Excel "ST 5" chart), kept live.
   const [todayOutput, setTodayOutput] = useState<LineOutput[]>([])
-  // /st5: today's Kapasitas line (manpower typed in on the Kanban page): totals and the chart's numbers.
+  // /st5: today's Kapasitas line (manpower typed in on the screen Kapasitas line): totals and the chart's numbers.
   const [todayCapacity, setTodayCapacity] = useState<CapacityDay | null>(null)
   // /st5: the Output ST5 hari ini card is closed on every load until "Lihat laporan" (the user, 2026-12-18).
   const [outputOpen, setOutputOpen] = useState(false)
+  // /st5: the chart's period (the user, 2026-12-22), picked from the card's title and kept on the device:
+  // today as it comes in, the last work day, the week or the month up to today, or days picked by hand;
+  // the others are read only while the card is open on one of them.
+  const [outputChoice, setOutputChoice] = useState<St5Choice>(() => parseSt5Choice(localStorage.getItem(ST5_PERIOD_KEY)))
+  const [accumulated, setAccumulated] = useState<CapacityAccumulated | null>(null)
+  const [ranged, setRanged] = useState<{ from: string; to: string; data: CapacityPeriod } | null>(null)
+  const [periodProblem, setPeriodProblem] = useState<string | null>(null)
+  const accumulatedWanted = receiving && outputOpen && outputChoice.key !== 'today'
   // Until the first read, the lists show a loading ring instead of "nothing yet": the device's own
   // list (outbox) and what comes from the server (receipts, output chart).
   const [outboxLoaded, setOutboxLoaded] = useState(false)
@@ -614,6 +650,48 @@ function Kiosk({
 
   // /st5: any receipt saved anywhere (another ST5 device, a correction), a held receipt decided
   // on another device, or a correction in Admin > Shipment refreshes the chart and lists.
+  async function loadAccumulated() {
+    const choice = outputChoice
+    try {
+      if (choice.key === 'range') {
+        const data = await readApi.capacityRange(choice.from, choice.to)
+        setRanged({ from: choice.from, to: choice.to, data })
+      } else if (choice.key !== 'today') {
+        setAccumulated(await readApi.capacityAccumulated(localDay()))
+      }
+      setPeriodProblem(null)
+    } catch (e) {
+      // offline: keep the numbers on screen; a refusal (a range too long) is said
+      if (e instanceof ApiError) setPeriodProblem(e.message)
+    }
+  }
+  const refreshAccumulated = useEffectEvent(() => void loadAccumulated())
+  useEffect(() => {
+    if (!accumulatedWanted) return
+    const first = setTimeout(() => refreshAccumulated(), 0)
+    const timer = setInterval(() => refreshAccumulated(), FLAGS_REFRESH_MS)
+    return () => {
+      clearTimeout(first)
+      clearInterval(timer)
+    }
+  }, [accumulatedWanted, outputChoice.key, outputChoice.from, outputChoice.to])
+
+  /** A period from the card's title: kept on the device, and the card opens to show it. */
+  function chooseOutput(choice: St5Choice) {
+    setOutputChoice(choice)
+    setPeriodProblem(null)
+    localStorage.setItem(ST5_PERIOD_KEY, JSON.stringify(choice))
+    setOutputOpen(true)
+  }
+  // A week or a month is read again only when what it counts moves: a receipt saved at ST5 (not every
+  // scan of every line), a receipt edited, Kapasitas line typed in.
+  const accumulatedReload = useRef<ReturnType<typeof setTimeout> | null>(null)
+  function scheduleAccumulated() {
+    if (!accumulatedWanted) return
+    if (accumulatedReload.current) clearTimeout(accumulatedReload.current)
+    accumulatedReload.current = setTimeout(() => void loadAccumulated(), 2000)
+  }
+
   const outputReload = useRef<ReturnType<typeof setTimeout> | null>(null)
   function scheduleFlags() {
     if (outputReload.current) clearTimeout(outputReload.current)
@@ -622,14 +700,24 @@ function Kiosk({
   // Produksi: the line's change feed, so a scan confirmed on another computer of the line shows
   // in Daftar Produksi right away (and the 30 s refresh catches up when the feed is down).
   const outputStream = useEventStream(readApi.streamUrl(receiving ? null : station.line.code), {
-    scan: scheduleFlags,
+    scan: (item) => {
+      scheduleFlags()
+      if (item.status === 'ACCEPTED' && item.process_code === station.process?.code) scheduleAccumulated()
+    },
     change: (change) => {
       // transfer: the line sent goods (Kirim ke ST5) on another computer, so Daftar Produksi shows it.
       if (change.type === 'flag' || change.type === 'warehouse' || change.type === 'transfer') scheduleFlags()
-      // Manpower typed in on the Kanban page (tab Kapasitas line) moves the capacity marks of the chart.
-      if (receiving && change.type === 'master' && String(change.keys.what ?? '').startsWith('capacity')) scheduleFlags()
+      if (change.type === 'flag' || change.type === 'warehouse') scheduleAccumulated()
+      // Manpower typed in on the screen Kapasitas line moves the capacity marks of the chart.
+      if (receiving && change.type === 'master' && String(change.keys.what ?? '').startsWith('capacity')) {
+        scheduleFlags()
+        scheduleAccumulated()
+      }
     },
-    reconnect: () => void loadFlags(),
+    reconnect: () => {
+      void loadFlags()
+      if (accumulatedWanted) void loadAccumulated()
+    },
   })
 
   /** Edit a confirmed scan (Daftar Produksi, or a row of tab Dikirim ke ST5): cancel, qty, other barcode. */
@@ -854,6 +942,7 @@ function Kiosk({
     const draft = draftOf(current, st, op)
     if (!box || !draft) return false
     await box.add(scanItem(draft.body, draft.info), { draft: true })
+    draftAdded({ id: draft.body.scan_id, barcode: draft.body.barcode })
     return true
   }
 
@@ -1095,9 +1184,10 @@ function Kiosk({
     const add = async () => {
       const lookup = await looked
       const qty = receiveQty(lookup.state === 'found' ? lookup.data : null, barcode, await box.drafts())
+      const scanId = newScanId()
       await box.add(
         scanItem({
-          scan_id: newScanId(),
+          scan_id: scanId,
           barcode,
           station_id: station.id,
           action: 'SELESAI',
@@ -1110,6 +1200,7 @@ function Kiosk({
         }),
         { draft: true },
       )
+      draftAdded({ id: scanId, barcode })
     }
     const next = receiveChain.current.then(add, add)
     receiveChain.current = next.catch(() => undefined)
@@ -1507,6 +1598,35 @@ function Kiosk({
   }
   useScanner(handleScan)
 
+  // The demo bar (staging / make dev-demo) scans into this kiosk like a scanner, so its scans wait in
+  // Menunggu Konfirmasi / Daftar terima as real ones do (lib/demoKiosk.ts). A virtual scan of the same
+  // product again is meant: no "Scan ganda diabaikan".
+  const onDemoScan = useEffectEvent((code: string) => {
+    lastProduct.current = null
+    handleScan(code)
+  })
+  const demoState = useEffectEvent(() => ({
+    badge: operator?.badge ?? null,
+    card: slot.card?.code ?? null,
+    action: slot.action ?? null,
+  }))
+  const onDemoMark = useEffectEvent(async (id: string, qty: number) => {
+    if (receiving) await outbox.current?.updateDraft(id, { qty })
+    else await changeDraftQty(id, qty)
+    await outbox.current?.updateDraft(id, { demo: true })
+  })
+  useEffect(
+    () =>
+      registerKiosk({
+        kind: receiving ? 'receiving' : 'production',
+        line: station.line.code,
+        scan: (code) => onDemoScan(code),
+        state: () => demoState(),
+        mark: (id, qty) => onDemoMark(id, qty),
+      }),
+    [receiving, station.line.code],
+  )
+
   // /st5 "Baru di-scan": the drafts with their problems, the tags held or refused after Simpan, and
   // held tags from before (another session, or before a reload). Newest first.
   const receivingRows = useMemo<ReceivingRow[]>(() => {
@@ -1521,9 +1641,13 @@ function Kiosk({
           style: p.style,
           color: p.color,
           size: p.size,
+          line: jobLine(p),
+          stock: p.stock ?? null,
           qty: p.qty,
           status: p.status_text,
           photo: p.image_thumb_url ?? null,
+          shipping: p.shipping ?? null,
+          est: p.est_shipment ?? null,
         }
       }
       return d?.info
@@ -1532,6 +1656,7 @@ function Kiosk({
             style: d.info.style,
             color: d.info.color,
             size: d.info.size,
+            line: jobLine(d.info),
             qty: d.info.product_qty ?? 0,
             status: null,
           }
@@ -1582,9 +1707,13 @@ function Kiosk({
           style: f.product.style,
           color: f.product.color,
           size: f.product.size,
+          line: jobLine(f.product),
+          stock: f.product.stock ?? null,
           qty: f.product.qty,
           status: f.product.status_text,
           photo: f.product.image_thumb_url ?? null,
+          shipping: f.product.shipping ?? null,
+          est: f.product.est_shipment ?? null,
         },
         kind: 'held',
         problem: null,
@@ -1598,18 +1727,6 @@ function Kiosk({
       }))
     return [...draftRows, ...issueRows, ...older].sort((a, b) => b.at.localeCompare(a.at))
   }, [receiving, drafts, lookups, issues, flags])
-
-  // /st5: pieces of the product in the box still waiting in "Baru di-scan" (a UPC counts as its job).
-  const pendingPieces = useMemo(() => {
-    if (!receiving || !slot.barcode) return 0
-    const kanbanOf = (code: string) => {
-      const known = lookups.get(code)
-      return known && typeof known !== 'string' ? known.product.barcode : code
-    }
-    return drafts
-      .filter((d) => d.body.barcode === slot.barcode || kanbanOf(d.body.barcode) === slot.barcode)
-      .reduce((sum, d) => sum + (d.body.qty ?? 1), 0)
-  }, [receiving, slot.barcode, drafts, lookups])
 
   // /st5: saved rows of a barcode with a problem in "Baru di-scan" are marked in "Sudah disimpan":
   // over the kanban qty (red) wins over a repeat to decide (yellow).
@@ -1638,25 +1755,65 @@ function Kiosk({
   }, [unknownKey])
 
   // /st5: the Excel "ST 5" chart: every line of Kapasitas line (VERA … DEV) with its capacity, actual
-  // and variance; the receipts alone while Kapasitas line cannot be read.
-  const chartRows = st5Rows(todayCapacity, todayOutput)
+  // and variance; the receipts alone while Kapasitas line cannot be read. Another period: its sums.
+  const outputKey = outputChoice.key
+  const period =
+    outputKey === 'today'
+      ? null
+      : outputKey === 'range'
+        ? ranged && ranged.from === outputChoice.from && ranged.to === outputChoice.to
+          ? ranged.data
+          : null
+        : (accumulated?.[outputKey] ?? null)
+  const chartRows = outputKey === 'today' ? st5Rows(todayCapacity, todayOutput) : period ? periodRows(period) : []
+  const outputTitle = periodTitle(outputChoice, period)
+  const outputDay = localDay()
+  // Under each period in the title's list, the days it counts.
+  const periodHints: Record<St5Period, string> = {
+    today: 'Realtime, dari yang sudah disimpan',
+    previous: accumulated ? periodSpan(accumulated.previous) : 'Hari kerja terakhir sebelum hari ini',
+    week: periodSpan({ first: weekStart(outputDay), last: outputDay }),
+    month: periodSpan({ first: monthStart(outputDay), last: outputDay }),
+    range: '',
+  }
+  // Next to the title: the days the chart counts and, over several days, how many were work days.
+  const outputSpan =
+    outputKey === 'today'
+      ? null
+      : period
+        ? `${periodSpan(period)}${period.with_debt ? '' : ` · ${period.total.days} hari kerja`}`
+        : outputKey === 'range'
+          ? periodSpan({ first: outputChoice.from, last: outputChoice.to })
+          : outputKey === 'previous'
+            ? null
+            : periodHints[outputKey]
+  const outputLive = includesToday(outputChoice, outputDay)
 
   // /st5: today's output chart, a card of the list stack like Daftar terima and Sudah disimpan hari ini,
   // closed until "Lihat laporan" (the user, 2026-12-18), so the scan box has the whole width.
   const outputCard = receiving ? (
     <section aria-labelledby="output-title" className={panel}>
       <header className={`${panelHeader} transition-colors duration-300 ${outputOpen ? '' : 'border-b-transparent'}`}>
-        <h2 id="output-title" className={panelTitle}>
-          Output ST5 hari ini
-        </h2>
+        {/* The period is the title's filter (the user, 2026-12-22), like Realtime's cards: no row of its own,
+            so Daftar terima under it keeps its height. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 id="output-title" className={panelTitle}>
+            Output ST5
+          </h2>
+          <St5PeriodPicker choice={outputChoice} onChoose={chooseOutput} hints={periodHints} today={outputDay} />
+          {outputSpan && <span className="text-body-sm text-muted">{outputSpan}</span>}
+        </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="flex items-center gap-2 text-body text-muted">
-            <span
-              className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
-              aria-hidden="true"
-            />
-            {outputStream === 'live' ? 'Live' : 'Menyambung…'}
-          </p>
+          {/* Live only while the period counts today; no words after it (#82: they repeated the chart). */}
+          {outputLive && (
+            <p className="flex items-center gap-2 text-body text-muted">
+              <span
+                className={`size-2.5 rounded-full ${outputStream === 'live' ? 'bg-kale' : 'bg-sun'}`}
+                aria-hidden="true"
+              />
+              {outputStream === 'live' ? 'Live' : 'Menyambung…'}
+            </p>
+          )}
           <button
             type="button"
             aria-expanded={outputOpen}
@@ -1684,8 +1841,21 @@ function Kiosk({
       >
         <div className="min-h-0 overflow-hidden">
           <div className={`${panelBody} grid gap-3`}>
-            <CapacityStrip day={todayCapacity} />
-            <LineOutputChart rows={chartRows} label="Output ST5 hari ini per line" height={340} loading={!serverLoaded} />
+            <CapacityStrip
+              total={outputKey === 'today' ? (todayCapacity?.total ?? null) : (period?.total ?? null)}
+              note={period && !period.with_debt ? 'Kapasitas dan variance dari hari yang diisi, tanpa debt' : undefined}
+            />
+            {periodProblem && outputKey !== 'today' && (
+              <p role="alert" className="rounded-lg bg-red-soft px-3 py-2 font-semibold text-red">
+                {periodProblem}
+              </p>
+            )}
+            <LineOutputChart
+              rows={chartRows}
+              label={`${outputTitle} per line`}
+              height={340}
+              loading={outputKey === 'today' ? !serverLoaded : !period}
+            />
           </div>
         </div>
       </div>
@@ -1698,10 +1868,17 @@ function Kiosk({
     <div className={`flex min-h-full flex-col bg-snow pb-20 text-ink ${receiving ? 'lg:pb-0' : ''}`}>
       {/* Pinned to the top of the window: the menu, the screen name and the user stay in view while
           the page scrolls down to Daftar Produksi. Above the page (z-30), under pop-ups and toasts. */}
-      <header className={`sticky top-0 z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 flex flex-wrap items-center justify-between gap-6 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{receiving ? 'Penerimaan ST5' : 'Produksi'}</h1>
         </div>
+        {!receiving && user?.role === 'admin' && (
+          <LinePicker
+            current={station.line.code}
+            disabled={Boolean(operator || edit || slot.barcode || slot.card || slot.action)}
+            onChoose={(to) => onChangeStation(to)}
+          />
+        )}
       </header>
 
       {authProblem && (
@@ -1710,7 +1887,7 @@ function Kiosk({
             Perangkat ini tidak lagi tersambung ke {station.name}. Scan tetap tersimpan di perangkat ini; sambungkan lagi untuk
             mengirimnya.
           </p>
-          <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={onChangeStation}>
+          <button type="button" className="h-10 rounded-lg bg-blue px-5 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover" onClick={() => onChangeStation()}>
             Sambungkan lagi
           </button>
         </div>
@@ -1748,7 +1925,6 @@ function Kiosk({
             }
             onRescan={rescan}
             receiving={receiving}
-            pendingPieces={pendingPieces}
             below={
               receiving ? (
                 <TodayReceipts
@@ -1777,7 +1953,7 @@ function Kiosk({
                 leader (qty, Edit, Hapus, Konfirmasi), and Daftar Produksi under it, what was confirmed today
                 (same columns, 15px apart). Dikirim ke ST5: what the line sent today. */}
             {!receiving && (
-              <div className="flex min-w-0 flex-col gap-[15px]">
+              <div className="flex min-w-0 flex-col gap-[0.9375rem]">
                 <ProductionTabs current={tab} onSelect={setTab} waiting={confirmCount} sent={sentList.length} />
                 {tab === 'produksi' && (
                   <>
@@ -1838,7 +2014,7 @@ function Kiosk({
               // From 1024px the right column of the top row: Output ST5 its own height, Daftar terima the rest
               // (at least 240px; the page scrolls when the chart is open on a short window). Sudah disimpan hari
               // ini is under both columns (`below`).
-              <div className="flex min-w-0 flex-col gap-[15px] lg:flex-1">
+              <div className="flex min-w-0 flex-col gap-[0.9375rem] lg:flex-1">
                 {outputCard}
                 <RecentScans
                   rows={receivingRows}
@@ -2017,9 +2193,16 @@ function Kiosk({
 const oneDecimal = (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n)
 
 /** /st5: today's Actual / Kapasitas / Variance of Kapasitas line. */
-function CapacityStrip({ day }: { day: CapacityDay | null }) {
-  if (!day) return null
-  const { actual, capacity, variance } = day.total
+/** Actual / Kapasitas / Variance of the chart's period, over every line. */
+function CapacityStrip({
+  total,
+  note,
+}: {
+  total: { actual: number; capacity: number | null; variance: number | null; unfilled: number } | null
+  note?: string
+}) {
+  if (!total) return null
+  const { actual, capacity, variance } = total
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-line bg-snow px-3 py-2 text-body">
       <span>
@@ -2041,9 +2224,8 @@ function CapacityStrip({ day }: { day: CapacityDay | null }) {
           </span>
         )}
       </span>
-      {day.total.unfilled > 0 && (
-        <span className="text-body-sm text-sun-ink">{day.total.unfilled} line belum diisi</span>
-      )}
+      {total.unfilled > 0 && <span className="text-body-sm text-sun-ink">{total.unfilled} line belum diisi</span>}
+      {note && <span className="text-body-sm text-muted">{note}</span>}
     </div>
   )
 }

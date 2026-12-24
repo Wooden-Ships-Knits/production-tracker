@@ -144,6 +144,11 @@ class ScanRequest(BaseModel):
         description="The leader confirmed (Ya) working on this job, which the kanban planned for"
         " another line; logged with the scan",
     )
+    demo: bool = Field(
+        default=False,
+        description="Scanned by the demo bar into the kiosk (staging / dev-demo): kept as"
+        " detail.demo so Reset demo cancels it; ignored unless the demo is on (app/demo.py)",
+    )
     started_at: datetime | None = Field(
         default=None,
         description=(
@@ -198,6 +203,16 @@ class OrderBrief(BaseModel):
     closed: bool
 
 
+class JobStage(BaseModel):
+    """Pieces of a job at one place of the line (app/stages.py): Layar TV, /scan and /st5."""
+
+    key: str = Field(description="not_started, queue:<process>, work:<process>, to_st5")
+    kind: Literal["not_started", "queue", "work", "to_st5"]
+    label: str = Field(description="'Sedang rajut', 'Antri linking', 'Belum mulai', 'Menunggu ST5'")
+    rank: int = Field(description="Grows along the route; the list is the furthest first")
+    pcs: int
+
+
 class ProductBrief(BaseModel):
     barcode: str
     product_type: str
@@ -224,6 +239,22 @@ class ProductBrief(BaseModel):
         description="The line the kanban planned this job for (its LINE text if not known here)",
     )
     sent_to_st5: int = Field(default=0, description="Pieces the line sent to ST5 (Kirim ke ST5)")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column: ASAP, PRE PRODUCE, … (products.note)"
+    )
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        default=None,
+        description="How the SO ships: Salesforce's Est. Shipment (sf_shipping.py); none for SY",
+    )
+    est_shipment: str | None = Field(
+        default=None,
+        description="Salesforce's Est. Shipment of the SO, as named there ('01-05 FCL')",
+    )
+    stages: list[JobStage] = Field(
+        default_factory=list,
+        description="Where the job's pieces not received are: 'Antri linking', 'Menunggu ST5', the"
+        " furthest first (confirmed scans; none in responses stored before 2026-12-23)",
+    )
 
 
 class WorkDone(BaseModel):
@@ -277,6 +308,15 @@ class StationReceipt(BaseModel):
     station: str
     status: Literal["ACCEPTED", "FLAGGED"]
     note: str | None = Field(description="What an edit changed, e.g. 'Dikoreksi: salah scan'")
+    stock: str | None = Field(
+        default=None, description="The kanban STOCK? column: ASAP, PRE PRODUCE, …"
+    )
+    shipping: Literal["FCL", "AIR"] | None = Field(
+        default=None, description="How the SO ships, from Salesforce's Est. Shipment; none for SY"
+    )
+    est_shipment: str | None = Field(
+        default=None, description="Salesforce's Est. Shipment ('01-05 FCL')"
+    )
 
 
 class LineScanOtherLine(BaseModel):
@@ -410,12 +450,20 @@ class ScanEditChoices(BaseModel):
 
 
 class TransferCorrectionIn(BaseModel):
-    """An edit of a Kirim ke ST5 (Log transaksi): cancel it or lower its qty. Every edit is a new
-    row (st5_transfer_corrections), never an update."""
+    """An edit of a Kirim ke ST5 (Log transaksi), like a receipt's: cancel it, change its qty, or
+    move it to the job it really was. Every edit is a new row (st5_transfer_corrections), never an
+    update."""
 
     correction_id: uuid.UUID = Field(description="Idempotency key: the same id changes nothing")
-    kind: Literal["CANCEL", "QTY"]
-    qty: int | None = Field(default=None, ge=1, description="QTY: the send's right qty (lower)")
+    kind: Literal["CANCEL", "QTY", "BARCODE"]
+    qty: int | None = Field(
+        default=None,
+        ge=1,
+        description="QTY: the send's right qty, at most its qty + its scan's pieces not sent yet",
+    )
+    barcode: str | None = Field(
+        default=None, description="BARCODE: the job (barcode or UPC) whose pieces were sent"
+    )
     reason: str = Field(min_length=5, max_length=200)
 
 
@@ -436,12 +484,17 @@ class LogRow(BaseModel):
     at: datetime
     place: str | None = Field(description="The line it happened at, or ST5")
     station: str | None
-    job_line: str | None = Field(description="The job's kanban line")
+    job_line: str | None = Field(
+        description="The job's kanban line (its LINE text when no line here has that code)"
+    )
     barcode: str
     so_number: str | None
     style: str | None
     color: str | None
     size: str | None
+    account: str | None = Field(default=None, description="The kanban ACCOUNT (SY, WH0, …)")
+    stock: str | None = Field(default=None, description="The kanban STOCK? column (products.note)")
+    process_code: str | None = None
     process_label: str | None
     part: str | None
     action: str | None
@@ -459,6 +512,11 @@ class LogRow(BaseModel):
     edits: int = Field(description="How many times it was edited")
     from_edit: bool = Field(description="Pieces an edit added (its own row, as in Daftar Produksi)")
     can_edit: bool = Field(description="This account may edit it now")
+    max_qty: int | None = Field(
+        default=None,
+        description="A send: the most pieces Ubah qty may set (its qty + its scan's pieces not"
+        " sent yet)",
+    )
 
 
 class LogTransactions(BaseModel):
@@ -781,6 +839,11 @@ class ItemRow(BaseModel):
     last_scanned_at: datetime | None
     sent_qty: int = Field(description="Pieces the line sent to ST5 (Kirim ke ST5)")
     last_sent_at: datetime | None = Field(description="The line's last Kirim ke ST5 of the job")
+    stages: list[JobStage] = Field(
+        default_factory=list,
+        description="Where the job's pieces not received are ('Antri linking', 'Sedang rajut',"
+        " 'Menunggu ST5'), the furthest first; they and received_qty add up to qty",
+    )
 
 
 class ItemList(BaseModel):
@@ -805,6 +868,15 @@ class ItemDetail(BaseModel):
     open_lots: list[OpenLot]
     events: list[FeedItem]
     transfers: list[ItemTransfer] = Field(description="Kirim ke ST5 of the job, oldest first")
+
+
+class JobDetail(BaseModel):
+    """Detail of a job for Transaksi and Status Barang: the job and its route's progress (as every
+    account sees them) and its transactions of the account's scope, newest first."""
+
+    item: ItemRow
+    steps: list[StepProgress]
+    transactions: list[LogRow]
 
 
 class WipProcess(BaseModel):
@@ -1169,6 +1241,9 @@ class SettingsOut(BaseModel):
     work_breaks: list[tuple[str, str]]
     # Kapasitas line: PULANG with fewer hours than this = Tidak full time.
     full_day_hours: float
+    # Layar TV: Target tutup box and Target DHL/shipment ("HH:MM").
+    box_close_at: str
+    shipment_at: str
 
 
 # A time of day as the factory writes it, "07:00".
@@ -1189,6 +1264,8 @@ class SettingsPatch(BaseModel):
     work_start: TimeOfDay | None = None
     work_breaks: list[tuple[TimeOfDay, TimeOfDay]] | None = Field(default=None, max_length=6)
     full_day_hours: float | None = Field(default=None, gt=0, le=24)
+    box_close_at: TimeOfDay | None = None
+    shipment_at: TimeOfDay | None = None
 
     @model_validator(mode="after")
     def _breaks_in_order(self) -> "SettingsPatch":
@@ -1639,6 +1716,12 @@ class ProductionTotals(BaseModel):
     problems: int
 
 
+class ProductionChannel(BaseModel):
+    channel: Literal["SY", "WH0"] = Field(description="WH0 = Wholesale, SAMPLE WH0 included")
+    target: int = Field(description="Kanban qty of its jobs shown")
+    received: int = Field(description="Of those, finished at the last step (ST5)")
+
+
 class ProductionStage(BaseModel):
     process_code: str
     label: str
@@ -1704,6 +1787,9 @@ class ProductionReport(BaseModel):
         description="The Operator filter's choices: workers who scanned a job of this product type"
     )
     totals: ProductionTotals
+    channels: list[ProductionChannel] = Field(
+        description="SY and WH0, always both; jobs of any other ACCOUNT are only in totals"
+    )
     stages: list[ProductionStage]
     sos: list[ProductionSo]
     problems: list[ProductionProblem]
@@ -1745,6 +1831,9 @@ class KanbanJob(BaseModel):
         " every part touched at the furthest step, at least the furthest step (Status Barang)"
     )
     received: int = Field(description="Pieces done at the route's last step (ST5)")
+    stages: list[JobStage] = Field(
+        description="Where its pieces not received are ('Antri linking 3'), the furthest first"
+    )
     state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
     sheet: dict[str, str | None] = Field(
         description="The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang)"
@@ -2251,6 +2340,47 @@ class CapacityMonthly(BaseModel):
     total: CapacityMonthCells
 
 
+class CapacityPeriodCells(BaseModel):
+    days: int = Field(description="Days the line was filled in")
+    actual: float = Field(description="Pieces received (and typed service / sample rep), every day")
+    actual_filled: float = Field(description="Pieces received on the days filled in")
+    capacity: float | None = Field(
+        description="Capacity of the days filled in: without debt, or the day's own for one day"
+    )
+    variance: float | None = Field(description="actual_filled - capacity")
+
+
+class CapacityPeriodRow(CapacityPeriodCells):
+    line: str
+    short_code: str | None
+    sy: float
+    wh0: float
+    sample: float
+    swatch: float
+    service: float
+    output_sample_rep: float
+
+
+class CapacityPeriodTotal(CapacityPeriodCells):
+    unfilled: int = Field(description="Lines without a day filled in")
+
+
+class CapacityPeriod(BaseModel):
+    first: dt.date
+    last: dt.date
+    with_debt: bool = Field(description="One day with its own debt (Hari sebelumnya)")
+    rows: list[CapacityPeriodRow]
+    total: CapacityPeriodTotal = Field(description="days: work days, any line filled in")
+
+
+class CapacityAccumulated(BaseModel):
+    as_of: datetime
+    date: dt.date
+    previous: CapacityPeriod = Field(description="The last work day before date")
+    week: CapacityPeriod = Field(description="Monday to date")
+    month: CapacityPeriod = Field(description="The 1st to date")
+
+
 class MinutesMatch(BaseModel):
     total: int
     by_code: int
@@ -2389,6 +2519,13 @@ class St5HourlyLine(BaseModel):
     efficiency: float | None = Field(
         description="MINUTE PRODUCE minutes / (MP x effective_hours x 60), as the card"
     )
+    by_hour: list[float | None] = Field(
+        description="The line's receipts in each hour of `hours` (null: an hour still to come)"
+    )
+    hour_targets: list[float | None] = Field(
+        description="capacity x the hour's effective minutes / (hours x 60), per hour of `hours`;"
+        " 0 in a break or after the line's day, null without a capacity"
+    )
 
 
 class ShipmentCounts(BaseModel):
@@ -2444,6 +2581,38 @@ class ShipmentToday(BaseModel):
     rows: list[ShipmentTodayRow]
 
 
+class ShipmentPivotCell(BaseModel):
+    complete: int
+    wip: int
+
+
+class ShipmentPivotRow(BaseModel):
+    ship_date: dt.date
+    so: str | None = Field(description="Empty: the Shopify orders of that ship date")
+    status: str = Field(description="WH0: Salesforce order type; Shopify: SY")
+    cells: dict[str, ShipmentPivotCell] = Field(
+        description="Per line code; BELUM KANBAN = no job yet"
+    )
+
+
+class ShipmentPivotSource(BaseModel):
+    key: Literal["wholesale", "shopify"]
+    label: str
+    read_at: datetime | None = Field(description="The last good read")
+    checked_at: datetime | None
+    error: str | None = Field(description="Why the latest read failed; the rows are from read_at")
+
+
+class ShipmentPivot(BaseModel):
+    """Shipment, the screen (app/shipment_pivot.py). Totals are worked out by the browser."""
+
+    from_: dt.date = Field(alias="from")
+    to: dt.date
+    lines: list[str] = Field(description="Column order")
+    rows: list[ShipmentPivotRow]
+    sources: list[ShipmentPivotSource] = Field(description="The sources set up")
+
+
 class St5HourlyNoCapacity(BaseModel):
     line: str
     received: float
@@ -2489,6 +2658,97 @@ class St5Hourly(BaseModel):
     week_to: dt.date
     week_days: int
     hours: list[St5HourlyHour]
+
+
+# ---- Layar TV (app/line_display.py) -------------------------------------------------------------
+
+
+class ClientOrderLine(BaseModel):
+    path: list[str] = Field(
+        description="The planned line, then each line that scanned the job without being one of"
+        " it; empty for jobs without a line"
+    )
+    moved: bool = Field(description="Scanned at a line other than the plan: 'IMA → PARWATI'")
+    jobs: int
+    qty: int
+    received: int
+    stages: list[JobStage] = Field(description="Where this line's pieces are")
+
+
+class ClientOrderTally(BaseModel):
+    jobs: int
+    qty: int = Field(description="Kanban qty of the jobs due this week")
+    received: int = Field(description="Received at the route's last step, at most each job's qty")
+    left: int
+    late: int = Field(description="Pieces not received of jobs due before today")
+    next_due: dt.date | None = Field(description="The first HARI of a job not received yet")
+    pct: float = Field(description="received / qty, 0 to 1")
+    done: bool
+    stages: list[JobStage] = Field(
+        description="Where the pieces not received are on the line, the furthest first"
+    )
+    lines: list[ClientOrderLine] = Field(
+        description="The lines of the jobs: working on them first, then done, then not started"
+    )
+
+
+class ClientOrderItem(ClientOrderTally):
+    """A style of an SO at one line (`lines` holds that one line)."""
+
+    so: str | None = Field(
+        description="'SO 73747' (the SO's key), 'Tanpa SO'; null for a Shopify style over its"
+        " orders"
+    )
+    style: str = Field(description="The kanban's style, or 'Tanpa style'")
+    sos: int = Field(description="Orders (SOs) of the style: 1, or a Shopify style's orders")
+
+
+class ClientOrderRow(ClientOrderTally):
+    client: str = Field(description="Salesforce's Ship To Name, Shopify (SY), the ACCOUNT, or SO n")
+    kind: Literal["sy", "salesforce", "account", "so", "none"]
+    sos: int
+    items: list[ClientOrderItem] = Field(
+        description="The client's styles per SO: open first, those a line works on first"
+    )
+
+
+class ClientOrderTotal(BaseModel):
+    clients: int
+    done_clients: int
+    jobs: int
+    qty: int
+    received: int
+    left: int
+    late: int
+    pct: float
+
+
+class SalesforceState(BaseModel):
+    configured: bool = Field(description="False: no Salesforce copy, clients are SOs")
+    read_at: datetime | None
+    error: str | None
+
+
+class ClientOrders(BaseModel):
+    week_from: dt.date
+    week_to: dt.date
+    salesforce: SalesforceState
+    total: ClientOrderTotal
+    rows: list[ClientOrderRow]
+
+
+class LineDisplay(BaseModel):
+    """Layar TV: today's Output per jam ST5 with every line's hours, and the week's clients."""
+
+    as_of: datetime
+    lines: list[str] | None = Field(
+        description="The lines shown (the TV's choice, of line_choices); null = every line"
+    )
+    line_choices: list[str] = Field(description="Every line of Kapasitas line, in its order")
+    box_close_at: str = Field(description='Target tutup box, the setting ("HH:MM")')
+    shipment_at: str = Field(description='Target DHL/shipment, the setting ("HH:MM")')
+    hourly: St5Hourly
+    clients: ClientOrders
 
 
 class WipSection(BaseModel):
@@ -2569,3 +2829,75 @@ class ShipmentBalance(BaseModel):
     total: BalanceCounts
 
     model_config = _ALIASED
+
+
+# ---- Demo bar (spec 2026-12-21-demo-bar-design.md) ------------------------------------------
+
+
+class DemoStatus(BaseModel):
+    enabled: bool = Field(description="The demo bar is on for this account on this database")
+    demo: bool = Field(
+        description="This server runs the demo (DEMO_TOOLS and the database marker), logged in "
+        "or not"
+    )
+
+
+class DemoHit(BaseModel):
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    line: str | None
+
+
+class DemoStep(BaseModel):
+    process_code: str
+    label: str
+    started: int = Field(description="Pieces started at this process now (process_progress)")
+    finished: int = Field(description="Pieces finished at this process now")
+    card: str | None = Field(
+        default=None,
+        description="The process card a worker scans for it (the kiosk mode scans it); None = none",
+    )
+
+
+class DemoWorker(BaseModel):
+    badge: str
+    name: str
+
+
+class DemoJob(DemoHit):
+    product_type: str
+    state: Literal["not_started", "in_progress", "at_qc", "line_done", "received"]
+    steps: list[DemoStep] = Field(description="The route's processes up to the send step")
+    sent: int = Field(description="Pieces sent to ST5 now (after the sends' edits)")
+    received: int = Field(description="Pieces received at ST5 now")
+    workers: list[DemoWorker] = Field(description="Who scanned at the line's stations, most first")
+    demo_rows: int = Field(description="Demo transactions Reset would cancel")
+
+
+class DemoStepTarget(BaseModel):
+    process_code: str
+    started: int = Field(ge=0)
+    finished: int = Field(ge=0)
+
+
+class DemoApplyIn(BaseModel):
+    """The job as it should be after Terapkan: targets, not differences. Only forward."""
+
+    operator_badge: str | None = Field(default=None, description="Who the line's scans are of")
+    steps: list[DemoStepTarget]
+    sent: int = Field(ge=0)
+    received: int = Field(ge=0)
+
+
+class DemoApplied(BaseModel):
+    written: int = Field(description="Transactions made (scans, sends, receipts)")
+    job: DemoJob
+
+
+class DemoReset(BaseModel):
+    cancelled: int = Field(description="Demo transactions cancelled (receipts, sends, scans)")
+    job: DemoJob

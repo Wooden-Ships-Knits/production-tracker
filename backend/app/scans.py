@@ -19,7 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import changes, product_photos, style_parts
+from app import changes, product_photos, sf_shipping, stages, style_parts
 from app.clock import app_tz, now_utc
 from app.config import get_settings
 from app.deps import get_setting
@@ -478,6 +478,10 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         image_match=photo["match"] if photo else ("color" if product.image_url else None),
         sent_to_st5=sent_qty(session, product.barcode),
         planned_line=planned_line(session, product),
+        stock=(product.note or "").strip() or None,
+        **sf_shipping.of(product.so_number, product.channel),
+        # Where its pieces are ("Antri linking 6", "Menunggu ST5 2"), as Layar TV says it.
+        stages=stages.brief_stages(route, steps, product.qty) if route else [],
     )
 
 
@@ -541,10 +545,12 @@ def process_scan(
     *,
     source: str = "station",
     confirmed_by: str | None = None,
+    demo: bool = False,
 ) -> dict[str, Any]:
     """Validate and record one scan; returns the ScanResponse body. Commits. `confirmed_by`: the
     account logged in on the kiosk that sent it (the leader who pressed Konfirmasi, the warehouse
-    on /st5), kept in detail for Log transaksi."""
+    on /st5), kept in detail for Log transaksi. `demo`: made by the demo bar (app/demo.py), kept as
+    detail.demo so its Reset finds it."""
     barcode = req.barcode.strip().upper()
     at = req.scanned_at if req.scanned_at.tzinfo else req.scanned_at.replace(tzinfo=UTC)
     session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:b))"), {"b": barcode})
@@ -711,6 +717,8 @@ def process_scan(
             **({"scanned_code": scanned_code} if scanned_code else {}),
             # Who sent it: the account logged in on the kiosk (Log transaksi, "Oleh").
             **({"confirmed_by": confirmed_by} if confirmed_by else {}),
+            # Made by the demo bar (app/demo.py): its Reset cancels only these.
+            **({"demo": True} if demo else {}),
             # Typed by the leader at confirmation (kanban SO missing, no MULAI scanned).
             **({"so_number": req.so_number.strip()} if req.so_number else {}),
             # A job of another line: planned line, the line that did it, the leader's Ya.

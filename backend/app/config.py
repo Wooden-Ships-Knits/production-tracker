@@ -48,6 +48,33 @@ class Settings(BaseSettings):
     shipment_sheet_id: str = ""
     shipment_sheet_name: str = "ST5 Live Feed"
     shipment_feed_minutes: int = 15
+    # Shipment, the screen (app/shipment_sources.py): WH0 from wholesale-dashboard's
+    # GET /api/export/paid-orders (its EXPORT_API_KEY), Shopify from the Drive xlsx LIST SHIPMENT
+    # SHOPIFY, read with a Google service account key file. A source without its settings is off.
+    wholesale_api_url: str = ""
+    wholesale_api_key: str = ""
+    # For now WH0 comes from the reps' PROBLEM LIST sheet, tab Shipment Plan (the user, 2026-12-23:
+    # "untuk sekarang pakai data dari spreadsheet problem sheet dulu"), read with the same service
+    # account as the Shopify file (shared with it). Set: WH0 is read there, not from the dashboard.
+    wh0_sheet_id: str = ""
+    wh0_sheet_tab: str = "Shipment Plan"
+    shopify_drive_file_id: str = ""
+    google_credentials_path: str = ""
+    shipment_pivot_minutes: int = 15
+    # Off on a laptop that uses the production database (docker-compose.prod-db.yml): a read that
+    # changes what is shown writes an `import` change row there.
+    enable_shipment_sources: bool = True
+    # FCL / AIR on /st5 (app/sf_shipping.py): web-apps' Salesforce copy (database shopify on
+    # reports-vm, the wholesale dashboard's), read with a role that may only read
+    # salesforce.sales_order (deploy/warehouse-role.sql). The address holds the password: .env only,
+    # never returned or logged. Empty: no FCL / AIR. Read with the broker every
+    # `sf_shipping_minutes`.
+    salesforce_database_url: str = ""
+    sf_shipping_minutes: int = 10
+    # The demo bar (spec 2026-12-21-demo-bar-design.md): on only together with the database marker
+    # settings.demo_database (staging-refresh-db.sh, make dev-demo) and for an admin. Never in
+    # production.
+    demo_tools: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

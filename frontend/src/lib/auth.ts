@@ -8,11 +8,17 @@ export const SCREENS = [
   { to: '/scan', label: 'Produksi', note: 'Scan worker dan konfirmasi leader', roles: ['admin', 'leader'] },
   { to: '/st5', label: 'Penerimaan ST5', note: 'Gudang: terima barang, 1 scan = 1 qty', roles: ['admin', 'warehouse'] },
   { to: '/hari-ini', label: 'Kanban', note: 'Yang harus selesai hari ini per line', roles: ['admin', 'leader', 'warehouse'] },
+  // Its own entry (the user, 2026-12-22; a Kanban tab from 2026-12-14): a leader fills in their own line.
+  { to: '/kapasitas-line', label: 'Kapasitas line', note: 'Manpower dan kapasitas tiap line per hari', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/hp', label: 'Scanner HP', note: 'Kamera HP sebagai scanner stasiun', roles: ['admin', 'leader', 'warehouse'] },
   { to: '/dashboard', label: 'Dashboard line', note: 'Andon untuk TV', roles: ['admin', 'leader', 'warehouse'] },
+  // The board for the 50-inch TV on the floor (the user, 2026-12-22): every line, full window; a TV may open
+  // it on a read key too.
+  { to: '/layar-tv', label: 'Layar TV', note: 'Output per jam, target, performa line dan order klien', roles: ['admin', 'leader', 'warehouse'] },
   // Two menu entries since the user's 2026-12-14 ask (one /laporan with grouped tabs before).
   { to: '/laporan-produksi', label: 'Laporan produksi', note: 'Realtime per SO, analisis, output, efisiensi, WIP, balance shipment', roles: ['admin'] },
   { to: '/laporan-gudang', label: 'Laporan gudang', note: 'Ringkasan ST5, rekap bulanan, log scan, sisa shipment', roles: ['admin', 'warehouse'] },
+  { to: '/shipment', label: 'Shipment', note: 'WH0 dan Shopify per line: complete dan WIP tiap tanggal kirim', roles: ['admin', 'warehouse'] },
   { to: '/performa-worker', label: 'Performa worker', note: 'Waktu kerja dan proses tiap worker', roles: ['admin', 'warehouse'] },
   // Every account, its own scope: admin every line and ST5, a leader their line, gudang ST5 (the user, 2026-12-18).
   { to: '/transaksi', label: 'Transaksi', note: 'Semua scan dan kiriman ST5, edit dan log-nya', roles: ['admin', 'leader', 'warehouse'] },

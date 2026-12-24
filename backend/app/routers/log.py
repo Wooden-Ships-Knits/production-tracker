@@ -12,7 +12,13 @@ from sqlalchemy.orm import Session
 from app import transaction_log
 from app.db import get_session
 from app.deps import SessionUser, current_user
-from app.schemas import LogEvents, LogTransactions, TransferCorrected, TransferCorrectionIn
+from app.schemas import (
+    JobDetail,
+    LogEvents,
+    LogTransactions,
+    TransferCorrected,
+    TransferCorrectionIn,
+)
 from app.transfers import correct_transfer
 
 router = APIRouter(prefix="/api/log", tags=["log"])
@@ -47,6 +53,17 @@ def log_events(
     return transaction_log.events(session, user, day_from, day_to, place, target)
 
 
+@router.get("/job/{barcode}", response_model=JobDetail)
+def log_job(
+    barcode: str,
+    user: SessionUser = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Detail of one job: the job, how far each step of its route is, and its transactions of
+    the account's scope (whatever their date), newest first; read only."""
+    return transaction_log.job(session, user, barcode)
+
+
 transfers_router = APIRouter(prefix="/api/transfers", tags=["log"])
 
 
@@ -57,5 +74,6 @@ def correct(
     user: SessionUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Cancel a Kirim ke ST5 or lower its qty, with a reason: the line's leader and admins."""
+    """Edit a Kirim ke ST5 like a receipt (cancel, qty, barcode), with a reason: the line's leader
+    and admins."""
     return correct_transfer(session, user, transfer_id, body)

@@ -205,6 +205,33 @@ def test_receipts_of_today_for_the_st5_screen(client: TestClient, st: Stations) 
     assert [(r["status"], r["qty"]) for r in res.json()] == [("ACCEPTED", 1), ("ACCEPTED", 2)]
 
 
+def test_receipts_of_today_show_a_kanban_line_without_stations(
+    client: TestClient, st: Stations
+) -> None:
+    """A job whose kanban LINE is no line here (RUPIASIH) still shows that line at /st5."""
+    make_product("5550001", so_number="#303829", line=None, kanban_line="RUPIASIH")
+    assert scan(client, st["ST5"], "5550001", "SELESAI", qty=1, at=now_utc())["result"] == "OK"
+    res = client.get("/api/station/receipts", headers=auth(st["ST5"][1]))
+    assert [r["line"] for r in res.json()] == ["RUPIASIH"]
+
+
+def test_the_product_brief_carries_the_kanban_stock_column(
+    client: TestClient, st: Stations
+) -> None:
+    """/st5 Daftar terima shows the kanban's STOCK? (kept as products.note)."""
+    make_product("5550002", so_number="SO-260612-0073098")
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE products SET note = 'PRE PRODUCE' WHERE barcode = '5550002'"))
+    looked = client.get("/api/station/products/5550002", headers=auth(st["ST5"][1])).json()
+    assert looked["product"]["stock"] == "PRE PRODUCE"
+    looked = client.get(f"/api/station/products/{EIGHT}", headers=auth(st["ST5"][1])).json()
+    assert looked["product"]["stock"] is None
+    # "Sudah disimpan hari ini" has it too.
+    assert scan(client, st["ST5"], "5550002", "SELESAI", qty=1, at=now_utc())["result"] == "OK"
+    res = client.get("/api/station/receipts", headers=auth(st["ST5"][1]))
+    assert [r["stock"] for r in res.json()] == ["PRE PRODUCE"]
+
+
 def test_the_st5_screen_resolves_without_an_id_card(client: TestClient, st: Stations) -> None:
     """/st5 has no operator login: receipts and decisions come without a badge."""
     assert scan(client, st["ST5"], EIGHT, "SELESAI", qty=2, at=t(0), badge=None)["result"] == "OK"

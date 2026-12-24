@@ -6,15 +6,15 @@ the column of their first scan, and one who scanned PULANG before Jam kerja penu
 column (`grp`, 'none' = not counted) or give them other hours; NULL = as the scans say. One row per
 worker and factory date, kept like the typed cells of `line_capacity_days` (who and when).
 
-Revision ID: 0033
-Revises: 0032
+Revision ID: 0035
+Revises: 0034
 Create Date: 2026-12-21
 """
 
 from alembic import op
 
-revision = "0033"
-down_revision = "0032"
+revision = "0035"
+down_revision = "0034"
 branch_labels = None
 depends_on = None
 
@@ -22,7 +22,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE capacity_workers (
+        CREATE TABLE IF NOT EXISTS capacity_workers (
             day date NOT NULL,
             badge text NOT NULL,
             grp text CHECK (grp IN ('mp_rajut', 'mp_linking', 'mp_finishing', 'mp_qc_leader',
@@ -37,4 +37,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP TABLE capacity_workers")
+    op.execute("DROP TABLE IF EXISTS capacity_workers")

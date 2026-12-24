@@ -244,7 +244,9 @@ def test_cancelling_a_send_makes_it_sendable_and_editable(client: TestClient, st
     assert correct_scan(client, done, kind="QTY", qty=2).status_code == 409
 
     res = correct_transfer(client, sent["transfer_id"], kind="QTY", qty=4)
-    assert res.status_code == 422  # only lower
+    assert res.status_code == 422  # the same qty
+    res = correct_transfer(client, sent["transfer_id"], kind="QTY", qty=5)
+    assert res.status_code == 422  # every piece of the scan is sent already
     res = correct_transfer(client, sent["transfer_id"], kind="QTY", qty=1)
     assert res.status_code == 200, res.text
     assert res.json()["qty"] == 1
@@ -377,3 +379,137 @@ def test_worker_and_process_edits_say_what_changed(client: TestClient, st: Stati
         ("PROCESS", "KNIT", "LINKING", 2, 0),
         ("WORKER", "Operator Satu", "Operator Dua", 2, 0),
     ]
+
+
+def test_a_row_carries_the_kanban_account_stock_and_line(client: TestClient, st: Stations) -> None:
+    """Data transaksi has the columns of /st5 Sudah disimpan hari ini too (the user, 2026-12-19)."""
+    make_product("1000000012", qty=2, account="WH0", line=None, kanban_line="ASTIN - RUPI")
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text("UPDATE products SET note = 'PRE PRODUCE' WHERE barcode = '1000000012'")
+        )
+    receipt = scan(client, st["ST5"], "1000000012", "SELESAI", at=t(1), badge=None, qty=1)
+    assert receipt["result"] == "OK", receipt
+    login(client)
+
+    row = next(r for r in log(client)["rows"] if r["id"] == receipt["scan_id"])
+    assert row["account"] == "WH0"
+    assert row["stock"] == "PRE PRODUCE"
+    assert row["job_line"] == "ASTIN - RUPI"
+
+
+def test_a_job_detail_has_its_transactions_of_the_account_scope(
+    client: TestClient, st: Stations
+) -> None:
+    """Detail (the user, 2026-12-19): the job and its steps for every account, and its transactions
+    whatever their date, but only those of the account's scope, with their edits."""
+    knit = scan(client, st["RAJUT"], JOB, "MULAI", at=t(0), qty=3)["scan_id"]
+    receipt = scan(client, st["ST5"], JOB, "SELESAI", at=t(2), badge=None, qty=1)["scan_id"]
+    scan(client, st["RAJUT"], OTHER, "MULAI", at=t(3), qty=1)
+    login(client)
+    assert correct_scan(client, knit, kind="QTY", qty=2).status_code == 200
+
+    res = client.get(f"/api/log/job/{JOB}")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["item"]["barcode"] == JOB
+    assert body["steps"][0]["process_code"] == "KNIT"
+    rows = {r["id"]: r for r in body["transactions"]}
+    assert set(rows) == {knit, receipt}
+    assert (rows[knit]["qty"], rows[knit]["original_qty"], rows[knit]["edits"]) == (2, 3, 1)
+    assert rows[knit]["process_code"] == "KNIT"
+
+    make_user("gudang", "warehouse", line_code=None)
+    login(client, "gudang", USER_PASSWORD)
+    assert {r["id"] for r in client.get(f"/api/log/job/{JOB}").json()["transactions"]} == {receipt}
+    assert client.get("/api/log/job/9999999999").status_code == 404
+
+
+def send_part(client: TestClient, st: Stations, scan_id: str, qty: int) -> dict[str, Any]:
+    res = client.post(
+        "/api/station/transfers",
+        json={"items": [{"scan_id": scan_id, "qty": qty}]},
+        headers={**auth(st["QC"][1]), **CSRF},
+    )
+    assert res.status_code == 200, res.text
+    sent: dict[str, Any] = res.json()[0]
+    return sent
+
+
+def test_a_send_goes_up_to_the_pieces_of_its_scan_not_sent_yet(
+    client: TestClient, st: Stations
+) -> None:
+    """Ubah qty of a send, like a receipt's (the user, 2026-12-21): lower or higher, never above
+    the pieces of its scan not sent yet."""
+    done = finished(client, st, 5)
+    login(client)
+    sent = send_part(client, st, done, 2)
+    rows = {r["id"]: r for r in log(client)["rows"]}
+    assert rows[sent["transfer_id"]]["max_qty"] == 5
+
+    res = correct_transfer(client, sent["transfer_id"], kind="QTY", qty=6)
+    assert res.status_code == 422, res.text
+    assert res.json()["error"]["code"] == "over_left"
+    res = correct_transfer(client, sent["transfer_id"], kind="QTY", qty=4)
+    assert (res.status_code, res.json()["qty"]) == (200, 4), res.text
+    # 1 piece is left to send; the send may now go up to 5, and a new send takes the last one.
+    rows = {r["id"]: r for r in log(client)["rows"]}
+    assert (rows[sent["transfer_id"]]["qty"], rows[sent["transfer_id"]]["max_qty"]) == (4, 5)
+    assert send(client, st, done)["qty"] == 1
+    history = edits(client, target=sent["transfer_id"])
+    assert [(e["edit_kind"], e["before"], e["after"]) for e in history] == [("QTY", 2, 4)]
+    assert [c["keys"]["qty"] for c in changes("transfer")] == [2, 2, 1]
+
+
+def test_a_send_moves_to_the_job_it_really_was(client: TestClient, st: Stations) -> None:
+    """Ganti barcode of a send (the user, 2026-12-21): taken back here and sent from the right
+    job's SELESAI not sent yet, at the time of the original send."""
+    done = finished(client, st, 3)
+    login(client)
+    sent = send(client, st, done)
+    # The right job has no SELESAI at QC yet: nothing to send from.
+    res = correct_transfer(client, sent["transfer_id"], kind="BARCODE", barcode=OTHER)
+    assert res.status_code == 422, res.text
+    assert res.json()["error"]["code"] == "not_sendable"
+    assert (
+        correct_transfer(client, sent["transfer_id"], kind="BARCODE", barcode=JOB).status_code
+        == 422
+    )
+    assert (
+        correct_transfer(client, sent["transfer_id"], kind="BARCODE", barcode="9").status_code
+        == 422
+    )
+
+    first = scan(client, st["QC"], OTHER, "SELESAI", at=t(1), qty=2)["scan_id"]
+    second = scan(client, st["QC"], OTHER, "SELESAI", at=t(2), qty=2)["scan_id"]
+    res = correct_transfer(
+        client, sent["transfer_id"], kind="BARCODE", barcode=OTHER, reason="Salah kirim barang"
+    )
+    assert (res.status_code, res.json()["qty"]) == (200, 0), res.text
+
+    rows = log(client)["rows"]
+    old = next(r for r in rows if r["id"] == sent["transfer_id"])
+    assert (old["qty"], old["status"], old["can_edit"]) == (0, "cancelled", False)
+    moved = [r for r in rows if r["kind"] == "transfer" and r["barcode"] == OTHER]
+    assert sorted(r["qty"] for r in moved) == [1, 2]  # oldest SELESAI first, all 3 pieces
+    assert all(r["from_edit"] and r["note"] == "Hasil koreksi: Salah kirim barang" for r in moved)
+    assert {r["at"] for r in moved} == {old["at"]}
+    # The job's scan has its pieces back to send again; the right job's first scan is sent in full.
+    assert send(client, st, done)["qty"] == 3
+    assert send(client, st, second)["qty"] == 1
+    assert (
+        client.post(
+            "/api/station/transfers",
+            json={"scan_ids": [first]},
+            headers={**auth(st["QC"][1]), **CSRF},
+        ).json()[0]["qty"]
+        == 2
+    )
+
+    (edit,) = edits(client, target=sent["transfer_id"])
+    assert (edit["edit_kind"], edit["before"], edit["after"], edit["to_barcode"]) == (
+        "BARCODE",
+        3,
+        0,
+        OTHER,
+    )

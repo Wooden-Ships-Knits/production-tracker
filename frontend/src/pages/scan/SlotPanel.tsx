@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import type { StationConfig, StepProgress } from '../../lib/api.ts'
+import type { ProductBrief, StationConfig } from '../../lib/api.ts'
 import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
-import { productTypeLabel } from '../../lib/format.ts'
+import { productTypeLabel, shortSo } from '../../lib/format.ts'
+import { jobLine } from '../../lib/receiving.ts'
+import JobStages from '../../components/JobStages.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
+import { ShipPills } from './ShipInfo.tsx'
 
 interface SlotPanelProps {
   /** Who is logged in at the station (from their ID card), or null. */
@@ -22,8 +25,6 @@ interface SlotPanelProps {
   receiving?: boolean
   /** /st5: under both columns, the whole width (Sudah disimpan hari ini; the user, 2026-12-19). */
   below?: ReactNode
-  /** /st5: pieces of the product on screen waiting in "Baru di-scan" (not saved yet). */
-  pendingPieces?: number
 }
 
 /** Where /st5 keeps the Produk box folded ('small'); nothing = the whole box. */
@@ -171,25 +172,31 @@ const ICON_PATHS: Record<'operator' | 'product' | 'process' | 'start' | 'finish'
   ),
 }
 
-/** /st5, above the product's name (until "Sembunyikan gambar"): its photo from the shoot's Dropbox, "Foto warna lain"
+/** /st5, above the product's name: its photo from the shoot's Dropbox, "Foto warna lain"
  * when only the style was found (the user, 2026-12-18), or a box saying there is none (also when the picture fails to
  * load). Keyed by the URL where it is used, so a new product tries again. */
+/** The photo fills the Produk box (the user, 2026-12-21: "perbesar lagi gambarnya mengikuti size divnya"): the
+ * box's width, square, below 1024px; from 1024px, where the box is as tall as the top row, the height the name
+ * and the facts under it leave. */
+const PHOTO_BOX = 'aspect-square w-full max-h-96 lg:aspect-auto lg:max-h-none lg:min-h-40 lg:flex-1'
+
 function ProductPhoto({ url, match }: { url: string | null | undefined; match?: 'color' | 'style' | null }) {
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
   if (url && state !== 'failed') {
     return (
-      <figure className="grid justify-items-center gap-1">
+      <figure className="flex min-h-0 w-full flex-1 flex-col items-center gap-1">
         {/* A pulsing skeleton while the photo loads (the first fetch from Dropbox takes a few seconds). */}
-        <div className="relative size-40">
+        <div className={`relative ${PHOTO_BOX}`}>
           {state === 'loading' && (
             <div className="absolute inset-0 animate-pulse rounded-lg bg-line" role="status" aria-label="Memuat foto" />
           )}
+          {/* White around the garment once it is shown, like the photo's own background (the user, 2026-12-21). */}
           <img
             src={url}
             alt="Foto produk"
             onLoad={() => setState('shown')}
             onError={() => setState('failed')}
-            className={`size-40 rounded-lg border border-line bg-subtle object-contain transition-opacity ${state === 'shown' ? 'opacity-100' : 'opacity-0'}`}
+            className={`absolute inset-0 size-full rounded-lg border border-line bg-paper object-contain transition-opacity ${state === 'shown' ? 'opacity-100' : 'opacity-0'}`}
           />
         </div>
         {match === 'style' && state === 'shown' && <figcaption className="text-body-sm text-sun-ink">Foto warna lain</figcaption>}
@@ -197,7 +204,7 @@ function ProductPhoto({ url, match }: { url: string | null | undefined; match?: 
     )
   }
   return (
-    <div className="grid size-40 content-center justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-subtle px-3">
+    <div className={`grid content-center justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-subtle px-3 ${PHOTO_BOX}`}>
       {/* image-off, lucide (ISC) */}
       <svg
         viewBox="0 0 24 24"
@@ -320,7 +327,7 @@ function Field({
         <p className={`font-display ${compact ? 'text-h3' : 'text-h1'} ${active ? 'text-blue' : 'text-muted'}`}>{label}</p>
       )}
       {/* On /scan 5px more between the title and the icon under it (9px, not 4px; the user, 2026-12-18). */}
-      <div className={`flex w-full min-w-0 flex-1 flex-col justify-center ${compact ? 'mt-[5px]' : ''}`}>{children}</div>
+      <div className={`flex w-full min-w-0 flex-1 flex-col justify-center ${compact ? 'mt-[0.3125rem]' : ''}`}>{children}</div>
       {onRescan && (
         <div className={`mt-auto grid w-full gap-2 ${compact ? 'pt-2' : 'pt-3'}`}>
           {problem && (
@@ -356,22 +363,51 @@ function ProductQty({ total, status }: { total: number; status: SlotStatus }) {
   return <p className="text-body-lg font-semibold tabular-nums">{status.qty ?? total} pcs</p>
 }
 
-/** /st5, under the product: what the warehouse has of this job, in words, counting the tags still
- * waiting in "Baru di-scan": "ST5: 3 tersimpan +1 belum disimpan, dari 4". */
-function ReceivedSoFar({ product, pending }: { product: { qty: number; steps: StepProgress[] }; pending: number }) {
+/** /st5: the scanned job as bullet points (the user, 2026-12-19): type, colour, size, SO, account (SY,
+ * WH0, …), the kanban's line, and what ST5 saved of it / its qty ("0/1"; the pieces not
+ * saved yet show in Daftar terima, the user, 2026-12-19). Each fact is bullet · label · colon · value in
+ * columns of its own, so the colons line up and a long value wraps under itself, never under its label
+ * (the user, 2026-12-21: "masih berantakan"). Two equal columns from 320px, in pairs (Jenis / Size, SO /
+ * Akun, Line / ST5) with Warna, the long one, across both, at most 512px wide in the middle; one column below
+ * that. */
+function ProductFacts({ product }: { product: ProductBrief }) {
   const last = product.steps.at(-1)
-  if (!last) return null
+  const facts: { label: string; value: ReactNode; wide?: boolean }[] = [
+    { label: 'Jenis', value: productTypeLabel(product.product_type) },
+    { label: 'Size', value: product.size },
+    { label: 'Warna', value: product.color, wide: true },
+    {
+      label: 'SO',
+      value: product.so_number ? <span title={product.so_number}>{shortSo(product.so_number)}</span> : null,
+    },
+    { label: 'Akun', value: product.account ?? product.channel },
+    { label: 'Line', value: jobLine(product) },
+  ]
+  if (last) {
+    facts.push({
+      label: last.label,
+      value: (
+        <span className="tabular-nums" title={`${last.finished_qty} dari ${product.qty} tersimpan`}>
+          {last.finished_qty}/{product.qty}
+        </span>
+      ),
+    })
+  }
   return (
-    <p
-      className={`justify-self-center rounded-sm px-3 py-1 text-body-sm ${
-        pending > 0 ? 'bg-sun-soft text-sun-ink' : 'bg-subtle text-ink'
-      }`}
-    >
-      <span className="font-semibold">{last.label}:</span> <span className="tabular-nums">{last.finished_qty}</span>{' '}
-      tersimpan
-      {pending > 0 && <span className="font-semibold tabular-nums"> +{pending} belum disimpan</span>}
-      <span className="tabular-nums">, dari {product.qty}</span>
-    </p>
+    <div className="@container w-full">
+      <ul className="mx-auto grid max-w-lg grid-cols-1 gap-x-6 gap-y-1 text-left text-body @xs:grid-cols-2">
+        {facts.map(({ label, value, wide }) => (
+          <li key={label} className={`grid min-w-0 grid-cols-[0.75rem_2.75rem_0.75rem_1fr] ${wide ? '@xs:col-span-2' : ''}`}>
+            <span className="text-muted" aria-hidden="true">
+              •
+            </span>
+            <span className="text-muted">{label}</span>
+            <span className="text-muted">:</span>
+            <span className="min-w-0 font-semibold break-words text-ink">{value || '–'}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -392,16 +428,12 @@ export default function SlotPanel(props: SlotPanelProps) {
     children,
     receiving = false,
     below,
-    pendingPieces = 0,
   } = props
   const title = headline(slot, status, receiving)
 
   const lookup = slot.lookup?.state === 'found' ? slot.lookup.data : null
   const product = lookup?.product
   const facts = product ? [product.color, product.size].filter(Boolean) : []
-  // /st5: the photo shows after every product scan (the user, 2026-12-18); "Sembunyikan gambar" hides it
-  // for that product only, the next one shows its photo again.
-  const [photoHiddenOf, setPhotoHiddenOf] = useState<string | null>(null)
   // /st5: the Produk box folded to a strip so the lists get the width (the user, 2026-12-18); kept on the
   // device like the sidebar, from 1024px only (stacked, the box is always whole).
   const [small, setSmall] = useState(() => receiving && localStorage.getItem(PRODUK_KEY) === 'small')
@@ -410,7 +442,6 @@ export default function SlotPanel(props: SlotPanelProps) {
     if (next) localStorage.setItem(PRODUK_KEY, 'small')
     else localStorage.removeItem(PRODUK_KEY)
   }
-  const showPhoto = receiving && !!slot.barcode && photoHiddenOf !== slot.barcode
   const actionCode = station.default_action ? `barcode ${station.default_action}` : 'barcode MULAI atau SELESAI'
   // The process the worker is on (from the process card), for the sentences in Proses and Aksi.
   const processName = status.process?.label ?? slot.card?.process_name ?? null
@@ -431,13 +462,13 @@ export default function SlotPanel(props: SlotPanelProps) {
           list half of the height each (the user, 2026-12-19). Kecilkan slides the left column to a 64px strip:
           only its width animates; the box keeps its width (20% of this row, `cqw`), clipped and faded, so
           nothing in it lays out again on every frame (the user, 2026-12-18: a grid change was choppy). */}
-      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_112px)] lg:gap-[15px]' : 'contents'}>
-      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[15px]' : '@container flex flex-col'}>
+      <div className={receiving ? 'flex flex-col gap-8 lg:min-h-[calc(100dvh_-_7rem_-_var(--demo-bar-h))] lg:gap-[0.9375rem]' : 'contents'}>
+      <div className={receiving ? '@container flex flex-col gap-8 lg:flex-[1_1_0] lg:flex-row lg:gap-[0.9375rem]' : '@container flex flex-col'}>
         <div
           className={
             receiving
-              ? `relative flex min-w-0 flex-col lg:shrink-0 lg:overflow-clip lg:[overflow-clip-margin:16px] lg:transition-[width] lg:duration-300 lg:ease-out ${
-                  small ? 'lg:w-16' : 'lg:w-[calc((100cqw_-_15px)/5)]'
+              ? `relative flex min-w-0 flex-col lg:shrink-0 lg:overflow-clip lg:[overflow-clip-margin:1rem] lg:transition-[width] lg:duration-300 lg:ease-out ${
+                  small ? 'lg:w-16' : 'lg:w-[calc((100cqw_-_0.9375rem)/5)]'
                 }`
               : 'contents'
           }
@@ -479,7 +510,7 @@ export default function SlotPanel(props: SlotPanelProps) {
               : // Four in a row where each still gets about 200px, 2 × 2 below that, stacked on a phone. By the
                 // width of this row, not the window's: the open sidebar takes 200px (the user, 2026-12-23: at
                 // 1270px they were stacked and Menunggu Konfirmasi was below the fold).
-                'flex flex-col gap-[11px] @2xl:grid @2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @5xl:flex @5xl:flex-row @5xl:gap-[15px]'
+                'flex flex-col gap-[0.6875rem] @2xl:grid @2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @5xl:flex @5xl:flex-row @5xl:gap-[0.9375rem]'
           }
         >
           {/* /st5 needs no ID card: the product is scanned straight away. */}
@@ -569,7 +600,7 @@ export default function SlotPanel(props: SlotPanelProps) {
             // /st5: the compact box of /scan; in two columns (1024px and up) as tall as the top row.
             className={
               receiving
-                ? `min-h-[150px] min-w-0 flex-1 lg:min-h-60 lg:w-[calc((100cqw_-_15px)/5)] lg:transition-[opacity,visibility] lg:duration-300 ${
+                ? `min-h-[9.375rem] min-w-0 flex-1 lg:min-h-60 lg:w-[calc((100cqw_-_0.9375rem)/5)] lg:transition-[opacity,visibility] lg:duration-300 ${
                     small ? 'lg:invisible lg:opacity-0' : ''
                   }`
                 : 'min-h-28 min-w-0 flex-1'
@@ -605,47 +636,20 @@ export default function SlotPanel(props: SlotPanelProps) {
             {!slot.barcode ? (
               <ScanPrompt text="Scan barcode produk" need={status.need} wanted="barcode" compact />
             ) : receiving ? (
-              // /st5: no icon; the product's photo, the name, then type, what ST5 has, colour / size and
-              // "Sembunyikan gambar" / "Lihat gambar" (the user, 2026-12-18).
-              <div className="grid justify-items-center gap-2">
-                {showPhoto && product && <ProductPhoto key={product.image_url ?? ''} url={product.image_url} match={product.image_match} />}
+              // /st5: no icon; the product's photo after every scan (no Sembunyikan gambar since 2026-12-19), the
+              // name, then what to know about the job as bullet points (the user, 2026-12-19).
+              <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2">
+                {product && <ProductPhoto key={product.image_url ?? ''} url={product.image_url} match={product.image_match} />}
                 {product?.style ? (
                   <p className="font-display text-h2">{product.style}</p>
                 ) : (
                   <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
                 )}
-                {product && (
-                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
-                    <p className="rounded-full border border-line bg-subtle px-3 py-0.5 text-body-sm font-semibold text-ink">
-                      {productTypeLabel(product.product_type)}
-                    </p>
-                    <ReceivedSoFar product={product} pending={pendingPieces} />
-                    {facts.length > 0 && <p className="text-body text-muted">{facts.join(', ')}</p>}
-                    <button
-                      type="button"
-                      aria-expanded={showPhoto}
-                      onClick={() => setPhotoHiddenOf(showPhoto ? slot.barcode : null)}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 text-body-sm font-semibold text-blue hover:bg-blue-soft"
-                    >
-                      {/* image, lucide (ISC) */}
-                      <svg
-                        viewBox="0 0 24 24"
-                        className="size-3.5"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <rect x="3" y="3" width="18" height="18" rx="2" />
-                        <circle cx="9" cy="9" r="2" />
-                        <path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21" />
-                      </svg>
-                      {showPhoto ? 'Sembunyikan gambar' : 'Lihat gambar'}
-                    </button>
-                  </div>
-                )}
+                {/* The kanban's STOCK? and FCL / AIR from Salesforce, right under the name (the user, 2026-12-22). */}
+                {product && <ShipPills stock={product.stock} shipping={product.shipping} est={product.est_shipment} />}
+                {product && <ProductFacts product={product} />}
+                {/* Where the job's pieces are, ST5's own place first: what is still to come (the user, 2026-12-23). */}
+                {product && <JobStages stages={product.stages} />}
                 {slot.lookup?.state === 'loading' && <Loading text="Memuat produk…" size="sm" />}
                 {slot.lookup?.state === 'offline' && (
                   <p className="text-body text-sun-ink">
@@ -664,12 +668,21 @@ export default function SlotPanel(props: SlotPanelProps) {
                   )}
                   {/* The product's name only; the barcode stands in while the product is unknown. */}
                   {product?.style ? (
-                    <p className="py-[3px] font-display text-h2">{product.style}</p>
+                    <p className="py-[0.1875rem] font-display text-h2">{product.style}</p>
                   ) : (
                     <p className="font-display text-h2 tabular-nums break-all">{slot.barcode}</p>
                   )}
                   {product && <ProductQty total={product.qty} status={status} />}
                   {facts.length > 0 && <p className="text-body text-muted">{facts.join(', ')}</p>}
+                  {/* Where the job's pieces are ("Antri linking 6"), the scanned process's places outlined
+                      (the user, 2026-12-23). */}
+                  {product && (
+                    <JobStages
+                      stages={product.stages}
+                      process={status.process?.code ?? null}
+                      received={product.steps.at(-1)?.done_qty ?? 0}
+                    />
+                  )}
                   {slot.lookup?.state === 'loading' && (
                     <Loading text="Memuat produk…" size="sm" className="justify-self-center" />
                   )}
@@ -685,7 +698,7 @@ export default function SlotPanel(props: SlotPanelProps) {
         </div>
         </div>
         {/* /st5: the right column, as tall as the Produk box. */}
-        <div className={`${receiving ? 'lg:flex-1' : 'mt-[27px]'} flex min-w-0 flex-col gap-8 empty:hidden`}>
+        <div className={`${receiving ? 'lg:flex-1' : 'mt-[1.6875rem]'} flex min-w-0 flex-col gap-8 empty:hidden`}>
           {children}
         </div>
       </div>

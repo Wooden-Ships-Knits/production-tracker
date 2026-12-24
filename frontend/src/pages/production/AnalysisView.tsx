@@ -75,7 +75,7 @@ function Loading({ state, children }: { state: PanelState<unknown>; children: Re
   if (state.error) return <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">{state.error}</p>
   if (!state.data) return <Spinner size="sm" text="Memuat data…" />
   return (
-    <div className="grid gap-[15px]" aria-busy={state.stale}>
+    <div className="grid gap-[0.9375rem]" aria-busy={state.stale}>
       {state.stale && <Spinner size="sm" text="Memuat data…" />}
       <div className={state.stale ? 'pointer-events-none opacity-50 transition-opacity' : 'transition-opacity'}>{children}</div>
     </div>
@@ -156,7 +156,7 @@ const orDash = (n: number | null) => (n === null ? <span className="text-muted">
 function TrenPanel({ data, action }: { data: AnalysisOutput; action?: ReactNode }) {
   const totals = data.days.map((_, i) => data.rows.reduce((n, r) => n + (r.per_day[i] ?? 0), 0))
   return (
-    <div className="grid gap-[15px]">
+    <div className="grid gap-[0.9375rem]">
       <Card title="Pcs selesai per proses per hari" aside={action}>
         <Table
           columns={[
@@ -266,7 +266,7 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
   const styles = useCardSearch(data.by_style, styleText, 'Cari style', 'style')
   const sos = useCardSearch(data.top_sos, soText, 'Cari SO', 'SO')
   return (
-    <div className="grid gap-[15px]">
+    <div className="grid gap-[0.9375rem]">
       <p className="text-body-sm text-muted">Posisi saat ini: filter periode tidak berlaku di panel ini.</p>
       <Card
         title="Per style"
@@ -275,7 +275,7 @@ function BarangPanel({ data, now }: { data: AnalysisProducts; now: number }) {
       >
         <GroupTable groups={styles.rows} label="Style" empty={styles.searching ? 'Tidak ada style yang cocok.' : undefined} resetKey={styles.resetKey} />
       </Card>
-      <div className="grid gap-[15px] xl:grid-cols-2">
+      <div className="grid gap-[0.9375rem] xl:grid-cols-2">
         <Card title="Per tipe produk">
           <GroupTable groups={data.by_type.map((g) => ({ ...g, key: typeName(g.key) }))} label="Tipe" />
         </Card>
@@ -317,7 +317,7 @@ function WorkerPanel({ data, now }: { data: AnalysisWorkers; now: number }) {
   const perWorker = useCardSearch(data.workers, workerText, 'Cari worker', 'worker')
   const noMatch = 'Tidak ada yang cocok.'
   return (
-    <div className="grid gap-[15px]">
+    <div className="grid gap-[0.9375rem]">
       <Card title="Sedang dikerjakan sekarang" note={<CardNote count={lots.count} text="Lot MULAI yang belum SELESAI, live" />} aside={lots.box}>
         <Table
           columns={[
@@ -434,7 +434,7 @@ export default function AnalysisView({ apiKey, tick, onAuth }: { apiKey?: string
   const key = `${panel}|${JSON.stringify(ranged)}|${apiKey ?? ''}`
 
   return (
-    <div className="grid gap-[15px]">
+    <div className="grid gap-[0.9375rem]">
       {/* Which panel first, above the filters (the user, 2026-12-11). */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Panel analisis" className="flex flex-wrap gap-2">

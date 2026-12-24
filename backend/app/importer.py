@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app import changes
 from app.clock import now_utc, today_local
 from app.errors import ApiError
+from app.master_data import kanban_line_text, line_code_of
 from app.models import Line, Operator, ProcessProgress, Product, ScanEvent
 from app.progress import Counts, add_to_lane, load_lanes, load_progress
 from app.routing import load_route
@@ -265,7 +266,7 @@ def _product_from_databarang(row: dict[str, Any]) -> dict[str, Any]:
         "season": season,
         "collection": collection,
         "rep_name": None,
-        "line": cell_str(fields["line"]),
+        "line": kanban_line_text(cell_str(fields["line"])),
         "upc": cell_str(fields["upc"]),
         "sku": cell_str(fields["sku"]),
         "account": cell_str(fields["account"]),
@@ -297,7 +298,7 @@ def _product_from_template(row: dict[str, Any]) -> dict[str, Any]:
         "season": season,
         "collection": cell_str(fields["collection"]),
         "rep_name": cell_str(fields["rep_name"]),
-        "line": cell_str(fields["line"]),
+        "line": kanban_line_text(cell_str(fields["line"])),
         "upc": cell_str(fields["upc"]),
         "sku": cell_str(fields["sku"]),
         "account": cell_str(fields["account"]),
@@ -325,12 +326,13 @@ def _upsert_products(
         line_name = item.pop("line")
         item.pop("family")
         unreadable += item.pop("unreadable")
-        line_id = lines.get((line_name or "").upper())
+        code = line_code_of(line_name)  # RUPIASIH is RUPI (LINE_ALIASES)
+        line_id = lines.get(code)
         if line_name and line_id is None:
             unknown_lines[line_name] = unknown_lines.get(line_name, 0) + 1
         if barcode in unique:
             duplicates += 1  # the last row of a repeated code wins
-        kanban_line = (line_name or "").strip().upper() or None
+        kanban_line = code or None
         unique[barcode] = {
             **item,
             "barcode": barcode,

@@ -14,6 +14,8 @@ import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
 import ReceiptEditDialog, { type EditableReceipt } from '../shared/ReceiptEditDialog.tsx'
 import EventList from './EventList.tsx'
 import { KIND_LABEL, productText } from './logText.ts'
+import ItemDetailSheet, { type DetailSubject } from './ItemDetailSheet.tsx'
+import { rowSubject } from './itemDetail.ts'
 import TimelineSheet, { type TimelineSubject } from './TimelineSheet.tsx'
 import TransactionList from './TransactionList.tsx'
 
@@ -23,7 +25,8 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['key']
 
-/** The edit dialog's view of a row: a receipt may go up to the pieces scanned, a send only down. */
+/** The edit dialog's view of a row: a receipt may go up to the pieces scanned, a send up to the pieces of its scan
+ * not sent yet (the server's `max_qty`). */
 function editable(row: LogRow): EditableReceipt {
   return {
     scan_id: row.id,
@@ -32,16 +35,14 @@ function editable(row: LogRow): EditableReceipt {
     at: row.at,
     product: productText(row),
     action: row.kind === 'scan' && (row.action === 'MULAI' || row.action === 'SELESAI') ? row.action : undefined,
-    max_qty: row.kind === 'receipt' ? editMaxQty(row.qty, row.original_qty) : undefined,
+    max_qty:
+      row.kind === 'receipt'
+        ? editMaxQty(row.qty, row.original_qty)
+        : row.kind === 'transfer'
+          ? (row.max_qty ?? row.qty)
+          : undefined,
   }
 }
-
-/** Data transaksi's row as the subject of its timeline. */
-const rowSubject = (row: LogRow): TimelineSubject => ({
-  ...row,
-  summary:
-    row.qty === row.original_qty ? `${row.qty} pcs` : `awal ${row.original_qty} pcs, sekarang ${row.qty} pcs`,
-})
 
 /** A log event's transaction as the subject of its timeline. */
 const eventSubject = (e: LogEvent): TimelineSubject => ({ ...e, id: e.target_id, kind: e.target_kind })
@@ -67,6 +68,7 @@ export default function TransaksiPage() {
   const [problem, setProblem] = useState<string | null>(null)
   const [editing, setEditing] = useState<LogRow | null>(null)
   const [timeline, setTimeline] = useState<TimelineSubject | null>(null)
+  const [detail, setDetail] = useState<DetailSubject | null>(null)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const set = (changes: Record<string, string>) => {
@@ -121,11 +123,11 @@ export default function TransaksiPage() {
   useEventStream(readApi.streamUrl(null), { scan: scheduleLoad, change: scheduleLoad, reconnect: scheduleLoad })
 
   const period = from === to ? from : `${from} ${to}`
-  const done = (row: LogRow, qty: number) => {
+  const done = (row: LogRow, qty: number, barcode?: string) => {
     setEditing(null)
     toast.add({
       title: `${KIND_LABEL[row.kind]} dikoreksi`,
-      description: qty === 0 ? 'Dibatalkan' : `Sekarang ${qty} pcs`,
+      description: barcode ? `Pindah ke ${barcode}` : qty === 0 ? 'Dibatalkan' : `Sekarang ${qty} pcs`,
       type: 'success',
     })
     void load()
@@ -133,14 +135,14 @@ export default function TransaksiPage() {
 
   return (
     <div className="min-h-full bg-snow text-ink">
-      <header className={`sticky top-0 z-30 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}>
+      <header className={`sticky top-page z-30 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}>
         <div className={titleRow}>
           <h1 className="font-display text-h2">Transaksi</h1>
         </div>
         <PageTabs label="Transaksi" tabs={TABS} current={tab} onSelect={(next) => set({ tab: next === 'log' ? 'log' : '' })} />
       </header>
 
-      <main className={`grid min-w-0 gap-[15px] py-6 ${pageX}`}>
+      <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
         <FilterPanel
           label="Filter transaksi"
           summary={filterSummary([rangeText(from, to, daysAgo(0)), admin ? place || 'Semua line dan ST5' : places.join(', ')])}
@@ -175,6 +177,7 @@ export default function TransaksiPage() {
             loading={loading}
             onEdit={setEditing}
             onHistory={(row) => setTimeline(rowSubject(row))}
+            onDetail={(row) => setDetail(row)}
           />
         ) : (
           <EventList rows={events} period={period} loading={loading} onOpen={(e) => setTimeline(eventSubject(e))} />
@@ -187,10 +190,11 @@ export default function TransaksiPage() {
           production={editing.kind === 'scan'}
           transfer={editing.kind === 'transfer'}
           onClose={() => setEditing(null)}
-          onDone={(result) => done(editing, result.qty)}
+          onDone={(result) => done(editing, result.qty, result.barcode)}
         />
       )}
       {timeline && <TimelineSheet subject={timeline} onClose={() => setTimeline(null)} />}
+      {detail && <ItemDetailSheet subject={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }

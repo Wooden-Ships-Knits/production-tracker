@@ -9,7 +9,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import changes, kanban_prune, kanban_sync, product_photos, shipment_feed
+from app import (
+    changes,
+    kanban_prune,
+    kanban_sync,
+    product_photos,
+    sf_shipping,
+    shipment_feed,
+    shipment_sources,
+)
 from app.broker import broker, conninfo_from_url
 from app.config import get_settings
 from app.errors import error_response, register_error_handlers
@@ -20,6 +28,7 @@ from app.routers import (
     admin_style_parts,
     auth,
     capacity,
+    demo,
     health,
     photos,
     read_v1,
@@ -66,6 +75,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             tasks.append(asyncio.create_task(product_photos.sync_forever()))
         if shipment_feed.configured():
             tasks.append(asyncio.create_task(shipment_feed.sync_forever()))
+        if settings.enable_shipment_sources and shipment_sources.any_configured():
+            tasks.append(asyncio.create_task(shipment_sources.sync_forever()))
+        if sf_shipping.configured():
+            tasks.append(asyncio.create_task(sf_shipping.sync_forever()))
     yield
     for task in tasks:
         task.cancel()
@@ -143,6 +156,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_style_parts.router)
     app.include_router(capacity.router)
     app.include_router(photos.router)
+    app.include_router(demo.router)
     return app
 
 

@@ -7,6 +7,7 @@ import { useEventStream } from '../../lib/useEventStream.ts'
 import { cellX, panel, panelFooter, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
 import FilterPanel from '../../components/FilterPanel.tsx'
 import FilterSelect from '../../components/FilterSelect.tsx'
+import { StageLines } from '../../components/JobStages.tsx'
 import { filterSummary, rangeText } from '../../components/filterText.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
@@ -15,26 +16,29 @@ import { usePagination } from '../../components/usePagination.tsx'
 import { daysAgo, monthsAgo } from '../report/PeriodFilter.tsx'
 import KanbanUpload from './KanbanUpload.tsx'
 import DropboxSync from './DropboxSync.tsx'
-import CapacityInput from './CapacityInput.tsx'
 import { pageX } from '../../components/page.ts'
 import PageTabs from '../../components/PageTabs.tsx'
-import { kanbanTab, kanbanTabs } from './kanbanTabs.ts'
+import { KANBAN_TABS, kanbanTab } from './kanbanTabs.ts'
 import { EMPTY, STATE_LABEL, statusColumns, workLabel, workProgress, type JobColumn } from './kanbanStatus.ts'
 import { dateFormat } from '../../lib/intl.ts'
 import { monthOf, monthRange } from './kanbanMonths.ts'
 import { searchJobs } from './kanbanSearch.ts'
 import SearchInput from '../../components/SearchInput.tsx'
+import { btn } from '../admin/styles.ts'
+import ItemDetailSheet, { type DetailSubject } from '../log/ItemDetailSheet.tsx'
 
 const th = `${cellX} py-2 text-left text-body-sm font-semibold text-muted whitespace-nowrap`
 const thNum = `${th} text-right`
 // One line per job, like the sheet; the list scrolls sideways.
-const td = `${cellX} py-2.5 align-top whitespace-nowrap`
+// Text in the middle of the row, level with Status Barang's Detail button (the user, 2026-12-21).
+const td = `${cellX} py-2.5 align-middle whitespace-nowrap`
 const tdNum = `${td} text-right tabular-nums`
-// Status Barang on a narrow desktop (the user, 2026-12-23): Diterima and Status stay in view at the right while
-// the rest scrolls under them, and only a very long style or colour is cut (the whole one on hover).
+// Status Barang: Detail stays in view at the right edge while the list scrolls sideways; on a narrow desktop
+// (the user, 2026-12-23) Status stays next to it, so Posisi shows at its edge before scrolling, and only a very long style or colour is cut (the
+// whole one on hover).
+const detailCol = 'sticky right-0 w-24 min-w-24 max-w-24 shadow-[-1px_0_0_var(--color-line)] lg:shadow-none'
 const PINNED: Record<string, string> = {
-  received: 'lg:sticky lg:right-36 lg:shadow-[-1px_0_0_var(--color-line)]',
-  state: 'lg:sticky lg:right-0 lg:w-36 lg:min-w-36 lg:max-w-36',
+  state: 'lg:sticky lg:right-24 lg:w-36 lg:min-w-36 lg:max-w-36 lg:shadow-[-1px_0_0_var(--color-line)]',
 }
 const CUT: Record<string, string> = { style: 'lg:max-2xl:max-w-56', color: 'lg:max-2xl:max-w-38' }
 const dateInput = 'h-10 rounded-lg border border-line bg-paper px-3 text-body font-normal text-ink hover:border-blue'
@@ -44,10 +48,6 @@ const monthName = (month: string) =>
   dateFormat({ month: 'long', year: 'numeric' }).format(new Date(`${month}-01T00:00:00`))
 /** The Bulan choice of a range typed by hand. */
 const OWN_RANGE = 'rentang'
-
-/** "Sen, 7 Des". */
-const dayName = (iso: string) =>
-  dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 
 // Data Barang is the kanban's DATABARANG sheet as it is (the user, 2026-12-14: "samakan aja"): its
 // columns, titles and cells (`KanbanJob.sheet`, app/kanban_today.py SHEET_COLUMNS), nothing added.
@@ -90,8 +90,7 @@ export default function KanbanTodayPage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const leaderLine = user?.role === 'leader' ? (user.line?.code ?? null) : null
-  // Kapasitas line is one day (`day`); Data Barang a HARI range (`dari` / `sampai`).
-  const day = params.get('day') || daysAgo(0)
+  // A HARI range (`dari` / `sampai`).
   const defaultFrom = monthsAgo(RANGE_MONTHS)
   const dayTo = params.get('sampai') || daysAgo(0)
   const dayFrom = params.get('dari') || (defaultFrom <= dayTo ? defaultFrom : dayTo)
@@ -105,10 +104,9 @@ export default function KanbanTodayPage() {
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Upload Kanban (admin): a file or pasted cells, checked in a pop-up before they are imported.
   const [uploading, setUploading] = useState(false)
-  // Two tabs (the user, 2026-12-14): Data Barang, the day's jobs, and Kapasitas line (admin and the warehouse
-  // account every line, a leader their own, as the server allows). The day and line filters serve both.
-  const canFillCapacity = user != null && (user.role !== 'leader' || leaderLine !== null)
-  const tab = kanbanTab(params, canFillCapacity)
+  // Two tabs: Data Barang and Status Barang, the same jobs and filters (Kapasitas line, the third until the
+  // user's 2026-12-22 ask, is its own screen in the sidebar).
+  const tab = kanbanTab(params)
   const [tick, setTick] = useState(0)
 
   const set = (changes: Record<string, string>) => {
@@ -152,7 +150,6 @@ export default function KanbanTodayPage() {
 
   const jobs = data?.rows ?? EMPTY_JOBS
   const search = params.get('cari') ?? ''
-  const isToday = day === daysAgo(0)
   // The months with a job due, plus the one chosen while the list loads; a hand-typed range shows as such.
   const months = new Set(data?.months ?? [])
   if (month && month !== OWN_RANGE) months.add(month)
@@ -170,8 +167,8 @@ export default function KanbanTodayPage() {
     // Fills the browser's height like Laporan: the list takes what is left and scrolls inside. relative:
     // anything absolutely placed inside (a hidden file input) scrolls with this box, never stretching the
     // window past the screen, which made the whole page scroll away into an empty one.
-    <div className="relative flex h-dvh flex-col overflow-y-auto bg-snow text-ink">
-      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[7px] shadow-sm ${pageX}`}>
+    <div className="relative flex h-page flex-col overflow-y-auto bg-snow text-ink">
+      <header className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 pb-[0.4375rem] shadow-sm ${pageX}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-h-12 items-center gap-4">
             <h1 className="font-display text-h2">Kanban</h1>
@@ -179,10 +176,10 @@ export default function KanbanTodayPage() {
         </div>
         {/* The tabs of Laporan produksi (the user, 2026-12-16). */}
         {user != null && (
-          <div className="-mb-[7px]">
+          <div className="-mb-[0.4375rem]">
             <PageTabs
               label="Bagian kanban"
-              tabs={kanbanTabs(canFillCapacity)}
+              tabs={KANBAN_TABS}
               current={tab}
               onSelect={(t) => set({ tab: t === 'barang' ? '' : t })}
             />
@@ -191,69 +188,41 @@ export default function KanbanTodayPage() {
       </header>
 
       {/* The empty last item keeps 24px (gap + 1 + pb-2) under the list, also when the page scrolls. */}
-      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] pt-6 pb-2 after:h-px after:shrink-0 after:content-[''] ${pageX}`}>
         <FilterPanel
           label="Filter"
-          summary={filterSummary([
-            tab === 'kapasitas' ? rangeText(day, day, daysAgo(0)) : rangeText(dayFrom, dayTo, daysAgo(0)),
-            line ? `Line ${line}` : 'Semua line',
-          ])}
+          summary={filterSummary([rangeText(dayFrom, dayTo, daysAgo(0)), line ? `Line ${line}` : 'Semua line'])}
         >
-          {tab === 'kapasitas' ? (
-            <label className="grid gap-1 text-body-sm font-semibold text-muted">
+          <FilterSelect
+            label="Bulan"
+            value={month}
+            onChange={pickMonth}
+            options={monthOptions}
+          />
+          <div role="group" aria-labelledby="kanban-hari" className="grid gap-1">
+            <span id="kanban-hari" className="text-body-sm font-semibold text-muted">
               Hari
-              <span className="flex items-center gap-2">
-                <input
-                  type="date"
-                  className={dateInput}
-                  value={day}
-                  onChange={(e) => e.target.value && set({ day: e.target.value === daysAgo(0) ? '' : e.target.value })}
-                />
-                {!isToday && (
-                  <button
-                    type="button"
-                    onClick={() => set({ day: '' })}
-                    className="h-10 rounded-lg border border-line bg-paper px-3 text-body font-semibold text-ink hover:border-blue"
-                  >
-                    Hari ini
-                  </button>
-                )}
-              </span>
-            </label>
-          ) : (
-            <FilterSelect
-              label="Bulan"
-              value={month}
-              onChange={pickMonth}
-              options={monthOptions}
-            />
-          )}
-          {tab !== 'kapasitas' && (
-            <div role="group" aria-labelledby="kanban-hari" className="grid gap-1">
-              <span id="kanban-hari" className="text-body-sm font-semibold text-muted">
-                Hari
-              </span>
-              <span className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  aria-label="Hari dari"
-                  className={dateInput}
-                  value={dayFrom}
-                  max={dayTo}
-                  onChange={(e) => e.target.value && set({ dari: e.target.value, ...(e.target.value > dayTo && { sampai: e.target.value }) })}
-                />
-                <span className="text-body text-muted">sampai</span>
-                <input
-                  type="date"
-                  aria-label="Hari sampai"
-                  className={dateInput}
-                  value={dayTo}
-                  min={dayFrom}
-                  onChange={(e) => e.target.value && set({ sampai: e.target.value, dari: dayFrom })}
-                />
-              </span>
-            </div>
-          )}
+            </span>
+            <span className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Hari dari"
+                className={dateInput}
+                value={dayFrom}
+                max={dayTo}
+                onChange={(e) => e.target.value && set({ dari: e.target.value, ...(e.target.value > dayTo && { sampai: e.target.value }) })}
+              />
+              <span className="text-body text-muted">sampai</span>
+              <input
+                type="date"
+                aria-label="Hari sampai"
+                className={dateInput}
+                value={dayTo}
+                min={dayFrom}
+                onChange={(e) => e.target.value && set({ sampai: e.target.value, dari: dayFrom })}
+              />
+            </span>
+          </div>
           {leaderLine ? (
             <p className="grid gap-1 text-body-sm font-semibold text-muted">
               Line
@@ -278,30 +247,17 @@ export default function KanbanTodayPage() {
         {/* The kanban from Dropbox by itself (admin; the user, 2026-12-18). */}
         {tab === 'barang' && user?.role === 'admin' && <DropboxSync tick={tick} onSynced={() => void load()} />}
 
-        {tab === 'kapasitas' ? (
-          <CapacityInput
-            dayText={isToday ? 'hari ini' : dayName(day)}
-            today={isToday}
-            day={day}
-            line={line || undefined}
-            ownLine={leaderLine !== null}
-            tick={tick}
-            full={user?.role === 'admin' || user?.role === 'warehouse'}
-            isAdmin={user?.role === 'admin'}
-          />
-        ) : (
-          <JobList
-            key={tab}
-            status={tab === 'status'}
-            ownLine={leaderLine !== null}
-            jobs={jobs}
-            loading={loading && !data}
-            search={search}
-            onSearch={(v) => set({ cari: v })}
-            resetKey={`${dayFrom}|${dayTo}|${line}`}
-            onUpload={tab === 'barang' && user?.role === 'admin' ? () => setUploading(true) : undefined}
-          />
-        )}
+        <JobList
+          key={tab}
+          status={tab === 'status'}
+          ownLine={leaderLine !== null}
+          jobs={jobs}
+          loading={loading && !data}
+          search={search}
+          onSearch={(v) => set({ cari: v })}
+          resetKey={`${dayFrom}|${dayTo}|${line}`}
+          onUpload={tab === 'barang' && user?.role === 'admin' ? () => setUploading(true) : undefined}
+        />
       </main>
       {uploading && (
         <KanbanUpload
@@ -340,6 +296,8 @@ function JobList({
   onUpload?: () => void
 }) {
   const columns = status ? statusColumns(ownLine) : SHEET_COLUMNS
+  // Status Barang opens a job's Detail (the user, 2026-12-19): its steps, sends and scans, read only.
+  const [detail, setDetail] = useState<DetailSubject | null>(null)
   const name = status ? 'Status Barang' : 'Data Barang'
   // Cari: every word somewhere in the job's row, over the jobs of the range (kept in the link as `cari`).
   // Deferred and memoised, so typing stays quick on a low-spec PC and the column filters run only when
@@ -362,10 +320,12 @@ function JobList({
         </span>
       )
     }
+    // Posisi: one place per line, the furthest first (the user, 2026-12-23).
+    if (status && c.key === 'posisi') return <StageLines stages={r.stages} />
     // Proses and Progres: one line per process being worked on, side by side, 3px apart (the user, 2026-12-16).
     if (status && (c.key === 'proses' || c.key === 'progres') && r.working.length) {
       return (
-        <div className="grid gap-[3px]">
+        <div className="grid gap-[0.1875rem]">
           {r.working.map((w) => (
             <div key={`${w.process_code}|${w.part ?? ''}`}>{c.key === 'proses' ? workLabel(w) : workProgress(w, r.qty)}</div>
           ))}
@@ -433,12 +393,18 @@ function JobList({
                     {title(c.key, c.label)}
                   </th>
                 ))}
+                {/* No title over the Detail buttons (the user, 2026-12-21); the cell keeps the pinned column's grey. */}
+                {status && (
+                  <th className={`${th} ${detailCol} bg-snow`}>
+                    <span className="sr-only">Detail</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={columns.length} className={`${cellX} py-6 text-center text-muted`}>
+                  <td colSpan={columns.length + (status ? 1 : 0)} className={`${cellX} py-6 text-center text-muted`}>
                     {jobs.length === 0
                       ? 'Tidak ada job dengan HARI di rentang ini.'
                       : found.length === 0
@@ -454,6 +420,21 @@ function JobList({
                       {body(r, c)}
                     </td>
                   ))}
+                  {status && (
+                    <td className={`${td} ${detailCol} bg-paper`}>
+                      <button
+                        type="button"
+                        // Export Excel's look, 5px more room above and below than a flush fit (the user, 2026-12-21).
+                        className={`${btn.outlineRow} -my-px`}
+                        onClick={(e) => {
+                          e.currentTarget.blur()
+                          setDetail(r)
+                        }}
+                      >
+                        Detail
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -472,6 +453,7 @@ function JobList({
         </p>
         {paged.inlinePager}
       </footer>
+      {detail && <ItemDetailSheet subject={detail} onClose={() => setDetail(null)} />}
     </section>
   )
 }

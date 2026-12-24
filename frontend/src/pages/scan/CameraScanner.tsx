@@ -125,7 +125,7 @@ export default function CameraScanner({
   return (
     <section
       aria-label="Scan dengan kamera"
-      className="sticky top-0 z-30 border-b border-line bg-paper text-ink shadow-md"
+      className="sticky top-page z-30 border-b border-line bg-paper text-ink shadow-md"
     >
       {problem ? (
         <p role="alert" className="bg-red-soft px-6 py-6 text-body-lg font-semibold text-red-hover">

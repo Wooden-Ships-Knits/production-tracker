@@ -16,7 +16,8 @@ export interface EditableReceipt {
   /** A production scan: MULAI or SELESAI, shown as its chip after the product. */
   action?: Action
   /** A receipt: the most pieces Ubah qty may set (`editMaxQty`: the pieces scanned, or its qty now when higher; the
-   * server refuses more). None: no limit here (a production scan; the server keeps it to the job). */
+   * server refuses more). A send: its qty + its scan's pieces not sent yet (`LogRow.max_qty`). None: no limit here (a
+   * production scan; the server keeps it to the job). */
   max_qty?: number
 }
 
@@ -46,17 +47,26 @@ const productionKinds = (action: Action | undefined): { kind: Kind; title: strin
   },
 ]
 
-/** A Kirim ke ST5 (Transaksi): cancel it or lower its qty; more pieces are a new send. */
+/** A Kirim ke ST5 (Transaksi): the same edits as a receipt at ST5 (the user, 2026-12-21). */
 const TRANSFER_KINDS: { kind: Kind; title: string; hint: string }[] = [
   { kind: 'CANCEL', title: 'Batalkan pengiriman ini', hint: 'Semua qty kembali bisa dikirim dari Sudah Dikonfirmasi' },
-  { kind: 'QTY', title: 'Kurangi qty', hint: 'Qty yang benar-benar dikirim; sisanya kembali bisa dikirim' },
+  {
+    kind: 'QTY',
+    title: 'Ubah qty',
+    hint: 'Qty yang benar-benar dikirim: kurang kembali bisa dikirim, lebih diambil dari sisa scan ini',
+  },
+  {
+    kind: 'BARCODE',
+    title: 'Ganti barcode',
+    hint: 'Yang dikirim sebenarnya barang barcode lain: dikirim dari SELESAI barcode itu yang belum dikirim',
+  },
 ]
 
 /** Edit a saved receipt in case it was wrong: cancel it, change its qty, or move it to the right
  * barcode (a production scan also its worker, process card or MULAI / SELESAI), always with a reason. Nothing is overwritten: the server records each edit as a new
  * event, and the lists show the receipt with its new qty and why. Daftar Produksi on /scan edits a
  * confirmed production scan with the same dialog (`production`), and Transaksi a Kirim ke ST5
-(`transfer`: cancel or a lower qty only). */
+ * (`transfer`: the receipt's three edits, the pieces of the send instead). */
 export default function ReceiptEditDialog({
   receipt,
   scannedCode = null,
@@ -76,11 +86,11 @@ export default function ReceiptEditDialog({
   scannedCard?: string | null
   /** A MULAI / SELESAI in Daftar Produksi instead of a receipt at ST5. */
   production?: boolean
-  /** A Kirim ke ST5 (Transaksi; `scan_id` is its transfer_id): cancel it or lower its qty. */
+  /** A Kirim ke ST5 (Transaksi; `scan_id` is its transfer_id): cancel it, change its qty or its barcode. */
   transfer?: boolean
   onClose: () => void
-  /** The pieces after the edit (0 = cancelled). */
-  onDone: (result: { qty: number }) => void
+  /** The pieces after the edit (0 = cancelled, or moved to `barcode`). */
+  onDone: (result: { qty: number; barcode?: string }) => void
 }) {
   // One id per edit, so sending it again after a network error changes nothing twice.
   const correctionId = useRef(newScanId())
@@ -150,8 +160,7 @@ export default function ReceiptEditDialog({
   }, [])
 
   const finalReason = reason === 'Lainnya' ? other.trim() : reason
-  // A send only goes down: more pieces are a new send from Daftar Produksi.
-  const most = transfer ? receipt.qty - 1 : (receipt.max_qty ?? null)
+  const most = receipt.max_qty ?? null
   const problem =
     finalReason.length < 5
       ? 'Tulis alasan (minimal 5 huruf)'
@@ -159,7 +168,7 @@ export default function ReceiptEditDialog({
         ? `Qty baru harus beda dari ${receipt.qty}`
         : kind === 'QTY' && most !== null && qty > most
           ? transfer
-            ? `Qty baru harus lebih kecil dari ${receipt.qty}`
+            ? `Qty tidak boleh lebih dari ${most} (qty scan yang belum dikirim)`
             : `Qty tidak boleh lebih dari qty scan (${most})`
           : kind === 'BARCODE' && !barcode.trim()
             ? 'Isi atau scan barcode yang benar'
@@ -177,11 +186,12 @@ export default function ReceiptEditDialog({
       if (transfer) {
         const result = await logApi.correctTransfer(receipt.scan_id, {
           correction_id: correctionId.current,
-          kind: kind === 'QTY' ? 'QTY' : 'CANCEL',
+          kind: kind === 'QTY' || kind === 'BARCODE' ? kind : 'CANCEL',
           qty: kind === 'QTY' ? qty : null,
+          barcode: kind === 'BARCODE' ? barcode.trim() : null,
           reason: finalReason,
         })
-        onDone(result)
+        onDone({ ...result, barcode: kind === 'BARCODE' ? barcode.trim().toUpperCase() : undefined })
         return
       }
       const common = {
@@ -201,7 +211,7 @@ export default function ReceiptEditDialog({
             ...common,
             kind: kind === 'QTY' || kind === 'BARCODE' ? kind : 'CANCEL',
           })
-      onDone(result)
+      onDone({ ...result, barcode: kind === 'BARCODE' ? barcode.trim().toUpperCase() : undefined })
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi')
     } finally {
@@ -228,13 +238,13 @@ export default function ReceiptEditDialog({
           </h2>
           <p className="mt-1 text-body-lg">
             {/* Daftar Produksi shows no barcode column, so the production edit names the job without it. */}
-            {!production && !transfer && <span className="font-semibold tabular-nums">{receipt.barcode} </span>}
+            {!production && <span className="font-semibold tabular-nums">{receipt.barcode} </span>}
             {receipt.product}
             {receipt.action && (
               <>
                 {' '}
                 {/* 5px more than the space before the chip. */}
-                <span className="ml-[5px]">
+                <span className="ml-[0.3125rem]">
                   <ActionChip action={receipt.action} />
                 </span>
               </>

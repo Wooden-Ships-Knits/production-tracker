@@ -1,5 +1,5 @@
-// The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all in the Kanban
-// page's tab Kapasitas line: the sheet Menu of a day and its four extra groups, and Data HR (admin and
+// The tables of Kapasitas line that hold typed cells (yellow, typed in with `edit`), all on the screen
+// Kapasitas line: the sheet Menu of a day and its four extra groups, and Data HR (admin and
 // gudang). QC samples' card is gone (the user, 2026-12-23): QC SAMPLE DEV is no longer typed in here.
 import { useState } from 'react'
 import {
@@ -156,7 +156,7 @@ export function CapacitySheet({
 
 /** NOT FULL TIME, FINISHING and SAMPLE REP/DEV: three tables of their own, as in the sheet (EXTRA_TABLES;
  * the user, 2026-12-14; SPECIAL PROJECT left out on 2026-12-23). Their capacity adds to the line's, except Finishing's. MP tersedia
- * and Jam kerja are typed in (`edit`) on the Kanban page (`inPanel`, inside its container: no cards of their
+ * and Jam kerja are typed in (`edit`) on the screen Kapasitas line (`inPanel`, inside its container: no cards of their
  * own); Finishing's follow Manpower until typed over (the user, 2026-12-22). */
 export function ExtraTables({
   data,
@@ -169,7 +169,7 @@ export function ExtraTables({
   edit?: Saved
   line?: string
   ownLine?: boolean
-  /** Inside the Kanban page's container: sections divided by lines instead of cards. */
+  /** Inside the Kapasitas line card: sections divided by lines instead of cards. */
   inPanel?: boolean
 }) {
   const rows = ofLine(data.rows, line)
@@ -204,7 +204,7 @@ export function ExtraTables({
   return inPanel ? (
     <div className="grid gap-px border-t border-line bg-line md:grid-cols-2 xl:grid-cols-3">{tables}</div>
   ) : (
-    <div className="grid gap-[15px] md:grid-cols-2 xl:grid-cols-3">{tables}</div>
+    <div className="grid gap-[0.9375rem] md:grid-cols-2 xl:grid-cols-3">{tables}</div>
   )
 }
 

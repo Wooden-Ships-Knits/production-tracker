@@ -228,7 +228,7 @@ class OperatorEvent(Base):
     operator_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("operators.id"))
     station_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("stations.id"))
     kind: Mapped[str] = mapped_column(Text)
-    # 'PULANG': this LOGOUT is the PULANG card (migration 0032), not another worker's ID card.
+    # 'PULANG': this LOGOUT is the PULANG card (migration 0034), not another worker's ID card.
     reason: Mapped[str | None] = mapped_column(Text)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(
@@ -370,11 +370,15 @@ class St5Transfer(Base):
     qty: Mapped[int] = mapped_column(Integer)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_by: Mapped[str] = mapped_column(Text)
+    # The edit that made this send (a Ganti barcode's new send, migration 0033); None: the line's.
+    correction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("st5_transfer_corrections.correction_id")
+    )
 
 
 class St5TransferCorrection(Base):
-    """An edit of a Kirim ke ST5 (migration 0028): the pieces taken back from a send. Append-only;
-    the view st5_sent gives each send with its qty after these."""
+    """An edit of a Kirim ke ST5 (migration 0028): the pieces taken back from a send, negative for
+    pieces added (0033). Append-only; the view st5_sent gives each send with its qty after these."""
 
     __tablename__ = "st5_transfer_corrections"
 
@@ -384,6 +388,8 @@ class St5TransferCorrection(Base):
     )
     kind: Mapped[str] = mapped_column(Text)
     qty: Mapped[int] = mapped_column(Integer)
+    # BARCODE: the job the pieces were sent from instead (0033).
+    to_barcode: Mapped[str | None] = mapped_column(Text, ForeignKey("products.barcode"))
     reason: Mapped[str] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

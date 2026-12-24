@@ -22,9 +22,9 @@ function MoreTabs({ side }: { side: 'left' | 'right' }) {
 }
 
 /** The tabs of a page (Kanban, Laporan produksi, Laporan gudang). The page decides what a choice does (its
- * filters stay). The line under the open tab sits on the header's border: in the title bar (`pt-2 pb-[7px]`)
- * wrap it in `-mb-[7px]`, which takes the bar's bottom padding back (it was `-mb-5` for `py-5`, and left the
- * tabs 13px under the bar once the bar got `pb-[7px]`; the user, 2026-12-18). Where the row is wider than the
+ * filters stay). The line under the open tab sits on the header's border: in the title bar (`pt-2 pb-[0.4375rem]`)
+ * wrap it in `-mb-[0.4375rem]`, which takes the bar's bottom padding back (it was `-mb-5` for `py-5`, and left the
+ * tabs 13px under the bar once the bar got `pb-[0.4375rem]`; the user, 2026-12-18). Where the row is wider than the
  * screen (a phone) the open tab scrolls into view and an arrow shows there are more (the user, 2026-12-23). */
 export default function PageTabs<T extends string>({
   label,

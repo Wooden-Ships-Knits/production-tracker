@@ -17,7 +17,9 @@ Filter: **tipe produk** (Sweater / Swatch, satu per tampilan karena alurnya beda
 Isi, dari atas:
 
 1. Angka: **Target kanban** (jumlah qty job), **Belum mulai**, **Di line (WIP)**, **Diterima ST5** (dengan %
-   dari target), **Masalah**.
+   dari target), **Masalah**. Di bawahnya sejak 2026-12-23 dua kartu **SY** (kuning) dan **WH0** (biru; SAMPLE WH0 ikut
+   WH0): diterima ST5 / target kanban dari job yang sama, jadi HARI ini saat halaman dibuka (`channels`);
+   account lain (PHOTOSHOOT) hanya ada di Target kanban.
 2. **Alur tahap**: per tahap alur tipe itu, aktual vs target (`done` / target, pcs yang sudah melewati
    tahap itu, definisi kumulatif `app/progress.py`), sedang dikerjakan, dan yang menunggu. Di antara
    tahap terakhir sebelum ST5 dan ST5: pcs yang belum sampai.

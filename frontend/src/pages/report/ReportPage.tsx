@@ -127,7 +127,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   // Output per line held only the worker report, which is Performa worker now (its own screen, the
   // user, 2026-12-12): an old link opens it there with its period and line.
   if (!own && params.get('tab') === 'output') return <Navigate to={performaWorkerLink(params)} replace />
-  // Kapasitas line is the Kanban page's tab (Laporan Line joined it, the user, 2026-12-14).
+  // Kapasitas line is its own screen (the user, 2026-12-22; Laporan Line joined it on 2026-12-14).
   if (!own && params.get('tab') === 'kapasitas') return <Navigate to={capacityLink(params)} replace />
   if (needKey) return <KeyPrompt title={screenTitle} onKey={acceptKey} />
 
@@ -157,10 +157,10 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
   const fit = tab === 'ringkasan' || tab === 'workers'
 
   return (
-    <div className={`bg-snow text-ink ${fit ? 'flex h-dvh flex-col' : 'min-h-full'}`}>
+    <div className={`bg-snow text-ink ${fit ? 'flex h-page flex-col' : 'min-h-full'}`}>
       <header
         ref={measureHeader}
-        className={`sticky top-0 z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
+        className={`sticky top-page z-30 shrink-0 border-b border-line bg-paper pt-2 text-ink shadow-sm ${pageX}`}
       >
         <div className="flex min-h-12 items-center gap-4">
           <h1 className="font-display text-h2">{screenTitle}</h1>
@@ -173,7 +173,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
       </header>
 
       <main
-        className={`min-w-0 gap-[15px] py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
+        className={`min-w-0 gap-[0.9375rem] py-6 ${fit ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'grid'} ${pageX}`}
       >
         {/* The filters stay in view while long tables scroll, 12px under the pinned title bar. In
             Ringkasan the main area is what scrolls and its own 24px padding already keeps them in
@@ -188,9 +188,9 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             tab !== 'sisa' && (line ? `Line ${line}` : 'Semua line'),
             tab === 'ringkasan' && season.replaceAll(',', ', '),
           ])}
-          style={{ top: fit ? 0 : headerHeight + 12 }}
+          style={{ top: fit ? 0 : `calc(var(--demo-bar-h) + ${headerHeight}px + 0.75rem)` }}
           className={`sticky z-20 bg-paper/95 shadow-md backdrop-blur ${
-            !fit ? "before:absolute before:-inset-x-3 before:-top-[13px] before:h-3 before:bg-snow before:content-['']" : ''
+            !fit ? "before:absolute before:-inset-x-3 before:-top-[0.8125rem] before:h-3 before:bg-snow before:content-['']" : ''
           }`}
         >
           {tab === 'bulanan' && (
@@ -262,7 +262,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
           )
         ) : (
           // While a new slice loads, the previous numbers stay on screen, dimmed.
-          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[15px] transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9375rem] transition-opacity ${loading ? 'opacity-60' : ''}`}>
             <StageCards
               stages={report.stages}
               current={stage}
@@ -270,7 +270,7 @@ export default function ReportPage({ workers = false }: { workers?: boolean }) {
             />
 
             {/* The products behind the numbers: the chosen card's, else every product at the warehouse. */}
-            <div className="flex min-h-[27.5rem] flex-1 sm:min-h-96 flex-col gap-[15px]">
+            <div className="flex min-h-[27.5rem] flex-1 sm:min-h-96 flex-col gap-[0.9375rem]">
               {/* As tall as its rows, at most the height left (then the rows scroll inside). */}
               <section className={`${panel} flex min-h-0 flex-col`}>
                 <ProductTable key={stage ?? ''} items={products} stage={stage} onExport={exportProducts} />

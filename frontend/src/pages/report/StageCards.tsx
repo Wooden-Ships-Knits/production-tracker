@@ -3,8 +3,8 @@ import { num } from '../../lib/format.ts'
 import { STAGES, type StageKey } from './reportStages.ts'
 
 const card = 'rounded-xl border border-line shadow-md'
-// Inside the shared card: its 12px corners less its 1px border, so the blue frame of a chosen half is whole.
-const half = 'rounded-[11px]'
+// Inside the shared card: its corners less its 1px border, so the blue frame of a chosen half is whole.
+const half = 'rounded-[calc(0.75rem-1px)]'
 const TONE = { ink: 'text-ink', sun: 'text-sun-ink', kale: 'text-kale-ink' }
 
 /** The numbers of Laporan gudang: WIP, Dikirim ke ST5, and in one card what ST5 received, Belum lengkap

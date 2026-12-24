@@ -15,10 +15,10 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   Wholesale, per line, koleksi dan hari, plus daftar barcode yang baru diterima sebagian (mis. 4/8).
   Tab lain seperti file OutputFinal: output per line per tanggal (SY / WH0 / Sample / Swatch), rekap
   bulanan, log semua scan ST5 dengan pivot per SO/style/color/size, dan sisa shipment per tanggal.
-- **Kapasitas line**, tab di halaman Kanban (`/hari-ini?tab=kapasitas`; Laporan Line `/kapasitas-line` digabung ke sini
-  dan dialihkan): sheet Menu, per line per hari. Manpower dan jam diketik di sel kuning seperti di Excel (admin dan gudang
-  semua line, leader line-nya sendiri); actual dari ST5, capacity, variance dan debt dihitung. Admin dan gudang juga
-  melihat total Actual / Kapasitas / Variance, dan mengisi Data HR dan QC samples di tab yang sama.
+- **Kapasitas line** `/kapasitas-line`, menu sendiri di bawah Kanban: sheet Menu, per line per hari. Manpower dan jam terisi
+  dari scan dan bisa diketik di sel kuning seperti di Excel (admin dan gudang semua line, leader line-nya sendiri); actual
+  dari ST5, capacity, variance dan debt dihitung. Admin dan gudang juga melihat total Actual / Kapasitas / Variance dan
+  mengisi Data HR di halaman yang sama.
 - **Laporan produksi › Realtime** (dulu `/dashboard-laporan` dan `/laporan`, sekarang dialihkan ke `/laporan-produksi`): target
   kanban vs produksi di line, realtime, per tipe produk
   (Sweater / Swatch): pcs yang sudah melewati tiap tahap dibanding target, per SO, dan daftar masalah
@@ -248,6 +248,28 @@ rm deploy_key deploy_key.pub
 - **Rollback**: isi `DEPLOY_PIN=<commit>` di `.env` lalu `sh deploy/update.sh` di VM (migrasi tidak dibalik: kembali ke
   sebelum migrasi = restore `backups/pre-deploy-*.dump`); hapus baris itu dan jalankan lagi untuk ikut `main`.
 - Di VM tidak ada `--build` dan tidak ada edit kode: checkout-nya diatur `update.sh`. Jangan `make seed`.
+- **Layar Shipment**: isi di `.env` `WH0_SHEET_ID` (ID sheet PROBLEM LIST - REPS dari URL-nya, tab Shipment Plan:
+  WH0 untuk sekarang), `SHOPIFY_DRIVE_FILE_ID` (file LIST SHIPMENT SHOPIFY) dan
+  `GOOGLE_CREDENTIALS_PATH=/run/credentials/<file>.json`. Taruh key service account Google (yang dipakai web-apps,
+  dialy-report-bot) di `~/production-tracker/credentials/`; sheet dan file itu harus dibagikan ke service account itu
+  (`client_email` di file key-nya). Lalu `docker compose up -d backend`. Kosong = layar Shipment menulis "Sumber data
+  shipment belum disetel." Tanpa `WH0_SHEET_ID` WH0 dibaca dari export paid-orders wholesale-dashboard
+  (`WHOLESALE_API_URL` = alamat wholesale-dashboard, `WHOLESALE_API_KEY` = `EXPORT_API_KEY` di sana; perlu branch
+  `feat/paid-open-orders-exclude` lalu `feat/paid-orders-export` terdeploy, kalau tidak layar menulis
+  "wholesale-dashboard menjawab 404").
+- **FCL / AIR di /st5** dibaca dari salinan Salesforce milik web-apps (database `shopify` di container
+  `warehouse-postgres`, yang juga dibaca wholesale dashboard), hanya tabel `salesforce.sales_order`. Sekali di
+  VM: buat role read-only, isi alamatnya di `.env`, lalu deploy ulang. `update.sh` menambah
+  `docker-compose.warehouse.yml` (backend ikut jaringan `report-generator_default`) hanya bila
+  `SALESFORCE_DATABASE_URL` terisi; kosong = tidak ada FCL / AIR, sisanya jalan seperti biasa.
+
+  ```bash
+  docker exec -i warehouse-postgres psql -U postgres -d shopify -v pw="'<password>'" < deploy/warehouse-role.sql
+  # .env (produksi, dan staging di ~/production-tracker-dev bila ikut):
+  #   SALESFORCE_DATABASE_URL=postgresql://tracker_reader:<password>@postgres:5432/shopify
+  sh deploy/update.sh   # atau deploy berikutnya; commit yang sama: docker compose -f ... up -d backend
+  docker compose exec backend python -c "from app import sf_shipping; sf_shipping.refresh(); print(sf_shipping.status())"
+  ```
 
 Server lokal di LAN pabrik juga bisa: `BIND_ADDR=0.0.0.0` di `.env`. Halaman scan butuh HTTPS untuk
 service worker dan wake lock; di LAN pakai sertifikat (mis. mkcert) yang dipasang di tiap perangkat.
@@ -266,6 +288,10 @@ Produksi dan staging tidak pernah deploy bersamaan (satu lock `~/.production-tra
   salinan produksi (`pg_dump` dari container db produksi, hanya dibaca), lalu backend memigrasikannya ke commit
   staging. Semua yang dibuat di staging sejak refresh terakhir hilang. Akun, password dan API key ikut tersalin:
   login staging sama dengan produksi (kecuali `admin`, yang memakai `ADMIN_PASSWORD` staging).
+- **Bar demo** (ubah status job tanpa scan, admin saja): `DEMO_TOOLS=true` di `~/production-tracker-dev/.env`, lalu
+  `sh deploy/staging-refresh-db.sh` (menulis penanda database yang juga dibutuhkan bar ini). Produksi tidak punya
+  keduanya, jadi bar ini tidak pernah muncul di sana. Lokal: `make dev-demo` (database sendiri `tracker_demo`),
+  `make dev-demo-reset` untuk mulai dari awal, `make dev-bg` kembali ke database biasa.
 - **Coba branch fitur**: `git push -f origin feat/xyz:dev`. Migrasi yang sudah jalan di staging tidak dibalik:
   kalau branch berikutnya tidak punya migrasi itu, refresh dulu databasenya.
 - **Stack lokal di database staging**: `docker-compose.staging-db.yml` di `COMPOSE_FILE` `.env` Mac (ganti
@@ -273,6 +299,8 @@ Produksi dan staging tidak pernah deploy bersamaan (satu lock `~/.production-tra
   tunnel SSH ke port 5463 VM (psql di 127.0.0.1:15463), tanpa migrasi (staging bermigrasi lewat deploy `dev`).
 - Dropbox, sinkron kanban dan Google Sheet mati di staging selama `.env`-nya tidak berisi link / key; isi
   kalau perlu (semuanya hanya membaca dari luar, menulis ke database staging saja).
+- **Layar Shipment** di staging: setelan yang sama seperti produksi di `~/production-tracker-dev/.env`, key di
+  `~/production-tracker-dev/credentials/`.
 
 Sekali di VM (`ai_automation`):
 

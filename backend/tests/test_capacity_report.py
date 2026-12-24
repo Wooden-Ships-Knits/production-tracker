@@ -585,6 +585,83 @@ def test_monthly(gudang: TestClient, received: None) -> None:
     assert "BALI" not in rows
 
 
+def accumulated(client: TestClient, day: str) -> dict[str, Any]:
+    res = client.get("/api/v1/report/capacity/accumulated", params={"date": day})
+    assert res.status_code == 200, res.text
+    body: dict[str, Any] = res.json()
+    return body
+
+
+def test_accumulated_periods(gudang: TestClient, received: None) -> None:
+    """The /st5 chart's Hari sebelumnya, Minggu ini and Bulan ini (the user, 2026-12-22): one day
+    with its debt as the daily chart; a week or a month as Rekap bulanan, without debt."""
+    put_cells(gudang, "2026-12-04", "VERA", **VERA_CELLS)  # Friday, the week before
+    put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)  # Monday: 7 received + 2 service
+    put_cells(gudang, DAY_B, "VERA", **VERA_CELLS)  # Tuesday, nothing received
+    body = accumulated(gudang, "2026-12-09")  # Wednesday
+
+    previous = body["previous"]
+    assert (previous["first"], previous["last"], previous["with_debt"]) == (DAY_B, DAY_B, True)
+    vera = row(previous, "VERA")
+    assert vera["capacity"] == pytest.approx(row(sheet(gudang, DAY_B), "VERA")["capacity"])
+    assert vera["actual"] == 0
+    assert vera["variance"] == pytest.approx(-vera["capacity"])
+
+    week = body["week"]
+    assert (week["first"], week["last"], week["with_debt"]) == (DAY_A, "2026-12-09", False)
+    vera = row(week, "VERA")
+    assert (vera["days"], vera["actual"], vera["service"], vera["sy"]) == (2, 9, 2, 3)
+    assert vera["capacity"] == pytest.approx(2 * VERA_CAPACITY)
+    assert vera["variance"] == pytest.approx(9 - 2 * VERA_CAPACITY)
+    ima = row(week, "IMA")
+    assert (ima["days"], ima["actual"], ima["capacity"], ima["variance"]) == (0, 4, None, None)
+    assert "PARWATI - SRI" not in {r["line"] for r in week["rows"]}
+    total = week["total"]
+    assert (total["days"], total["actual"], total["actual_filled"]) == (2, 15, 9)
+    assert total["capacity"] == pytest.approx(2 * VERA_CAPACITY)
+    assert total["unfilled"] == len(week["rows"]) - 1
+
+    month = body["month"]
+    assert (month["first"], month["last"]) == ("2026-12-01", "2026-12-09")
+    assert row(month, "VERA")["days"] == 3
+    assert row(month, "VERA")["capacity"] == pytest.approx(3 * VERA_CAPACITY)
+
+
+def test_previous_work_day_skips_days_off(gudang: TestClient, received: None) -> None:
+    put_cells(gudang, "2026-12-04", "VERA", **VERA_CELLS)
+    assert accumulated(gudang, DAY_A)["previous"]["first"] == "2026-12-04"  # Friday, not Sunday
+    # A day with pieces received is a work day too, filled in or not.
+    assert accumulated(gudang, DAY_B)["previous"]["first"] == DAY_A
+    # Nothing in the month before: the day before.
+    assert accumulated(gudang, "2026-11-20")["previous"]["first"] == "2026-11-19"
+
+
+def test_range(gudang: TestClient, received: None) -> None:
+    """Pilih tanggal on the /st5 chart (the user, 2026-12-22): one day as the daily chart, more as
+    Rekap bulanan, at most 62 days."""
+    put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)
+    put_cells(gudang, DAY_B, "VERA", **VERA_CELLS)
+
+    def pick(first: str, last: str) -> Any:
+        return gudang.get("/api/v1/report/capacity/range", params={"from": first, "to": last})
+
+    res = pick(DAY_B, DAY_B)
+    assert res.status_code == 200, res.text
+    one = res.json()
+    assert one["with_debt"] is True
+    assert row(one, "VERA")["capacity"] == pytest.approx(
+        row(sheet(gudang, DAY_B), "VERA")["capacity"]
+    )
+
+    both = pick("2026-12-01", DAY_B).json()
+    assert (both["with_debt"], both["total"]["days"]) == (False, 2)
+    assert row(both, "VERA")["capacity"] == pytest.approx(2 * VERA_CAPACITY)
+    assert row(both, "VERA")["actual"] == 9
+
+    assert pick(DAY_B, DAY_A).json()["error"]["code"] == "bad_period"
+    assert pick("2026-10-01", DAY_B).json()["error"]["code"] == "period_too_long"
+
+
 # ---- manpower from the scans (the user, 2026-12-19) -------------------------------------------
 
 ONE_DAY = 24 * 60

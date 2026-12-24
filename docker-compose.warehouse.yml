@@ -1,0 +1,14 @@
+# reports-vm only, after docker-compose.prod.yml (and docker-compose.staging.yml): the backend also joins
+# web-apps' compose network, where its warehouse `warehouse-postgres` (hostname `postgres`) keeps the
+# Salesforce copy that FCL / AIR on /st5 is read from (app/sf_shipping.py), as the wholesale dashboard does.
+# deploy/update.sh adds this file only when .env sets SALESFORCE_DATABASE_URL: the network must exist.
+services:
+  backend:
+    networks:
+      - default
+      - warehouse
+
+networks:
+  warehouse:
+    external: true
+    name: report-generator_default

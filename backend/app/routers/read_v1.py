@@ -6,7 +6,15 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app import capacity_report, changes, performance_report, shipment_feed, st5_hourly
+from app import (
+    capacity_report,
+    changes,
+    line_display,
+    performance_report,
+    shipment_feed,
+    shipment_pivot,
+    st5_hourly,
+)
 from app.analysis_report import (
     MAX_DAYS,
     filter_choices,
@@ -36,9 +44,11 @@ from app.schemas import (
     AnalysisProcesses,
     AnalysisProducts,
     AnalysisWorkers,
+    CapacityAccumulated,
     CapacityDay,
     CapacityLine,
     CapacityMonthly,
+    CapacityPeriod,
     ChangeList,
     CollectionSummary,
     DailySummary,
@@ -47,6 +57,7 @@ from app.schemas import (
     ItemDetail,
     ItemList,
     KanbanToday,
+    LineDisplay,
     OutputDaily,
     OutputHourly,
     OutputMonthly,
@@ -57,6 +68,7 @@ from app.schemas import (
     Report,
     ShipmentBalance,
     ShipmentBoard,
+    ShipmentPivot,
     ShipmentToday,
     St5Hourly,
     StageSummary,
@@ -591,6 +603,17 @@ def report_st5_hourly(
     return st5_hourly.st5_hourly(session, day or today_local(), line or None, now_utc())
 
 
+@router.get("/report/line-display", response_model=LineDisplay)
+def report_line_display(
+    line: list[str] | None = Query(default=None),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Layar TV (the 50-inch TV on the floor): today's Output per jam ST5 with each line's receipts
+    and target per hour, and per client the pieces of the week's jobs (HARI this week) received.
+    `line` (repeated) keeps the lines a TV shows; none, or only unknown ones, every line."""
+    return line_display.line_display(session, now_utc(), line)
+
+
 @router.get("/report/shipment-today", response_model=ShipmentToday)
 def report_shipment_today(
     line: str | None = None, session: Session = Depends(get_session)
@@ -598,6 +621,26 @@ def report_shipment_today(
     """Shipment hari ini: target, settled and pending pieces of today's shipment per line and
     priority and per date basis, from the factory's Google Sheet (tab ST5 Live Feed)."""
     return shipment_feed.shipment_today(session, line or None)
+
+
+@router.get("/report/shipment-pivot", response_model=ShipmentPivot)
+def report_shipment_pivot(
+    request: Request,
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Shipment (the screen): WH0 and Shopify orders shipping from `from` to `to` (default today:
+    the screen is for what ships today, the user, 2026-12-23) per line, complete and WIP. Admin,
+    the warehouse account and API keys; a logged-in leader is refused."""
+    user = session_user(session, request)
+    if user is not None and user.role == "leader":
+        raise ApiError(403, "forbidden", "Shipment hanya untuk admin dan akun gudang")
+    today = today_local()
+    start, end = from_ or today, to or today
+    if start > end or (end - start).days > 92:
+        raise ApiError(422, "bad_range", "from must not be after to, at most 92 days apart")
+    return shipment_pivot.pivot(session, start, end)
 
 
 @router.get("/report/capacity/lines", response_model=list[CapacityLine])
@@ -614,6 +657,29 @@ def capacity_monthly(
     """Rekap bulanan of Kapasitas line: per month and line the pieces received, the capacity of
     the days filled in (without debt) and the variance over those days."""
     return capacity_report.capacity_monthly(session, year or today_local().year, today_local())
+
+
+@router.get("/report/capacity/accumulated", response_model=CapacityAccumulated)
+def capacity_accumulated(
+    day: date | None = Query(default=None, alias="date"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """The /st5 chart's periods up to a factory date (today by default): the last work day before
+    it, Monday to it and the 1st to it, per line of Kapasitas line: pieces received, the capacity
+    of the days filled in (without debt over several days) and the variance over those days."""
+    return capacity_report.capacity_accumulated(session, day or today_local())
+
+
+@router.get("/report/capacity/range", response_model=CapacityPeriod)
+def capacity_range(
+    from_: date = Query(alias="from"),
+    to: date = Query(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """The /st5 chart over a range of factory dates (at most 62): per line of Kapasitas line the
+    pieces received, the capacity of the days filled in and the variance over those days; one day
+    with its own debt, as the daily chart."""
+    return capacity_report.capacity_range(session, from_, to)
 
 
 @router.get("/report/capacity.xlsx", response_class=Response)

@@ -10,11 +10,13 @@ from typing import Any, NamedTuple
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import sf_shipping
 from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
 from app.importer import SEASON_CODE
 from app.progress import load_progress, step_values
 from app.routing import load_route
+from app.stages import brief_stages, places_of_jobs
 
 
 def local_day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -165,7 +167,11 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
             "WITH RECURSIVE "
             + RECEIPT_EDITS_CTE
             + "SELECT e.scan_id, e.barcode, e.scanned_at, e.status, s.name AS station,"
-            " p.so_number, p.style, p.color, p.size, p.account, l.code AS line,"
+            " p.so_number, p.style, p.color, p.size, p.account, p.channel,"
+            " nullif(btrim(p.note), '') AS stock,"
+            # The job's line as the reports read it: a known line, else the kanban's LINE
+            # text (RUPIASIH, "SRI (1LINE)": no line here; output_report.LINE_OF_JOB).
+            " coalesce(l.code, nullif(btrim(p.kanban_line), '')) AS line,"
             " e.qty AS original_qty, e.detail ->> 'reason' AS made_by_edit,"
             " e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS qty,"
             " d.last_reason AS edited"
@@ -197,6 +203,8 @@ def station_receipts_today(session: Session, station_id: int) -> list[dict[str, 
                 "qty": int(r.qty or 0),
                 "original_qty": int(r.original_qty or 0),
                 "note": note,
+                # FCL / AIR from Salesforce (the user, 2026-12-22), with the STOCK? column.
+                **sf_shipping.of(r.so_number, r.channel),
             }
         )
     return out
@@ -787,7 +795,10 @@ def items_list(
         rows = session.execute(
             text(_ITEM_COLUMNS + _ITEMS_FROM.replace("products p", picked, 1) + order), page
         ).all()
-    return {"as_of": now_utc(), "total": total, "rows": [_item_row(r) for r in rows]}
+    # Where each job's pieces are ("Antri linking 3"; app/stages.py), for the page's jobs only.
+    at = places_of_jobs(session, ((r.barcode, r.product_type, int(r.qty)) for r in rows))
+    items = [{**_item_row(r), "stages": at.get(r.barcode, [])} for r in rows]
+    return {"as_of": now_utc(), "total": total, "rows": items}
 
 
 def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
@@ -802,8 +813,9 @@ def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
         text(_FEED_SQL + " WHERE e.barcode = :b ORDER BY e.scanned_at, e.received_at"),
         {"b": barcode},
     ).all()
+    item = {**_item_row(row), "stages": brief_stages(route, steps, row.qty) if route else []}
     return {
-        "item": _item_row(row),
+        "item": item,
         "steps": steps,
         "open_lots": open_lots_view(session, barcode=barcode),
         "events": [_feed_row(e) for e in events],

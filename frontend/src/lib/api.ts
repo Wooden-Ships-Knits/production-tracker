@@ -133,6 +133,8 @@ export interface ScanRequest {
   so_number?: string | null
   /** SELESAI only: when the work started, typed by the leader when no MULAI was scanned. */
   started_at?: string | null
+  /** Scanned by the demo bar into the kiosk: Reset demo cancels it (kept only where the demo is on). */
+  demo?: boolean
 }
 
 export interface ScanWarning {
@@ -189,7 +191,31 @@ export interface ProductBrief {
   sent_to_st5?: number
   /** The line the kanban planned this job for (its LINE), also a line without stations (IMA). */
   planned_line?: string | null
+  /** The kanban STOCK? column: ASAP, ASAP URGENT, PRE PRODUCE, …; absent in answers saved before it. */
+  stock?: string | null
+  /** How the SO ships, from Salesforce's Est. Shipment (app/sf_shipping.py); none for SY. */
+  shipping?: Shipping | null
+  /** Salesforce's Est. Shipment of the SO as named there, month first: '01-05 FCL'. */
+  est_shipment?: string | null
+  /** Where the job's pieces not received are, the furthest first (app/stages.py); absent in answers saved
+   * before 2026-12-23. */
+  stages?: JobStage[]
 }
+
+/** Pieces of a job at one place of the line, "Sedang rajut", "Antri linking", "Menunggu ST5" (app/stages.py):
+ * Layar TV, and the Produk box of /scan and /st5. */
+export interface JobStage {
+  /** not_started, queue:<process>, work:<process>, to_st5. */
+  key: string
+  kind: 'not_started' | 'queue' | 'work' | 'to_st5'
+  label: string
+  /** Grows along the route; the list comes the furthest first. */
+  rank: number
+  pcs: number
+}
+
+/** FCL (a full sea container) or AIR (the user, 2026-12-22). */
+export type Shipping = 'FCL' | 'AIR'
 
 /** Kirim ke ST5: pieces of a finished SELESAI scan the line leader sent to the warehouse (one send;
  * a scan may go in parts), with the job it sent and who sent it. */
@@ -297,6 +323,11 @@ export interface StationReceipt {
   status: 'ACCEPTED' | 'FLAGGED'
   /** What an edit changed, e.g. "Dikoreksi: salah scan". */
   note: string | null
+  /** The kanban STOCK? column (ASAP, PRE PRODUCE, …). */
+  stock?: string | null
+  /** FCL or AIR from Salesforce's Est. Shipment; none for SY. */
+  shipping?: Shipping | null
+  est_shipment?: string | null
 }
 
 /** An edit of a saved receipt (/st5, report log); every edit is a new event with a reason. */
@@ -359,13 +390,18 @@ export interface LogRow {
   /** The line it happened at, or ST5. */
   place: string | null
   station: string | null
-  /** The job's kanban line. */
+  /** The job's kanban line (its LINE text when no line here has that code). */
   job_line: string | null
   barcode: string
   so_number: string | null
   style: string | null
   color: string | null
   size: string | null
+  /** The kanban ACCOUNT (SY, WH0, …). */
+  account?: string | null
+  /** The kanban STOCK? column. */
+  stock?: string | null
+  process_code?: string | null
   process_label: string | null
   part: string | null
   action: string | null
@@ -386,6 +422,8 @@ export interface LogRow {
   from_edit: boolean
   /** This account may edit it now. */
   can_edit: boolean
+  /** A send: the most pieces Ubah qty may set (its qty + its scan's pieces not sent yet). */
+  max_qty?: number | null
 }
 
 export interface LogTransactions {
@@ -451,9 +489,11 @@ export interface LogEvent {
 
 export interface TransferCorrectionIn {
   correction_id: string
-  kind: 'CANCEL' | 'QTY'
-  /** QTY: the send's right qty (lower). */
+  kind: 'CANCEL' | 'QTY' | 'BARCODE'
+  /** QTY: the send's right qty, at most its qty + its scan's pieces not sent yet (`LogRow.max_qty`). */
   qty: number | null
+  /** BARCODE: the job (barcode or UPC) whose pieces were really sent. */
+  barcode: string | null
   reason: string
 }
 
@@ -463,7 +503,16 @@ export interface TransferCorrected {
   qty: number
 }
 
+/** Detail of a job (GET /api/log/job/{barcode}): the job and its route's progress, as every account
+ * sees them, and its transactions of the account's scope, newest first. */
+export interface JobDetail {
+  item: ItemRow
+  steps: StepProgress[]
+  transactions: LogRow[]
+}
+
 export const logApi = {
+  job: (barcode: string) => request<JobDetail>(`/api/log/job/${encodeURIComponent(barcode)}`),
   transactions: (dayFrom: string, dayTo: string, place: string | null) =>
     request<LogTransactions>(`/api/log/transactions${query({ day_from: dayFrom, day_to: dayTo, place })}`),
   /** The log: every event in the period, or every event of one transaction (`target`), newest first. */
@@ -827,6 +876,9 @@ export interface ItemRow {
   sent_qty: number
   /** The line's last Kirim ke ST5 of the job. */
   last_sent_at: string | null
+  /** Where the job's pieces not received are ("Antri linking 3"), the furthest first; with received_qty they
+   * add up to qty (app/stages.py). */
+  stages: JobStage[]
 }
 
 export interface ItemList {
@@ -1215,6 +1267,39 @@ export interface CapacityMonthly {
   total: CapacityMonthCells
 }
 
+/** A period of the /st5 chart (GET /api/v1/report/capacity/accumulated): counted like Rekap bulanan. */
+export interface CapacityPeriodRow extends CapacityMonthCells {
+  line: string
+  short_code: string | null
+  sy: number
+  wh0: number
+  sample: number
+  swatch: number
+  service: number
+  output_sample_rep: number
+}
+
+export interface CapacityPeriod {
+  first: string
+  last: string
+  /** One day with its own debt (Hari sebelumnya), as the daily chart; else capacity without debt. */
+  with_debt: boolean
+  rows: CapacityPeriodRow[]
+  /** `days`: work days (any line filled in); `unfilled`: lines without a day filled in. */
+  total: CapacityMonthCells & { unfilled: number }
+}
+
+export interface CapacityAccumulated {
+  as_of: string
+  date: string
+  /** The last work day before `date`. */
+  previous: CapacityPeriod
+  /** Monday to `date`. */
+  week: CapacityPeriod
+  /** The 1st to `date`. */
+  month: CapacityPeriod
+}
+
 export interface MinutesMatch {
   total: number
   by_code: number
@@ -1493,6 +1578,13 @@ export interface ProductionProblem {
   since: string | null
 }
 
+/** Received at ST5 out of the kanban's qty, per channel (WH0 = Wholesale, SAMPLE WH0 included). */
+export interface ProductionChannel {
+  channel: 'SY' | 'WH0'
+  target: number
+  received: number
+}
+
 export interface ProductionReport {
   as_of: string
   product_type: string
@@ -1504,6 +1596,8 @@ export interface ProductionReport {
   operators: { badge: string; name: string }[]
   /** sent: pieces of Kirim ke ST5, received or still on their way. */
   totals: { target: number; not_started: number; in_line: number; sent: number; received: number; problems: number }
+  /** SY and WH0, always both; jobs of any other ACCOUNT are only in totals. */
+  channels: ProductionChannel[]
   stages: ProductionStage[]
   sos: ProductionSo[]
   problems: ProductionProblem[]
@@ -1726,7 +1820,16 @@ export const readApi = {
     request<TransfersHourly>(`/api/v1/performance/transfers${query(params)}`),
   st5Hourly: (params: { date: string; line: string | null }) =>
     request<St5Hourly>(`/api/v1/report/st5-hourly${query(params)}`),
+  /** Layar TV; `lines` = the lines this TV shows (`line`, repeated), null = every line. */
+  lineDisplay: (lines: string[] | null, apiKey?: string) => {
+    const q = new URLSearchParams()
+    for (const line of lines ?? []) q.append('line', line)
+    const s = q.toString()
+    return request<LineDisplay>(`/api/v1/report/line-display${s ? `?${s}` : ''}`, { apiKey })
+  },
   shipmentToday: (line: string | null) => request<ShipmentToday>(`/api/v1/report/shipment-today${query({ line })}`),
+  shipmentPivot: (params: { from: string | null; to: string | null }) =>
+    request<ShipmentPivot>(`/api/v1/report/shipment-pivot${query(params)}`),
   performanceWip: (line: string | null) => request<WipEstimate>(`/api/v1/performance/wip${query({ line })}`),
   performanceShipment: (params: Record<string, string | null>) =>
     request<ShipmentBalance>(`/api/v1/performance/shipment${query(params)}`),
@@ -1780,6 +1883,12 @@ export const readApi = {
     request<CapacityDay>(`/api/v1/report/capacity${query({ date: day })}`, { apiKey }),
   capacityMonthly: (year: number, apiKey?: string) =>
     request<CapacityMonthly>(`/api/v1/report/capacity/monthly${query({ year })}`, { apiKey }),
+  /** The /st5 chart's Hari sebelumnya, Minggu ini and Bulan ini up to a factory date. */
+  capacityAccumulated: (day: string, apiKey?: string) =>
+    request<CapacityAccumulated>(`/api/v1/report/capacity/accumulated${query({ date: day })}`, { apiKey }),
+  /** The /st5 chart over days picked by hand (at most 62): one day as the daily chart, more as Rekap bulanan. */
+  capacityRange: (from: string, to: string, apiKey?: string) =>
+    request<CapacityPeriod>(`/api/v1/report/capacity/range${query({ from, to })}`, { apiKey }),
   /** One day: sheets Menu, Manpower, Data HR; a period: the daily rows of sheet Manpower. */
   capacityExcel: (from: string, to: string, apiKey?: string) =>
     download(`/api/v1/report/capacity.xlsx${query({ from, to })}`, 'kapasitas-line.xlsx', { apiKey }),
@@ -1820,6 +1929,8 @@ export interface KanbanJob {
    * every part touched at the furthest step, at least the furthest step; [] before the first scan. */
   working: KanbanWork[]
   received: number
+  /** Where its pieces not received are ("Antri linking 3"), the furthest first (app/stages.py). */
+  stages: JobStage[]
   state: KanbanState
   /** The job's row of the kanban's DATABARANG sheet, by its titles (Data Barang). */
   sheet: Record<string, string | null>
@@ -1996,6 +2107,10 @@ export interface St5HourlyLine {
   mp: number | null
   /** MINUTE PRODUCE minutes / (MP x effective hours x 60), as the card. */
   efficiency: number | null
+  /** The line's receipts in each hour of `hours` (null: an hour still to come). */
+  by_hour: (number | null)[]
+  /** The capacity's share of each hour of `hours`: 0 in a break or after the line's day, null without capacity. */
+  hour_targets: (number | null)[]
 }
 
 /** Shipment hari ini from the Google Sheet's ST5 Live Feed (app/shipment_feed.py). */
@@ -2031,6 +2146,40 @@ export interface ShipmentToday {
   })[]
 }
 
+/** Shipment, the screen (app/shipment_pivot.py): pieces complete (received at ST5) and WIP per line. */
+export interface ShipmentPivotCell {
+  complete: number
+  wip: number
+}
+
+export interface ShipmentPivotRow {
+  ship_date: string
+  /** null: the Shopify orders of that ship date. */
+  so: string | null
+  /** WH0: the Salesforce order type; Shopify: SY. */
+  status: string
+  /** Per line code; BELUM KANBAN = no job yet. */
+  cells: Record<string, ShipmentPivotCell>
+}
+
+export interface ShipmentPivotSource {
+  key: 'wholesale' | 'shopify'
+  label: string
+  read_at: string | null
+  checked_at: string | null
+  error: string | null
+}
+
+export interface ShipmentPivot {
+  from: string
+  to: string
+  /** Column order. */
+  lines: string[]
+  rows: ShipmentPivotRow[]
+  /** The sources set up. */
+  sources: ShipmentPivotSource[]
+}
+
 export interface St5HourlyHour {
   hour: number
   /** Receipts in the hour; null for an hour still to come. */
@@ -2044,6 +2193,88 @@ export interface St5HourlyHour {
   /** Mean receipts of the hour over last week's work days where it was a work hour. */
   average: number | null
   average_days: number
+}
+
+/** Layar TV: a line of an order's jobs (the kanban plans a line per style, so an SO may have several); `path` is the
+ * planned line, then each other line that scanned a job ("IMA → PARWATI", `moved`); [] for jobs without a line. */
+export interface ClientOrderLine {
+  path: string[]
+  moved: boolean
+  jobs: number
+  qty: number
+  received: number
+  /** Where this line's pieces are. */
+  stages: JobStage[]
+}
+
+/** Layar TV (app/line_display.py): a client's or an SO's jobs due this week. */
+export interface ClientOrderTally {
+  jobs: number
+  qty: number
+  /** Received at the route's last step, at most each job's qty. */
+  received: number
+  left: number
+  /** Pieces not received of jobs due before today. */
+  late: number
+  /** The first HARI of a job not received yet. */
+  next_due: string | null
+  /** received / qty, 0 to 1. */
+  pct: number
+  done: boolean
+  /** Where the pieces not received are on the line, the furthest first. */
+  stages: JobStage[]
+  /** The lines of the jobs: working on them first, then done, then not started. */
+  lines: ClientOrderLine[]
+}
+
+/** A style of an SO (the user, 2026-12-22: "tampilkan per style nya saja"). */
+export interface ClientOrderItem extends ClientOrderTally {
+  /** "SO 73747" (the SO's key), "Tanpa SO"; null for a Shopify style over its orders. */
+  so: string | null
+  /** The kanban's style, or "Tanpa style". */
+  style: string
+  /** Orders (SOs) of the style: 1, or a Shopify style's orders. */
+  sos: number
+}
+
+export interface ClientOrderRow extends ClientOrderTally {
+  /** Salesforce's Ship To Name, "Shopify (SY)", the kanban ACCOUNT, or "SO 74124". */
+  client: string
+  kind: 'sy' | 'salesforce' | 'account' | 'so' | 'none'
+  sos: number
+  /** The client's styles per SO: open first, those a line works on first. */
+  items: ClientOrderItem[]
+}
+
+export interface ClientOrders {
+  week_from: string
+  week_to: string
+  /** configured false: no Salesforce copy on the server, clients are SOs. */
+  salesforce: { configured: boolean; read_at: string | null; error: string | null }
+  total: {
+    clients: number
+    done_clients: number
+    jobs: number
+    qty: number
+    received: number
+    left: number
+    late: number
+    pct: number
+  }
+  rows: ClientOrderRow[]
+}
+
+export interface LineDisplay {
+  as_of: string
+  /** The lines shown (this TV's choice, of `line_choices`); null = every line. */
+  lines: string[] | null
+  /** Every line of Kapasitas line, in its order. */
+  line_choices: string[]
+  /** Target tutup box and Target DHL/shipment, the settings ("HH:MM"). */
+  box_close_at: string
+  shipment_at: string
+  hourly: St5Hourly
+  clients: ClientOrders
 }
 
 export interface St5Hourly {
@@ -2091,6 +2322,9 @@ export interface Settings {
   work_breaks: [string, string][]
   /** Kapasitas line: a worker who scans PULANG with fewer hours than this counts in Tidak full time. */
   full_day_hours: number
+  /** Layar TV: Target tutup box and Target DHL/shipment ("HH:MM"). */
+  box_close_at: string
+  shipment_at: string
 }
 
 export interface ProductImportReport {
@@ -2313,4 +2547,65 @@ export const adminApi = {
 
   settings: () => request<Settings>('/api/admin/settings'),
   saveSettings: (body: Partial<Settings>) => request<Settings>('/api/admin/settings', { method: 'PATCH', body }),
+}
+
+// ---- Demo bar (spec 2026-12-21-demo-bar-design.md) ------------------------------------------
+
+export interface DemoHit {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  line: string | null
+}
+
+export interface DemoStep {
+  process_code: string
+  label: string
+  started: number
+  finished: number
+  /** The process card a worker scans for it (the bar's kiosk mode scans it); null = none. */
+  card: string | null
+}
+
+export type DemoState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
+
+export interface DemoJob extends DemoHit {
+  product_type: string
+  state: DemoState
+  /** The route's processes up to the send step. */
+  steps: DemoStep[]
+  sent: number
+  received: number
+  workers: { badge: string; name: string }[]
+  /** Demo transactions Reset would cancel. */
+  demo_rows: number
+}
+
+export interface DemoApplyIn {
+  operator_badge: string | null
+  steps: { process_code: string; started: number; finished: number }[]
+  sent: number
+  received: number
+}
+
+export const demoApi = {
+  // enabled: the bar, for an admin; demo: this server runs the demo, logged in or not (the login page's label).
+  status: () => request<{ enabled: boolean; demo: boolean }>('/api/demo/status'),
+  search: (q: string) => request<DemoHit[]>(`/api/demo/search${query({ q })}`),
+  job: (barcode: string) => request<DemoJob>(`/api/demo/jobs/${encodeURIComponent(barcode)}`),
+  apply: (barcode: string, body: DemoApplyIn) =>
+    request<{ written: number; job: DemoJob }>(`/api/demo/jobs/${encodeURIComponent(barcode)}/apply`, {
+      method: 'POST',
+      body,
+    }),
+  /** An ID card scanned in the demo panel: who it is (404 demo_unknown_worker). */
+  worker: (badge: string) => request<{ badge: string; name: string }>(`/api/demo/workers/${encodeURIComponent(badge)}`),
+  reset: (barcode: string) =>
+    request<{ cancelled: number; job: DemoJob }>(`/api/demo/jobs/${encodeURIComponent(barcode)}/reset`, {
+      method: 'POST',
+      body: {},
+    }),
 }

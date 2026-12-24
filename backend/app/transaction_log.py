@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.deps import ENV_ADMIN, SessionUser
 from app.errors import ApiError
 from app.models import Line
-from app.summary import NET_SCAN_QTY, RECEIPT_EDITS_CTE, local_day_bounds
+from app.summary import NET_SCAN_QTY, RECEIPT_EDITS_CTE, item_detail, local_day_bounds
 
 # The warehouse as a place of the log (its stations receive every line's goods).
 ST5 = "ST5"
@@ -133,7 +133,8 @@ edit_count AS (SELECT target, count(DISTINCT cid) AS n FROM edit_parts GROUP BY 
 # The job and the scan's process and worker; `e` a scan, `p` its product.
 _JOB_COLUMNS = """
 coalesce(nullif(trim(e.detail ->> 'so_number'), ''), p.so_number) AS so_number,
-p.style, p.color, p.size, pl.code AS job_line,
+p.style, p.color, p.size, p.account, p.note AS stock,
+coalesce(pl.code, nullif(btrim(p.kanban_line), '')) AS job_line,
 e.process_code, coalesce(rs.label, pr.name) AS process_label, e.part, e.action,
 e.operator_badge, coalesce(o.nickname, o.name) AS operator_name
 """
@@ -145,10 +146,12 @@ LEFT JOIN route_steps rs ON rs.product_type = p.product_type AND rs.process_code
 LEFT JOIN operators o ON o.id = e.operator_id
 """
 
-# In the period asked, or the one transaction asked (`target`, whatever its date).
+# In the period asked, the one transaction asked (`target`) or every one of a job (`barcode`),
+# whatever their date.
 _IN_PERIOD = (
-    "((CAST(:target AS uuid) IS NULL AND {at} >= :start AND {at} < :end)"
-    " OR {id} = CAST(:target AS uuid))"
+    "((CAST(:target AS uuid) IS NULL AND CAST(:barcode AS text) IS NULL"
+    " AND {at} >= :start AND {at} < :end)"
+    " OR {id} = CAST(:target AS uuid) OR {barcode} = CAST(:barcode AS text))"
 )
 
 _SCANS_SQL = (
@@ -183,7 +186,7 @@ LEFT JOIN edit_count ec ON ec.target = e.scan_id
 LEFT JOIN sent sn ON sn.scan_id = e.scan_id
 LEFT JOIN scan_flag_resolutions fr ON fr.scan_id = e.scan_id
 WHERE """
-    + _IN_PERIOD.format(at="e.scanned_at", id="e.scan_id")
+    + _IN_PERIOD.format(at="e.scanned_at", id="e.scan_id", barcode="e.barcode")
     + """
   AND """
     + _STATION_SCOPE
@@ -201,18 +204,27 @@ SELECT t.transfer_id, t.barcode, t.sent_at, t.qty, t.original_qty,
        AS sent_by, l.code AS line,
        (SELECT count(*) FROM st5_transfer_corrections c WHERE c.transfer_id = t.transfer_id)
          AS edits,
+       -- Ubah qty goes up to the pieces of its scan not sent yet (transfers.unsent_qty).
+       e.qty
+         - coalesce((SELECT sum(sc.qty) FROM scan_corrections sc WHERE sc.scan_id = t.scan_id), 0)
+         - coalesce((SELECT sum(s2.qty) FROM st5_sent s2 WHERE s2.scan_id = t.scan_id), 0)
+         AS scan_left,
+       -- A send a Ganti barcode made: why.
+       mc.reason AS made_by_edit,
        """
     + _JOB_COLUMNS
     + """
 FROM st5_sent t
+JOIN st5_transfers tt ON tt.transfer_id = t.transfer_id
 JOIN scan_events e ON e.scan_id = t.scan_id
+LEFT JOIN st5_transfer_corrections mc ON mc.correction_id = tt.correction_id
 LEFT JOIN users u ON u.username = t.sent_by
 LEFT JOIN lines l ON l.id = t.line_id
 """
     + _JOB_JOINS
     + """
 WHERE """
-    + _IN_PERIOD.format(at="t.sent_at", id="t.transfer_id")
+    + _IN_PERIOD.format(at="t.sent_at", id="t.transfer_id", barcode="t.barcode")
     + " AND "
     + _TRANSFER_SCOPE
 )
@@ -251,7 +263,10 @@ def _job(r: Any) -> dict[str, Any]:
         "style": r.style,
         "color": r.color,
         "size": r.size,
+        "account": r.account,
+        "stock": r.stock,
         "job_line": r.job_line,
+        "process_code": r.process_code,
         "process_label": r.process_label,
         "part": r.part,
         "action": r.action,
@@ -331,11 +346,12 @@ def _transfer_row(r: Any, user: SessionUser) -> dict[str, Any]:
         "original_qty": int(r.original_qty or 0),
         "status": "ok" if qty > 0 else "cancelled",
         "reason": None,
-        "note": None,
+        "note": f"Hasil koreksi: {r.made_by_edit}" if r.made_by_edit else None,
         "by": r.sent_by,
         "edits": int(r.edits),
-        "from_edit": False,
+        "from_edit": r.made_by_edit is not None,
         "can_edit": qty > 0 and user.role in ("admin", "leader"),
+        "max_qty": qty + max(0, int(r.scan_left or 0)),
     }
 
 
@@ -345,9 +361,11 @@ def _rows(
     scope: Scope,
     bounds: tuple[datetime, datetime] | None,
     target: uuid.UUID | None = None,
+    barcode: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The transactions of the scope in the period (`bounds`), or the one asked (`target`)."""
-    params = _params(scope, bounds, target)
+    """The transactions of the scope in the period (`bounds`), the one asked (`target`) or every
+    one of a job (`barcode`)."""
+    params = {**_params(scope, bounds, target), "barcode": barcode}
     rows = [_scan_row(r, user) for r in session.execute(text(_SCANS_SQL), params)]
     if scope.lines:
         rows += [_transfer_row(r, user) for r in session.execute(text(_TRANSFERS_SQL), params)]
@@ -383,6 +401,19 @@ def transactions(
         "places": places(session, user),
         "rows": rows,
     }
+
+
+def job(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
+    """Detail of one job (the user, 2026-12-19): what it is and how far each step of its route
+    is, as Status Barang shows to every account, and its transactions of the account's scope
+    (whatever their date, newest first), as Data transaksi shows them: with their pieces now and
+    first, their edits and their state, so the edited ones lead to their timeline."""
+    detail = item_detail(session, barcode.strip().upper())
+    if detail is None:
+        raise ApiError(404, "item_not_found", "Barcode tidak terdaftar")
+    scope = scope_of(session, user, None)
+    rows = _rows(session, user, scope, None, barcode=detail["item"]["barcode"])
+    return {"item": detail["item"], "steps": detail["steps"], "transactions": rows}
 
 
 # ---- edits -----------------------------------------------------------------------------------
@@ -421,7 +452,7 @@ WHERE """
 _TRANSFER_EDITS_SQL = (
     """
 SELECT CAST(c.correction_id AS text) AS cid, c.transfer_id AS target, c.kind,
-       c.qty AS taken, 0 AS added, CAST(NULL AS text) AS to_barcode, c.reason, c.actor,
+       greatest(c.qty, 0) AS taken, greatest(-c.qty, 0) AS added, c.to_barcode, c.reason, c.actor,
        c.created_at AS at, t.barcode, t.qty AS original_qty, t.sent_at AS target_at,
        l.code AS line,
        """
