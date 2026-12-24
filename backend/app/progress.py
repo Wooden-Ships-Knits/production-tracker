@@ -19,6 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
+from app.master_data import PROCESS_CARDS
 from app.models import PartProgress, ProcessProgress, Product
 from app.routing import Route
 
@@ -72,6 +73,20 @@ def combine(lanes: Mapping[str, Counts], required: Collection[str] = ()) -> Coun
     return Counts(max(c.started for c in lanes.values()), garments(finished, required))
 
 
+# The parts as the floor lists them, by the plant's process cards: badan depan, badan belakang,
+# lengan, …
+_PART_ORDER = {
+    part: i for i, part in enumerate(dict.fromkeys(part for *_, part in PROCESS_CARDS if part))
+}
+
+
+def part_order(part: str) -> tuple[int, str]:
+    """Sorts parts in that order; one no card there names after them, '' (without part) last."""
+    if not part:
+        return (len(PROCESS_CARDS) + 1, "")
+    return (_PART_ORDER.get(part, len(PROCESS_CARDS)), part)
+
+
 def part_details(
     lanes: Mapping[str, Counts], required: Collection[str], qty: int, done: int
 ) -> list[dict[str, Any]]:
@@ -81,8 +96,8 @@ def part_details(
     list the parts scanned so far; none for a step whose cards name no part, nor for a job
     scanned there with such a card alone (KNITTING: whole garments). Cumulative like the
     step itself: `done` = the pieces that passed the step, so a piece already further on is not
-    missing a part nobody scanned. Pieces of a card without part come last, part ''."""
-    named = sorted(required) if required else sorted(part for part in lanes if part)
+    missing a part nobody scanned. In `part_order`; pieces of a card without part last, ''."""
+    named = sorted(required or (part for part in lanes if part), key=part_order)
     whole = lanes.get("", Counts())
     if not any(lanes[part].activity for part in named if part in lanes) and whole.activity:
         return []  # scanned with the whole card alone

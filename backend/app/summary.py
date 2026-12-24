@@ -21,6 +21,7 @@ from app.progress import (
     load_parts,
     load_progress,
     part_details,
+    part_order,
     required_of_style,
     step_values,
 )
@@ -1154,28 +1155,34 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
     ):
         lanes[lane.barcode][lane.part] = Counts(lane.started_qty, lane.finished_qty)
     required = required_by_style(session)
-    return {
-        "as_of": now_utc(),
-        "line": line,
-        "process_code": process_code,
-        "rows": [
+    out = []
+    for r in rows:
+        waiting, working = here.get(r.barcode, (0, 0))
+        if not (waiting or working):
+            continue
+        done = jobs[r.barcode].done.get(process_code, 0)
+        out.append(
             {
                 **r._mapping,
                 "waiting_qty": waiting,
                 "in_progress_qty": working,
+                "done_qty": done,
                 "waiting_since": r.waiting_since if waiting else None,
                 **sf_shipping.of(r.so_number, r.channel),
                 "by_part": part_details(
                     lanes.get(r.barcode, {}),
                     required.get((r.product_type, r.style_key, process_code), ()),
                     r.qty,
-                    jobs[r.barcode].done.get(process_code, 0),
+                    done,
                 ),
             }
-            for r in rows
-            for waiting, working in [here.get(r.barcode, (0, 0))]
-            if waiting or working
-        ],
+        )
+    return {
+        "as_of": now_utc(),
+        "line": line,
+        "process_code": process_code,
+        "parts": sorted({p["part"] for r in out for p in r["by_part"]}, key=part_order),
+        "rows": out,
     }
 
 

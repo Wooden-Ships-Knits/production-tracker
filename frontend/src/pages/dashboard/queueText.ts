@@ -1,4 +1,5 @@
 import type { WipJob, WipLineQueue, WipProcess } from '../../lib/api.ts'
+import { dateFormat } from '../../lib/intl.ts'
 import { num } from './format.ts'
 
 // Dashboard line's queues (the user, 2026-12-24): the pieces done at one process and not taken up by the next,
@@ -47,6 +48,14 @@ export const waitingFirst = (rows: readonly WipJob[]): WipJob[] => [
   ...rows.filter((r) => r.waiting_qty > 0),
   ...rows.filter((r) => r.waiting_qty === 0),
 ]
+
+const DAY = dateFormat({ day: 'numeric', month: 'short', timeZone: 'UTC' })
+const DAY_OF_YEAR = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+/** A job's HARI in a narrow column: "16 Des", with its year only when that is not this one. */
+export function hariText(iso: string | null, now: Date): string {
+  if (!iso) return '–'
+  return (iso.startsWith(`${now.getFullYear()}-`) ? DAY : DAY_OF_YEAR).format(new Date(`${iso}T00:00:00Z`))
+}
 
 const queuesOf = (processes: readonly WipProcess[]) => processes.filter((p) => p.waiting_kind === 'queue')
 /** The pieces queueing between two processes of the line. */

@@ -52,11 +52,24 @@ def test_every_part_of_the_style_is_listed() -> None:
     rows = part_details(lanes, required, qty=5, done=0)
     # Kerah was taken off the style's list by the admin: it counts for nothing, so it is no detail.
     assert brief(rows) == [
-        ("Badan belakang", 0, 0, 0),
         ("Badan depan", 5, 5, 5),
+        ("Badan belakang", 0, 0, 0),
         ("Lengan", 3, 1, 1),
     ]
-    assert [r["reached_qty"] for r in rows] == [0, 5, 3]
+    assert [r["reached_qty"] for r in rows] == [5, 0, 3]
+
+
+def test_the_parts_come_in_the_order_of_the_cards() -> None:
+    """As the floor names them, not by the alphabet; a part no card there names comes after."""
+    required = {"Aksen", "Ribs", "Kerah", "Lengan", "Badan belakang", "Badan depan"}
+    assert [r["part"] for r in part_details({}, required, qty=1, done=0)] == [
+        "Badan depan",
+        "Badan belakang",
+        "Lengan",
+        "Kerah",
+        "Ribs",
+        "Aksen",
+    ]
 
 
 def test_without_a_list_the_parts_scanned_so_far() -> None:
@@ -95,24 +108,35 @@ def test_pieces_already_further_have_passed_every_part() -> None:
 
 
 def test_the_jobs_of_a_process_with_their_parts(client: TestClient, jobs: Stations) -> None:
-    rows = client.get("/api/v1/wip/KNIT/jobs", headers=reader()).json()["rows"]
+    body = client.get("/api/v1/wip/KNIT/jobs", headers=reader()).json()
+    rows = body["rows"]
+    assert body["parts"] == ["Badan depan", "Badan belakang", "Lengan"]  # the list's columns
     by_job = {r["barcode"]: brief(r["by_part"]) for r in rows}
     assert by_job[JOB] == [
-        ("Badan belakang", 3, 2, 2),
         ("Badan depan", 5, 5, 5),
+        ("Badan belakang", 3, 2, 2),
         ("Lengan", 0, 0, 0),  # of its style, not begun for this job
     ]
     assert by_job[NEXT] == [
-        ("Badan belakang", 0, 0, 0),
         ("Badan depan", 0, 0, 0),
+        ("Badan belakang", 0, 0, 0),
         ("Lengan", 1, 0, 0),
     ]
 
 
+def test_a_job_says_how_many_garments_have_every_part(client: TestClient, st: Stations) -> None:
+    make_product(JOB, qty=5)
+    for card, qty in (("RAJUT-BDN DPN", 4), ("RAJUT-LENGAN", 2)):
+        scan(client, st["RAJUT"], JOB, "SELESAI", qty=qty, at=t(qty), card=card)
+    [row] = client.get("/api/v1/wip/KNIT/jobs", headers=reader()).json()["rows"]
+    assert (row["done_qty"], row["qty"]) == (2, 5)
+
+
 def test_a_process_whose_cards_name_no_part(client: TestClient, jobs: Stations) -> None:
     scan(client, jobs["LINKING"], JOB, "MULAI", qty=1, at=t(50))
-    rows = client.get("/api/v1/wip/LINKING/jobs", headers=reader()).json()["rows"]
-    assert [(r["barcode"], r["by_part"]) for r in rows] == [(JOB, [])]
+    body = client.get("/api/v1/wip/LINKING/jobs", headers=reader()).json()
+    assert [(r["barcode"], r["by_part"]) for r in body["rows"]] == [(JOB, [])]
+    assert body["parts"] == []
 
 
 def test_detail_has_the_parts_under_their_process(client: TestClient, jobs: Stations) -> None:
@@ -120,8 +144,8 @@ def test_detail_has_the_parts_under_their_process(client: TestClient, jobs: Stat
     for url in (f"/api/log/job/{JOB}", f"/api/v1/items/{JOB}"):
         steps = {s["process_code"]: s for s in client.get(url).json()["steps"]}
         assert brief(steps["KNIT"]["by_part"]) == [
-            ("Badan belakang", 3, 2, 2),
             ("Badan depan", 5, 5, 5),
+            ("Badan belakang", 3, 2, 2),
             ("Lengan", 0, 0, 0),
         ]
         assert steps["LINKING"]["by_part"] == []
@@ -134,8 +158,8 @@ def test_status_barang_lists_a_part_still_missing(client: TestClient, jobs: Stat
         return [(w["label"], w["part"], w["started"], w["finished"]) for w in job["working"]]
 
     assert working() == [
-        ("KNIT", "Badan belakang", 3, 2),
         ("KNIT", "Badan depan", 5, 5),
+        ("KNIT", "Badan belakang", 3, 2),
         ("KNIT", "Lengan", 0, 0),
     ]
     # LINKING begun: of KNIT only the parts that are behind the pieces begun there. The piece being

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PartDetail } from '../lib/api.ts'
-import { partChips, partName, partTotals } from '../lib/parts.ts'
+import { partCells, partName, partTotals } from '../lib/parts.ts'
 
 const part = (name: string, reached: number, done: number): PartDetail => ({
   part: name,
@@ -21,47 +21,50 @@ describe('partName', () => {
   })
 })
 
-describe('partChips', () => {
-  it('says how far each part of a job is, and which ones the others wait for', () => {
-    expect(partChips([belakang, depan, lengan], 5)).toEqual([
-      { part: 'Badan belakang', text: 'Badan belakang 2/5, 1 dikerjakan', state: 'behind' },
-      { part: 'Badan depan', text: 'Badan depan 5/5', state: 'done' },
-      { part: 'Lengan', text: 'Lengan 0/5', state: 'behind' },
+// The list of a process as Stitch's "Pilihan A" (the user, 2026-12-24): a column per part.
+describe('partCells', () => {
+  it('says how far each part of a job is, and which one the others wait for: the slowest', () => {
+    expect([...partCells([depan, belakang, lengan], 5)]).toEqual([
+      ['Badan depan', { done: 5, working: 0, state: 'done' }],
+      ['Badan belakang', { done: 2, working: 1, state: 'open' }],
+      ['Lengan', { done: 0, working: 0, state: 'held' }],
     ])
+  })
+
+  it('marks every part that is as slow', () => {
+    const cells = partCells([depan, part('Lengan', 1, 0), part('Ribs', 0, 0)], 5)
+    expect([...cells.values()].map((c) => c.state)).toEqual(['done', 'held', 'held'])
   })
 
   it('marks none while no part is ahead of another', () => {
-    expect(partChips([part('Badan depan', 3, 1), part('Lengan', 1, 1)], 5).map((c) => c.state)).toEqual(['open', 'open'])
-    expect(partChips([lengan], 5)).toEqual([{ part: 'Lengan', text: 'Lengan 0/5', state: 'open' }])
+    expect([...partCells([part('Badan depan', 3, 1), part('Lengan', 1, 1)], 5).values()].map((c) => c.state)).toEqual(['open', 'open'])
+    expect(partCells([lengan], 5).get('Lengan')!.state).toBe('open')
   })
 
-  it('never says a card without part is behind, nor that the parts are behind it', () => {
-    expect(partChips([part('Badan depan', 0, 0), part('', 2, 2)], 5).map((c) => [c.text, c.state])).toEqual([
-      ['Badan depan 0/5', 'open'],
-      ['Tanpa bagian 2/5', 'open'],
-    ])
+  it('never says a card without part is waited for, nor that the parts wait for it', () => {
+    const cells = partCells([part('Badan depan', 0, 0), part('', 2, 2)], 5)
+    expect([...cells.values()].map((c) => c.state)).toEqual(['open', 'open'])
   })
 })
 
 describe('partTotals', () => {
-  it('adds each part up over the jobs: not begun, in work, done, and the pieces the other parts wait for', () => {
-    const rows = [
-      { qty: 5, by_part: [belakang, depan, lengan] },
-      { qty: 4, by_part: [part('Badan depan', 4, 1)] },
-      { qty: 9, by_part: [] },
-    ]
-    expect(partTotals(rows)).toEqual([
-      { part: 'Badan belakang', jobs: 1, waiting: 2, working: 1, done: 2, behind: 3 },
-      { part: 'Badan depan', jobs: 2, waiting: 0, working: 3, done: 6, behind: 0 },
-      { part: 'Lengan', jobs: 1, waiting: 5, working: 0, done: 0, behind: 5 },
+  const order = ['Badan depan', 'Badan belakang', 'Lengan', '']
+  const rows = [
+    { qty: 5, by_part: [depan, belakang, lengan] },
+    { qty: 4, by_part: [part('Badan depan', 4, 1)] },
+    { qty: 9, by_part: [] },
+  ]
+
+  it('adds each part up over the jobs that have it, and marks the one most pieces wait for', () => {
+    expect(partTotals(rows, order)).toEqual([
+      { part: 'Badan depan', done: 6, total: 9, mostHeld: false },
+      { part: 'Badan belakang', done: 2, total: 5, mostHeld: false },
+      { part: 'Lengan', done: 0, total: 5, mostHeld: true },
     ])
   })
 
-  it('keeps the pieces without part last, and never counts them as not begun', () => {
-    const rows = [{ qty: 5, by_part: [part('', 2, 1)] }, { qty: 5, by_part: [lengan, part('', 1, 0)] }]
-    expect(partTotals(rows)).toEqual([
-      { part: 'Lengan', jobs: 1, waiting: 5, working: 0, done: 0, behind: 0 },
-      { part: '', jobs: 2, waiting: 0, working: 2, done: 1, behind: 0 },
-    ])
+  it('leaves out a part none of the jobs shown has, and marks none when no part is ahead', () => {
+    expect(partTotals([rows[1]!], order)).toEqual([{ part: 'Badan depan', done: 1, total: 4, mostHeld: false }])
+    expect(partTotals([rows[2]!], order)).toEqual([])
   })
 })

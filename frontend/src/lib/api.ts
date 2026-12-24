@@ -805,6 +805,8 @@ export interface WipJob {
   waiting_qty: number
   /** Its pieces being worked on there. */
   in_progress_qty: number
+  /** Its pieces that passed the process, so with every part. */
+  done_qty: number
   /** The job's last SELESAI at a step before the process; null when not started, or when nothing of it waits. */
   waiting_since: string | null
   /** The kanban's ACCOUNT: SY, WH0, SAMPLE WH0, … */
@@ -823,6 +825,8 @@ export interface WipJobs {
   as_of: string
   line: string | null
   process_code: string
+  /** The parts named in the rows' `by_part`, in the order of the plant's cards; '' last. */
+  parts: string[]
   rows: WipJob[]
 }
 

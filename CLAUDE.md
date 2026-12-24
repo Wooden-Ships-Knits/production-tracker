@@ -50,9 +50,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   too (0), without a list the parts scanned so far, none where only cards without part were scanned; pieces cumulative like
   the step's (`reached_qty`, `done_qty`), a card without part beside the parts last as ''. As `by_part` in
   `/api/v1/wip/{process}/jobs`, `/api/v1/items/{barcode}` and `/api/log/job/{barcode}` (the brief's `parts` for the kiosk stay
-  the scanned lanes). Shown in a process's jobs on Dashboard line (added up in "Per bagian", `PartSummary.tsx`, and under
-  each job; ▲ = the job's other parts have more pieces done and wait for this one, `lib/parts.ts`), under its step in Detail
-  (`stepRows`) and in Status Barang's Proses. A part nobody ever scanned for a style nor added in Bagian per style is not known.
+  the scanned lanes), in `progress.part_order`: the plant's process cards' (badan depan, badan belakang, lengan, …), never the
+  alphabet. A process's jobs on Dashboard line show them as a matrix (`QueueTable.tsx`, Stitch's "Pilihan A"; chips under each
+  row were "berantakan", the user, 2026-12-24): a column per part (`parts` of the response) with its pieces done of every job
+  listed, each job's cells (`lib/parts.ts`: ✓ done; ▲ on amber = its slowest part while another has more pieces done; "–" =
+  its style has no such part) and Jadi = `done_qty`, the pieces with every part. Also under its step in Detail (`stepRows`)
+  and in Status Barang's Proses. A part nobody ever scanned for a style nor added in Bagian per style is not known.
 - **Every scan is scanned in full** (server `_resolve_process` and kiosk `lib/slot.ts` must agree):
   ID card, process card, MULAI/SELESAI card and the product barcode last (the order the kiosk asks
   and lays out its boxes; any order is still accepted), every time, at every station (ST5 too): a
@@ -611,8 +614,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   bottleneck is the longest `queue` alone (it was waiting + in progress, which always named KNIT). A process with
   pieces opens its jobs, waiting and in work each their column, the waiting ones on top, then the one due first
   (`GET /api/v1/wip/{process}/jobs`, `QueueSheet.tsx`; the user, 2026-12-24: Embro, 0 waiting and 4 in work, opened
-  nothing); each job with its Account (SY, WH0), Stock? and FCL/AIR, an FCL order's container under it, named and read as
-  on /st5 (`sf_shipping`, `ShipInfo.tsx`; the user, 2026-12-24); the Line filter is `?line=`.
+  nothing); each job with its Account (SY, WH0), Stock? and FCL/AIR in one column Info ("WH0 · ASAP · FCL"), an FCL order's
+  container under it, named and read as on /st5 (`sf_shipping`, `ShipInfo.tsx`; the user, 2026-12-24); the Line filter is `?line=`.
   Its look is Stitch's "Pilihan A" (the user, 2026-12-24): arrows in route order, queue and pieces in work side by side and
   as big, one bar of both on the line's scale (`barParts` in `queueText.ts`), "… belum dilanjutkan hari ini" = `paused_qty`. Atur tampilan switches
   processes off on the device (`off` of the card in `layout.ts`; the user, 2026-12-24: not every process is in use all the

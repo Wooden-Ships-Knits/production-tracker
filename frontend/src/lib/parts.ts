@@ -1,5 +1,4 @@
 import type { PartDetail } from './api.ts'
-import { num } from './format.ts'
 
 // The parts of a process (badan depan, lengan, …) as the detail of its pieces (the user, 2026-12-24: "aku ingin semua
 // proses2 sub part itu muncul semua as detailed data dari mainnya"), worked out by the server (progress.part_details).
@@ -7,54 +6,62 @@ import { num } from './format.ts'
 /** '' = pieces of a card that names no part (KNITTING) beside those of the parts. */
 export const partName = (part: string) => part || 'Tanpa bagian'
 
-const working = (p: PartDetail) => Math.max(0, p.reached_qty - p.done_qty)
-/** The pieces done of the part that is furthest: those the other parts are waited for. */
-const furthest = (parts: readonly PartDetail[]) => Math.max(0, ...parts.filter((p) => p.part).map((p) => p.done_qty))
-const behindBy = (p: PartDetail, most: number) => (p.part ? Math.max(0, most - p.done_qty) : 0)
-
-export interface PartChip {
-  part: string
-  /** "Badan belakang 2/5, 1 dikerjakan" */
-  text: string
-  /** behind: another part of the job has more pieces done, which wait for this one. */
-  state: 'done' | 'behind' | 'open'
+export interface PartCell {
+  done: number
+  working: number
+  /** held: a slowest part of the job while another has more pieces done, which wait for it. */
+  state: 'done' | 'held' | 'open'
 }
 
-/** One job's parts at a process, in the server's order. */
-export function partChips(parts: readonly PartDetail[], qty: number): PartChip[] {
-  const most = furthest(parts)
-  return parts.map((p) => ({
-    part: p.part,
-    text: `${partName(p.part)} ${num(p.done_qty)}/${num(qty)}${working(p) > 0 ? `, ${num(working(p))} dikerjakan` : ''}`,
-    state: p.done_qty >= qty ? 'done' : behindBy(p, most) > 0 ? 'behind' : 'open',
-  }))
+/** The pieces done of a job's furthest and its slowest part; the pieces without part are neither. */
+function spread(parts: readonly PartDetail[]) {
+  const done = parts.filter((p) => p.part).map((p) => p.done_qty)
+  return done.length > 0 ? { most: Math.max(...done), least: Math.min(...done) } : { most: 0, least: 0 }
+}
+
+/** One job's parts at a process, by name; a part its style does not have is not in it. */
+export function partCells(parts: readonly PartDetail[], qty: number): Map<string, PartCell> {
+  const { most, least } = spread(parts)
+  return new Map(
+    parts.map((p) => {
+      const held = p.part !== '' && p.done_qty === least && most > least
+      return [
+        p.part,
+        {
+          done: p.done_qty,
+          working: Math.max(0, p.reached_qty - p.done_qty),
+          state: p.done_qty >= qty ? 'done' : held ? 'held' : 'open',
+        },
+      ]
+    }),
+  )
 }
 
 export interface PartTotal {
   part: string
-  jobs: number
-  /** Pieces of the part not begun; 0 for '', which is no part to be made. */
-  waiting: number
-  working: number
+  /** Pieces done, of the pieces of the jobs that have the part. */
   done: number
-  /** Pieces whose other parts are further: they wait for this part. */
-  behind: number
+  total: number
+  /** Most pieces wait for this part: their other parts are further. */
+  mostHeld: boolean
 }
 
-/** Each part added up over the jobs of a process, by name, the pieces without part last. */
-export function partTotals(rows: readonly { qty: number; by_part: readonly PartDetail[] }[]): PartTotal[] {
-  const sums = new Map<string, PartTotal>()
+/** Each part added up over the jobs shown, in the server's `order`. */
+export function partTotals(rows: readonly { qty: number; by_part: readonly PartDetail[] }[], order: readonly string[]): PartTotal[] {
+  const sums = new Map<string, { done: number; total: number; behind: number }>()
   for (const r of rows) {
-    const most = furthest(r.by_part)
+    const { most } = spread(r.by_part)
     for (const p of r.by_part) {
-      const sum = sums.get(p.part) ?? { part: p.part, jobs: 0, waiting: 0, working: 0, done: 0, behind: 0 }
-      sum.jobs += 1
-      sum.waiting += p.part ? Math.max(0, r.qty - p.reached_qty) : 0
-      sum.working += working(p)
+      const sum = sums.get(p.part) ?? { done: 0, total: 0, behind: 0 }
       sum.done += p.done_qty
-      sum.behind += behindBy(p, most)
+      sum.total += r.qty
+      sum.behind += p.part ? Math.max(0, most - p.done_qty) : 0
       sums.set(p.part, sum)
     }
   }
-  return [...sums.values()].sort((a, b) => Number(!a.part) - Number(!b.part) || a.part.localeCompare(b.part, 'id'))
+  const worst = Math.max(0, ...[...sums.values()].map((s) => s.behind))
+  return order.flatMap((part) => {
+    const sum = sums.get(part)
+    return sum ? [{ part, done: sum.done, total: sum.total, mostHeld: worst > 0 && sum.behind === worst }] : []
+  })
 }

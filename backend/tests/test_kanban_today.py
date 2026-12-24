@@ -159,8 +159,8 @@ def test_working_lists_the_parts_worked_at_once(client: TestClient, st: Stations
     rows = rows_of(client.get(f"/api/v1/report/kanban-today?day={DAY}", headers=reader()).json())
     two = rows["7000000008"]["working"]
     assert [(w["label"], w["part"], w["started"], w["finished"]) for w in two] == [
-        ("KNIT", "Badan belakang", 3, 1),
         ("KNIT", "Badan depan", 3, 0),
+        ("KNIT", "Badan belakang", 3, 1),
     ]
     later = rows["7000000009"]["working"]
     assert [(w["label"], w["part"], w["finished"]) for w in later] == [

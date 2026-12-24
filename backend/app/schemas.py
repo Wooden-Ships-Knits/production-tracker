@@ -938,6 +938,7 @@ class WipJob(BaseModel):
     qty: int
     waiting_qty: int = Field(description="Its pieces waiting for the process")
     in_progress_qty: int = Field(description="Its pieces being worked on there")
+    done_qty: int = Field(description="Its pieces that passed the process, so with every part")
     waiting_since: datetime | None = Field(
         description="Its last SELESAI at a step before the process; null when not started, or"
         " when nothing of it waits"
@@ -960,6 +961,10 @@ class WipJobs(BaseModel):
     as_of: datetime
     line: str | None
     process_code: str
+    parts: list[str] = Field(
+        description="The parts named in the rows' `by_part`, in the order of the plant's cards;"
+        " '' (a card without part) last"
+    )
     rows: list[WipJob]
 
 
