@@ -3,6 +3,7 @@ import type { WipJob, WipLineQueue, WipProcess } from '../lib/api.ts'
 import {
   barParts,
   heldText,
+  hiddenText,
   lineColumns,
   lineName,
   longestFirst,
@@ -53,6 +54,17 @@ describe('Antrean per proses', () => {
   it('says which pieces in work nobody went on with today, whatever day they were begun', () => {
     expect(pausedText(process({ in_progress_qty: 18, paused_qty: 17 }))).toBe('17 belum dilanjutkan hari ini')
     expect(pausedText(process())).toBeNull()
+  })
+
+  it('names the pieces that are still at a hidden process, the bottleneck with its mark', () => {
+    const stamp = process({ process_code: 'STAMP', word: 'Stamp', waiting_qty: 7, in_progress_qty: 2 })
+    const embro = process({ process_code: 'EMBRO', word: 'Embro', waiting_qty: 0, in_progress_qty: 4 })
+    const header = process({ process_code: 'ATTACH_HEADER', word: 'Attach header', waiting_qty: 0, in_progress_qty: 0 })
+    expect(hiddenText([stamp, embro, header])).toBe('Stamp (7 menunggu, 2 dikerjakan), Embro (4 dikerjakan)')
+    expect(hiddenText([{ ...stamp, in_progress_qty: 0, is_bottleneck: true }])).toBe('▲ Stamp (7 menunggu)')
+    expect(hiddenText([{ ...st5, waiting_qty: 3, in_progress_qty: 0 }])).toBe('ST5 (3 menunggu diterima)')
+    expect(hiddenText([header])).toBeNull()
+    expect(hiddenText([])).toBeNull()
   })
 
   it('adds up the pieces of a list', () => {

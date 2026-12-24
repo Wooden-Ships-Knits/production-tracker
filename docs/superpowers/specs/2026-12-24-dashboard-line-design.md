@@ -41,6 +41,11 @@ other one a table with bars). The processes are arrows, one to the next; ST5, th
   scanned nothing today, `paused_qty`; it said "dijeda dari kemarin", but they may be days old) and today's mean minutes.
 - The cells share their rows (subgrid), so numbers and bars line up also where one process's text takes two lines. A
   narrow card breaks into two rows of processes, then two to a row.
+- Not every process is in use all the time (the user, 2026-12-24: "ada waktu pakai itu ada waktu ngga pakai, jadi perlu di
+  adjust manual"): Atur tampilan has a tick box per process, "Proses yang tampil". What is switched off is kept with the
+  card (`off` in the layout, process codes), so a process added later shows. It changes this card on this device only: no
+  route, no count. Pieces still at a process switched off are named under the strip ("Disembunyikan, tapi masih ada
+  barang: Stamp (7 menunggu)", with ▲ when it is the bottleneck, `hiddenText`) and stay in Total antrean.
 
 ## Bottleneck per line
 

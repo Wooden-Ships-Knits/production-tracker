@@ -3,7 +3,7 @@ import type { WipProcess } from '../../lib/api.ts'
 import { panelBody } from '../../components/panel.ts'
 import DashboardCard from './DashboardCard.tsx'
 import { num } from './format.ts'
-import { barParts, pausedText, totalQueue, waitingText } from './queueText.ts'
+import { barParts, hiddenText, pausedText, totalQueue, waitingText } from './queueText.ts'
 
 /** The cells share their five rows (name, numbers, bar, jobs, notes) by subgrid, so numbers and bars line up. */
 const ROWS = 'row-span-5 grid grid-rows-subgrid'
@@ -32,9 +32,26 @@ function Figure({ value, caption, colour }: { value: number; caption: string; co
  * next. Side by side its queue, the pieces done at the process before and not taken up here, and the pieces in work
  * there; under them both as one bar, on one scale for the line. The longest queue is the bottleneck, in amber. Rajut's
  * pieces not started yet are no queue (grey, not in the bar); ST5 is the warehouse, set apart: its pieces left the
- * line. A cell opens its jobs. */
-export default function ProcessStrip({ processes, onOpen }: { processes: WipProcess[]; onOpen: (p: WipProcess) => void }) {
+ * line. A cell opens its jobs.
+ *
+ * Not every process is in use all the time (the user, 2026-12-24): in Atur tampilan each can be switched `off`. Pieces
+ * still at one of those are named under the strip, and stay in the total. */
+export default function ProcessStrip({
+  processes: all,
+  off,
+  onSwitch,
+  onOpen,
+}: {
+  processes: WipProcess[]
+  off: readonly string[]
+  onSwitch: (code: string) => void
+  onOpen: (p: WipProcess) => void
+}) {
+  const processes = all.filter((p) => !off.includes(p.process_code))
+  const left = hiddenText(all.filter((p) => off.includes(p.process_code)))
   const half = Math.ceil(processes.length / 2)
+  // Up to five processes fit in one row of a narrower card. Literal classes: Tailwind only sees whole names.
+  const few = processes.length <= 5
   return (
     <DashboardCard
       title="Antrean per proses"
@@ -43,31 +60,66 @@ export default function ProcessStrip({ processes, onOpen }: { processes: WipProc
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 overflow-hidden text-body-sm text-muted">
           <Legend colour="bg-blue">Menunggu</Legend>
           <Legend colour="bg-ink/80">Dikerjakan</Legend>
-          <span className="relative text-ink tabular-nums before:absolute before:inset-y-0 before:-left-2 before:w-px before:bg-line-strong">Total antrean {num(totalQueue(processes))} pcs</span>
+          <span className="relative text-ink tabular-nums before:absolute before:inset-y-0 before:-left-2 before:w-px before:bg-line-strong">Total antrean {num(totalQueue(all))} pcs</span>
         </span>
+      }
+      settings={
+        all.length > 0 && (
+          <div
+            role="group"
+            aria-label="Proses yang tampil"
+            className="flex flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-line bg-blue-soft px-5 py-2 text-body-sm"
+          >
+            <span className="text-muted">Proses yang tampil</span>
+            {all.map((p) => (
+              <label key={p.process_code} className="flex h-7 cursor-pointer items-center gap-1.5 font-semibold hover:text-blue">
+                <input type="checkbox" checked={!off.includes(p.process_code)} onChange={() => onSwitch(p.process_code)} className="size-4" />
+                {p.word}
+              </label>
+            ))}
+          </div>
+        )
       }
     >
       {processes.length === 0 ? (
-        <p className={`${panelBody} text-body text-muted`}>Belum ada stasiun di line ini.</p>
+        <p className={`${panelBody} text-body text-muted`}>
+          {all.length === 0 ? 'Belum ada stasiun di line ini.' : 'Semua proses disembunyikan. Tampilkan lagi lewat Atur tampilan.'}
+        </p>
       ) : (
-        // One row where the card is wide enough, else two even ones, else two cells to a row; the last cells' lines
-        // hide under the card's edge. A taller card gives its room to the last of the five rows.
+        // One row where the card is wide enough, else two even ones, else two cells to a row, the last cell as wide as
+        // its row has left; the last cells' lines hide under the card's edge. A taller card gives its room to the last
+        // of the five rows.
         <div className="@container flex flex-1 flex-col overflow-hidden">
           <ol
-            style={{ '--row': processes.length, '--half': half } as CSSProperties}
-            className="-mb-px grid flex-1 auto-rows-[auto_auto_auto_auto_1fr] grid-cols-2 @xl:grid-cols-[repeat(var(--half),minmax(0,1fr))] @5xl:grid-cols-[repeat(var(--row),minmax(0,1fr))]"
+            style={
+              {
+                '--row': processes.length,
+                '--half': half,
+                '--rest2': 1 + (processes.length % 2),
+                '--rest': 1 + 2 * half - processes.length,
+              } as CSSProperties
+            }
+            className={`-mb-px grid flex-1 auto-rows-[auto_auto_auto_auto_1fr] grid-cols-2 @xl:grid-cols-[repeat(var(--half),minmax(0,1fr))] ${
+              few ? '@3xl:grid-cols-[repeat(var(--row),minmax(0,1fr))]' : '@5xl:grid-cols-[repeat(var(--row),minmax(0,1fr))]'
+            }`}
           >
             {processes.map((p, i) => {
               const bar = barParts(p, processes)
               const amber = p.is_bottleneck
               const paused = pausedText(p)
               const st5 = p.waiting_kind === 'to_st5'
-              const flat = processes[i + 1]?.waiting_kind === 'to_st5' || i === processes.length - 1
+              const last = i === processes.length - 1
+              const flat = last || processes[i + 1]!.waiting_kind === 'to_st5'
               const notch = [
                 i % 2 === 0 ? '[--notch:0rem]' : '[--notch:0.5rem]',
                 i % half === 0 ? '@xl:[--notch:0rem]' : '@xl:[--notch:0.5rem]',
-                i === 0 ? '@5xl:[--notch:0rem]' : '@5xl:[--notch:0.5rem]',
+                few
+                  ? i === 0 ? '@3xl:[--notch:0rem]' : '@3xl:[--notch:0.5rem]'
+                  : i === 0 ? '@5xl:[--notch:0rem]' : '@5xl:[--notch:0.5rem]',
               ].join(' ')
+              const rest = last
+                ? `[grid-column:span_var(--rest2)] @xl:[grid-column:span_var(--rest)] ${few ? '@3xl:[grid-column:auto]' : '@5xl:[grid-column:auto]'}`
+                : ''
               const cell = (
                 <>
                   {!st5 && (
@@ -123,7 +175,7 @@ export default function ProcessStrip({ processes, onOpen }: { processes: WipProc
                 <li
                   key={p.process_code}
                   style={{ '--point': flat ? '0rem' : '0.5rem' } as CSSProperties}
-                  className={`relative border-b border-line ${ROWS} ${notch} ${st5 ? 'border-l-2 border-l-line-strong bg-snow' : ''}`}
+                  className={`relative border-b border-line ${ROWS} ${notch} ${rest} ${st5 ? 'border-l-line-strong bg-snow [border-left-width:calc(var(--notch)/3)]' : ''}`}
                 >
                   {p.waiting_qty > 0 ? (
                     <button type="button" onClick={() => onOpen(p)} className={`group ${box} text-left ${st5 ? 'hover:bg-blue-soft' : ''}`}>
@@ -149,6 +201,11 @@ export default function ProcessStrip({ processes, onOpen }: { processes: WipProc
             })}
           </ol>
         </div>
+      )}
+      {left && (
+        <p className="border-t border-line bg-snow px-5 py-2.5 text-body-sm text-muted">
+          Disembunyikan, tapi masih ada barang: <span className="font-semibold text-ink">{left}</span>
+        </p>
       )}
     </DashboardCard>
   )

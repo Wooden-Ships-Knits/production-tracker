@@ -16,6 +16,19 @@ export const waitingText = (p: WipProcess) => WAITING[p.waiting_kind]
  * worker has scanned nothing today; null without any. */
 export const pausedText = (p: WipProcess) => (p.paused_qty > 0 ? `${num(p.paused_qty)} belum dilanjutkan hari ini` : null)
 
+/** The pieces still at the processes the card leaves out, so none is out of sight unsaid: "Stamp (7 menunggu, 2
+ * dikerjakan)", the bottleneck with its ▲; null without any. */
+export function hiddenText(hidden: readonly WipProcess[]): string | null {
+  const rows = hidden.flatMap((p) => {
+    const pieces = [
+      p.waiting_qty > 0 && `${num(p.waiting_qty)} ${waitingText(p)}`,
+      p.in_progress_qty > 0 && `${num(p.in_progress_qty)} dikerjakan`,
+    ].filter(Boolean)
+    return pieces.length > 0 ? [`${p.is_bottleneck ? '▲ ' : ''}${p.word} (${pieces.join(', ')})`] : []
+  })
+  return rows.length > 0 ? rows.join(', ') : null
+}
+
 /** "Antri linking", "Antri QC" (an acronym keeps its capitals), "Belum mulai", "Menunggu ST5". */
 export function queueTitle(p: WipProcess): string {
   if (p.waiting_kind === 'not_started') return 'Belum mulai'

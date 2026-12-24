@@ -4,6 +4,7 @@ import {
   LAYOUT_KEY,
   changeCard,
   halvesOf,
+  hiddenProcesses,
   moveCard,
   parseLayout,
   shownCards,
@@ -11,6 +12,7 @@ import {
   spansOf,
   stepCard,
   storedLayout,
+  switchProcess,
   type CardId,
   type CardPlace,
   type CardWidth,
@@ -77,6 +79,36 @@ describe('arranging', () => {
   it('shows a hidden card as the last one', () => {
     const layout = [place('rep', 'wide', true), place('queue', 'full'), place('partial', 'medium', true)]
     expect(ids(shownCards(showCard(layout, 'rep')))).toEqual(['queue', 'rep'])
+  })
+})
+
+// "ngga semua proses itu digunakan untuk produksi, jadi perlu di adjust manual" (the user, 2026-12-24).
+describe('the processes of Antrean per proses', () => {
+  it('all show until one is switched off, and it can be switched on again', () => {
+    expect(hiddenProcesses(DEFAULT_LAYOUT)).toEqual([])
+    const off = switchProcess(switchProcess(DEFAULT_LAYOUT, 'STAMP'), 'EMBRO')
+    expect(hiddenProcesses(off)).toEqual(['STAMP', 'EMBRO'])
+    expect(hiddenProcesses(switchProcess(off, 'STAMP'))).toEqual(['EMBRO'])
+    expect(ids(off)).toEqual(ids(DEFAULT_LAYOUT))
+  })
+
+  it('are kept on the device with the cards', () => {
+    const off = switchProcess(DEFAULT_LAYOUT, 'STAMP')
+    expect(hiddenProcesses(parseLayout(storedLayout(off)))).toEqual(['STAMP'])
+    expect(storedLayout(switchProcess(off, 'STAMP'))).toBeNull() // the default again
+  })
+
+  it('stay as they are when the card is moved, widened or hidden and shown', () => {
+    const off = switchProcess(DEFAULT_LAYOUT, 'STAMP')
+    const hidden = changeCard(moveCard(off, 'queue', 'jobs'), 'queue', { width: 'wide', hidden: true })
+    expect(hiddenProcesses(showCard(hidden, 'queue'))).toEqual(['STAMP'])
+  })
+
+  it('all show with a layout kept before they could be switched, or an unreadable list', () => {
+    const kept = (off: unknown) => parseLayout(JSON.stringify([{ id: 'queue', width: 'wide', hidden: false, off }]))
+    expect(hiddenProcesses(kept(undefined))).toEqual([])
+    expect(hiddenProcesses(kept('STAMP'))).toEqual([])
+    expect(hiddenProcesses(kept(['STAMP', 3, null, 'STAMP']))).toEqual(['STAMP'])
   })
 })
 

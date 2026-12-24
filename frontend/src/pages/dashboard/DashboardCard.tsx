@@ -7,8 +7,18 @@ const STEP: Record<string, -1 | 1> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1
 
 /** One card of Dashboard line, as tall as its row. While the dashboard is being arranged (Atur tampilan) its title
  * band has the handle and Sembunyikan, a row of its own under it the width (in the band it pushed a small card's
- * title and Sembunyikan out), and its content is faded and does nothing. */
-export default function DashboardCard({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+ * title and Sembunyikan out), under that the card's own `settings`, and its content is faded and does nothing. */
+export default function DashboardCard({
+  title,
+  aside,
+  settings,
+  children,
+}: {
+  title: ReactNode
+  aside?: ReactNode
+  settings?: ReactNode
+  children: ReactNode
+}) {
   const edit = use(CardEditContext)
   if (!edit) {
     return (
@@ -78,6 +88,7 @@ export default function DashboardCard({ title, aside, children }: { title: React
           ))}
         </div>
       </div>
+      {settings}
       <div inert className="flex min-h-0 flex-1 flex-col opacity-60">
         {children}
       </div>

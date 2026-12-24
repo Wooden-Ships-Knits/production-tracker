@@ -19,9 +19,11 @@ import {
   CARD_NAMES,
   DEFAULT_LAYOUT,
   LAYOUT_KEY,
+  hiddenProcesses,
   parseLayout,
   showCard,
   storedLayout,
+  switchProcess,
   type CardId,
   type CardPlace,
 } from './layout.ts'
@@ -209,7 +211,14 @@ export default function DashboardPage() {
     const { processes, lines } = d.wip
     switch (id) {
       case 'queue':
-        return <ProcessStrip processes={processes} onOpen={(process) => setQueue({ process })} />
+        return (
+          <ProcessStrip
+            processes={processes}
+            off={hiddenProcesses(draft ?? layout)}
+            onSwitch={(code) => setDraft((d) => d && switchProcess(d, code))}
+            onOpen={(process) => setQueue({ process })}
+          />
+        )
       case 'lines':
         return <LineQueues lines={lines} processes={processes} onOpen={(process, of) => setQueue({ process, line: of })} />
       case 'jobs':

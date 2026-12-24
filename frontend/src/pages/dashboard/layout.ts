@@ -8,6 +8,9 @@ export interface CardPlace {
   id: CardId
   width: CardWidth
   hidden: boolean
+  /** Antrean per proses alone: the codes of the processes it leaves out (the user, 2026-12-24: not every process is
+   * in use all the time). What is left out is kept, not what shows, so a new process shows. */
+  off?: string[]
 }
 
 export const LAYOUT_KEY = 'pt.dashboard.tampilan'
@@ -43,7 +46,17 @@ export const DEFAULT_LAYOUT: readonly CardPlace[] = [
 ]
 
 const same = (a: readonly CardPlace[], b: readonly CardPlace[]) =>
-  a.length === b.length && a.every((c, i) => c.id === b[i]!.id && c.width === b[i]!.width && c.hidden === b[i]!.hidden)
+  a.length === b.length &&
+  a.every((c, i) => {
+    const d = b[i]!
+    return c.id === d.id && c.width === d.width && c.hidden === d.hidden && String(c.off ?? '') === String(d.off ?? '')
+  })
+
+/** A kept list of process codes: each once, none = no list. */
+function codes(raw: unknown): Pick<CardPlace, 'off'> {
+  const off = Array.isArray(raw) ? [...new Set(raw.filter((code) => typeof code === 'string'))] : []
+  return off.length > 0 ? { off } : {}
+}
 
 /** The kept layout; nothing kept or something unreadable = the default. A card of a later version the device has not
  * arranged yet comes at the end, as the default has it. */
@@ -57,11 +70,16 @@ export function parseLayout(raw: string | null): CardPlace[] {
   const cards = new Map(DEFAULT_LAYOUT.map((c) => [c.id as string, c]))
   const layout: CardPlace[] = []
   for (const item of Array.isArray(kept) ? (kept as unknown[]) : []) {
-    const { id, width, hidden } = (item ?? {}) as Partial<Record<keyof CardPlace, unknown>>
+    const { id, width, hidden, off } = (item ?? {}) as Partial<Record<keyof CardPlace, unknown>>
     const card = cards.get(id as string)
     if (!card) continue
     cards.delete(card.id)
-    layout.push({ id: card.id, width: WIDTHS.find((w) => w.key === width)?.key ?? card.width, hidden: hidden === true })
+    layout.push({
+      id: card.id,
+      width: WIDTHS.find((w) => w.key === width)?.key ?? card.width,
+      hidden: hidden === true,
+      ...(card.id === 'queue' ? codes(off) : {}),
+    })
   }
   return [...layout, ...[...cards.values()].map((c) => ({ ...c }))]
 }
@@ -73,6 +91,16 @@ export const shownCards = (layout: readonly CardPlace[]) => layout.filter((c) =>
 
 export const changeCard = (layout: readonly CardPlace[], id: CardId, change: Partial<Omit<CardPlace, 'id'>>): CardPlace[] =>
   layout.map((c) => (c.id === id ? { ...c, ...change } : c))
+
+/** The processes Antrean per proses leaves out. */
+export const hiddenProcesses = (layout: readonly CardPlace[]): readonly string[] => layout.find((c) => c.id === 'queue')?.off ?? []
+
+/** A process of Antrean per proses off, or on again. */
+export function switchProcess(layout: readonly CardPlace[], code: string): CardPlace[] {
+  const off = hiddenProcesses(layout)
+  const next = off.includes(code) ? off.filter((c) => c !== code) : [...off, code]
+  return layout.map((c) => (c.id === 'queue' ? { id: c.id, width: c.width, hidden: c.hidden, ...codes(next) } : c))
+}
 
 /** The card in the place of `target`, which makes room for it. */
 export function moveCard(layout: readonly CardPlace[], id: CardId, target: CardId): CardPlace[] {
