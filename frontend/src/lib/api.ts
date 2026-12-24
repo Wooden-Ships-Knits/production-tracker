@@ -149,6 +149,12 @@ export interface PartCounts {
   finished_qty: number
 }
 
+/** One part of a step as the detail of its pieces, counted like the step (a piece already further has passed it). */
+export interface PartDetail extends PartCounts {
+  reached_qty: number
+  done_qty: number
+}
+
 export interface StepProgress {
   process_code: string
   label: string
@@ -162,6 +168,8 @@ export interface StepProgress {
   done_qty: number
   /** Per part below the route's last step (product brief); absent in answers saved before parts. */
   parts?: PartCounts[]
+  /** Detail of a job: every part of its style here, one not scanned yet too; empty where the cards name no part. */
+  by_part?: PartDetail[]
 }
 
 export interface ProductBrief {
@@ -807,6 +815,8 @@ export interface WipJob {
   shipping: Shipping | null
   /** Salesforce's Est. Shipment ('01-05 FCL'). */
   est_shipment: string | null
+  /** Every part of its style at the process, one not scanned yet too; empty where the cards name no part. */
+  by_part: PartDetail[]
 }
 
 export interface WipJobs {
@@ -2029,7 +2039,8 @@ export interface KanbanWork {
   /** The card's part (Badan depan), null without part. */
   part: string | null
   started: number
-  /** Pieces finished in this part (or at the step, without part). */
+  /** Pieces finished in this part (or at the step, without part), or already further; 0 for a part of the style not
+   * scanned yet. */
   finished: number
 }
 

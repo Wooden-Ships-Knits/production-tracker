@@ -33,6 +33,21 @@ in /st5's words: Account (the kanban's ACCOUNT; a job kept without one: SY or WH
 and FCL/AIR from Salesforce, an FCL order's container by its day under it; an SY job has none. Style over colour and size
 is one cell, as in Barang di antrean: with a column each, Dikerjakan and Qty fell out of a laptop's window.
 
+### Per bagian
+
+The user, 2026-12-24: "data rajut depan belakang dan lain2 yang subpart2 itu belum ditampilkan dimana2 ya?", then "aku ingin
+semua proses2 sub part itu muncul semua as detailed data dari mainnya". A process's number says how many garments are there,
+not which part they lack: five badan depan done and no badan belakang reads "5 dikerjakan" at Rajut.
+
+- Where a process's cards name a part, its jobs open with "Per bagian": each part added up over the jobs listed (belum mulai,
+  dikerjakan, selesai), and under each job its own parts ("✓ Badan depan 5/5", "▲ Lengan 0/5").
+- "▲ … ditunggu" are pieces whose other parts are done and this one is not. A part no other is ahead of has no mark: a job
+  just begun lacks every part.
+- Every part of the style's list (Bagian per style) shows, one not scanned yet too. Pieces are cumulative like the process's
+  own: one already at a later process has passed each part, scanned or not. Repairs add no pieces, so they are no part here.
+- The same detail under its step in Detail of a job, and in Status Barang's Proses / Progres.
+- Server: `progress.part_details`, `by_part` in `/wip/{process}/jobs`, `/items/{barcode}`, `/api/log/job/{barcode}`. No migration.
+
 ## Antrean per proses
 
 Redesigned in the same Stitch project the same day (the user: "redesign pakai stitch"; two designs, "pakai yang A", the
@@ -89,5 +104,5 @@ a job not started, and for one only in work there. Shown as "< 1 jam", "3 jam", 
 
 ## Tests
 
-`backend/tests/test_andon.py` (lines, their sum, the wait), `frontend/src/test/dashboardLayout.test.ts` and
-`processQueue.test.ts`; dragging, the keys, saving and the screen sizes in a real browser.
+`backend/tests/test_andon.py` (lines, their sum, the wait), `test_part_details.py`,
+`frontend/src/test/dashboardLayout.test.ts`, `processQueue.test.ts` and `parts.test.ts`; dragging, the keys, saving and the screen sizes in a real browser.

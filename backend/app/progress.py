@@ -72,6 +72,38 @@ def combine(lanes: Mapping[str, Counts], required: Collection[str] = ()) -> Coun
     return Counts(max(c.started for c in lanes.values()), garments(finished, required))
 
 
+def part_details(
+    lanes: Mapping[str, Counts], required: Collection[str], qty: int, done: int
+) -> list[dict[str, Any]]:
+    """A step's parts as the detail of its pieces (the user, 2026-12-24: "semua proses2 sub part
+    itu muncul semua as detailed data dari mainnya"): every part of the job's style there
+    (`required`; one not scanned yet is 0, one the admin took off the list is left out), without a
+    list the parts scanned so far; none for a step whose cards name no part, nor for a job
+    scanned there with such a card alone (KNITTING: whole garments). Cumulative like the
+    step itself: `done` = the pieces that passed the step, so a piece already further on is not
+    missing a part nobody scanned. Pieces of a card without part come last, part ''."""
+    named = sorted(required) if required else sorted(part for part in lanes if part)
+    whole = lanes.get("", Counts())
+    if not any(lanes[part].activity for part in named if part in lanes) and whole.activity:
+        return []  # scanned with the whole card alone
+    rows = []
+    for part in named:
+        c = lanes.get(part, Counts())
+        rows.append((part, c, min(qty, max(c.activity, done)), min(qty, max(c.finished, done))))
+    if whole.activity:
+        rows.append(("", whole, min(qty, whole.activity), min(qty, whole.finished)))
+    return [
+        {
+            "part": part,
+            "started_qty": c.started,
+            "finished_qty": c.finished,
+            "reached_qty": reached,
+            "done_qty": passed,
+        }
+        for part, c, reached, passed in rows
+    ]
+
+
 def style_lock(
     session: Session, product_type: str, style: str | None, process_code: str, *, shared: bool
 ) -> None:
@@ -97,6 +129,22 @@ def required_parts(
         {"t": product_type, "s": style, "p": process_code},
     ).scalars()
     return frozenset(rows)
+
+
+def required_of_style(
+    session: Session, product_type: str, style: str | None
+) -> dict[str, frozenset[str]]:
+    """The parts of a style at every process that has a list."""
+    out: dict[str, set[str]] = {}
+    for r in session.execute(
+        text(
+            "SELECT process_code, part FROM style_parts WHERE product_type = :t"
+            " AND style = norm_text(:s) AND NOT removed"
+        ),
+        {"t": product_type, "s": style},
+    ):
+        out.setdefault(r.process_code, set()).add(r.part)
+    return {code: frozenset(parts) for code, parts in out.items()}
 
 
 def load_lanes(session: Session, barcode: str, process_code: str) -> dict[str, Counts]:

@@ -177,6 +177,13 @@ class PartCounts(BaseModel):
     finished_qty: int
 
 
+class PartDetail(PartCounts):
+    """One part of a step as the detail of its pieces, counted like the step (cumulative)."""
+
+    reached_qty: int = Field(description="Pieces begun in this part, or already further")
+    done_qty: int = Field(description="Pieces finished in this part, or already further")
+
+
 class StepProgress(BaseModel):
     process_code: str
     label: str
@@ -189,6 +196,13 @@ class StepProgress(BaseModel):
     parts: list[PartCounts] = Field(
         default_factory=list,
         description="Per part below the last step (product brief only; each up to the job qty)",
+    )
+
+
+class StepDetail(StepProgress):
+    by_part: list[PartDetail] = Field(
+        description="Every part of the job's style at this step, one not scanned yet too; empty"
+        " where the cards name no part"
     )
 
 
@@ -866,7 +880,7 @@ class ItemTransfer(BaseModel):
 
 class ItemDetail(BaseModel):
     item: ItemRow
-    steps: list[StepProgress]
+    steps: list[StepDetail]
     open_lots: list[OpenLot]
     events: list[FeedItem]
     transfers: list[ItemTransfer] = Field(description="Kirim ke ST5 of the job, oldest first")
@@ -877,7 +891,7 @@ class JobDetail(BaseModel):
     account sees them) and its transactions of the account's scope, newest first."""
 
     item: ItemRow
-    steps: list[StepProgress]
+    steps: list[StepDetail]
     transactions: list[LogRow]
 
 
@@ -935,6 +949,10 @@ class WipJob(BaseModel):
     )
     est_shipment: str | None = Field(
         description="Salesforce's Est. Shipment of the SO ('01-05 FCL')"
+    )
+    by_part: list[PartDetail] = Field(
+        description="Every part of its style at this process, one not scanned yet too; empty where"
+        " the cards name no part"
     )
 
 
@@ -1872,8 +1890,11 @@ class KanbanWork(BaseModel):
     process_code: str
     label: str
     part: str | None = Field(description="The card's part (Badan depan), null without part")
-    started: int
-    finished: int = Field(description="Pieces finished in this part (or at the step, without part)")
+    started: int = Field(description="Pieces begun in it, or already further")
+    finished: int = Field(
+        description="Pieces finished in this part (or at the step, without part), or already"
+        " further; 0 for a part of its style not scanned yet"
+    )
 
 
 class KanbanJob(BaseModel):

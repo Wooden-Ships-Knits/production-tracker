@@ -164,7 +164,8 @@ def test_working_lists_the_parts_worked_at_once(client: TestClient, st: Stations
     ]
     later = rows["7000000009"]["working"]
     assert [(w["label"], w["part"], w["finished"]) for w in later] == [
-        ("KNIT", "Badan belakang", 0),  # still open, though LINKING is further
+        # Still open, though LINKING is further: the piece there has passed KNIT, two have not.
+        ("KNIT", "Badan belakang", 1),
         ("LINKING", None, 0),  # the furthest step, without part
     ]
     assert rows["7000000009"]["current"]["label"] == "LINKING"

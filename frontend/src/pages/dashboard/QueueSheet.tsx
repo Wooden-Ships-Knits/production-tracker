@@ -1,12 +1,14 @@
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo } from 'react'
 import { cellX, panelThead } from '../../components/panel.ts'
 import { Loading } from '../../components/ui/loading.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import type { WipJob, WipProcess } from '../../lib/api.ts'
 import { shortSo } from '../../lib/format.ts'
 import { dateFormat } from '../../lib/intl.ts'
+import { partTotals } from '../../lib/parts.ts'
 import { ShippingText, StockText } from '../scan/ShipInfo.tsx'
 import { num } from './format.ts'
+import PartSummary, { PartChips } from './PartSummary.tsx'
 import { lineName, sheetText, waitedLong, waitedText, waitingFirst } from './queueText.ts'
 import { useQueueJobs } from './useQueueJobs.ts'
 
@@ -22,8 +24,10 @@ const Pieces = ({ qty }: { qty: number }) =>
 /** The jobs behind a process's two numbers (the user, 2026-12-24: which pieces wait for linking, then "kenapa embro
  * ngga bisa dilihat detailnya?", where all were in work): those that wait on top, the one due first, each with its
  * account, STOCK? and shipping, named as on /st5 (the user, 2026-12-24); style over colour and size in one cell, so the
- * numbers stay in a laptop's window; `ofLine` (Bottleneck per line) keeps one line's,
- * null those without a line. Read again with the dashboard (`asOf`), so it follows the scans while it is open. */
+ * numbers stay in a laptop's window. Where the process's cards name a part (Rajut: badan depan, lengan, …), every part
+ * is its detail (the user, 2026-12-24): added up on top, and under each job its own. `ofLine` (Bottleneck per line)
+ * keeps one line's, null those without a line. Read again with the dashboard (`asOf`), so it follows the scans while it
+ * is open. */
 export default function QueueSheet({
   process,
   line,
@@ -48,6 +52,7 @@ export default function QueueSheet({
     () => (read ? waitingFirst(ofLine === undefined ? read : read.filter((r) => r.line === ofLine)) : null),
     [read, ofLine],
   )
+  const totals = useMemo(() => partTotals(rows ?? NO_JOBS), [rows])
   const works = process.waiting_kind !== 'to_st5' // nobody works on a piece at ST5
   const where = ofLine === null ? 'tanpa line' : (ofLine ?? line) ? `line ${ofLine ?? line}` : 'semua line'
 
@@ -101,6 +106,7 @@ export default function QueueSheet({
         ) : (
           <>
             <div ref={paged.top} className="min-h-0 overflow-auto">
+              {totals.length > 0 && <PartSummary totals={totals} />}
               <table className="w-full border-collapse text-body [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
                 <thead className={`${panelThead} sticky top-0 z-10`}>
                   <tr>
@@ -117,40 +123,49 @@ export default function QueueSheet({
                     <th className={`${th} text-right`}>Qty</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line">
+                <tbody>
                   {paged.rows.map((r) => (
-                    <tr key={r.barcode}>
-                      <td className={td} title={r.so_number ?? undefined}>
-                        {shortSo(r.so_number) ?? '–'}
-                      </td>
-                      <td className={td}>
-                        <span className="block font-semibold">{r.style ?? r.barcode}</span>
-                        <span className="block text-body-sm text-muted">{[r.color, r.size].filter(Boolean).join(' · ')}</span>
-                      </td>
-                      <td className={td}>{r.account ?? '–'}</td>
-                      <td className={td}>
-                        <span className="block max-w-44 truncate" title={r.stock ?? undefined}>
-                          <StockText stock={r.stock} />
-                        </span>
-                      </td>
-                      <td className={td}>
-                        <ShippingText shipping={r.shipping} est={r.est_shipment} />
-                      </td>
-                      <td className={td}>{lineName(r.line)}</td>
-                      <td className={td}>{hari(r.target_date)}</td>
-                      <td className={`${td} ${waitedLong(r.waiting_since, now) ? 'font-semibold text-sun-ink' : ''}`}>
-                        {waitedText(r.waiting_since, now)}
-                      </td>
-                      <td className={`${td} text-right tabular-nums`}>
-                        <Pieces qty={r.waiting_qty} />
-                      </td>
-                      {works && (
-                        <td className={`${td} text-right tabular-nums`}>
-                          <Pieces qty={r.in_progress_qty} />
+                    <Fragment key={r.barcode}>
+                      <tr className="border-t border-line">
+                        <td className={td} title={r.so_number ?? undefined}>
+                          {shortSo(r.so_number) ?? '–'}
                         </td>
+                        <td className={td}>
+                          <span className="block font-semibold">{r.style ?? r.barcode}</span>
+                          <span className="block text-body-sm text-muted">{[r.color, r.size].filter(Boolean).join(' · ')}</span>
+                        </td>
+                        <td className={td}>{r.account ?? '–'}</td>
+                        <td className={td}>
+                          <span className="block max-w-44 truncate" title={r.stock ?? undefined}>
+                            <StockText stock={r.stock} />
+                          </span>
+                        </td>
+                        <td className={td}>
+                          <ShippingText shipping={r.shipping} est={r.est_shipment} />
+                        </td>
+                        <td className={td}>{lineName(r.line)}</td>
+                        <td className={td}>{hari(r.target_date)}</td>
+                        <td className={`${td} ${waitedLong(r.waiting_since, now) ? 'font-semibold text-sun-ink' : ''}`}>
+                          {waitedText(r.waiting_since, now)}
+                        </td>
+                        <td className={`${td} text-right tabular-nums`}>
+                          <Pieces qty={r.waiting_qty} />
+                        </td>
+                        {works && (
+                          <td className={`${td} text-right tabular-nums`}>
+                            <Pieces qty={r.in_progress_qty} />
+                          </td>
+                        )}
+                        <td className={`${td} text-right text-muted tabular-nums`}>{num(r.qty)}</td>
+                      </tr>
+                      {r.by_part.length > 0 && (
+                        <tr>
+                          <td colSpan={works ? 11 : 10} className={`${cellX} pb-3`}>
+                            <PartChips job={r} />
+                          </td>
+                        </tr>
                       )}
-                      <td className={`${td} text-right text-muted tabular-nums`}>{num(r.qty)}</td>
-                    </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

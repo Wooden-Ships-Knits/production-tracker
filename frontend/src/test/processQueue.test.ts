@@ -139,6 +139,7 @@ const job = (barcode: string, waiting: number, working = 0): WipJob => ({
   stock: null,
   shipping: null,
   est_shipment: null,
+  by_part: [],
 })
 
 // "kenapa embro ngga bisa dilihat detailnya?" (the user, 2026-12-24): nothing waited there, 4 were in work.

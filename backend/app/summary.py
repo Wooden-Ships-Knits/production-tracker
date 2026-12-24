@@ -16,9 +16,17 @@ from app.clock import app_tz, now_utc, today_local
 from app.deps import get_setting
 from app.errors import ApiError
 from app.importer import SEASON_CODE
-from app.progress import load_progress, step_values
+from app.progress import (
+    Counts,
+    load_parts,
+    load_progress,
+    part_details,
+    required_of_style,
+    step_values,
+)
 from app.routing import SKIPPED_BEFORE_SENDING, load_route
 from app.stages import at_processes, brief_stages, places_of_jobs, process_word
+from app.style_parts import required_by_style
 
 
 def local_day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -811,6 +819,14 @@ def item_detail(session: Session, barcode: str) -> dict[str, Any] | None:
         return None
     route = load_route(session, row.product_type)
     steps = step_values(route, load_progress(session, barcode), row.qty) if route else []
+    lanes = load_parts(session, barcode)
+    required = required_of_style(session, row.product_type, row.style)
+    for s in steps:
+        code = s["process_code"]
+        at_step = {
+            x["part"]: Counts(x["started_qty"], x["finished_qty"]) for x in lanes.get(code, [])
+        }
+        s["by_part"] = part_details(at_step, required.get(code, ()), row.qty, s["done_qty"])
     events = session.execute(
         text(_FEED_SQL + " WHERE e.barcode = :b ORDER BY e.scanned_at, e.received_at"),
         {"b": barcode},
@@ -932,6 +948,7 @@ class OnTheWay:
     line: str | None
     waiting: dict[str, int]
     working: dict[str, int]
+    done: dict[str, int]  # the pieces that passed each process
 
 
 def _jobs_on_the_way(
@@ -966,7 +983,8 @@ def _jobs_on_the_way(
             continue
         waiting, working = at_processes(route, at, any_step.qty)
         if waiting or working:
-            jobs[barcode] = OnTheWay(any_step.line, waiting, working)
+            done = {code: int(r.done) for code, r in at.items()}
+            jobs[barcode] = OnTheWay(any_step.line, waiting, working, done)
     return jobs, kinds
 
 
@@ -1096,7 +1114,8 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
     process (so of its newest waiting piece); none for a job waiting to be started, or of which
     nothing waits. Each job says whose it is and how it ships, as at ST5 (the user, 2026-12-24:
     "shippingnya, asap, preproduce, sy atau wh0 nya"): the kanban's ACCOUNT and STOCK?, and FCL /
-    AIR of its SO (sf_shipping)."""
+    AIR of its SO (sf_shipping). `by_part` is how far each part of its style is at the process
+    (`progress.part_details`)."""
     if process_code not in {p.code for p in _production_processes(session)}:
         raise ApiError(404, "unknown_process", "Proses tidak dikenal")
     jobs, _ = _jobs_on_the_way(session, line)
@@ -1106,7 +1125,8 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
     rows = session.execute(
         text(
             "SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, p.target_date,"
-            " p.channel, nullif(btrim(p.note), '') AS stock,"
+            " p.channel, p.product_type, norm_text(p.style) AS style_key,"
+            " nullif(btrim(p.note), '') AS stock,"
             # A job of before the ACCOUNT was kept has its channel alone.
             " coalesce(nullif(btrim(p.account), ''),"
             "  CASE p.channel WHEN 'Wholesale' THEN 'WH0' ELSE p.channel END) AS account,"
@@ -1124,6 +1144,16 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
         ),
         {"process": process_code},
     ).all()
+    lanes: dict[str, dict[str, Counts]] = defaultdict(dict)
+    for lane in session.execute(
+        text(
+            "SELECT barcode, part, started_qty, finished_qty FROM part_progress"
+            " WHERE process_code = :process"
+        ),
+        {"process": process_code},
+    ):
+        lanes[lane.barcode][lane.part] = Counts(lane.started_qty, lane.finished_qty)
+    required = required_by_style(session)
     return {
         "as_of": now_utc(),
         "line": line,
@@ -1135,6 +1165,12 @@ def wip_jobs(session: Session, process_code: str, line: str | None = None) -> di
                 "in_progress_qty": working,
                 "waiting_since": r.waiting_since if waiting else None,
                 **sf_shipping.of(r.so_number, r.channel),
+                "by_part": part_details(
+                    lanes.get(r.barcode, {}),
+                    required.get((r.product_type, r.style_key, process_code), ()),
+                    r.qty,
+                    jobs[r.barcode].done.get(process_code, 0),
+                ),
             }
             for r in rows
             for waiting, working in [here.get(r.barcode, (0, 0))]
