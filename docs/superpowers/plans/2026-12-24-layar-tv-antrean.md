@@ -767,3 +767,56 @@ git commit -m "docs: Antrean per proses on Layar TV" -m "CLAUDE.md names the car
 ```
 
 - [ ] **Step 5:** Ask the user before pushing `feat/tv-queue` or opening a PR to `dev`.
+
+---
+
+### Task 7: Urutan (the user, 2026-12-24: "tambahkan editablenya, urutannya juga")
+
+Spec section "Urutan". Frontend only.
+
+**Files:** `frontend/src/pages/tv/tvBoard.ts`, `TvSettingsSheet.tsx`, `LineDisplayPage.tsx`,
+`frontend/src/test/tvBoard.test.ts`, `CLAUDE.md`.
+
+- [ ] **Step 1: Failing tests** in `describe('the processes a TV shows')`:
+
+```ts
+  it('lays the card out in the TV’s order, a new process after the one before it, ST5 last', () => {
+    const card = [proc('KNIT'), proc('LINKING'), proc('FIN'), proc('QC'), proc('STAMP'), proc('ST5', { waiting_kind: 'to_st5' })]
+    const codes = (ps: WipProcess[]) => ps.map((p) => p.process_code)
+    expect(codes(inTvOrder(card, []))).toEqual(['KNIT', 'LINKING', 'FIN', 'QC', 'STAMP', 'ST5'])
+    expect(codes(inTvOrder(card, ['KNIT', 'STAMP', 'LINKING', 'FIN', 'QC', 'ST5']))).toEqual(['KNIT', 'STAMP', 'LINKING', 'FIN', 'QC', 'ST5'])
+    // FIN and QC were not kept (added later): each after the one before it in the system's order.
+    expect(codes(inTvOrder(card, ['STAMP', 'KNIT', 'LINKING']))).toEqual(['STAMP', 'KNIT', 'LINKING', 'FIN', 'QC', 'ST5'])
+    expect(codes(inTvOrder(card, ['ST5', 'GONE', 'QC']))).toEqual(['QC', 'KNIT', 'LINKING', 'FIN', 'STAMP', 'ST5'])
+  })
+
+  it('keeps an order only when it is not the system’s', () => {
+    const card = [proc('KNIT'), proc('LINKING'), proc('STAMP'), proc('ST5', { waiting_kind: 'to_st5' })]
+    expect(tvOrderToKeep(card, card)).toEqual([])
+    expect(tvOrderToKeep([card[0]!, card[2]!, card[1]!, card[3]!], card)).toEqual(['KNIT', 'STAMP', 'LINKING', 'ST5'])
+    expect(parseTvOrder('["knit","STAMP"]')).toEqual(['KNIT', 'STAMP'])
+  })
+
+  it('moves a process one place, never past an end or ST5', () => {
+    const card = [proc('KNIT'), proc('LINKING'), proc('STAMP'), proc('ST5', { waiting_kind: 'to_st5' })]
+    const codes = (ps: WipProcess[]) => ps.map((p) => p.process_code)
+    expect(codes(moveProcess(card, 2, -1))).toEqual(['KNIT', 'STAMP', 'LINKING', 'ST5'])
+    expect(codes(moveProcess(card, 0, -1))).toEqual(codes(card))
+    expect(codes(moveProcess(card, 2, 1))).toEqual(codes(card))
+    expect(codes(moveProcess(card, 3, -1))).toEqual(codes(card))
+    expect(canMove(card, 1, -1) && !canMove(card, 0, -1) && !canMove(card, 2, 1)).toBe(true)
+  })
+```
+
+- [ ] **Step 2: Implement in `tvBoard.ts`** (after `tvOffToKeep`): `TV_ORDER_KEY = 'pt.tv.urutan'`, `parseTvOrder`
+  (`keptCodes`), `inTvOrder(processes, order)`, `tvOrderToKeep(chosen, processes)`, `canMove(list, i, by)`,
+  `moveProcess(list, i, by)` as the spec's "Urutan" says.
+- [ ] **Step 3: The sheet**: props `order`, `onSave(lines, off, order)`; state `list = inTvOrder(processes, order)`;
+  groups side by side (`max-w-[72rem]`, `grid-cols-2`); the processes as an `ol`, a row each, ▲ ▼ buttons, ST5
+  "Selalu terakhir", "Kembalikan urutan"; Simpan `onSave(tvLinesToKeep(...), tvOffToKeep(...), tvOrderToKeep(list,
+  processes))`.
+- [ ] **Step 4: The page**: `order` state from `parseTvOrder(localStorage.getItem(TV_ORDER_KEY))`, written by `save`
+  (removed when empty); `TvQueue processes={inTvOrder(data.queue, order)}`; the sheet gets `order`.
+- [ ] **Step 5: Check** vitest, lint, build; a browser at 1080p: move Stamp after Rajut, Simpan, the card follows;
+  reload keeps it; Kembalikan urutan.
+- [ ] **Step 6: CLAUDE.md** (Layar TV bullet: the order, `pt.tv.urutan`) and commit.

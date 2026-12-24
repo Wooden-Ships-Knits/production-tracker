@@ -82,6 +82,26 @@ Attach header at 0 and 0 takes the width the others need.
   sentence instead. They stay in Total antrean, never silently gone.
 - **The bar's scale** is the busiest of the processes shown.
 
+## Urutan
+
+The user, 2026-12-24: "tambahkan editablenya, urutannya juga", choice "Urutan + tampil": in Pengaturan the list of
+processes is edited, shown or hidden and in which order, per TV. The system's order put Stamp and Attach header after
+QC (`processes.sort_order`).
+
+- **Pengaturan** lays its two groups side by side (lines left, processes right; one below the other they did not fit
+  1080p). "Proses yang tampil" is one process per row in the card's order: its tick box and word, then ▲ and ▼
+  buttons (named "Naikkan Stamp", "Turunkan Stamp"), the first's ▲ and the last movable one's ▼ off. ST5 has no
+  buttons and says "Selalu terakhir": it is the warehouse, set apart at the end of the card; it can still be hidden.
+  "Kembalikan urutan" in the group's title row puts the system's order back (off while it is). Buttons, not drag and
+  drop: a TV has a small mouse or a remote, and buttons work with a keyboard.
+- **One Simpan** keeps the lines, the processes switched off and the order.
+- **Kept on the TV** as `pt.tv.urutan`, the codes in the order chosen, only while it differs from the system's
+  (`tvOrderToKeep`); nothing kept is the system's order. Read by `parseTvOrder` (like `parseTvOff`).
+- **The card's order** (`inTvOrder`): the kept codes as kept, a code no longer on the card dropped, a process not
+  among them (added later) right after the one before it in the system's order (first when none is), ST5 last.
+- **Unchanged**: the numbers, the bottleneck and Total antrean (the order is only how the card is laid out);
+  Dashboard line keeps the system's order; nothing on the server.
+
 ## API
 
 `GET /api/v1/report/line-display` (`LineDisplay`) gains `queue: list[WipProcess]`:
@@ -108,7 +128,7 @@ Attach header at 0 and 0 takes the width the others need.
     components: Dashboard line's `ProcessStrip` wraps into rows, opens lists and has the app's sizes.
   - Sizes as `LineDisplayPage`'s `text` (rem).
 - `pages/tv/tvBoard.ts`: `TV_OFF_KEY = 'pt.tv.proses'`, `parseTvOff`, and what to keep (nothing when none is off).
-- `pages/tv/TvSettingsSheet.tsx`: the "Proses yang tampil" group, saved with the lines in one Simpan.
+- `pages/tv/TvSettingsSheet.tsx`: the "Proses yang tampil" group with its order, saved with the lines in one Simpan.
 - `pages/tv/LineDisplayPage.tsx`: the card between the title bar and the board, and the board's rows down to 2.75rem
   (the row height follows the panel instead of a fixed 4.5rem once `FILL_FROM_ROWS` is reached).
 
@@ -122,7 +142,8 @@ Attach header at 0 and 0 takes the width the others need.
 - **`backend/tests/test_andon.py`**: `wip_of_lines` against `wip_summary(line=…)` for one line linked by code, and
   for every line.
 - **`frontend/src/test/tvBoard.test.ts`**: `parseTvOff` (bad JSON, nothing kept), `tvOffToKeep` (unknown codes
-  dropped), `queueChars`.
+  dropped), `queueChars`; `inTvOrder` (kept order, a new process after its system predecessor, a code gone, ST5
+  last), `tvOrderToKeep` (the system's order keeps nothing), `moveProcess` (the ends, never past ST5).
 - **A real browser**: the board at 1920 x 1080 and 3840 x 2160 with nine lines, every line and TOTAL in view, nothing
   overflowing; Pengaturan switching a process off and the line under the strip; a TV with two lines.
 
