@@ -18,6 +18,7 @@ import { pcs } from '../production/st5Hourly.ts'
 import KeyPrompt from '../shared/KeyPrompt.tsx'
 import { useReadKey } from '../shared/useReadKey.ts'
 import AutoScroll from './AutoScroll.tsx'
+import TvQueue from './TvQueue.tsx'
 import TvSettingsSheet from './TvSettingsSheet.tsx'
 import {
   boardRows,
@@ -26,8 +27,10 @@ import {
   itemSo,
   lineLabels,
   parseTvLines,
+  parseTvOff,
   percent,
   TV_LINES_KEY,
+  TV_OFF_KEY,
   weekText,
   type BoardRow,
   type HourCell,
@@ -108,6 +111,8 @@ export default function LineDisplayPage() {
   const [full, toggleFull] = useFullscreen()
   // The lines this TV shows (Pengaturan, the user, 2026-12-23), kept on the device; null = every line.
   const [lines, setLines] = useState<string[] | null>(() => parseTvLines(localStorage.getItem(TV_LINES_KEY)))
+  // The processes this TV leaves out of Antrean per proses (Pengaturan, the user, 2026-12-24), kept on the device.
+  const [off, setOff] = useState<string[]>(() => parseTvOff(localStorage.getItem(TV_OFF_KEY)))
   const [settings, setSettings] = useState(false)
   const reload = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Only the latest read lands: an answer for the lines before a change never overwrites the new one.
@@ -137,10 +142,13 @@ export default function LineDisplayPage() {
     }
   }, [apiKey, lines])
 
-  const saveLines = (next: string[] | null) => {
+  const save = (next: string[] | null, hidden: string[]) => {
     if (next) localStorage.setItem(TV_LINES_KEY, JSON.stringify(next))
     else localStorage.removeItem(TV_LINES_KEY)
+    if (hidden.length) localStorage.setItem(TV_OFF_KEY, JSON.stringify(hidden))
+    else localStorage.removeItem(TV_OFF_KEY)
     setLines(next)
+    setOff(hidden)
     setSettings(false)
   }
   useEffect(() => () => void (reload.current && clearTimeout(reload.current)), [])
@@ -184,6 +192,7 @@ export default function LineDisplayPage() {
         <p className={`m-auto ${text.body} text-muted`}>{problem ? `Belum bisa dimuat: ${problem}` : 'Memuat data produksi…'}</p>
       ) : (
         <>
+          <TvQueue processes={data.queue} off={off} />
           {/* No number cards above the board for now (the user, 2026-12-23). */}
           <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_31rem] gap-5">
             <div className="flex min-h-0 flex-col gap-5">
@@ -195,7 +204,14 @@ export default function LineDisplayPage() {
         </>
       )}
       {settings && data && (
-        <TvSettingsSheet choices={data.line_choices} value={lines} onSave={saveLines} onClose={() => setSettings(false)} />
+        <TvSettingsSheet
+          choices={data.line_choices}
+          value={lines}
+          processes={data.queue}
+          off={off}
+          onSave={save}
+          onClose={() => setSettings(false)}
+        />
       )}
     </div>
   )
@@ -328,20 +344,26 @@ const CELL_TONE: Record<HourCell['tone'], string> = {
   idle: 'text-muted',
 }
 
-function BoardLine({ row, hours, tall }: { row: BoardRow; hours: St5Hourly['hours']; tall: string }) {
+function BoardLine({ row, hours, fill }: { row: BoardRow; hours: St5Hourly['hours']; fill: boolean }) {
   const total = row.kind === 'total'
-  const sub = row.kind === 'others' ? 'Line di luar Kapasitas line' : row.mp !== null ? `${pcs(row.mp)} MP` : null
+  // MP beside the name, so a row holds one line of text and every line fits under Antrean per proses.
+  const mp = row.kind !== 'others' && row.mp !== null ? `${pcs(row.mp)} MP` : null
   // The lines between rows are shadows on the cells (the table's borders are separate: collapsed ones spill 2px
   // past the scroll box): a line under each line row but the last before TOTAL, two pixels above TOTAL.
   const line = total
     ? 'shadow-[inset_0_2px_0_var(--color-line-strong)]'
     : 'shadow-[inset_0_-1px_0_var(--color-line)] [tr:last-child>&]:shadow-none'
+  // Rows as short as 2.75rem once the table fills the panel, TOTAL 3.5rem; a few lines keep 4.5rem.
+  const height = fill ? (total ? 'h-[3.5rem]' : 'h-[2.75rem]') : 'h-[4.5rem]'
   return (
-    <tr className={total ? 'h-[4.5rem] bg-snow' : tall}>
+    <tr className={`${height} ${total ? 'bg-snow' : ''}`}>
       <th scope="row" className={`px-4 text-left align-middle ${line}`}>
-        <span className="block truncate font-display text-[1.625rem] leading-tight font-bold">{row.line}</span>
-        {/* No "Belum diisi" under a line not filled in (the user, 2026-12-23): its name alone, centred. */}
-        {sub && <span className={`block ${text.small} text-muted`}>{sub}</span>}
+        <span className="flex min-w-0 items-baseline gap-2.5">
+          <span className="truncate font-display text-[1.625rem] leading-tight font-bold">{row.line}</span>
+          {/* No "Belum diisi" beside a line not filled in (the user, 2026-12-23): its name alone. */}
+          {mp && <span className={`shrink-0 ${text.small} text-muted tabular-nums`}>{mp}</span>}
+        </span>
+        {row.kind === 'others' && <span className={`block ${text.small} text-muted`}>Line di luar Kapasitas line</span>}
       </th>
       {row.cells.map((c, i) => (
         <td
@@ -359,9 +381,10 @@ function BoardLine({ row, hours, tall }: { row: BoardRow; hours: St5Hourly['hour
 }
 
 // Rows the table stretches to fill the panel from: fewer (a TV showing a few lines, Pengaturan) keep a row's
-// height, instead of rows a quarter of the screen tall, and an empty row under the lines takes the rest, so
-// TOTAL always sits at the bottom of the panel (the user, 2026-12-23). More lines than the panel holds scroll
-// inside it, the hours pinned on top and TOTAL at the bottom (the user, 2026-12-23).
+// height (4.5rem), instead of rows a quarter of the screen tall, and an empty row under the lines takes the rest,
+// so TOTAL always sits at the bottom of the panel (the user, 2026-12-23). From there the rows share the panel, at
+// least 2.75rem each, as Antrean per proses above takes its share of the screen (the user, 2026-12-24). More lines
+// than the panel holds scroll inside it, the hours pinned on top and TOTAL at the bottom (the user, 2026-12-23).
 const FILL_FROM_ROWS = 8
 
 // The day's two deadlines on top of Output per line (the user, 2026-12-23), the settings of Pengaturan › Layar TV,
@@ -400,7 +423,6 @@ function LineBoard({ data }: { data: St5Hourly }) {
   // The line under the hours is a shadow too: the header stays pinned while the lines scroll.
   const th = `${text.label} py-3 align-bottom shadow-[inset_0_-1px_0_var(--color-line)]`
   const fill = rows.length + 1 >= FILL_FROM_ROWS
-  const tall = fill ? '' : 'h-[4.5rem]'
   return (
     <section
       aria-labelledby="board-title"
@@ -415,7 +437,7 @@ function LineBoard({ data }: { data: St5Hourly }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <table className="h-full w-full table-fixed border-separate border-spacing-0">
           <colgroup>
-            <col className="w-[10rem]" />
+            <col className="w-[12.5rem]" />
             {data.hours.map((h) => (
               <col key={h.hour} />
             ))}
@@ -446,7 +468,7 @@ function LineBoard({ data }: { data: St5Hourly }) {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <BoardLine key={r.key} row={r} hours={data.hours} tall={tall} />
+              <BoardLine key={r.key} row={r} hours={data.hours} fill={fill} />
             ))}
             {!fill && (
               // The spare height, the running hour's column still marked through it.
@@ -460,7 +482,7 @@ function LineBoard({ data }: { data: St5Hourly }) {
             )}
           </tbody>
           <tfoot className="sticky bottom-0 z-10">
-            <BoardLine row={total} hours={data.hours} tall={tall} />
+            <BoardLine row={total} hours={data.hours} fill={fill} />
           </tfoot>
         </table>
       </div>
