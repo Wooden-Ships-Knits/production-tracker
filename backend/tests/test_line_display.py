@@ -11,12 +11,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import sf_shipping
+from app.clock import now_utc
 from app.db import get_engine
 from app.line_display import (
     SHOPIFY,
     client_of,
     client_orders,
     job_line,
+    line_codes_of,
     line_display,
     on_lines,
     week_of,
@@ -34,6 +36,7 @@ from tests.factories import (
     set_progress,
     t,
 )
+from tests.test_andon import queues
 from tests.test_st5_hourly import DAY, VERA, capacity_of, hour, put_cells, receive, report, wita
 
 TUESDAY = date(2026, 12, 8)  # DAY's week: Monday 7 to Sunday 13 December
@@ -422,6 +425,40 @@ def test_a_tv_s_orders_are_the_jobs_of_its_lines(client: TestClient, st: Station
     with Session(get_engine()) as session:
         total = client_orders(session, DAY, ["IMA"])["total"]
     assert (total["clients"], total["qty"]) == (2, 4)
+
+
+def test_the_queue_per_process_of_the_tv_s_lines(client: TestClient) -> None:
+    """Antrean per proses on Layar TV (the user, 2026-12-24): Dashboard line's card over the lines
+    the TV shows. A job counts on the lines its kanban line stands for, a tandem once on both, one
+    without a line on none; the bottleneck is that of those jobs."""
+    queues()  # PARWATI: KNIT 6 not started, LINKING 5, ST5 9; Q-QC, no line: QC 4
+    make_product("Q-IMA", qty=7, line=None, kanban_line="IMA (1 LINE)")
+    set_progress("Q-IMA", "LINKING", finished=6)  # 1 not started, 6 wait for finishing
+    make_product("Q-TANDEM", qty=3, line=None, kanban_line="IMA - PARWATI")
+    set_progress("Q-TANDEM", "KNIT", finished=3)  # 3 wait for linking, on both lines
+    every = client.get("/api/v1/wip", headers=reader()).json()["processes"]
+    assert client.get("/api/v1/report/line-display", headers=reader()).json()["queue"] == every
+
+    def waiting(lines: list[str]) -> tuple[dict[str, int], str | None]:
+        with Session(get_engine()) as session:
+            procs = line_display(session, now_utc(), lines)["queue"]
+        return (
+            {p["process_code"]: p["waiting_qty"] for p in procs if p["waiting_qty"]},
+            next((p["process_code"] for p in procs if p["is_bottleneck"]), None),
+        )
+
+    assert waiting(["IMA"]) == ({"KNIT": 1, "LINKING": 3, "FIN": 6}, "FIN")
+    assert waiting(["PARWATI"]) == ({"KNIT": 6, "LINKING": 8, "ST5": 9}, "LINKING")
+    both = ({"KNIT": 7, "LINKING": 8, "FIN": 6, "ST5": 9}, "LINKING")
+    assert waiting(["IMA", "PARWATI"]) == both
+    assert waiting(["VERA"]) == ({}, None)
+
+
+def test_line_codes_of() -> None:
+    sheet = {"VERA", "IMA", "PARWATI", "ASTIN", "RUPI"}
+    assert line_codes_of("ASTIN (1 LINE)", sheet) == ["ASTIN"]
+    assert line_codes_of("ASTIN - RUPI", sheet) == ["ASTIN", "RUPI"]
+    assert line_codes_of("bali", sheet) == ["BALI"]  # a line outside the list, as written
 
 
 def test_on_lines() -> None:

@@ -36,7 +36,7 @@ from app.deps import get_setting
 from app.routing import Route, load_route
 from app.shipment import so_key
 from app.stages import Stage, job_stages, merge_stages
-from app.summary import HAS_PROGRESS, NET_SCAN_QTY, _cum_cte, no_progress
+from app.summary import HAS_PROGRESS, NET_SCAN_QTY, _cum_cte, no_progress, wip_of_lines
 
 SHOPIFY = "Shopify (SY)"
 NO_SO = "Tanpa SO"
@@ -99,15 +99,17 @@ def job_line(
     return (plan, *away), True
 
 
+def line_codes_of(line: str, codes: Collection[str]) -> list[str]:
+    """The lines of Kapasitas line a job's line text stands for (`line_shares`: ASTIN (1 LINE) is
+    ASTIN, a tandem both), else that text in capitals (a line outside the list)."""
+    return [c for c, _ in line_shares(line, codes)] or [line.upper()]
+
+
 def on_lines(path: Sequence[str], lines: Collection[str], codes: Collection[str]) -> bool:
     """Whether a job whose line is `path` belongs on a TV showing `lines` (the user, 2026-12-23):
     one of its path's lines is, a kanban text as the lines of Kapasitas line it stands for (ASTIN
     (1 LINE) is ASTIN, a tandem both), a moved job at each line it went through."""
-    return any(
-        code in lines
-        for part in path
-        for code in ([c for c, _ in line_shares(part, codes)] or [part.upper()])
-    )
+    return any(code in lines for part in path for code in line_codes_of(part, codes))
 
 
 def _pct(received: int, qty: int) -> float:
@@ -307,10 +309,11 @@ def tv_lines(session: Session, wanted: Iterable[str] | None) -> tuple[list[str],
 def line_display(
     session: Session, now: datetime, wanted: Iterable[str] | None = None
 ) -> dict[str, Any]:
-    """GET /api/v1/report/line-display: today's lines and hours, and the week's clients; with
-    `wanted`, of those lines only (the cards, the board and the orders)."""
+    """GET /api/v1/report/line-display: today's lines and hours, the week's clients and the queue
+    per process; with `wanted`, of those lines only (the board, the orders and the queue)."""
     today = now.astimezone(app_tz()).date()
     choices, lines = tv_lines(session, wanted)
+    sheet = capacity_codes(session) if lines else set()
     return {
         "as_of": now,
         "lines": lines,
@@ -320,4 +323,6 @@ def line_display(
         "shipment_at": get_setting(session, "shipment_at"),
         "hourly": st5_hourly.st5_hourly(session, today, None, now, lines=lines),
         "clients": client_orders(session, today, lines),
+        # Antrean per proses (the user, 2026-12-24): Dashboard line's card over these lines.
+        "queue": wip_of_lines(session, lines, lambda line: line_codes_of(line, sheet)),
     }
