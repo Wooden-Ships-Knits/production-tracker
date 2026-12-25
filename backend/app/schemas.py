@@ -1435,6 +1435,11 @@ class KanbanSync(BaseModel):
     updated: int
     skipped: list[KanbanSyncSkipped]
     error: str | None
+    cards: list[str] = Field(
+        default_factory=list,
+        description="Process cards this run made from the workbook's sheet PROCESSING"
+        " (KNIT-BADAN DEPAN)",
+    )
 
 
 class KanbanDropboxStatus(BaseModel):

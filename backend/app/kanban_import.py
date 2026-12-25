@@ -122,21 +122,30 @@ def _preview_rows(
     return rows
 
 
-def preview(session: Session, data: bytes) -> dict[str, Any]:
-    """Upload Kanban from a file: the kanban sheet of the workbook (row = Excel row)."""
+def open_workbook(data: bytes) -> Any:
+    """The workbook of an upload or of Dropbox, read only; the caller closes it."""
     try:
-        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        return load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except (zipfile.BadZipFile, OSError, KeyError, ValueError) as exc:
         raise ApiError(422, "unreadable_file", "File bukan Excel yang bisa dibaca") from exc
+
+
+def preview_workbook(session: Session, wb: Any) -> dict[str, Any]:
+    """The kanban sheet of an opened workbook (row = Excel row)."""
+    sheet = _pick_sheet(wb)
+    cells = sheet.iter_rows(values_only=True)
+    names = [_header(h) for h in next(cells, ())]
+    rows = _preview_rows(session, names, enumerate(cells, start=2))
+    return {"source": "file", "sheet": sheet.title, "rows": rows}
+
+
+def preview(session: Session, data: bytes) -> dict[str, Any]:
+    """Upload Kanban from a file: the kanban sheet of the workbook (row = Excel row)."""
+    wb = open_workbook(data)
     try:
-        sheet = _pick_sheet(wb)
-        cells = sheet.iter_rows(values_only=True)
-        names = [_header(h) for h in next(cells, ())]
-        rows = _preview_rows(session, names, enumerate(cells, start=2))
-        title = sheet.title
+        return preview_workbook(session, wb)
     finally:
         wb.close()
-    return {"source": "file", "sheet": title, "rows": rows}
 
 
 def preview_text(session: Session, text: str) -> dict[str, Any]:

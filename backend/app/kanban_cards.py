@@ -58,3 +58,51 @@ def read(wb: Any) -> list[str]:
             continue
         out.append(part)
     return out
+
+
+def apply(session: Session, breakdowns: Iterable[str]) -> list[str]:
+    """Make the cards of the breakdowns read for the first time; the codes made. The caller
+    commits (`kanban_sync._log`)."""
+    known = {
+        part.lower(): part
+        for part in session.scalars(
+            text(
+                "SELECT part FROM process_cards WHERE process_code = :p AND part IS NOT NULL"
+                " ORDER BY code"
+            ),
+            {"p": PROCESS},
+        )
+    }
+    made: list[str] = []
+    for breakdown in breakdowns:
+        seen = session.scalar(
+            text("SELECT 1 FROM kanban_part_cards WHERE process_code = :p AND breakdown = :b"),
+            {"p": PROCESS, "b": breakdown},
+        )
+        if seen:
+            continue
+        code = normalize_card(f"{PROCESS}-{breakdown}")
+        # The lane of the older cards of this part ("Badan depan"), else the word in sentence case.
+        part = known.get(breakdown.lower()) or breakdown.capitalize()
+        created = (
+            session.execute(
+                text(
+                    "INSERT INTO process_cards (code, process_code, part) VALUES (:c, :p, :part)"
+                    " ON CONFLICT (code) DO NOTHING RETURNING code"
+                ),
+                {"c": code, "p": PROCESS, "part": part},
+            ).first()
+            is not None
+        )
+        session.execute(
+            text(
+                "INSERT INTO kanban_part_cards (process_code, breakdown, code, part, created)"
+                " VALUES (:p, :b, :c, :part, :created)"
+            ),
+            {"p": PROCESS, "b": breakdown, "c": code, "part": part, "created": created},
+        )
+        if created:
+            made.append(code)
+    if made:
+        changes.record(session, "master", what="card")  # as the admin's card edits
+    return made
