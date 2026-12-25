@@ -283,6 +283,23 @@ export interface ScanResponse {
   server_time: string
 }
 
+/** What an edit changed of a row of Sudah Dikonfirmasi, before and after, as Transaksi's log works it out. */
+export interface LineScanEdit {
+  kind: 'CANCEL' | 'QTY' | 'BARCODE' | 'WORKER' | 'PROCESS' | 'ACTION'
+  /** Pieces of the edited scan before the edit, and after (0 when they were moved). */
+  before: number
+  after: number
+  /** Worker, process or action before and after. */
+  change_from: string | null
+  change_to: string | null
+  from_barcode: string
+  /** Ganti barcode: the job the pieces went to. */
+  to_barcode: string | null
+  reason: string | null
+  /** This row was made by the edit (pieces added, moved here). */
+  made: boolean
+}
+
 /** A confirmed scan at one of the line's stations today (GET /api/station/scans), from any
  * computer of the line: Daftar Produksi. `response` is the answer the scanning computer got. */
 export interface LineScan {
@@ -299,6 +316,8 @@ export interface LineScan {
   edited: string | null
   /** Reason of the edit that made this row (pieces added, the right barcode). */
   made_by_edit: string | null
+  /** What changed it, before and after: the latest edit that took pieces from it, else the one that made it. */
+  edit?: LineScanEdit | null
   process_code: string | null
   part: string | null
   operator_badge: string | null

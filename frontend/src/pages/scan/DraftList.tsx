@@ -11,6 +11,7 @@ import {
   confirmation,
   editNote,
   leftToSend,
+  replaced,
   missing,
   processLabel,
   processName,
@@ -327,7 +328,7 @@ function Status({ row }: { row: Row }) {
   if (!row.draft && row.qty === 0) {
     return (
       <div className="grid min-w-0 gap-0.5">
-        <span className="font-semibold text-muted">Dibatalkan</span>
+        <span className="font-semibold text-muted">{replaced(info) ? 'Diganti' : 'Dibatalkan'}</span>
         {note && <span className={edited}>{note}</span>}
       </div>
     )

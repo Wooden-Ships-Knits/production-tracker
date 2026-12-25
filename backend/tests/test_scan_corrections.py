@@ -373,3 +373,47 @@ def test_action_edit_turns_mulai_into_selesai(client: TestClient, st: Stations) 
     assert progress(EIGHT, "KNIT") == (3, 3)
     assert lots(EIGHT) == [(3, 0)]
     assert listed(client, st, res.json()["new_scan_id"])["action"] == "SELESAI"
+
+
+def test_daftar_produksi_says_what_an_edit_changed(client: TestClient, st: Stations) -> None:
+    """The user, 2026-12-25: "aku ingin ada informasi asalnya itu darimana. contoh dari iluh ke
+    esin nanti ada informasi sebelum dan sesudah editnya": each row of Sudah Dikonfirmasi carries
+    the edit that changed it (pieces taken back or moved), else the edit that made it, before and
+    after, as Transaksi's log works them out."""
+    with get_engine().begin() as conn:
+        conn.execute(sa.text("UPDATE operators SET name = 'Iluh' WHERE badge_code = '1001'"))
+    make_operator("2002", "Esin")
+    mulai = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    selesai = ok(scan(client, st["RAJUT"], FOUR, "SELESAI", qty=4, at=t(10)))
+    untouched = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=1, at=t(20)))
+    login(client)
+    moved = correct(client, mulai, kind="WORKER", operator_badge="2002", reason="Salah ID card")
+    assert moved.status_code == 200, moved.text
+    assert correct(client, selesai, kind="QTY", qty=3, reason="Qty salah").status_code == 200
+    raised = correct(client, selesai, kind="QTY", qty=4, reason="Kurang satu")
+    assert raised.status_code == 200, raised.text
+
+    def edit(scan_id: str) -> Any:
+        return listed(client, st, scan_id)["edit"]
+
+    worker = {
+        "kind": "WORKER",
+        "before": 5,
+        "after": 0,
+        "change_from": "Iluh",
+        "change_to": "Esin",
+        "from_barcode": EIGHT,
+        "to_barcode": None,
+        "reason": "Salah ID card",
+    }
+    assert edit(mulai) == {**worker, "made": False}
+    assert edit(moved.json()["new_scan_id"]) == {**worker, "made": True}
+    # The row keeps its own edit (4 -> 3); the pieces added back are the new row's (3 -> 4).
+    assert (edit(selesai)["before"], edit(selesai)["after"], edit(selesai)["reason"]) == (
+        4,
+        3,
+        "Qty salah",
+    )
+    added = edit(raised.json()["new_scan_id"])
+    assert (added["kind"], added["before"], added["after"], added["made"]) == ("QTY", 3, 4, True)
+    assert edit(untouched) is None

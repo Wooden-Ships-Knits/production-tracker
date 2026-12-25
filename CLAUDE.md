@@ -222,8 +222,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   when it closed none, e.g. `NO_START`). Pieces added are a new ACCEPTED event (`scans.add_pieces`,
   source `admin`, `detail.corrects`) at the original time, into the scan's lane with a scan's limits
   per lane. Not for a RESUMED MULAI or a scan sent to ST5.
-  Sudah Dikonfirmasi says it in the Status column in orange, "✎ Diedit: <reason>" (the latest edit) or "✎ Dari edit:
-  <reason>" (a row an edit made), the qty "3 / dari 4" (`editNote` in `draftText.ts`; the user, 2026-12-25).
+  Sudah Dikonfirmasi says in the Status column, in orange, what changed a row, before → after and why (the user,
+  2026-12-25: "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"): "✎ Karyawan Iluh → Esin
+  (Salah ID card)", "✎ Qty 4 → 3 (…)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan"; "✎ Dari edit: …" on the row
+  an edit made; a row whose pieces went elsewhere reads "Diganti", not "Dibatalkan". `LineScan.edit` from
+  `transaction_log.with_edits` (the log's `_edits_of`, so it matches Transaksi: the latest edit that took pieces
+  from the row, else the one that made it, `detail.correction_id`); `editNote` / `replaced` in `draftText.ts`.
   Readers that sum scan qty use `summary.NET_SCAN_QTY` (Daftar Produksi, hourly board, worker report,
   Analisis, Kirim ke ST5).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes the worker's lots of the same process

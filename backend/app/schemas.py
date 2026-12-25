@@ -355,6 +355,20 @@ class LineScanOtherLine(BaseModel):
     confirmed: bool | None = None
 
 
+class LineScanEdit(BaseModel):
+    """What an edit changed of a row of Sudah Dikonfirmasi, before and after (the log's)."""
+
+    kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"]
+    before: int = Field(description="Pieces of the edited scan before the edit")
+    after: int = Field(description="Its pieces after (0 when they were moved)")
+    change_from: str | None = Field(description="Worker, process or action before")
+    change_to: str | None = Field(description="Worker, process or action after")
+    from_barcode: str = Field(description="The edited scan's job")
+    to_barcode: str | None = Field(description="Ganti barcode: the job the pieces went to")
+    reason: str | None
+    made: bool = Field(description="This row was made by the edit (pieces added, moved here)")
+
+
 class LineScan(BaseModel):
     """A confirmed scan at one of the line's stations today, for Daftar Produksi on every
     computer of the line. `response` is the answer the scanning computer got (ScanResponse)."""
@@ -383,6 +397,11 @@ class LineScan(BaseModel):
     started_at: str | None = Field(description="Jam Mulai typed by the leader at confirmation")
     other_line: LineScanOtherLine | None
     response: dict[str, Any]
+    edit: LineScanEdit | None = Field(
+        default=None,
+        description="What changed it: the latest edit that took pieces from it, else the one "
+        "that made it",
+    )
 
 
 class TransferItem(BaseModel):

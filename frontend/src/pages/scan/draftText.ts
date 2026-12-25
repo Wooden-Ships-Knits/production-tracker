@@ -1,4 +1,4 @@
-import type { LineScan, TransferOut } from '../../lib/api.ts'
+import type { LineScan, LineScanEdit, TransferOut } from '../../lib/api.ts'
 import type { ScanItem } from '../../lib/outbox.ts'
 
 /** "KNIT": the process of a draft or a sent scan, from the server's answer when there is one. */
@@ -193,14 +193,41 @@ export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: str
 
 /** A scan of the line from the server (any computer of the line, GET /api/station/scans) as a row of
  * Daftar Produksi: the same shape as a confirmed scan of this computer, so the list reads both alike. */
+type EditInfo = { edited?: string | null; made_by_edit?: string | null; edit?: LineScanEdit | null } | undefined
+
+/** What an edit changed, before → after ("Karyawan Iluh → Esin"). */
+function changeText(e: LineScanEdit): string {
+  switch (e.kind) {
+    case 'WORKER':
+      return `Karyawan ${e.change_from ?? '–'} → ${e.change_to ?? '–'}`
+    case 'PROCESS':
+      return `Proses ${e.change_from ?? '–'} → ${e.change_to ?? '–'}`
+    case 'ACTION':
+      return `Aksi ${e.change_from ?? '–'} → ${e.change_to ?? '–'}`
+    case 'BARCODE':
+      return `Barcode ${e.from_barcode} → ${e.to_barcode ?? '–'}`
+    case 'CANCEL':
+      return `${e.before} pcs → dibatalkan`
+    case 'QTY':
+      return `Qty ${e.before} → ${e.after}`
+  }
+}
+
 /** A confirmed scan edited in Daftar Produksi, said where it is seen (the user, 2026-12-25: "kasih informasi kalau
- * itu diedit scannya"): the reason of its latest edit, else of the edit that made the row (pieces added, another
- * worker / process / action / barcode); null when none. */
-export function editNote(info: { edited?: string | null; made_by_edit?: string | null } | undefined): string | null {
+ * itu diedit scannya", then "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"): what the
+ * edit changed, before → after, and why ("✎ Karyawan Iluh → Esin (Salah ID card)"); on the row it made "Dari edit:"
+ * first. Without `edit` (a row read before the server had it) the reason alone; null when never edited. */
+export function editNote(info: EditInfo): string | null {
+  const e = info?.edit
+  if (e) return `✎ ${e.made ? 'Dari edit: ' : ''}${changeText(e)}${e.reason ? ` (${e.reason})` : ''}`
   if (info?.edited) return `✎ Diedit: ${info.edited}`
   if (info?.made_by_edit) return `✎ Dari edit: ${info.made_by_edit}`
   return null
 }
+
+/** Its pieces went to another worker, process card, action or job: "Diganti", not "Dibatalkan" (as in Transaksi). */
+export const replaced = (info: EditInfo): boolean =>
+  !!info?.edit && !info.edit.made && ['WORKER', 'PROCESS', 'ACTION', 'BARCODE'].includes(info.edit.kind)
 
 export function lineScanItem(row: LineScan): ScanItem {
   const answer = row.response
@@ -242,6 +269,7 @@ export function lineScanItem(row: LineScan): ScanItem {
       original_qty: row.original_qty,
       edited: row.edited,
       made_by_edit: row.made_by_edit,
+      edit: row.edit ?? null,
     },
     // The pieces after its edits (the server's answer keeps the qty as scanned).
     response: { ...answer, qty: row.qty },

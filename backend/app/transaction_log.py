@@ -446,6 +446,7 @@ WHERE """
     + _STATION_SCOPE
     + """
   AND (CAST(:target AS uuid) IS NULL OR x.target = CAST(:target AS uuid))
+  AND (CAST(:since AS timestamptz) IS NULL OR e.scanned_at >= CAST(:since AS timestamptz))
 """
 )
 
@@ -572,7 +573,7 @@ def edits(
     """Every edit of the account's scope made in the period (or every edit of one transaction,
     `target`), newest first, with what it changed."""
     scope = scope_of(session, user, place)
-    params = {**scope.params(), "target": str(target) if target else None}
+    params = {**scope.params(), "target": str(target) if target else None, "since": None}
     parts: list[tuple[str, Any]] = [
         ("receipt" if r.at_warehouse else "scan", r)
         for r in session.execute(text(_SCAN_EDITS_SQL), params)
@@ -587,6 +588,33 @@ def edits(
         rows = [r for r in rows if start <= r["at"] < end]
     rows.sort(key=lambda r: r["at"], reverse=True)
     return {"rows": rows}
+
+
+def with_edits(
+    session: Session, line_id: int, rows: list[dict[str, Any]], since: datetime
+) -> list[dict[str, Any]]:
+    """Sudah Dikonfirmasi (Daftar Produksi; the user, 2026-12-25: "aku ingin ada informasi asalnya
+    itu darimana. contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"):
+    each of the line's scans since `since` gets `edit`, what changed it, before and after, as the
+    log works it out: the latest edit that took pieces from it (lower qty, cancelled, moved to
+    another worker / process / action / job), else the edit that made it (`edit_id`, its
+    detail.correction_id: pieces added, the moved row), else None."""
+    params = {**Scope(lines=True, warehouse=False, line_id=line_id).params()}
+    params.update(target=None, since=since)
+    edits = _edits_of([("scan", r) for r in session.execute(text(_SCAN_EDITS_SQL), params)])
+    edits.sort(key=lambda e: e["at"])
+    took = {str(e["target_id"]): e for e in edits if e["after"] < e["before"]}  # the latest wins
+    by_id = {e["id"]: e for e in edits}
+
+    def shown(e: dict[str, Any], made: bool) -> dict[str, Any]:
+        keys = ("kind", "before", "after", "change_from", "change_to", "to_barcode", "reason")
+        return {**{k: e[k] for k in keys}, "from_barcode": e["barcode"], "made": made}
+
+    for row in rows:
+        own = took.get(str(row["scan_id"]))
+        made = by_id.get(row.pop("edit_id", None) or "")
+        row["edit"] = shown(own, False) if own else shown(made, True) if made else None
+    return rows
 
 
 # ---- the log -----------------------------------------------------------------------------------

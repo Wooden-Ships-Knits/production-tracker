@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Action, ScanResponse, TransferOut } from '../lib/api.ts'
+import type { Action, LineScanEdit, ScanResponse, TransferOut } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
 import {
   confirmation,
   editNote,
+  replaced,
   leftToSend,
   lineScanItem,
   mergeTransfers,
@@ -346,6 +347,39 @@ describe('Kirim ke ST5 in parts', () => {
 // Sudah Dikonfirmasi says a scan was edited where it is seen (the user, 2026-12-25: "kasih informasi kalau itu
 // diedit scannya"): ✎ and the reason.
 describe('editNote', () => {
+  // The user, 2026-12-25: "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya".
+  const change = (patch: Partial<LineScanEdit>): LineScanEdit => ({
+    kind: 'WORKER',
+    before: 5,
+    after: 0,
+    change_from: 'Iluh',
+    change_to: 'Esin',
+    from_barcode: '111',
+    to_barcode: null,
+    reason: 'Salah ID card',
+    made: false,
+    ...patch,
+  })
+
+  it('says what the edit changed, before and after', () => {
+    const note = (patch: Partial<LineScanEdit>) => editNote({ edit: change(patch) })
+    expect(note({})).toBe('✎ Karyawan Iluh → Esin (Salah ID card)')
+    expect(note({ made: true })).toBe('✎ Dari edit: Karyawan Iluh → Esin (Salah ID card)')
+    expect(note({ kind: 'QTY', before: 4, after: 3, reason: 'Qty salah' })).toBe('✎ Qty 4 → 3 (Qty salah)')
+    expect(note({ kind: 'CANCEL', before: 4, reason: null })).toBe('✎ 4 pcs → dibatalkan')
+    expect(note({ kind: 'PROCESS', change_from: 'KNIT · Badan depan', change_to: 'KNIT · Lengan' })).toBe(
+      '✎ Proses KNIT · Badan depan → KNIT · Lengan (Salah ID card)',
+    )
+    expect(note({ kind: 'ACTION', change_from: 'MULAI', change_to: 'SELESAI' })).toBe(
+      '✎ Aksi MULAI → SELESAI (Salah ID card)',
+    )
+    expect(note({ kind: 'BARCODE', to_barcode: '222' })).toBe('✎ Barcode 111 → 222 (Salah ID card)')
+    // A row whose pieces went elsewhere was replaced, not cancelled.
+    expect(replaced({ edit: change({}) })).toBe(true)
+    expect(replaced({ edit: change({ made: true }) })).toBe(false)
+    expect(replaced({ edit: change({ kind: 'CANCEL' }) })).toBe(false)
+  })
+
   it('names the latest edit of the scan, else the edit that made the row', () => {
     expect(editNote({ edited: 'Qty salah', made_by_edit: null })).toBe('✎ Diedit: Qty salah')
     expect(editNote({ edited: null, made_by_edit: 'Salah ID card' })).toBe('✎ Dari edit: Salah ID card')

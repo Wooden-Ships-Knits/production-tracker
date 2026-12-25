@@ -233,6 +233,7 @@ def line_scans_today(session: Session, line_id: int) -> list[dict[str, Any]]:
             " (SELECT c.reason FROM scan_corrections c WHERE c.scan_id = e.scan_id"
             "   ORDER BY c.created_at DESC LIMIT 1) AS edited,"
             " e.detail ->> 'reason' AS made_by_edit,"
+            " CASE WHEN e.detail ? 'corrects' THEN e.detail ->> 'correction_id' END AS edit_id,"
             " e.process_code, e.part, e.operator_badge,"
             " coalesce(o.nickname, o.name) AS operator_name, e.scanned_at, e.confirmed_at,"
             " e.status, e.detail ->> 'so_number' AS so_number,"
