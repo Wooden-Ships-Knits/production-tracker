@@ -3,7 +3,7 @@ process_progress, work_lots and scan_events; definitions follow spec §8.2 and v
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, NamedTuple
@@ -1019,17 +1019,19 @@ def _line_queues(
     return sorted(out, key=lambda r: (-r["queue_qty"], r["line"] is None, r["line"] or ""))
 
 
-def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
-    """Pieces of started, not yet fully received products by where they are, as Status Barang says
-    it (app/stages.py): in progress at a process or waiting for it (finished at the step before,
-    not started here). The bottleneck is the process with the longest queue (the user, 2026-12-24:
-    done at one process, not taken up by the next), so neither the first one (its pieces are not
-    started) nor ST5 (they left the line); ties broken by the longest time today."""
-    jobs, kinds = _jobs_on_the_way(session, line)
+def _wip_processes(
+    session: Session,
+    jobs: Iterable[OnTheWay],
+    kinds: Mapping[str, str],
+    lines: Sequence[str] | None,
+) -> list[dict[str, Any]]:
+    """`wip_summary`'s processes over `jobs`: per process the pieces waiting and in work, and the
+    bottleneck. The mean minutes today and the pieces held overnight are those at the stations of
+    `lines` (None: every station)."""
     waiting: dict[str, int] = defaultdict(int)
     waiting_jobs: dict[str, int] = defaultdict(int)
     working: dict[str, int] = defaultdict(int)
-    for job in jobs.values():
+    for job in jobs:
         for code, pcs in job.waiting.items():
             waiting[code] += pcs
             waiting_jobs[code] += 1
@@ -1038,9 +1040,10 @@ def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
 
     day_start, day_end = local_day_bounds(today_local())
     line_filter = (
-        "(CAST(:line AS text) IS NULL OR l.station_id IN"
-        " (SELECT s.id FROM stations s JOIN lines ln ON ln.id = s.line_id WHERE ln.code = :line))"
+        "(CAST(:lines AS text[]) IS NULL OR l.station_id IN (SELECT s.id FROM stations s"
+        " JOIN lines ln ON ln.id = s.line_id WHERE ln.code = ANY(:lines)))"
     )
+    on = list(lines) if lines is not None else None
     avg = dict(
         session.execute(
             text(
@@ -1048,7 +1051,7 @@ def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
                 " WHERE l.finished_at >= :start AND l.finished_at < :end"
                 f" AND l.work_seconds IS NOT NULL AND {line_filter} GROUP BY l.process_code"
             ),
-            {"start": day_start, "end": day_end, "line": line},
+            {"start": day_start, "end": day_end, "lines": on},
         )
         .tuples()
         .all()
@@ -1064,7 +1067,7 @@ def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
                 "   WHERE se.operator_badge = l.operator_badge AND se.scanned_at >= :start)"
                 f" AND {line_filter} GROUP BY l.process_code"
             ),
-            {"start": day_start, "line": line},
+            {"start": day_start, "lines": on},
         )
         .tuples()
         .all()
@@ -1094,6 +1097,17 @@ def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
     if queues:
         worst = max(queues, key=lambda p: (p["waiting_qty"], p["avg_minutes_today"] or 0))
         worst["is_bottleneck"] = True
+    return out
+
+
+def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
+    """Pieces of started, not yet fully received products by where they are, as Status Barang says
+    it (app/stages.py): in progress at a process or waiting for it (finished at the step before,
+    not started here). The bottleneck is the process with the longest queue (the user, 2026-12-24:
+    done at one process, not taken up by the next), so neither the first one (its pieces are not
+    started) nor ST5 (they left the line); ties broken by the longest time today."""
+    jobs, kinds = _jobs_on_the_way(session, line)
+    out = _wip_processes(session, jobs.values(), kinds, [line] if line else None)
     known = [line] if line else _line_codes(session)
     order = [p["process_code"] for p in out]
     return {
@@ -1102,6 +1116,24 @@ def wip_summary(session: Session, line: str | None = None) -> dict[str, Any]:
         "processes": out,
         "lines": _line_queues(jobs.values(), kinds, order, known),
     }
+
+
+def wip_of_lines(
+    session: Session,
+    lines: Collection[str] | None,
+    stands_for: Callable[[str], Iterable[str]],
+) -> list[dict[str, Any]]:
+    """Layar TV's Antrean per proses (the user, 2026-12-24): `wip_summary`'s processes over the
+    jobs on one of `lines`, None for every job. A job is on the lines its kanban line
+    (`OnTheWay.line`, planned else the kanban's LINE text) stands for, as `stands_for` gives them
+    (Layar TV: Kapasitas line's, `line_display.line_codes_of`); one without a line on none. Mean
+    minutes and pieces held overnight at those lines' stations."""
+    jobs, kinds = _jobs_on_the_way(session, None)
+    if lines is None:
+        return _wip_processes(session, jobs.values(), kinds, None)
+    wanted = set(lines)
+    mine = [j for j in jobs.values() if j.line and wanted.intersection(stands_for(j.line))]
+    return _wip_processes(session, mine, kinds, sorted(wanted))
 
 
 def _line_codes(session: Session) -> list[str]:

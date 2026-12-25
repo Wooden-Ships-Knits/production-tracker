@@ -2362,6 +2362,8 @@ export interface LineDisplay {
   shipment_at: string
   hourly: St5Hourly
   clients: ClientOrders
+  /** Antrean per proses of the lines shown (null `lines`: every line), as `/wip`'s processes. */
+  queue: WipProcess[]
 }
 
 export interface St5Hourly {

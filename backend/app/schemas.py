@@ -2879,6 +2879,9 @@ class LineDisplay(BaseModel):
     shipment_at: str = Field(description='Target DHL/shipment, the setting ("HH:MM")')
     hourly: St5Hourly
     clients: ClientOrders
+    queue: list[WipProcess] = Field(
+        description="Antrean per proses of the lines shown (none: every line), as /wip's processes"
+    )
 
 
 class WipSection(BaseModel):

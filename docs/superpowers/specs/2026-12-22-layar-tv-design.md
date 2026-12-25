@@ -1,5 +1,7 @@
 # Layar TV (the 50-inch TV on the floor)
 
+Antrean per proses across the top of the board (2026-12-24): `2026-12-24-layar-tv-antrean-design.md`.
+
 The user, 2026-12-22: "create a menu to display the output per hours, daily targets and progress per line alongside
 with the performa per line, client's order completion percentage. this menu will be shown on to the 50inch TV, so make
 the UI is readable inside from the 50inch TV". Choices: client = Salesforce's client name per SO (A), orders = the jobs

@@ -13,6 +13,7 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
 `docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
+`docs/superpowers/specs/2026-12-24-layar-tv-antrean-design.md` for its Antrean per proses,
 `docs/superpowers/specs/2026-12-24-dashboard-line-design.md` for Dashboard line's cards,
 `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
 Same stack and layout as to-do-list / wholesale-dashboard.
@@ -589,6 +590,20 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   key too): `?line=` repeated, `line_display.tv_lines` (unknown codes dropped; none or all = every line, `lines` null),
   and the board (`st5_hourly` `lines=`) and the week's orders (`on_lines`: a job at any line of its path,
   a kanban text as the lines it stands for, `line_shares`) count those lines only; the date line names them.
+  Across the top, under the title bar, Antrean per proses (the user, 2026-12-24: "seperti yang di dashboard line";
+  `tv/TvQueue.tsx`, reusing `dashboard/queueText.ts`): Dashboard line's card in the TV's sizes, one row of arrows always,
+  nothing to click, the bottleneck a ▲ before its name (a legend item says it; "▲ Bottleneck" beside the name did not
+  fit), from 7 processes each number with its caption beside it. It is `queue` of the response, `summary.wip_of_lines`:
+  `wip_summary`'s processes over the jobs whose kanban line (`coalesce(lines.code, kanban_line)`) stands for one of
+  the TV's lines (`line_display.line_codes_of`, a tandem once on both, a moved job at its planned line), every job when
+  `lines` is null. Pengaturan's "Proses yang tampil" hides processes per TV (`pt.tv.proses`, the codes switched off,
+  `parseTvOff` / `tvOffToKeep`); pieces still at a hidden one are named in the card's title row. It orders them too (the
+  user, 2026-12-24: "tambahkan editablenya, urutannya juga"): ▲ / ▼ per process, ST5 always last (never moved nor
+  passed, "Selalu terakhir"), Kembalikan urutan; kept as `pt.tv.urutan` only when it differs from the system's order
+  (`inTvOrder` / `tvOrderToKeep` / `moveProcess` in `tv/tvBoard.ts`; a process not in it goes after the one before it in
+  the system's order). The order changes only the card, not the numbers or the bottleneck. To keep every line and
+  TOTAL in view under it, Output per line's rows go down to 2.75rem (TOTAL 3.5rem) once they fill the panel, MP beside
+  the line's name.
 - **Where a job's pieces are** (the user, 2026-12-23: "integrasikan status menunggu dan antri ini ke flow line
   produksi dan penerimaan ST5", then "terapkan semua": everywhere a job's status shows; `app/stages.py`): from
   `summary._cum_cte` / `progress.step_values`'s reached and done a job's qty splits into Belum mulai, Sedang <proses>

@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import type { ClientOrderItem, ClientOrderRow, St5Hourly, St5HourlyHour, St5HourlyLine } from '../lib/api.ts'
+import type { ClientOrderItem, ClientOrderRow, St5Hourly, St5HourlyHour, St5HourlyLine, WipProcess } from '../lib/api.ts'
 import {
   boardRows,
+  canMove,
   clientNote,
   countdown,
   dueNote,
   hourCell,
+  inTvOrder,
   itemSo,
   lineLabels,
+  moveProcess,
   parseTvLines,
+  parseTvOff,
+  parseTvOrder,
   percent,
+  queueChars,
   scrollLoop,
   targetNowNote,
   tvLinesToKeep,
+  tvOffToKeep,
+  tvOrderToKeep,
   weekText,
 } from '../pages/tv/tvBoard.ts'
 
@@ -245,6 +253,73 @@ describe('the lines a TV shows', () => {
     expect(tvLinesToKeep(new Set(choices), choices)).toBeNull()
     expect(tvLinesToKeep(new Set(), choices)).toBeNull()
     expect(tvLinesToKeep(new Set(['BALI', 'IMA']), choices)).toEqual(['IMA'])
+  })
+})
+
+describe('the processes a TV shows', () => {
+  const proc = (code: string, over: Partial<WipProcess> = {}): WipProcess => ({
+    process_code: code,
+    name: code,
+    word: code,
+    labels: {},
+    waiting_kind: 'queue',
+    waiting_qty: 0,
+    waiting_jobs: 0,
+    in_progress_qty: 0,
+    paused_qty: 0,
+    avg_minutes_today: null,
+    is_bottleneck: false,
+    ...over,
+  })
+
+  it('reads the codes switched off, anything unreadable as none', () => {
+    expect(parseTvOff('["STAMP"," embro ","STAMP"]')).toEqual(['STAMP', 'EMBRO'])
+    expect(parseTvOff(null)).toEqual([])
+    expect(parseTvOff('')).toEqual([])
+    expect(parseTvOff('"STAMP"')).toEqual([])
+    expect(parseTvOff('[1, "", "QC"]')).toEqual(['QC'])
+  })
+
+  it('keeps the card’s processes switched off, in its order', () => {
+    const card = [proc('KNIT'), proc('STAMP'), proc('LINKING')]
+    expect(tvOffToKeep(new Set(['LINKING', 'STAMP', 'GONE']), card)).toEqual(['STAMP', 'LINKING'])
+    expect(tvOffToKeep(new Set(), card)).toEqual([])
+  })
+
+  it('sizes the numbers by the widest, ST5 with a whole cell for its one', () => {
+    expect(queueChars([])).toBe(1)
+    expect(queueChars([proc('KNIT', { waiting_qty: 111, in_progress_qty: 1234 })])).toBe(5)
+    expect(queueChars([proc('QC', { waiting_qty: 7 }), proc('ST5', { waiting_kind: 'to_st5', waiting_qty: 12345 })])).toBe(3)
+  })
+
+  const codes = (ps: WipProcess[]) => ps.map((p) => p.process_code)
+
+  it('lays the card out in the TV’s order, a new process after the one before it, ST5 last', () => {
+    const card = [proc('KNIT'), proc('LINKING'), proc('FIN'), proc('QC'), proc('STAMP'), proc('ST5', { waiting_kind: 'to_st5' })]
+    expect(codes(inTvOrder(card, []))).toEqual(['KNIT', 'LINKING', 'FIN', 'QC', 'STAMP', 'ST5'])
+    expect(codes(inTvOrder(card, ['KNIT', 'STAMP', 'LINKING', 'FIN', 'QC', 'ST5']))).toEqual(['KNIT', 'STAMP', 'LINKING', 'FIN', 'QC', 'ST5'])
+    // FIN and QC were not kept (added later): each after the one before it in the system's order.
+    expect(codes(inTvOrder(card, ['STAMP', 'KNIT', 'LINKING']))).toEqual(['STAMP', 'KNIT', 'LINKING', 'FIN', 'QC', 'ST5'])
+    // A code gone is dropped, ST5 is last wherever it was kept, KNIT has nothing before it: first.
+    expect(codes(inTvOrder(card, ['ST5', 'GONE', 'QC']))).toEqual(['KNIT', 'LINKING', 'FIN', 'QC', 'STAMP', 'ST5'])
+  })
+
+  it('keeps an order only when it is not the system’s', () => {
+    const card = [proc('KNIT'), proc('LINKING'), proc('STAMP'), proc('ST5', { waiting_kind: 'to_st5' })]
+    expect(tvOrderToKeep(card, card)).toEqual([])
+    expect(tvOrderToKeep([card[0]!, card[2]!, card[1]!, card[3]!], card)).toEqual(['KNIT', 'STAMP', 'LINKING', 'ST5'])
+    expect(parseTvOrder('["knit","STAMP"]')).toEqual(['KNIT', 'STAMP'])
+    expect(parseTvOrder(null)).toEqual([])
+  })
+
+  it('moves a process one place, never past an end or ST5', () => {
+    const card = [proc('KNIT'), proc('LINKING'), proc('STAMP'), proc('ST5', { waiting_kind: 'to_st5' })]
+    expect(codes(moveProcess(card, 2, -1))).toEqual(['KNIT', 'STAMP', 'LINKING', 'ST5'])
+    expect(codes(moveProcess(card, 0, 1))).toEqual(['LINKING', 'KNIT', 'STAMP', 'ST5'])
+    expect(codes(moveProcess(card, 0, -1))).toEqual(codes(card))
+    expect(codes(moveProcess(card, 2, 1))).toEqual(codes(card))
+    expect(codes(moveProcess(card, 3, -1))).toEqual(codes(card))
+    expect([canMove(card, 1, -1), canMove(card, 0, -1), canMove(card, 2, 1), canMove(card, 3, -1)]).toEqual([true, false, false, false])
   })
 })
 
