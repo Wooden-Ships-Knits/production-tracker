@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import type { JobStage } from '../lib/api.ts'
+import type { JobStage, StepProgress } from '../lib/api.ts'
 import { idNumber } from '../lib/intl.ts'
-import { stagePills, type StagePill } from '../lib/stages.ts'
+import { partLines, partLineText, stagePills, type StagePill } from '../lib/stages.ts'
 
 // The tones of Layar TV's places: the word says it (status is never colour alone), the tone only helps.
 const TONE: Record<StagePill['kind'], string> = {
@@ -67,6 +67,46 @@ export function StageLines({ stages, received = 0 }: { stages: readonly JobStage
     <div className="grid justify-items-start gap-[0.1875rem]">
       {pills.map((p) => (
         <Pill key={p.key} pill={p} shape="rounded-md px-2 py-px" />
+      ))}
+    </div>
+  )
+}
+
+/** Under the pills of /scan: how far each part of a step being worked on is, the scanned card's part outlined (the
+ * user, 2026-12-25: "status barcode baru yaitu knit badan belakang, badan depan dll"). Wraps between parts only. */
+export function JobParts({
+  stages,
+  steps,
+  qty,
+  process = null,
+  part = null,
+}: {
+  stages: readonly JobStage[] | undefined
+  steps: readonly StepProgress[] | undefined
+  qty: number
+  process?: string | null
+  part?: string | null
+}) {
+  const lines = partLines(stages, steps, qty, { process, part })
+  if (lines.length === 0) return null
+  return (
+    <div className="grid justify-items-center gap-1" aria-label="Bagian yang sedang dikerjakan">
+      {lines.map((line) => (
+        <p key={line.key} title={partLineText(line)} className="flex flex-wrap justify-center gap-x-2 gap-y-1 text-body-sm">
+          <span className="font-semibold text-blue-hover">{line.label}</span>
+          {line.parts.map((p) => (
+            <span
+              key={p.part}
+              className={`whitespace-nowrap rounded-md px-1 ${p.current ? 'ring-2 ring-blue ring-offset-1' : ''}`}
+            >
+              <span aria-hidden="true" className="text-muted">
+                ·{' '}
+              </span>
+              {p.name} <span className="tabular-nums">{idNumber(p.done)}/{idNumber(p.qty)}</span>
+              {p.complete && <span className="font-semibold text-kale-ink"> ✓</span>}
+            </span>
+          ))}
+        </p>
       ))}
     </div>
   )

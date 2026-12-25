@@ -594,7 +594,7 @@ describe('the parts of a step being worked on', () => {
   })
 
   it('outlines the part of the scanned card, and names a card without part', () => {
-    const current = (lines: ReturnType<typeof partLines>) => lines[0].parts.filter((p) => p.current).map((p) => p.name)
+    const current = (lines: ReturnType<typeof partLines>) => (lines[0]?.parts ?? []).filter((p) => p.current).map((p) => p.name)
     expect(current(partLines(STAGES, STEPS, 6, { process: 'KNIT', part: 'Lengan' }))).toEqual(['Lengan'])
     expect(current(partLines(STAGES, STEPS, 6, { process: 'LINKING', part: 'Lengan' }))).toEqual([])
     const whole = partLines(STAGES, [step('KNIT', [part('Badan depan', 1), part('', 2)])], 6, { process: 'KNIT' })

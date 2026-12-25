@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { JobStage } from '../lib/api.ts'
-import { stageChoices, stagePills, stagesText } from '../lib/stages.ts'
+import type { JobStage, PartDetail, StepProgress } from '../lib/api.ts'
+import { partLines, partLineText, stageChoices, stagePills, stagesText } from '../lib/stages.ts'
 
 const stage = (key: string, kind: JobStage['kind'], label: string, rank: number, pcs: number): JobStage => ({
   key,
@@ -49,5 +49,49 @@ describe('where a job is', () => {
     expect(stagesText(pills)).toBe('Menunggu ST5 1, Antri linking 3, Sedang rajut 2, Diterima ST5 1.200')
     expect(stagesText(stagePills([], { received: 4 }))).toBe('Diterima ST5 4')
     expect(stageChoices(pills)).toEqual(['Menunggu ST5', 'Antri linking', 'Sedang rajut', 'Diterima ST5'])
+  })
+})
+
+const step = (code: string, by_part: PartDetail[]): StepProgress => ({
+  process_code: code,
+  label: code,
+  seq: 1,
+  is_optional: false,
+  started_qty: 0,
+  finished_qty: 0,
+  reached_qty: 0,
+  done_qty: 0,
+  by_part,
+})
+const part = (name: string, done: number): PartDetail => ({
+  part: name,
+  started_qty: done,
+  finished_qty: done,
+  reached_qty: done,
+  done_qty: done,
+})
+const STEPS = [step('KNIT', [part('Badan depan', 6), part('Badan belakang', 2), part('Lengan', 0)]), step('LINKING', [])]
+
+// How far each part is, under the pills of /scan (the user, 2026-12-25: "status barcode baru yaitu knit badan
+// belakang, badan depan dll").
+describe('the parts of a step being worked on', () => {
+  it('gives a line per step with a work place and parts', () => {
+    expect(partLines(STAGES, STEPS, 6).map(partLineText)).toEqual([
+      'Sedang rajut · Badan depan 6/6 ✓ · Badan belakang 2/6 · Lengan 0/6',
+    ])
+  })
+
+  it('none for a step only queued, a step without parts, or no stages', () => {
+    expect(partLines([stage('queue:KNIT', 'queue', 'Antri rajut', 1, 6)], STEPS, 6)).toEqual([])
+    expect(partLines([stage('work:LINKING', 'work', 'Sedang linking', 5, 3)], STEPS, 6)).toEqual([])
+    expect(partLines(undefined, STEPS, 6)).toEqual([])
+  })
+
+  it('outlines the part of the scanned card, and names a card without part', () => {
+    const current = (lines: ReturnType<typeof partLines>) => (lines[0]?.parts ?? []).filter((p) => p.current).map((p) => p.name)
+    expect(current(partLines(STAGES, STEPS, 6, { process: 'KNIT', part: 'Lengan' }))).toEqual(['Lengan'])
+    expect(current(partLines(STAGES, STEPS, 6, { process: 'LINKING', part: 'Lengan' }))).toEqual([])
+    const whole = partLines(STAGES, [step('KNIT', [part('Badan depan', 1), part('', 2)])], 6, { process: 'KNIT' })
+    expect(current(whole)).toEqual(['Tanpa bagian'])
   })
 })
