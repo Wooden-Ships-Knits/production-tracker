@@ -44,6 +44,8 @@ from app.progress import (
     load_lanes,
     load_parts,
     load_progress,
+    part_details,
+    required_of_style,
     required_parts,
     status_text,
     step_values,
@@ -452,8 +454,13 @@ def product_brief(session: Session, product: Product, route: Route | None) -> Pr
         step_values(route, load_progress(session, product.barcode), product.qty) if route else []
     )
     parts = load_parts(session, product.barcode)
+    required = required_of_style(session, product.product_type, product.style)
     for step in steps:  # the lanes below the last step, for the kiosk's limits per part
-        step["parts"] = parts.get(step["process_code"], [])
+        code = step["process_code"]
+        step["parts"] = parts.get(code, [])
+        # How far each part of the style is, as a job's Detail says it (the Produk box of /scan).
+        lanes = {p["part"]: Counts(p["started_qty"], p["finished_qty"]) for p in step["parts"]}
+        step["by_part"] = part_details(lanes, required.get(code, ()), product.qty, step["done_qty"])
     status, _ = status_text(steps, product.qty)
     line = session.get(Line, product.line_id) if product.line_id else None
     # A photo typed on the product, else the shoot's in Dropbox (app/product_photos.py).

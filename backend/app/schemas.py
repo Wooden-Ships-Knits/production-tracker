@@ -206,6 +206,14 @@ class StepDetail(StepProgress):
     )
 
 
+class BriefStep(StepProgress):
+    by_part: list[PartDetail] = Field(
+        default_factory=list,
+        description="How far every part of the job's style is at this step, as a job's Detail says"
+        " it (none in answers stored before 2026-12-25)",
+    )
+
+
 class OrderBrief(BaseModel):
     """The order (SO + style + color + size) of this job, when it is in the shipment plan."""
 
@@ -240,7 +248,7 @@ class ProductBrief(BaseModel):
     account: str | None = Field(default=None, description="The kanban ACCOUNT column (WH0, SY, …)")
     line_code: str | None
     status_text: str
-    steps: list[StepProgress]
+    steps: list[BriefStep]
     order: OrderBrief | None = None
     image_url: str | None = Field(default=None, description="Product photo, when there is one")
     image_thumb_url: str | None = Field(default=None, description="The same photo, small")

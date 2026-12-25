@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.db import get_engine
 from app.progress import Counts, part_details
-from tests.factories import Stations, login, make_product, reader, scan, t
+from tests.factories import Stations, auth, login, make_product, reader, scan, t
 
 JOB = "1000000021"
 NEXT = "1000000022"  # the same style, only its badan depan begun
@@ -170,3 +170,19 @@ def test_status_barang_lists_a_part_still_missing(client: TestClient, jobs: Stat
         ("KNIT", "Lengan", 1, 1),
         ("LINKING", None, 1, 0),
     ]
+
+
+def test_the_brief_says_how_far_each_part_is(client: TestClient, jobs: Stations) -> None:
+    """The Produk box of /scan (the user, 2026-12-25: "status barcode baru yaitu knit badan
+    belakang, badan depan dll"): the same detail as a job's Detail."""
+    res = client.get(f"/api/station/products/{JOB}", headers=auth(jobs["RAJUT"][1]))
+    assert res.status_code == 200, res.text
+    product = res.json()["product"]
+    steps = {s["process_code"]: s for s in product["steps"]}
+    assert brief(steps["KNIT"]["by_part"]) == [
+        ("Badan depan", 5, 5, 5),
+        ("Badan belakang", 3, 2, 2),
+        ("Lengan", 0, 0, 0),  # of its style, not begun for this job
+    ]
+    assert steps["LINKING"]["by_part"] == []
+    assert ("Sedang rajut", 5) in [(s["label"], s["pcs"]) for s in product["stages"]]
