@@ -2968,6 +2968,22 @@ class DemoHit(BaseModel):
     line: str | None
 
 
+class DemoPart(BaseModel):
+    """A part of a step the bar sets on its own (KNIT: Badan depan, Lengan, …), with its lane."""
+
+    part: str
+    card: str = Field(
+        description="The part's card a worker scans: the Dropbox sync's (KNIT-BADAN DEPAN) first, "
+        "else its shortest (RAJUT-BDN DPN)"
+    )
+    started: int = Field(description="Pieces started in the part's lane (part_progress)")
+    finished: int = Field(description="Pieces finished in the part's lane")
+    counts: bool = Field(
+        description="Holds the step back while it has fewer pieces, none too: on the style's list "
+        "or scanned at this job; else it counts once scanned (progress.combine)"
+    )
+
+
 class DemoStep(BaseModel):
     process_code: str
     label: str
@@ -2977,6 +2993,15 @@ class DemoStep(BaseModel):
         default=None,
         description="The process card a worker scans for it (the kiosk mode scans it); None = none",
     )
+    parts: list[DemoPart] = Field(
+        default_factory=list,
+        description="Its parts, set one by one with their own cards: the style's list, else the "
+        "job's lanes and sheet PROCESSING's parts; empty = the whole card",
+    )
+    whole_started: int = Field(
+        default=0, description="Lane '' (a card without part), which counts for every part"
+    )
+    whole_finished: int = Field(default=0, description="Lane '' pieces finished")
 
 
 class DemoWorker(BaseModel):
@@ -2994,10 +3019,20 @@ class DemoJob(DemoHit):
     demo_rows: int = Field(description="Demo transactions Reset would cancel")
 
 
-class DemoStepTarget(BaseModel):
-    process_code: str
+class DemoPartTarget(BaseModel):
+    part: str
     started: int = Field(ge=0)
     finished: int = Field(ge=0)
+
+
+class DemoStepTarget(BaseModel):
+    process_code: str
+    started: int = Field(ge=0, description="Not read for a step with parts: they make it")
+    finished: int = Field(ge=0)
+    parts: list[DemoPartTarget] = Field(
+        default_factory=list,
+        description="A step with parts: every part of the job view, in its order",
+    )
 
 
 class DemoApplyIn(BaseModel):

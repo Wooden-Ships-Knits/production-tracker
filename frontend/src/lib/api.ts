@@ -2655,6 +2655,17 @@ export interface DemoHit {
   line: string | null
 }
 
+/** A part of a step the bar sets on its own (KNIT: Badan depan, Lengan, …), its lane as it is. */
+export interface DemoPart {
+  part: string
+  /** The part's card: the Dropbox sync's (KNIT-BADAN DEPAN) first, else its shortest. */
+  card: string
+  started: number
+  finished: number
+  /** Holds the step back with fewer pieces, none too (the style's list, or scanned here); else once scanned. */
+  counts: boolean
+}
+
 export interface DemoStep {
   process_code: string
   label: string
@@ -2662,6 +2673,11 @@ export interface DemoStep {
   finished: number
   /** The process card a worker scans for it (the bar's kiosk mode scans it); null = none. */
   card: string | null
+  /** Its parts, set one by one with their own cards; empty = the whole card. */
+  parts: DemoPart[]
+  /** Lane '' (a card without part), which counts for every part. */
+  whole_started: number
+  whole_finished: number
 }
 
 export type DemoState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
@@ -2680,7 +2696,12 @@ export interface DemoJob extends DemoHit {
 
 export interface DemoApplyIn {
   operator_badge: string | null
-  steps: { process_code: string; started: number; finished: number }[]
+  steps: {
+    process_code: string
+    started: number
+    finished: number
+    parts: { part: string; started: number; finished: number }[]
+  }[]
   sent: number
   received: number
 }
