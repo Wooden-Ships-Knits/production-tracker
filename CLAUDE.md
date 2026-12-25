@@ -173,7 +173,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
   (`DemoGate.tsx`). `/status` answers without a login too: `demo` (the first two guards) puts the bar's MODE DEMO
-  label, only the label, above the login page (`components/DemoLabel.tsx`; the user, 2026-12-21); `enabled` is the bar. Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
+  label, only the label, above the login page (`components/DemoLabel.tsx`; the user, 2026-12-21); `enabled` is the bar. KNIT
+  per bagian (the user, 2026-12-25: "itu perlu ditambahin juga statusnya"; spec `2026-12-25-kanban-part-cards-design.md`
+  §3): at the process PROCESSING names parts for (`kanban_cards.PROCESS`) the panel sets each part of the style's list
+  (else the job's lanes and `kanban_part_cards`'s) with its own card (`demo._parts`, the sync's KNIT-… first), and reads
+  the step as Hasil, the slowest part (`stepResult` mirrors `demo._step_target` = `combine`); a listed part without a
+  card keeps the whole card. Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
   → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower

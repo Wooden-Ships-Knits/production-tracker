@@ -60,6 +60,25 @@ list[str]` (and `api.ts`).
 - **Nothing counts differently**: finished at KNIT, Antri linking, Kanban, Layar TV and the reports keep reading
   `combine` over the style's list as now.
 
+## 3. Demo bar per part
+
+The user, 2026-12-25: "atur juga untuk demonya, itu perlu ditambahin juga statusnya". The Demo bar (spec
+`2026-12-21-demo-bar-design.md`) moved KNIT with the whole card (lane ''), so the parts line never showed in a demo.
+
+- **Which parts** (`demo._parts`, `DemoStep.parts`): only at the process PROCESSING names parts for
+  (`kanban_cards.PROCESS`, KNIT); other steps keep their whole card, which finishes them anyway. The style's list
+  there (lanes off it count for nothing, as in `combine`), else the job's lanes and the parts of `kanban_part_cards`.
+  Each with its card: the sync's (KNIT-BADAN DEPAN) first, else the part's shortest (RAJUT-BDN BLKNG). A part that
+  holds the step back (`counts`: on the list or scanned at this job) but has no card leaves the step to the whole card
+  as before; one that does not is left out. `whole_started` / `whole_finished` = lane '', which counts for every part.
+- **Panel**: KNIT spans a column per part with Mulai / Selesai and a read-only Hasil, what the parts make (`stepResult`
+  in `lib/demoPlan.ts`, mirroring `demo._step_target` = `combine`: finished the slowest part that counts). Sampai sini
+  fills every part. Problems name the part ("KNIT · Badan depan: di bawah kondisi sekarang").
+- **Transactions**: per part its card, MULAI then SELESAI, the difference to its lane (`DemoStepTarget.parts`, every
+  part of the view in its order, else `demo_bad_steps`; the step's own numbers are not read). Alur and Scan ke kiosk
+  list and scan the same (`stepMoves`). Reset unchanged: it cancels every demo scan, whatever its lane.
+- A style without a list learns the parts the demo scans, as a scan does; Reset leaves the list (demo databases only).
+
 ## Tests
 
 - Backend: reading PROCESSING (title row found, name carried down, only KNITTING, `#N/A` / empty / REPAIR left out,
@@ -68,3 +87,6 @@ list[str]` (and `api.ts`).
   without the sheet imports as before. The product brief's `by_part` (style list, not scanned yet, cumulative).
 - Frontend (vitest): the parts line's text and ✓, which steps get one, the outlined part.
 - Browser: /scan with a job in knitting, one part done.
+- Demo bar: the job view's parts (style list, PROCESSING's without a list, a listed part without a card, only KNIT,
+  lane ''), apply per part with each part's card and Reset, the checks per part; `stepResult`, `setPart`, Sampai sini,
+  the problems, Alur and the kiosk scans per part (vitest); in the browser Scan ke kiosk and Langsung tercatat.
