@@ -319,8 +319,8 @@ function Worker({ item }: { item: ScanItem }) {
 }
 
 /** An edited scan, in the status colour of a warning so the leader sees it (the user, 2026-12-25), with the value
- * before struck through on red and the value after on green, so neither runs into the words around them ("highilight
- * sebelum dan sesudahnya biar tidak nyatu dengan fontnya"); the arrow and the strike say which is which. */
+ * before on red and the value after on green, so neither runs into the words around them ("highilight sebelum dan
+ * sesudahnya biar tidak nyatu dengan fontnya"), never struck through ("jangan dicoret"); the arrow says which is which. */
 function EditNote({ parts, title }: { parts: EditParts; title: string }) {
   const value = 'whitespace-nowrap rounded px-1.5 py-px font-semibold'
   return (
@@ -329,7 +329,7 @@ function EditNote({ parts, title }: { parts: EditParts; title: string }) {
       {parts.from !== null && (
         <>
           {' '}
-          <span className={`${value} bg-red-soft text-red line-through decoration-red/60`}>
+          <span className={`${value} bg-red-soft text-red`}>
             <span className="sr-only">sebelum </span>
             {parts.from}
           </span>

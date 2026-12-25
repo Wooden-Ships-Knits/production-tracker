@@ -66,9 +66,9 @@ list[str]` (and `api.ts`).
   card)", "✎ Qty 4 → 3 (Qty salah)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan", "✎ Dari edit: …" on the row an
   edit made, "Diganti" instead of "Dibatalkan" when the pieces went elsewhere. The latest edit that took pieces from
   the row, else the one that made it, worked out by Transaksi's log (`transaction_log.with_edits`, `LineScan.edit`);
-  older edits stay in Transaksi › Riwayat. The value before is struck through on red, the value after on green, so
-  neither runs into the words around them (the user: "highilight sebelum dan sesudahnya biar tidak nyatu dengan
-  fontnya").
+  older edits stay in Transaksi › Riwayat. The value before is on red, the value after on green, so neither runs
+  into the words around them, never struck through (the user: "highilight sebelum dan sesudahnya biar tidak nyatu
+  dengan fontnya", "jangan dicoret").
 - **Nothing counts differently**: finished at KNIT, Antri linking, Kanban, Layar TV and the reports keep reading
   `combine` over the style's list as now.
 
