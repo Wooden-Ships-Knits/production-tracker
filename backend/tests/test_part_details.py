@@ -223,6 +223,6 @@ def test_the_brief_marks_a_part_whose_scan_was_edited(client: TestClient, jobs: 
     blkng = scan_of("Badan belakang", "SELESAI")
     correct(blkng, "Qty salah", kind="QTY", qty=1)
     assert edited()["Badan belakang"] == "Qty salah"
-    correct(blkng, "Kurang satu", kind="QTY", qty=2)  # pieces added: a new event made by the edit
+    correct(blkng, "Kurang satu", kind="QTY", qty=2)  # counted again: a new event made by the edit
     correct(scan_of("Badan depan", "SELESAI"), "Reset demo", kind="CANCEL")
     assert edited() == {"Badan depan": None, "Badan belakang": "Kurang satu", "Lengan": None}

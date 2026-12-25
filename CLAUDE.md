@@ -121,8 +121,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   every account** (the user, 2026-12-18: "log jangan diedit"): an edit is a new event, never a change of one. Read
   from the existing tables, nothing copied: an edit is the rows sharing its `correction_id` (`scan_corrections`,
   added events with `detail.corrects`, `warehouse_events` UNRECEIVE, `st5_transfer_corrections`), before → after
-  replayed per transaction (a production scan keeps added pieces as their own row in Data transaksi, as in Daftar
-  Produksi; in the log they are the edit). Who confirmed a scan is `detail.confirmed_by` (the session's account
+  replayed per transaction (a production scan keeps the pieces an edit counted again as their own row in Data
+  transaksi; in the log they are the edit). Who confirmed a scan is `detail.confirmed_by` (the session's account
   name at `POST /api/scans`, `scans.process_scan(confirmed_by=)`; none for older scans and device-only clients).
   **A send can be edited** like a receipt at ST5 (the user, 2026-12-21: "samakan semua fitur edit dari penerimaan
   st5"; `transfers.correct_transfer`, `POST /api/transfers/{id}/correct`, line's leader or admin, migrations `0028`,
@@ -221,11 +221,15 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   MULAI only while its pieces are still open, a SELESAI reopens the lots of its part it closed (none
   when it closed none, e.g. `NO_START`). Pieces added are a new ACCEPTED event (`scans.add_pieces`,
   source `admin`, `detail.corrects`) at the original time, into the scan's lane with a scan's limits
-  per lane. Not for a RESUMED MULAI or a scan sent to ST5.
+  per lane. A higher qty is counted again like WORKER (every piece taken back, a new event of the new qty; the user,
+  2026-12-25: "saat edit tidak menambah baris baru"), except a MULAI some of whose pieces are finished, which only
+  adds its extra pieces (`_finished_part`). Not for a RESUMED MULAI or a scan sent to ST5.
   Sudah Dikonfirmasi says in the Status column, in orange, what changed a row, before → after and why (the user,
   2026-12-25: "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"): "✎ Karyawan Iluh → Esin
-  (Salah ID card)", "✎ Qty 4 → 3 (…)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan"; "✎ Dari edit: …" on the row
-  an edit made; a row whose pieces went elsewhere reads "Diganti", not "Dibatalkan". `LineScan.edit` from
+  (Salah ID card)", "✎ Qty 4 → 3 (…)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan". An edit adds no row there
+  (the user, 2026-12-25: "tampilkan yang lama aja dengan detail perubahannya"): a scan counted again on another row
+  (`LineScanEdit.replaced`) is left out and that row, at the same time, stands for it with the edit's note; only pieces
+  added beside a scan (a partly finished MULAI raised) read "✎ Dari edit: …". Transaksi keeps both rows ("Diganti"). `LineScan.edit` from
   `transaction_log.with_edits` (the log's `_edits_of`, so it matches Transaksi: the latest edit that took pieces
   from the row, else the one that made it, `detail.correction_id`); the value before is on red and the value after
   on green, each kept on one line, never struck through (the user, 2026-12-25: "highilight sebelum dan sesudahnya biar

@@ -65,8 +65,11 @@ list[str]` (and `api.ts`).
   (`BriefPart.edited`, `scans._part_edits`). A demo's Reset (`reasons.DEMO_RESET_REASON`) is not an edit of the floor's.
   Sudah Dikonfirmasi's Status column says of a row, in orange, what the edit changed, before → after and why (the
   user: "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"): "✎ Karyawan Iluh → Esin (Salah ID
-  card)", "✎ Qty 4 → 3 (Qty salah)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan", "✎ Dari edit: …" on the row an
-  edit made, "Diganti" instead of "Dibatalkan" when the pieces went elsewhere. The latest edit that took pieces from
+  card)", "✎ Qty 4 → 3 (Qty salah)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan". An edit adds no row (the user:
+  "saat edit tidak menambah baris baru. tampilkan yang lama aja dengan detail perubahannya"): a scan whose pieces were
+  counted again on another row (worker, process, action, job, and now a higher qty too, `scan_corrections`) is left out
+  and that row, at the same time, carries the note; "✎ Dari edit: …" only on pieces added beside a partly finished
+  MULAI. Transaksi keeps both, the old one "Diganti". The latest edit that took pieces from
   the row, else the one that made it, worked out by Transaksi's log (`transaction_log.with_edits`, `LineScan.edit`);
   older edits stay in Transaksi › Riwayat. The value before is on red, the value after on green, so neither runs
   into the words around them, never struck through (the user: "highilight sebelum dan sesudahnya biar tidak nyatu

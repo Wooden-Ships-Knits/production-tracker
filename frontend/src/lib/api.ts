@@ -286,7 +286,7 @@ export interface ScanResponse {
 /** What an edit changed of a row of Sudah Dikonfirmasi, before and after, as Transaksi's log works it out. */
 export interface LineScanEdit {
   kind: 'CANCEL' | 'QTY' | 'BARCODE' | 'WORKER' | 'PROCESS' | 'ACTION'
-  /** Pieces of the edited scan before the edit, and after (0 when they were moved). */
+  /** Pieces of the edited scan before the edit, and after (0 when they were moved; QTY: the new qty). */
   before: number
   after: number
   /** Worker, process or action before and after. */
@@ -298,6 +298,9 @@ export interface LineScanEdit {
   reason: string | null
   /** This row was made by the edit (pieces added, moved here). */
   made: boolean
+  /** The edit counted every piece of the edited scan again on the row it made (another worker, process, action, job,
+   * a higher qty): the list shows that row in its place. */
+  replaced?: boolean
 }
 
 /** A confirmed scan at one of the line's stations today (GET /api/station/scans), from any
