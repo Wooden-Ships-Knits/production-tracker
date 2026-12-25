@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { DemoJob } from '../lib/api.ts'
-import { STATE_TEXT, changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
+import {
+  STATE_TEXT,
+  changed,
+  flowOf,
+  planOf,
+  problemsOf,
+  setPart,
+  stepResult,
+  upTo,
+  whereText,
+  type Plan,
+} from '../lib/demoPlan.ts'
 
 const job: DemoJob = {
   barcode: '1000000008',
@@ -17,9 +28,9 @@ const job: DemoJob = {
   workers: [],
   demo_rows: 0,
   steps: [
-    { process_code: 'KNIT', label: 'KNIT', card: 'KNITTING', started: 2, finished: 1 },
-    { process_code: 'LINKING', label: 'LINKING', card: 'LINKING', started: 0, finished: 0 },
-    { process_code: 'QC', label: 'QC', card: 'QC', started: 0, finished: 0 },
+    { process_code: 'KNIT', label: 'KNIT', card: 'KNITTING', started: 2, finished: 1, parts: [], whole_started: 0, whole_finished: 0 },
+    { process_code: 'LINKING', label: 'LINKING', card: 'LINKING', started: 0, finished: 0, parts: [], whole_started: 0, whole_finished: 0 },
+    { process_code: 'QC', label: 'QC', card: 'QC', started: 0, finished: 0, parts: [], whole_started: 0, whole_finished: 0 },
   ],
 }
 
@@ -78,5 +89,75 @@ describe('demo plan', () => {
     ])
     expect(flowOf(planOf(job), job, null)).toEqual([])
     expect(flowOf({ ...planOf(job), received: 1 }, job, null)).toEqual(['Diterima ST5 1 pcs'])
+  })
+
+  // Per bagian (the user, 2026-12-25): KNIT set part by part, each with its own card.
+  describe('a step with parts', () => {
+    const part = (name: string, card: string, started = 0, finished = 0, counts = true) => ({
+      part: name,
+      card,
+      started,
+      finished,
+      counts,
+    })
+    const knit = {
+      ...job.steps[0]!,
+      started: 2,
+      finished: 0,
+      parts: [part('Badan depan', 'KNIT-BADAN DEPAN', 2, 1), part('Lengan', 'RAJUT-LENGAN')],
+    }
+    const parted: DemoJob = { ...job, steps: [knit, ...job.steps.slice(1)] }
+
+    it('reads the slowest part that counts, or the whole card when further', () => {
+      expect(stepResult(knit, [{ ...knit.parts[0]!, finished: 2 }, { ...knit.parts[1]!, started: 3, finished: 1 }])).toEqual({
+        started: 3,
+        finished: 1,
+      })
+      // Without a list a part counts once scanned: Lengan left alone holds nothing back.
+      const loose = { ...knit, parts: knit.parts.map((p) => ({ ...p, counts: false })) }
+      expect(stepResult(loose, [{ ...knit.parts[0]!, finished: 2 }, knit.parts[1]!])).toEqual({ started: 2, finished: 2 })
+      expect(stepResult({ ...knit, whole_started: 4, whole_finished: 4 }, knit.parts)).toEqual({ started: 4, finished: 4 })
+    })
+
+    it('a part changed changes what the step reads', () => {
+      let plan = setPart(planOf(parted), parted, 0, 1, 'started', 4)
+      plan = setPart(plan, parted, 0, 1, 'finished', 3)
+      expect(plan.steps[0]!.parts.map((p) => [p.started, p.finished])).toEqual([
+        [2, 1],
+        [4, 3],
+      ])
+      expect([plan.steps[0]!.started, plan.steps[0]!.finished]).toEqual([4, 1])
+      expect(changed(plan, parted)).toBe(true)
+    })
+
+    it('Sampai sini fills every part', () => {
+      const plan = upTo(planOf(parted), parted, 0)
+      expect(plan.steps[0]!.parts.map((p) => [p.started, p.finished])).toEqual([
+        [5, 5],
+        [5, 5],
+      ])
+      expect([plan.steps[0]!.started, plan.steps[0]!.finished]).toEqual([5, 5])
+    })
+
+    it('names the part that blocks Terapkan', () => {
+      const plan = planOf(parted)
+      expect(problemsOf(setPart(plan, parted, 0, 0, 'finished', 0), parted)).toEqual([
+        'KNIT · Badan depan: di bawah kondisi sekarang',
+      ])
+      expect(problemsOf(setPart(plan, parted, 0, 1, 'finished', 1), parted)).toEqual([
+        'KNIT · Lengan: Selesai lebih dari Mulai',
+      ])
+    })
+
+    it('lists each part with MULAI then SELESAI', () => {
+      const plan = upTo(planOf(parted), parted, 0)
+      expect(flowOf(plan, parted, null)).toEqual([
+        'Scan kartu karyawan',
+        'KNIT · Badan depan MULAI 3 pcs',
+        'KNIT · Badan depan SELESAI 4 pcs',
+        'KNIT · Lengan MULAI 5 pcs',
+        'KNIT · Lengan SELESAI 5 pcs',
+      ])
+    })
   })
 })

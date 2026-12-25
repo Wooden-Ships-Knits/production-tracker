@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session
 
-from app import changes
-from app.clock import now_utc
+from app import changes, transaction_log
+from app.clock import now_utc, today_local
 from app.db import get_session
 from app.deps import (
     SessionUser,
@@ -59,7 +59,12 @@ from app.schemas import (
 )
 from app.security import hash_token, new_device_token
 from app.shipment import find_product
-from app.summary import line_scans_today, open_lots_view, station_receipts_today
+from app.summary import (
+    line_scans_today,
+    local_day_bounds,
+    open_lots_view,
+    station_receipts_today,
+)
 from app.transfers import incoming, line_transfers_today, send_to_st5
 
 router = APIRouter(prefix="/api", tags=["station"])
@@ -330,7 +335,11 @@ def station_line_scans(
     the line's own jobs and the jobs it took over from another line, never what another line
     scanned. A leader reads only their own line, whatever token the browser still holds."""
     check_line_access(user, station.line_id)
-    return line_scans_today(session, station.line_id)
+    rows = line_scans_today(session, station.line_id)
+    if station.line_id is None:
+        return rows
+    start, _ = local_day_bounds(today_local())
+    return transaction_log.with_edits(session, station.line_id, rows, start)
 
 
 @router.post("/station/transfers", response_model=list[TransferOut])

@@ -13,7 +13,11 @@ HARI is in no range, as in the pop-up.
 A workbook that is byte for byte the one last imported imports nothing (`unchanged`): the range
 only moves forward, so nothing new can come into it from an unchanged file. "Sinkron sekarang"
 imports anyway. One run at a time (an advisory lock); a run that fails changes nothing and keeps
-its error. Every run is a `kanban_syncs` row."""
+its error. Every run is a `kanban_syncs` row.
+
+A run that reads the workbook also reads its sheet PROCESSING (`kanban_cards`; the user,
+2026-12-25): the knit part cards it has not read before are made, and their codes kept in
+`kanban_syncs.cards`."""
 
 import asyncio
 import hashlib
@@ -25,7 +29,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import dropbox_source, kanban_import
+from app import dropbox_source, kanban_cards, kanban_import
 from app.clock import now_utc, today_local
 from app.config import get_settings
 from app.db import get_engine, session_factory
@@ -34,6 +38,13 @@ from app.errors import ApiError
 log = logging.getLogger("app.kanban_sync")
 
 DAYS_BACK = 7
+
+# What a run reads of the workbook, part of `file_hash`: a backend that reads more of it reads a
+# workbook the last run imported once more instead of finding it unchanged (2026-12-25: after the
+# deploy of sheet PROCESSING its cards came only once the file changed or on Sinkron sekarang).
+# 1 = the kanban rows (a hash without it), 2 = + PROCESSING (`kanban_cards`).
+READS = 2
+
 LOCK = "SELECT pg_try_advisory_lock(hashtext('kanban_sync'))"
 UNLOCK = "SELECT pg_advisory_unlock(hashtext('kanban_sync'))"
 
@@ -96,9 +107,10 @@ def _log(session: Session, **values: Any) -> dict[str, Any]:
         text(
             """
             INSERT INTO kanban_syncs (started_at, trigger, actor, file_hash, ok, unchanged,
-                                      day_from, inserted, updated, skipped, error)
+                                      day_from, inserted, updated, skipped, error, cards)
             VALUES (:started_at, :trigger, :actor, :file_hash, :ok, :unchanged, :day_from,
-                    :inserted, :updated, CAST(:skipped AS jsonb), :error)
+                    :inserted, :updated, CAST(:skipped AS jsonb), :error,
+                    CAST(:cards AS text[]))
             RETURNING *
             """
         ),
@@ -109,6 +121,7 @@ def _log(session: Session, **values: Any) -> dict[str, Any]:
             "inserted": 0,
             "updated": 0,
             "error": None,
+            "cards": [],
             **values,
             "skipped": json.dumps(values["skipped"]),
         },
@@ -147,7 +160,7 @@ def _run(session: Session, trigger: str, actor: str | None, force: bool) -> dict
         data = dropbox_source.fetch()
     except ApiError as exc:
         return _log(session, **base, ok=False, error=exc.message)
-    digest = hashlib.sha256(data).hexdigest()
+    digest = f"{READS}:{hashlib.sha256(data).hexdigest()}"
     last = session.scalar(
         text(
             "SELECT file_hash FROM kanban_syncs WHERE ok AND file_hash IS NOT NULL "
@@ -158,9 +171,15 @@ def _run(session: Session, trigger: str, actor: str | None, force: bool) -> dict
         return _log(session, **base, file_hash=digest, ok=True, unchanged=True)
     day_from = today_local() - timedelta(days=DAYS_BACK)
     try:
-        preview = kanban_import.preview(session, data)
+        wb = kanban_import.open_workbook(data)
+        try:
+            preview = kanban_import.preview_workbook(session, wb)
+            breakdowns = kanban_cards.read(wb)
+        finally:
+            wb.close()
         chosen, skipped = choose(preview["rows"], day_from)
         report = kanban_import.import_rows(session, chosen) if chosen else {}
+        cards = kanban_cards.apply(session, breakdowns)  # committed with the run's row
     except ApiError as exc:
         session.rollback()
         return _log(session, **base, file_hash=digest, ok=False, error=exc.message)
@@ -173,6 +192,7 @@ def _run(session: Session, trigger: str, actor: str | None, force: bool) -> dict
         inserted=int(report.get("inserted", 0)),
         updated=int(report.get("updated", 0)),
         skipped=skipped,
+        cards=cards,
     )
 
 

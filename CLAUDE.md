@@ -15,7 +15,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
 `docs/superpowers/specs/2026-12-24-layar-tv-antrean-design.md` for its Antrean per proses,
 `docs/superpowers/specs/2026-12-24-dashboard-line-design.md` for Dashboard line's cards,
-`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
+`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang,
+`docs/superpowers/specs/2026-12-25-kanban-part-cards-design.md` for the knit part cards from PROCESSING.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -172,7 +173,12 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (written by `deploy/staging-refresh-db.sh` and `make dev-demo`, never by a migration, so production's database
   never has it) and an admin; otherwise every `/api/demo/*` but `/status` is 404 and the bar's code is not loaded
   (`DemoGate.tsx`). `/status` answers without a login too: `demo` (the first two guards) puts the bar's MODE DEMO
-  label, only the label, above the login page (`components/DemoLabel.tsx`; the user, 2026-12-21); `enabled` is the bar. Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
+  label, only the label, above the login page (`components/DemoLabel.tsx`; the user, 2026-12-21); `enabled` is the bar. KNIT
+  per bagian (the user, 2026-12-25: "itu perlu ditambahin juga statusnya"; spec `2026-12-25-kanban-part-cards-design.md`
+  §3): at the process PROCESSING names parts for (`kanban_cards.PROCESS`) the panel sets each part of the style's list
+  (else the job's lanes and `kanban_part_cards`'s) with its own card (`demo._parts`, the sync's KNIT-… first), and reads
+  the step as Hasil, the slowest part (`stepResult` mirrors `demo._step_target` = `combine`); a listed part without a
+  card keeps the whole card. Never write progress directly: every demo transaction goes through `process_scan` (`demo=True`
   → `detail.demo`, lane `''`, a real worker of the line, starting past the job's last scan so the debounce never
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
@@ -216,6 +222,16 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   when it closed none, e.g. `NO_START`). Pieces added are a new ACCEPTED event (`scans.add_pieces`,
   source `admin`, `detail.corrects`) at the original time, into the scan's lane with a scan's limits
   per lane. Not for a RESUMED MULAI or a scan sent to ST5.
+  Sudah Dikonfirmasi says in the Status column, in orange, what changed a row, before → after and why (the user,
+  2026-12-25: "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"): "✎ Karyawan Iluh → Esin
+  (Salah ID card)", "✎ Qty 4 → 3 (…)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan"; "✎ Dari edit: …" on the row
+  an edit made; a row whose pieces went elsewhere reads "Diganti", not "Dibatalkan". `LineScan.edit` from
+  `transaction_log.with_edits` (the log's `_edits_of`, so it matches Transaksi: the latest edit that took pieces
+  from the row, else the one that made it, `detail.correction_id`); the value before is on red and the value after
+  on green, each kept on one line, never struck through (the user, 2026-12-25: "highilight sebelum dan sesudahnya biar
+  tidak nyatu dengan fontnya", "jangan dicoret"; `EditNote` in `DraftList.tsx`); `editParts` / `editNote` / `replaced` in `draftText.ts`. A scan the
+  server took has no "Terkonfirmasi" label there (the user, 2026-12-25: every row is one), a warning only "! <text>";
+  waiting, refused and Diganti / Dibatalkan keep theirs, the Status filter and Export still say Terkonfirmasi.
   Readers that sum scan qty use `summary.NET_SCAN_QTY` (Daftar Produksi, hourly board, worker report,
   Analisis, Kirim ke ST5).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes the worker's lots of the same process
@@ -354,11 +370,19 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   back on (`DAYS_BACK`, the pop-up's default) through `kanban_import.import_rows` (change `import`
   `what=kanban`). A row the pop-up would block is left out, never guessed (no / unscannable barcode, a barcode
   twice in the range (every copy), no qty) and kept in `kanban_syncs.skipped` with its Excel row and why; a job
-  without HARI is in no range. A workbook byte for byte the last imported one imports nothing (`unchanged`);
+  without HARI is in no range. A workbook byte for byte the last imported one imports nothing (`unchanged`), unless the
+  backend now reads more of it (`READS` in `file_hash`: after PROCESSING's deploy it reads it once more);
   Sinkron sekarang (`POST .../kanban/dropbox/sync`, admin) imports anyway. One run at a time (advisory lock on
   its own connection). The Kanban page shows the admin the last run, the rows left out and Sinkron sekarang
   (`today/DropboxSync.tsx`). Started with the broker like the prune; off with `ENABLE_KANBAN_SYNC=false`
   (`docker-compose.prod-db.yml`) or without a link; tests blank `KANBAN_DROPBOX_LINK` in `conftest.py`.
+  A run that reads the workbook also reads its sheet PROCESSING (the user, 2026-12-25: "status barcode baru yaitu knit
+  badan belakang, badan depan dll sesuai dengan data kanban", "ikut sinkron"; `app/kanban_cards.py`, migration `0039`):
+  every breakdown of KNITTING it has not read before becomes a card `KNIT-<BAGIAN>` (process KNIT, the part of an older
+  card of that word, else sentence case: KNIT-BADAN DEPAN fills the lane of RAJUT-BDN DPN), once (`kanban_part_cards`:
+  one the admin deleted or changed stays so, a code already a card is left alone, a row taken off the sheet removes
+  nothing); FINISHING's are not read (EMBRO is a process here, a repair card starts with REPAIR). The run keeps the codes
+  in `kanban_syncs.cards` and records change `master` `what=card`; the Kanban page's panel names them.
 - **Product photos from Dropbox** (the user, 2026-12-18: "saat st5 menerima produk cari fotonya di dropbox";
   `app/product_photos.py`, `app/dropbox_api.py`, migration `0031`): the shoot's pictures IM Matrix's release
   plan reads (`DROPBOX_PHOTOS_ROOT` = the Photos shared folder's namespace, the same app key / secret /
@@ -616,7 +640,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   read API's `/api/v1/items` and `/items/{barcode}` (a new field; `status_text` stays for the other dashboards),
   Pengaturan › Produk and a job's Detail. Drawn by `components/JobStages.tsx` (`lib/stages.ts` `stagePills`,
   `stagesText`): pills in the Produk box, on /scan under the colour and size with the scanned process card's queue and
-  work outlined plus Diterima ST5 (✓ once nothing is left on the line), on /st5 under the facts without Diterima (its
+  work outlined plus Diterima ST5 (✓ once nothing is left on the line), and under them, for each step being worked on
+  with parts, how far each part is ("Sedang rajut · Badan depan 6/6 ✓ · Lengan 0/6"; `partLines` / `JobParts`, from the
+  brief's `by_part` = Detail's `part_details`, the scanned card's part outlined; the user, 2026-12-25; a part whose scans
+  were edited reads "✎ diedit", the latest edit's reason on hover: `BriefPart.edited`, `scans._part_edits`, pieces taken
+  back or added by an edit, not a demo's Reset, `reasons.DEMO_RESET_REASON`; the user, 2026-12-25: "kasih informasi kalau
+  itu diedit scannya"), on /st5 under the
+  facts without Diterima (its
   ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
   choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
   route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Action, DemoJob } from './api.ts'
-import type { Plan } from './demoPlan.ts'
+import { stepMoves, type Plan } from './demoPlan.ts'
 
 // The demo bar's virtual scanner (the user, 2026-12-21: "tampilan menunggu konfirmasi masih kosong … sama kaya
 // pas di scan"). The kiosk on screen (/scan, /st5) registers itself here; the bar then "scans" codes into it one
@@ -104,15 +104,11 @@ export function kioskScans(
     return { scans, problems }
   }
   plan.steps.forEach((s, i) => {
-    const now = job.steps[i] ?? { started: 0, finished: 0 }
-    const card = job.steps[i]?.card ?? null
-    for (const [action, more] of [
-      ['MULAI', s.started - now.started],
-      ['SELESAI', s.finished - now.finished],
-    ] as const) {
-      if (more <= 0) continue
+    // A part is scanned with its own card (KNIT-BADAN DEPAN), a step without parts with the step's.
+    for (const m of stepMoves(s, job.steps[i])) {
+      const card = m.card ?? job.steps[i]?.card ?? null
       if (!card) problems.push(`${s.label}: tidak ada kartu proses`)
-      else scans.push({ label: `${s.label} ${action} ${more} pcs`, qty: more, badge: worker, card, action })
+      else scans.push({ label: `${m.label} ${m.action} ${m.qty} pcs`, qty: m.qty, badge: worker, card, action: m.action })
     }
   })
   if (scans.length > 0 && !worker) problems.push('Pilih atau scan kartu karyawan')

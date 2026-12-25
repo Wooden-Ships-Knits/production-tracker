@@ -206,6 +206,22 @@ class StepDetail(StepProgress):
     )
 
 
+class BriefPart(PartDetail):
+    edited: str | None = Field(
+        default=None,
+        description="Reason of the latest edit of the job's scans of this part here; none = never "
+        "edited (a demo's Reset is not an edit)",
+    )
+
+
+class BriefStep(StepProgress):
+    by_part: list[BriefPart] = Field(
+        default_factory=list,
+        description="How far every part of the job's style is at this step, as a job's Detail says"
+        " it (none in answers stored before 2026-12-25)",
+    )
+
+
 class OrderBrief(BaseModel):
     """The order (SO + style + color + size) of this job, when it is in the shipment plan."""
 
@@ -240,7 +256,7 @@ class ProductBrief(BaseModel):
     account: str | None = Field(default=None, description="The kanban ACCOUNT column (WH0, SY, …)")
     line_code: str | None
     status_text: str
-    steps: list[StepProgress]
+    steps: list[BriefStep]
     order: OrderBrief | None = None
     image_url: str | None = Field(default=None, description="Product photo, when there is one")
     image_thumb_url: str | None = Field(default=None, description="The same photo, small")
@@ -339,6 +355,20 @@ class LineScanOtherLine(BaseModel):
     confirmed: bool | None = None
 
 
+class LineScanEdit(BaseModel):
+    """What an edit changed of a row of Sudah Dikonfirmasi, before and after (the log's)."""
+
+    kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"]
+    before: int = Field(description="Pieces of the edited scan before the edit")
+    after: int = Field(description="Its pieces after (0 when they were moved)")
+    change_from: str | None = Field(description="Worker, process or action before")
+    change_to: str | None = Field(description="Worker, process or action after")
+    from_barcode: str = Field(description="The edited scan's job")
+    to_barcode: str | None = Field(description="Ganti barcode: the job the pieces went to")
+    reason: str | None
+    made: bool = Field(description="This row was made by the edit (pieces added, moved here)")
+
+
 class LineScan(BaseModel):
     """A confirmed scan at one of the line's stations today, for Daftar Produksi on every
     computer of the line. `response` is the answer the scanning computer got (ScanResponse)."""
@@ -367,6 +397,11 @@ class LineScan(BaseModel):
     started_at: str | None = Field(description="Jam Mulai typed by the leader at confirmation")
     other_line: LineScanOtherLine | None
     response: dict[str, Any]
+    edit: LineScanEdit | None = Field(
+        default=None,
+        description="What changed it: the latest edit that took pieces from it, else the one "
+        "that made it",
+    )
 
 
 class TransferItem(BaseModel):
@@ -1435,6 +1470,11 @@ class KanbanSync(BaseModel):
     updated: int
     skipped: list[KanbanSyncSkipped]
     error: str | None
+    cards: list[str] = Field(
+        default_factory=list,
+        description="Process cards this run made from the workbook's sheet PROCESSING"
+        " (KNIT-BADAN DEPAN)",
+    )
 
 
 class KanbanDropboxStatus(BaseModel):
@@ -2955,6 +2995,22 @@ class DemoHit(BaseModel):
     line: str | None
 
 
+class DemoPart(BaseModel):
+    """A part of a step the bar sets on its own (KNIT: Badan depan, Lengan, …), with its lane."""
+
+    part: str
+    card: str = Field(
+        description="The part's card a worker scans: the Dropbox sync's (KNIT-BADAN DEPAN) first, "
+        "else its shortest (RAJUT-BDN DPN)"
+    )
+    started: int = Field(description="Pieces started in the part's lane (part_progress)")
+    finished: int = Field(description="Pieces finished in the part's lane")
+    counts: bool = Field(
+        description="Holds the step back while it has fewer pieces, none too: on the style's list "
+        "or scanned at this job; else it counts once scanned (progress.combine)"
+    )
+
+
 class DemoStep(BaseModel):
     process_code: str
     label: str
@@ -2964,6 +3020,15 @@ class DemoStep(BaseModel):
         default=None,
         description="The process card a worker scans for it (the kiosk mode scans it); None = none",
     )
+    parts: list[DemoPart] = Field(
+        default_factory=list,
+        description="Its parts, set one by one with their own cards: the style's list, else the "
+        "job's lanes and sheet PROCESSING's parts; empty = the whole card",
+    )
+    whole_started: int = Field(
+        default=0, description="Lane '' (a card without part), which counts for every part"
+    )
+    whole_finished: int = Field(default=0, description="Lane '' pieces finished")
 
 
 class DemoWorker(BaseModel):
@@ -2981,10 +3046,20 @@ class DemoJob(DemoHit):
     demo_rows: int = Field(description="Demo transactions Reset would cancel")
 
 
-class DemoStepTarget(BaseModel):
-    process_code: str
+class DemoPartTarget(BaseModel):
+    part: str
     started: int = Field(ge=0)
     finished: int = Field(ge=0)
+
+
+class DemoStepTarget(BaseModel):
+    process_code: str
+    started: int = Field(ge=0, description="Not read for a step with parts: they make it")
+    finished: int = Field(ge=0)
+    parts: list[DemoPartTarget] = Field(
+        default_factory=list,
+        description="A step with parts: every part of the job view, in its order",
+    )
 
 
 class DemoApplyIn(BaseModel):

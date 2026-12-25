@@ -9,7 +9,10 @@ import type { ScanItem } from '../../lib/outbox.ts'
 import { draftMax } from '../../lib/draftCheck.ts'
 import {
   confirmation,
+  editNote,
+  editParts,
   leftToSend,
+  replaced,
   missing,
   processLabel,
   processName,
@@ -20,6 +23,7 @@ import {
   soNumber,
   workTimes,
   type Confirmation,
+  type EditParts,
   minutesOf,
 } from './draftText.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
@@ -314,34 +318,72 @@ function Worker({ item }: { item: ScanItem }) {
   return <span className="whitespace-nowrap">{name ?? `ID ${item.body.operator_badge}`}</span>
 }
 
+/** An edited scan, in the status colour of a warning so the leader sees it (the user, 2026-12-25), with the value
+ * before on red and the value after on green, so neither runs into the words around them ("highilight sebelum dan
+ * sesudahnya biar tidak nyatu dengan fontnya"), never struck through ("jangan dicoret"); the arrow says which is which. */
+function EditNote({ parts, title }: { parts: EditParts; title: string }) {
+  const value = 'whitespace-nowrap rounded px-1.5 py-px font-semibold'
+  return (
+    <span className="text-body-sm text-pretty break-words text-sun-ink leading-relaxed" title={title}>
+      <span className="font-semibold">{parts.label}</span>
+      {parts.from !== null && (
+        <>
+          {' '}
+          <span className={`${value} bg-red-soft text-red`}>
+            <span className="sr-only">sebelum </span>
+            {parts.from}
+          </span>
+          <span aria-hidden="true" className="px-1 font-semibold text-muted">
+            →
+          </span>
+          <span className={`${value} bg-kale-soft text-kale-ink`}>
+            <span className="sr-only">sesudah </span>
+            {parts.to}
+          </span>
+        </>
+      )}
+      {parts.reason && (
+        <span className="text-muted">{parts.from !== null ? ` (${parts.reason})` : ` ${parts.reason}`}</span>
+      )}
+    </span>
+  )
+}
+
 /** Label, then why it was rejected (or the warning) in full: next to the label when it fits, else
- * on a new line, wrapping (never cut off). */
+ * on a new line, wrapping (never cut off). A confirmed scan the server took has no label: every row of Sudah
+ * Dikonfirmasi is one, so only what needs a look shows (the user, 2026-12-25: "tag Terkonfirmasi sebaiknya
+ * dihilangkan"); a warning keeps its text after "!". Waiting, refused and drafts keep their label. */
 function Status({ row }: { row: Row }) {
   const { state } = row
   const tone = CONFIRM_TONE[state.kind]
   const info = row.item.info
-  const note = info?.edited ? `Diedit: ${info.edited}` : info?.made_by_edit ? `Dari edit: ${info.made_by_edit}` : null
+  const parts = editParts(info)
+  const note = parts && <EditNote parts={parts} title={editNote(info) ?? ''} />
+  const labelled = state.kind !== 'ok' && state.kind !== 'warn'
   if (!row.draft && row.qty === 0) {
     return (
       <div className="grid min-w-0 gap-0.5">
-        <span className="font-semibold text-muted">Dibatalkan</span>
-        {note && <span className="text-caption text-muted">{note}</span>}
+        <span className="font-semibold text-muted">{replaced(info) ? 'Diganti' : 'Dibatalkan'}</span>
+        {note}
       </div>
     )
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      {note && <span className="order-last basis-full text-caption text-muted">{note}</span>}
-      <span
-        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
-      >
-        <span aria-hidden="true">{tone.mark}</span>
-        {state.text}
-      </span>
+      {note && <span className="order-last basis-full">{note}</span>}
+      {labelled && (
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
+        >
+          <span aria-hidden="true">{tone.mark}</span>
+          {state.text}
+        </span>
+      )}
       {state.reason && (
         <span
           className={`min-w-0 text-body-sm text-pretty break-words ${state.kind === 'reject' ? 'text-red' : 'text-sun-ink'}`}
         >
+          {!labelled && <span className="font-semibold">! </span>}
           {state.reason}
         </span>
       )}

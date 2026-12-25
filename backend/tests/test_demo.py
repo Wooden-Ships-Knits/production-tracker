@@ -395,3 +395,216 @@ def test_reset_cancels_the_demo_extra_yarn_only(demo: TestClient) -> None:
     assert (out["cancelled"], out["job"]["demo_rows"]) == (1, 0)
     job = demo.get(f"/api/yarn/jobs/{JOB}").json()
     assert [y["yarn"] for y in job["extras"]] == ["RED PAPRIKA"]
+
+
+# ---- Per bagian (the user, 2026-12-25: "atur juga untuk demonya, itu perlu ditambahin juga
+# statusnya"): a step whose cards name parts is moved part by part, with each part's own card.
+
+
+def list_parts(*parts: str, style: str = "DEMO CREW", process: str = "KNIT") -> None:
+    """The style's parts at a process (Pengaturan, Bagian per style)."""
+    with get_engine().begin() as conn:
+        for part in parts:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO style_parts (product_type, style, process_code, part, source)"
+                    " VALUES ('SWEATER', norm_text(:s), :c, :p, 'admin')"
+                ),
+                {"s": style, "c": process, "p": part},
+            )
+
+
+def processing_card(breakdown: str, part: str, *, made: bool = True) -> str:
+    """A KNIT card the Dropbox sync made from sheet PROCESSING (kanban_cards.apply)."""
+    code = f"KNIT-{breakdown}"
+    with get_engine().begin() as conn:
+        if made:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO process_cards (code, process_code, part) VALUES (:c, 'KNIT', :p)"
+                ),
+                {"c": code, "p": part},
+            )
+        conn.execute(
+            sa.text(
+                "INSERT INTO kanban_part_cards (process_code, breakdown, code, part, created)"
+                " VALUES ('KNIT', :b, :c, :p, :m)"
+            ),
+            {"b": breakdown, "c": code, "p": part, "m": made},
+        )
+    return code
+
+
+def lanes(process_code: str = "KNIT") -> dict[str, tuple[int, int]]:
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            sa.text(
+                "SELECT part, started_qty, finished_qty FROM part_progress"
+                " WHERE barcode = :b AND process_code = :p"
+            ),
+            {"b": JOB, "p": process_code},
+        ).all()
+    return {r.part: (r.started_qty, r.finished_qty) for r in rows}
+
+
+def knit(job: dict[str, Any]) -> dict[str, Any]:
+    step: dict[str, Any] = job["steps"][0]
+    assert step["process_code"] == "KNIT"
+    return step
+
+
+def by_part(job: dict[str, Any], **parts: tuple[int, int]) -> list[dict[str, Any]]:
+    """target() with KNIT's parts as given (part names with _ for a space)."""
+    steps = target(job)
+    steps[0]["parts"] = [
+        {"part": p["part"], "started": s, "finished": f}
+        for p in knit(job)["parts"]
+        for s, f in [parts.get(p["part"].replace(" ", "_"), (p["started"], p["finished"]))]
+    ]
+    return steps
+
+
+def test_a_step_without_parts_keeps_the_whole_card(demo: TestClient) -> None:
+    # Parts only where the kanban's PROCESSING names them (KNIT): QC's list is not split.
+    list_parts("CC", process="QC")
+    with get_engine().begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO process_cards (code, process_code, part) VALUES ('QC-CC', 'QC', 'CC')"
+            )
+        )
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    assert {len(s["parts"]) for s in job["steps"]} == {0}
+    assert (knit(job)["whole_started"], knit(job)["whole_finished"]) == (0, 0)
+
+
+def test_knit_is_set_per_part_of_the_style_with_each_parts_card(demo: TestClient) -> None:
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    list_parts("Badan depan", "Badan belakang")
+    processing_card("BADAN DEPAN", "Badan depan")
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    # The sync's card first, else the part's shortest card; in the floor's order; on the list, so
+    # a part not scanned yet holds the step back.
+    assert knit(job)["parts"] == [
+        {
+            "part": "Badan depan",
+            "card": "KNIT-BADAN DEPAN",
+            "started": 0,
+            "finished": 0,
+            "counts": True,
+        },
+        {
+            "part": "Badan belakang",
+            "card": "RAJUT-BDN BLKNG",
+            "started": 0,
+            "finished": 0,
+            "counts": True,
+        },
+    ]
+    body = {
+        "operator_badge": "1001",
+        "steps": by_part(job, Badan_depan=(5, 5), Badan_belakang=(5, 3)),
+        "sent": 0,
+        "received": 0,
+    }
+    res = apply(demo, body)
+    assert res.status_code == 200, res.text
+    out = res.json()
+    assert out["written"] == 4  # MULAI + SELESAI per part
+    assert lanes() == {"Badan depan": (5, 5), "Badan belakang": (5, 3)}
+    # The step is its slowest part, as on the floor.
+    assert (knit(out["job"])["started"], knit(out["job"])["finished"]) == (5, 3)
+    assert [(p["part"], p["started"], p["finished"]) for p in knit(out["job"])["parts"]] == [
+        ("Badan depan", 5, 5),
+        ("Badan belakang", 5, 3),
+    ]
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            sa.text("SELECT part, action, qty FROM scan_events ORDER BY scanned_at")
+        ).all()
+    assert [tuple(r) for r in rows] == [
+        ("Badan depan", "MULAI", 5),
+        ("Badan depan", "SELESAI", 5),
+        ("Badan belakang", "MULAI", 5),
+        ("Badan belakang", "SELESAI", 3),
+    ]
+    # Reset takes every part back.
+    res = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF)
+    assert res.json()["cancelled"] == 4
+    assert set(lanes().values()) == {(0, 0)}
+    assert (knit(res.json()["job"])["started"], knit(res.json()["job"])["finished"]) == (0, 0)
+
+
+def test_a_style_without_a_list_gets_the_parts_of_processing(demo: TestClient) -> None:
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    processing_card("BADAN DEPAN", "Badan depan")
+    processing_card("LENGAN", "Lengan", made=False)  # the admin's own card was kept
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    assert [(p["part"], p["card"], p["counts"]) for p in knit(job)["parts"]] == [
+        ("Badan depan", "KNIT-BADAN DEPAN", False),
+        ("Lengan", "RAJUT-LENGAN", False),
+    ]
+    # Only the parts scanned count, as on the floor without a list: Lengan left alone.
+    body = {
+        "operator_badge": "1001",
+        "steps": by_part(job, Badan_depan=(2, 2)),
+        "sent": 0,
+        "received": 0,
+    }
+    res = apply(demo, body)
+    assert res.status_code == 200, res.text
+    assert (knit(res.json()["job"])["started"], knit(res.json()["job"])["finished"]) == (2, 2)
+    # The scan taught the style its part, as a scan does.
+    with get_engine().connect() as conn:
+        learned = conn.scalars(sa.text("SELECT part FROM style_parts")).all()
+    assert learned == ["Badan depan"]
+
+
+def test_a_listed_part_without_a_card_keeps_the_whole_card(demo: TestClient) -> None:
+    list_parts("Badan depan", "Saku")  # no card names Saku
+    assert knit(demo.get(f"/api/demo/jobs/{JOB}").json())["parts"] == []
+
+
+def test_the_whole_card_counts_as_every_part(demo: TestClient, st: Any) -> None:
+    from tests.factories import scan
+
+    list_parts("Badan depan", "Lengan")
+    assert scan(demo, st["RAJUT"], JOB, "MULAI", qty=2, card="KNITTING")["result"] == "OK"
+    step = knit(demo.get(f"/api/demo/jobs/{JOB}").json())
+    assert (step["whole_started"], step["whole_finished"], step["started"]) == (2, 0, 2)
+
+
+def test_part_targets_are_checked(demo: TestClient) -> None:
+    from tests.factories import make_operator
+
+    make_operator("1001", "Operator Satu")
+    list_parts("Badan depan", "Lengan")
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    ok = {
+        "operator_badge": "1001",
+        "steps": by_part(job, Badan_depan=(3, 3)),
+        "sent": 0,
+        "received": 0,
+    }
+    assert apply(demo, ok).status_code == 200
+    job = demo.get(f"/api/demo/jobs/{JOB}").json()
+    whole = target(job)  # KNIT without its parts
+    swapped = by_part(job)
+    swapped[0]["parts"].reverse()
+    for steps, code, words in (
+        (by_part(job, Badan_depan=(2, 2)), "demo_backwards", "KNIT · Badan depan"),
+        (by_part(job, Lengan=(2, 3)), "demo_finished_over_started", "KNIT · Lengan"),
+        (by_part(job, Lengan=(6, 0)), "demo_over_qty", "KNIT · Lengan"),
+        (whole, "demo_bad_steps", "Bagian"),
+        (swapped, "demo_bad_steps", "Bagian"),
+    ):
+        res = apply(demo, {**ok, "steps": steps})
+        assert (res.status_code, res.json()["error"]["code"]) == (422, code), res.text
+        assert words in res.json()["error"]["message"]
+    # Sending more than the slowest part finished: Lengan has none, so QC has nothing to send.
+    res = apply(demo, {**ok, "steps": by_part(job), "sent": 1})
+    assert res.json()["error"]["code"] == "demo_over_finished"

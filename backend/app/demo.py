@@ -18,6 +18,7 @@ from fastapi import Depends
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app import kanban_cards
 from app.clock import now_utc
 from app.config import get_settings
 from app.corrections import correct_receipt
@@ -26,12 +27,15 @@ from app.deps import SessionUser, current_user, get_setting
 from app.errors import ApiError
 from app.kanban_today import AT_QC, AT_SEND, IN_PROGRESS, NOT_STARTED, RECEIVED
 from app.models import Operator, OperatorEvent, Product, ScanEvent, Station
+from app.progress import Counts, combine, load_lanes, part_order, required_of_style
+from app.reasons import DEMO_RESET_REASON
 from app.routers.station import notify_station
 from app.routing import Route, Step, load_route, send_step
 from app.scan_corrections import correct_scan
 from app.scans import process_scan
 from app.schemas import (
     DemoApplyIn,
+    DemoStepTarget,
     ReceiptCorrectionIn,
     ScanCorrectionIn,
     ScanRequest,
@@ -49,7 +53,7 @@ DEMO_SEND = (
     " WHERE s.scan_id = t.scan_id AND s.detail ? 'demo'))"
 )
 STEP_SECONDS = 2  # demo scans are this far apart, in route order
-RESET_REASON = "Reset demo"
+RESET_REASON = DEMO_RESET_REASON
 
 
 def environment(session: Session) -> bool:
@@ -164,6 +168,81 @@ def _card(session: Session, process_code: str, product_type: str) -> str | None:
     return code
 
 
+def _parts(
+    session: Session,
+    product: Product,
+    process_code: str,
+    listed: frozenset[str],
+    lanes: dict[str, Counts],
+) -> list[dict[str, Any]]:
+    """A step's parts the bar sets one by one (the user, 2026-12-25: the demo needs the per-part
+    statuses too), only at the process the kanban's sheet PROCESSING names parts for (KNIT; other
+    steps keep the whole card, which finishes them anyway): the style's list (lanes off it count
+    for nothing, as in progress.combine), else the job's lanes and PROCESSING's parts
+    (kanban_part_cards). Each with its card: the sync's first, else the part's shortest. A part
+    that holds the step back but has no card leaves the step to the whole card, as before; one that
+    does not is left out."""
+    if process_code != kanban_cards.PROCESS:
+        return []
+    named = set(listed) or {part for part in lanes if part}
+    if not listed:
+        named |= set(
+            session.scalars(
+                text("SELECT part FROM kanban_part_cards WHERE process_code = :p"),
+                {"p": process_code},
+            )
+        )
+    if not named:
+        return []
+    cards = {
+        r.part: r.code
+        for r in session.execute(
+            text(
+                "SELECT DISTINCT ON (c.part) c.part, c.code FROM process_cards c"
+                " LEFT JOIN kanban_part_cards k ON k.code = c.code"
+                " WHERE c.process_code = :p AND c.part = ANY(:parts)"
+                " AND (c.product_type IS NULL OR c.product_type = :t)"
+                " AND c.code NOT LIKE 'REPAIR%'"
+                " ORDER BY c.part, k.code IS NULL, c.product_type NULLS LAST,"
+                " length(c.code), c.code"
+            ),
+            {"p": process_code, "parts": sorted(named), "t": product.product_type},
+        )
+    }
+    out = []
+    for part in sorted(named, key=part_order):
+        counts = part in listed or part in lanes
+        if part not in cards:
+            if counts:
+                return []
+            continue
+        lane = lanes.get(part, Counts())
+        out.append(
+            {
+                "part": part,
+                "card": cards[part],
+                "started": lane.started,
+                "finished": lane.finished,
+                "counts": counts,
+            }
+        )
+    return out
+
+
+def _step_target(step: dict[str, Any], t: DemoStepTarget, lanes: dict[str, Counts]) -> Counts:
+    """What the step reads after the target: as typed, or worked out from its parts like a scan
+    does (progress.combine over the lanes as they will be; the style's list, else the lanes
+    scanned). Mirrored by stepResult in lib/demoPlan.ts."""
+    if not step["parts"]:
+        return Counts(t.started, t.finished)
+    after = dict(lanes)
+    for p in t.parts:
+        if p.part in after or p.started or p.finished:
+            after[p.part] = Counts(p.started, p.finished)
+    listed = {p["part"] for p in step["parts"]} if step["listed"] else ()
+    return combine(after, listed)
+
+
 def demo_rows(session: Session, barcode: str) -> int:
     """The job's demo transactions not cancelled yet: what Reset would cancel."""
     return int(
@@ -206,6 +285,26 @@ def job_view(session: Session, barcode: str) -> dict[str, Any]:
         raise ApiError(404, "item_not_found", "Barcode tidak terdaftar")
     at = _progress(session, product.barcode)
     line = session.scalar(text("SELECT code FROM lines WHERE id = :i"), {"i": product.line_id})
+    required = required_of_style(session, product.product_type, product.style)
+    steps = []
+    for s in demo_steps(route):
+        lanes = load_lanes(session, product.barcode, s.process_code)
+        listed = required.get(s.process_code, frozenset())
+        whole = lanes.get("", Counts())
+        steps.append(
+            {
+                "process_code": s.process_code,
+                "label": s.label,
+                "started": at.get(s.process_code, (0, 0))[0],
+                "finished": at.get(s.process_code, (0, 0))[1],
+                "card": _card(session, s.process_code, product.product_type),
+                "parts": _parts(session, product, s.process_code, listed, lanes),
+                "whole_started": whole.started,
+                "whole_finished": whole.finished,
+                "listed": bool(listed),  # for _step_target; not in the response
+                "lanes": lanes,  # idem
+            }
+        )
     return {
         "barcode": product.barcode,
         "so_number": product.so_number,
@@ -216,16 +315,7 @@ def job_view(session: Session, barcode: str) -> dict[str, Any]:
         "line": line,
         "product_type": product.product_type,
         "state": _state(product, route, at),
-        "steps": [
-            {
-                "process_code": s.process_code,
-                "label": s.label,
-                "started": at.get(s.process_code, (0, 0))[0],
-                "finished": at.get(s.process_code, (0, 0))[1],
-                "card": _card(session, s.process_code, product.product_type),
-            }
-            for s in demo_steps(route)
-        ],
+        "steps": steps,
         "sent": sent_qty(session, product.barcode),
         "received": at.get(route.steps[-1].process_code, (0, 0))[1],
         "workers": _workers(session, product.line_id),
@@ -288,25 +378,37 @@ def _check(job: dict[str, Any], body: DemoApplyIn) -> None:
     if [t.process_code for t in body.steps] != list(now):  # the route's order, every step once
         raise ApiError(422, "demo_bad_steps", "Proses tidak sesuai route job ini")
     qty = job["qty"]
-    for t in body.steps:
-        was = now[t.process_code]
-        label = was["label"]
-        if t.started < was["started"] or t.finished < was["finished"]:
+
+    def counts(label: str, started: int, finished: int, was: dict[str, Any]) -> None:
+        if started < was["started"] or finished < was["finished"]:
             raise ApiError(
                 422,
                 "demo_backwards",
                 f"{label}: di bawah kondisi sekarang; pakai Reset job ini untuk mundur",
             )
-        if t.finished > t.started:
+        if finished > started:
             raise ApiError(422, "demo_finished_over_started", f"{label}: Selesai lebih dari Mulai")
-        if t.started > qty:
+        if started > qty:
             raise ApiError(422, "demo_over_qty", f"{label}: lebih dari qty job ({qty})")
+
+    for t in body.steps:
+        was = now[t.process_code]
+        label = was["label"]
+        if [p.part for p in t.parts] != [p["part"] for p in was["parts"]]:
+            raise ApiError(
+                422, "demo_bad_steps", f"{label}: Bagian tidak sesuai job ini; buka lagi panelnya"
+            )
+        if not was["parts"]:
+            counts(label, t.started, t.finished, was)
+        for p, before in zip(t.parts, was["parts"], strict=True):
+            counts(f"{label} · {p.part}", p.started, p.finished, before)
     if body.sent < job["sent"] or body.received < job["received"]:
         raise ApiError(
             422, "demo_backwards", "Di bawah kondisi sekarang; pakai Reset job ini untuk mundur"
         )
     send = body.steps[-1]  # demo_steps ends with the send step
-    if body.sent > send.finished:
+    step = now[send.process_code]
+    if body.sent > _step_target(step, send, step["lanes"]).finished:
         label = now[send.process_code]["label"]
         raise ApiError(422, "demo_over_finished", f"Dikirim lebih dari Selesai {label}")
     if body.received > qty:
@@ -326,8 +428,11 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
     if line_id is None:
         raise ApiError(422, "demo_no_line", "Job ini tidak punya line")
     moves_line = any(
-        t.started > s["started"] or t.finished > s["finished"]
-        for t, s in zip(body.steps, job["steps"], strict=True)
+        any(p.started > w["started"] or p.finished > w["finished"] for p, w in pairs)
+        for pairs in (
+            zip(t.parts, s["parts"], strict=True) if s["parts"] else [(t, s)]
+            for t, s in zip(body.steps, job["steps"], strict=True)
+        )
     )
     if moves_line and not body.operator_badge:
         raise ApiError(422, "demo_no_worker", "Pilih atau scan kartu karyawan")
@@ -339,9 +444,17 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
     at = _start_at(session, product.barcode)
     written = 0
 
-    def scan(station: Station, action: str, process_code: str, qty: int, badge: str | None) -> None:
+    def scan(
+        station: Station,
+        action: str,
+        process_code: str,
+        qty: int,
+        badge: str | None,
+        part: tuple[str, str] | None = None,  # (part, its card)
+    ) -> None:
         nonlocal at, written
-        card = _card(session, process_code, product.product_type)
+        card = part[1] if part else _card(session, process_code, product.product_type)
+        what = f"{process_code} · {part[0]}" if part else process_code
         res = process_scan(
             session,
             station,
@@ -365,7 +478,7 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
             raise ApiError(
                 409,
                 "demo_refused",
-                f"Berhenti di {process_code} {action}: {res['reason'] or res['result']}"
+                f"Berhenti di {what} {action}: {res['reason'] or res['result']}"
                 f" ({written} transaksi sudah dibuat)",
                 details={"written": written},
             )
@@ -396,11 +509,21 @@ def apply(session: Session, user: SessionUser, barcode: str, body: DemoApplyIn) 
     current = {s["process_code"]: s for s in job["steps"]}
     for t in body.steps:
         now = current[t.process_code]
-        lane_started, lane_finished = _lane(session, product.barcode, t.process_code)
         station = _line_station(session, line_id, t.process_code)
+        who = body.operator_badge
+        # A step with parts: per part its own card, MULAI then SELESAI, into its lane, which
+        # each part's started / finished is.
+        for p, was in zip(t.parts, now["parts"], strict=True):
+            card = (p.part, was["card"])
+            if p.started > was["started"]:
+                scan(station, "MULAI", t.process_code, p.started - was["started"], who, card)
+            if p.finished > was["finished"]:
+                scan(station, "SELESAI", t.process_code, p.finished - was["finished"], who, card)
+        if now["parts"]:
+            continue
+        lane_started, lane_finished = _lane(session, product.barcode, t.process_code)
         # A step whose pieces (real part scans included) already reach the target gets no demo
         # scan; otherwise lane '' takes the difference, so combine() lands on the target.
-        who = body.operator_badge
         if t.started > now["started"]:
             scan(station, "MULAI", t.process_code, t.started - lane_started, who)
         if t.finished > now["finished"]:

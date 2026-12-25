@@ -153,6 +153,8 @@ export interface PartCounts {
 export interface PartDetail extends PartCounts {
   reached_qty: number
   done_qty: number
+  /** The product brief only: reason of the latest edit of the job's scans of this part there; null = never edited. */
+  edited?: string | null
 }
 
 export interface StepProgress {
@@ -281,6 +283,23 @@ export interface ScanResponse {
   server_time: string
 }
 
+/** What an edit changed of a row of Sudah Dikonfirmasi, before and after, as Transaksi's log works it out. */
+export interface LineScanEdit {
+  kind: 'CANCEL' | 'QTY' | 'BARCODE' | 'WORKER' | 'PROCESS' | 'ACTION'
+  /** Pieces of the edited scan before the edit, and after (0 when they were moved). */
+  before: number
+  after: number
+  /** Worker, process or action before and after. */
+  change_from: string | null
+  change_to: string | null
+  from_barcode: string
+  /** Ganti barcode: the job the pieces went to. */
+  to_barcode: string | null
+  reason: string | null
+  /** This row was made by the edit (pieces added, moved here). */
+  made: boolean
+}
+
 /** A confirmed scan at one of the line's stations today (GET /api/station/scans), from any
  * computer of the line: Daftar Produksi. `response` is the answer the scanning computer got. */
 export interface LineScan {
@@ -297,6 +316,8 @@ export interface LineScan {
   edited: string | null
   /** Reason of the edit that made this row (pieces added, the right barcode). */
   made_by_edit: string | null
+  /** What changed it, before and after: the latest edit that took pieces from it, else the one that made it. */
+  edit?: LineScanEdit | null
   process_code: string | null
   part: string | null
   operator_badge: string | null
@@ -2501,6 +2522,8 @@ export interface KanbanSync {
   updated: number
   skipped: KanbanSyncSkipped[]
   error: string | null
+  /** Process cards this run made from the workbook's sheet PROCESSING (KNIT-BADAN DEPAN). */
+  cards: string[]
 }
 
 export interface KanbanDropboxStatus {
@@ -2653,6 +2676,17 @@ export interface DemoHit {
   line: string | null
 }
 
+/** A part of a step the bar sets on its own (KNIT: Badan depan, Lengan, …), its lane as it is. */
+export interface DemoPart {
+  part: string
+  /** The part's card: the Dropbox sync's (KNIT-BADAN DEPAN) first, else its shortest. */
+  card: string
+  started: number
+  finished: number
+  /** Holds the step back with fewer pieces, none too (the style's list, or scanned here); else once scanned. */
+  counts: boolean
+}
+
 export interface DemoStep {
   process_code: string
   label: string
@@ -2660,6 +2694,11 @@ export interface DemoStep {
   finished: number
   /** The process card a worker scans for it (the bar's kiosk mode scans it); null = none. */
   card: string | null
+  /** Its parts, set one by one with their own cards; empty = the whole card. */
+  parts: DemoPart[]
+  /** Lane '' (a card without part), which counts for every part. */
+  whole_started: number
+  whole_finished: number
 }
 
 export type DemoState = 'not_started' | 'in_progress' | 'at_qc' | 'line_done' | 'received'
@@ -2678,7 +2717,12 @@ export interface DemoJob extends DemoHit {
 
 export interface DemoApplyIn {
   operator_badge: string | null
-  steps: { process_code: string; started: number; finished: number }[]
+  steps: {
+    process_code: string
+    started: number
+    finished: number
+    parts: { part: string; started: number; finished: number }[]
+  }[]
   sent: number
   received: number
 }

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { ApiError, demoApi, type DemoHit, type DemoJob } from '../lib/api.ts'
 import { classifyScan } from '../lib/classify.ts'
-import { changed, flowOf, planOf, problemsOf, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
+import { changed, flowOf, planOf, problemsOf, setPart, upTo, whereText, type Plan } from '../lib/demoPlan.ts'
 import { createScanDetector } from '../lib/scanner.ts'
 import { kioskScans, runKiosk, useDemoKiosk } from '../lib/demoKiosk.ts'
 import { useDemoPage } from '../lib/demoPage.ts'
@@ -171,7 +171,7 @@ export default function DemoBar() {
     try {
       const out = await demoApi.apply(job.barcode, {
         operator_badge: worker || null,
-        steps: plan.steps.map(({ process_code, started, finished }) => ({ process_code, started, finished })),
+        steps: plan.steps.map(({ process_code, started, finished, parts }) => ({ process_code, started, finished, parts })),
         sent: plan.sent,
         received: plan.received,
       })
@@ -247,6 +247,9 @@ export default function DemoBar() {
   const otherLine = viaKiosk && kiosk.kind === 'production' && job?.line && job.line !== kiosk.line ? job.line : null
   const setStep = (i: number, key: 'started' | 'finished', n: number) =>
     plan && setPlan({ ...plan, steps: plan.steps.map((s, j) => (j === i ? { ...s, [key]: n } : s)) })
+  // A step with parts (KNIT) spans a column per part and Hasil, what the parts make: its Selesai is the slowest part.
+  const anyParts = plan?.steps.some((s) => s.parts.length > 0) ?? false
+  const span = (s: Plan['steps'][number]) => (s.parts.length ? s.parts.length + 1 : 1)
   const shown = searching ? hits : []
 
   return (
@@ -333,30 +336,82 @@ export default function DemoBar() {
             <table className="text-body">
               <thead>
                 <tr className="text-left text-muted">
-                  <th className="pr-4" />
+                  <th className="pr-4" rowSpan={anyParts ? 2 : 1} />
                   {plan.steps.map((s) => (
-                    <th key={s.process_code} className="px-2 font-semibold">
+                    <th
+                      key={s.process_code}
+                      colSpan={span(s)}
+                      rowSpan={anyParts && !s.parts.length ? 2 : 1}
+                      className={`px-2 align-bottom font-semibold ${s.parts.length ? 'border-x border-line text-center' : ''}`}
+                    >
                       {s.label}
+                      {s.parts.length > 0 && <span className="font-normal"> · per bagian</span>}
                     </th>
                   ))}
-                  <th className="border-l border-line px-3 font-semibold">Dikirim ST5</th>
-                  <th className="px-3 font-semibold">Diterima ST5</th>
+                  <th rowSpan={anyParts ? 2 : 1} className="border-l border-line px-3 align-bottom font-semibold">
+                    Dikirim ST5
+                  </th>
+                  <th rowSpan={anyParts ? 2 : 1} className="px-3 align-bottom font-semibold">
+                    Diterima ST5
+                  </th>
                 </tr>
+                {anyParts && (
+                  <tr className="text-left text-body-sm text-muted">
+                    {plan.steps.map((s) =>
+                      s.parts.length ? (
+                        <Fragment key={s.process_code}>
+                          {s.parts.map((p, k) => (
+                            <th
+                              key={p.part}
+                              className={`whitespace-nowrap px-2 font-normal ${k === 0 ? 'border-l border-line' : ''}`}
+                            >
+                              {p.part}
+                            </th>
+                          ))}
+                          <th
+                            className="border-r border-line px-2 font-semibold"
+                            title="Dihitung dari bagiannya: Selesai = bagian yang paling lambat"
+                          >
+                            Hasil
+                          </th>
+                        </Fragment>
+                      ) : null,
+                    )}
+                  </tr>
+                )}
               </thead>
               <tbody>
                 {(['started', 'finished'] as const).map((key) => (
                   <tr key={key}>
                     <th className="pr-4 text-left font-semibold">{key === 'started' ? 'Mulai' : 'Selesai'}</th>
-                    {plan.steps.map((s, i) => (
-                      <td key={s.process_code} className="px-2 py-1">
-                        <Num
-                          value={s[key]}
-                          disabled={stepsOff}
-                          below={s[key] < (job.steps[i]?.[key] ?? 0)}
-                          onChange={(n) => setStep(i, key, n)}
-                        />
-                      </td>
-                    ))}
+                    {plan.steps.map((s, i) =>
+                      s.parts.length ? (
+                        <Fragment key={s.process_code}>
+                          {s.parts.map((p, k) => (
+                            <td key={p.part} className={`px-2 py-1 ${k === 0 ? 'border-l border-line' : ''}`}>
+                              <Num
+                                value={p[key]}
+                                disabled={stepsOff}
+                                below={p[key] < (job.steps[i]?.parts[k]?.[key] ?? 0)}
+                                onChange={(n) => setPlan(setPart(plan, job, i, k, key, n))}
+                              />
+                            </td>
+                          ))}
+                          <td className="border-r border-line px-2 py-1 text-center font-semibold tabular-nums">
+                            {s[key]}
+                          </td>
+                        </Fragment>
+                      ) : (
+                        <td key={s.process_code} className="px-2 py-1">
+                          <Num
+                            value={s[key]}
+                            disabled={stepsOff}
+                            below={s[key] < (job.steps[i]?.[key] ?? 0)}
+                            onChange={(n) => setStep(i, key, n)}
+                          />
+                        </td>
+                      ),
+                    )}
                     {key === 'started' ? (
                       <>
                         <td className="border-l border-line px-3 py-1">
@@ -384,7 +439,11 @@ export default function DemoBar() {
                 <tr>
                   <td />
                   {plan.steps.map((s, i) => (
-                    <td key={s.process_code} className="px-2 pt-1">
+                    <td
+                      key={s.process_code}
+                      colSpan={span(s)}
+                      className={`px-2 pt-1 ${s.parts.length ? 'border-x border-line' : ''}`}
+                    >
                       <button
                         type="button"
                         disabled={stepsOff}

@@ -25,9 +25,9 @@ const job: DemoJob = {
   workers: [],
   demo_rows: 0,
   steps: [
-    { process_code: 'KNIT', label: 'KNIT', card: 'KNITTING', started: 2, finished: 1 },
-    { process_code: 'STAMP', label: 'STAMP', card: null, started: 0, finished: 0 },
-    { process_code: 'LINKING', label: 'LINKING', card: 'LINKING', started: 0, finished: 0 },
+    { process_code: 'KNIT', label: 'KNIT', card: 'KNITTING', started: 2, finished: 1, parts: [], whole_started: 0, whole_finished: 0 },
+    { process_code: 'STAMP', label: 'STAMP', card: null, started: 0, finished: 0, parts: [], whole_started: 0, whole_finished: 0 },
+    { process_code: 'LINKING', label: 'LINKING', card: 'LINKING', started: 0, finished: 0, parts: [], whole_started: 0, whole_finished: 0 },
   ],
 }
 
@@ -53,6 +53,30 @@ describe('demo kiosk', () => {
     expect(kioskScans(plan, job, 'production', null).problems).toEqual([
       'STAMP: tidak ada kartu proses',
       'Pilih atau scan kartu karyawan',
+    ])
+  })
+
+  it('scans each part with its own card', () => {
+    const knit = {
+      ...job.steps[0]!,
+      parts: [
+        { part: 'Badan depan', card: 'KNIT-BADAN DEPAN', started: 0, finished: 0, counts: true },
+        { part: 'Lengan', card: 'RAJUT-LENGAN', started: 0, finished: 0, counts: true },
+      ],
+    }
+    const parted: DemoJob = { ...job, steps: [knit, ...job.steps.slice(1)] }
+    const plan = planOf(parted)
+    plan.steps[0] = {
+      ...plan.steps[0]!,
+      parts: [
+        { part: 'Badan depan', started: 2, finished: 2 },
+        { part: 'Lengan', started: 1, finished: 0 },
+      ],
+    }
+    expect(kioskScans(plan, parted, 'production', '1001').scans.map((s) => [s.label, s.card, s.qty])).toEqual([
+      ['KNIT · Badan depan MULAI 2 pcs', 'KNIT-BADAN DEPAN', 2],
+      ['KNIT · Badan depan SELESAI 2 pcs', 'KNIT-BADAN DEPAN', 2],
+      ['KNIT · Lengan MULAI 1 pcs', 'RAJUT-LENGAN', 1],
     ])
   })
 

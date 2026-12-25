@@ -3,7 +3,7 @@ import type { ProductBrief, StationConfig } from '../../lib/api.ts'
 import type { Need, Slot, SlotPart, SlotStatus } from '../../lib/slot.ts'
 import { productTypeLabel, shortSo } from '../../lib/format.ts'
 import { jobLine } from '../../lib/receiving.ts'
-import JobStages from '../../components/JobStages.tsx'
+import JobStages, { JobParts } from '../../components/JobStages.tsx'
 import { Loading } from '../../components/ui/loading.tsx'
 import { ShipPills } from './ShipInfo.tsx'
 
@@ -681,6 +681,16 @@ export default function SlotPanel(props: SlotPanelProps) {
                       stages={product.stages}
                       process={status.process?.code ?? null}
                       received={product.steps.at(-1)?.done_qty ?? 0}
+                    />
+                  )}
+                  {/* How far each part of a step being worked on is (the user, 2026-12-25). */}
+                  {product && (
+                    <JobParts
+                      stages={product.stages}
+                      steps={product.steps}
+                      qty={product.qty}
+                      process={status.process?.code ?? null}
+                      part={status.process?.part ?? null}
                     />
                   )}
                   {slot.lookup?.state === 'loading' && (

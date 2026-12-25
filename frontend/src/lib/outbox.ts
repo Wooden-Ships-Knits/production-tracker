@@ -6,7 +6,7 @@
 // only then join the queue (one transaction, so a scan is never lost or sent twice).
 // Operator day markers (LOGIN / LOGOUT) go straight into the queue.
 import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb'
-import type { OperatorEventIn, OperatorEventOut, ScanRequest, ScanResponse } from './api.ts'
+import type { LineScanEdit, OperatorEventIn, OperatorEventOut, ScanRequest, ScanResponse } from './api.ts'
 
 export type OutboxState = 'draft' | 'pending' | 'done' | 'failed'
 
@@ -41,6 +41,8 @@ export interface DraftInfo {
   original_qty?: number | null
   edited?: string | null
   made_by_edit?: string | null
+  /** What the edit changed, before and after (`LineScan.edit`). */
+  edit?: LineScanEdit | null
 }
 
 interface Delivery {

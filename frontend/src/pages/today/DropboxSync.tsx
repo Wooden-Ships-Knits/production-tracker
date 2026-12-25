@@ -58,7 +58,9 @@ export default function DropboxSync({ tick, onSynced }: Props) {
       toast.add({
         title: run.ok ? 'Kanban disinkron dari Dropbox' : 'Sinkron Dropbox gagal',
         description: run.ok
-          ? `${imported(run)}${run.skipped.length ? `, ${num(run.skipped.length)} baris dilewati` : ''}`
+          ? `${imported(run)}${run.skipped.length ? `, ${num(run.skipped.length)} baris dilewati` : ''}${
+              run.cards.length ? `, kartu baru: ${run.cards.join(', ')}` : ''
+            }`
           : (run.error ?? undefined),
         type: run.ok ? 'success' : 'error',
       })
@@ -98,6 +100,13 @@ export default function DropboxSync({ tick, onSynced }: Props) {
           {last && !last.ok && (
             <p role="alert" className="text-body-sm font-semibold text-red">
               ! Sinkron {when(last.started_at)} gagal: {last.error}
+            </p>
+          )}
+          {/* Knit part cards the sheet PROCESSING brought (the user, 2026-12-25). */}
+          {read?.ok && read.cards.length > 0 && (
+            <p className="text-body-sm text-ink">
+              Kartu baru dari sheet PROCESSING: <span className="font-semibold">{read.cards.join(', ')}</span>
+              {' · '}cetak di Pengaturan › Kartu proses
             </p>
           )}
         </div>
