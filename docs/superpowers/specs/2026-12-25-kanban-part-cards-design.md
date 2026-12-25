@@ -16,8 +16,8 @@ says on /scan how far each part of a job is.
 ## 1. Cards from PROCESSING
 
 - **When**: in a sync that reads the workbook (`kanban_sync._run` past the `unchanged` check: a new workbook, or Sinkron
-  sekarang), from the same opened workbook, in the same transaction as the kanban import. An `unchanged` run reads
-  nothing. Upload Kanban (a file or pasted cells) does not read it.
+  sekarang), from the same opened workbook, right after the kanban import, committed with the run's `kanban_syncs`
+  row (the import commits on its own, as now). An `unchanged` run reads nothing. Upload Kanban (a file or pasted cells) does not read it.
 - **Which rows**: the sheet named PROCESSING (case and spaces ignored); its title row is the first with a BREAKDOWN
   cell; the process name is the PROCESS column right before BREAKDOWN, carried down while empty (the sheet writes it
   once per block). Only the block KNITTING (also written KNIT or RAJUT) → process KNIT. Other blocks are left out:
