@@ -3,6 +3,7 @@ import type { Action, ScanResponse, TransferOut } from '../lib/api.ts'
 import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
 import {
   confirmation,
+  editNote,
   leftToSend,
   lineScanItem,
   mergeTransfers,
@@ -339,5 +340,17 @@ describe('Kirim ke ST5 in parts', () => {
     expect(leftToSend(row, new Map())).toBe(4)
     expect(leftToSend(row, mergeTransfers(new Map(), [t('a', 3, '2026-12-12T01:00:00Z')]))).toBe(1)
     expect(leftToSend(row, mergeTransfers(new Map(), [t('a', 5, '2026-12-12T01:00:00Z')]))).toBe(0)
+  })
+})
+
+// Sudah Dikonfirmasi says a scan was edited where it is seen (the user, 2026-12-25: "kasih informasi kalau itu
+// diedit scannya"): ✎ and the reason.
+describe('editNote', () => {
+  it('names the latest edit of the scan, else the edit that made the row', () => {
+    expect(editNote({ edited: 'Qty salah', made_by_edit: null })).toBe('✎ Diedit: Qty salah')
+    expect(editNote({ edited: null, made_by_edit: 'Salah ID card' })).toBe('✎ Dari edit: Salah ID card')
+    expect(editNote({ edited: 'Salah scan', made_by_edit: 'Salah ID card' })).toBe('✎ Diedit: Salah scan')
+    expect(editNote({ edited: null, made_by_edit: null })).toBeNull()
+    expect(editNote(undefined)).toBeNull()
   })
 })

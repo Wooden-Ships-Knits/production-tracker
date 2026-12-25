@@ -9,6 +9,7 @@ import type { ScanItem } from '../../lib/outbox.ts'
 import { draftMax } from '../../lib/draftCheck.ts'
 import {
   confirmation,
+  editNote,
   leftToSend,
   missing,
   processLabel,
@@ -320,18 +321,20 @@ function Status({ row }: { row: Row }) {
   const { state } = row
   const tone = CONFIRM_TONE[state.kind]
   const info = row.item.info
-  const note = info?.edited ? `Diedit: ${info.edited}` : info?.made_by_edit ? `Dari edit: ${info.made_by_edit}` : null
+  // Edited in Daftar Produksi: in the status colour of a warning, so the leader sees it (the user, 2026-12-25).
+  const note = editNote(info)
+  const edited = 'text-body-sm font-semibold text-sun-ink text-pretty break-words'
   if (!row.draft && row.qty === 0) {
     return (
       <div className="grid min-w-0 gap-0.5">
         <span className="font-semibold text-muted">Dibatalkan</span>
-        {note && <span className="text-caption text-muted">{note}</span>}
+        {note && <span className={edited}>{note}</span>}
       </div>
     )
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      {note && <span className="order-last basis-full text-caption text-muted">{note}</span>}
+      {note && <span className={`order-last basis-full ${edited}`}>{note}</span>}
       <span
         className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
       >

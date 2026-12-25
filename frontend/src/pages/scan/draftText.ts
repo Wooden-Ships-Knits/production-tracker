@@ -193,6 +193,15 @@ export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: str
 
 /** A scan of the line from the server (any computer of the line, GET /api/station/scans) as a row of
  * Daftar Produksi: the same shape as a confirmed scan of this computer, so the list reads both alike. */
+/** A confirmed scan edited in Daftar Produksi, said where it is seen (the user, 2026-12-25: "kasih informasi kalau
+ * itu diedit scannya"): the reason of its latest edit, else of the edit that made the row (pieces added, another
+ * worker / process / action / barcode); null when none. */
+export function editNote(info: { edited?: string | null; made_by_edit?: string | null } | undefined): string | null {
+  if (info?.edited) return `✎ Diedit: ${info.edited}`
+  if (info?.made_by_edit) return `✎ Dari edit: ${info.made_by_edit}`
+  return null
+}
+
 export function lineScanItem(row: LineScan): ScanItem {
   const answer = row.response
   const product = answer.product

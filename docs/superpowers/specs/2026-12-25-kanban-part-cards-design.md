@@ -61,6 +61,8 @@ list[str]` (and `api.ts`).
   edited (Edit in Daftar Produksi: pieces taken back, `scan_corrections`, or added, an event with `detail.corrects`;
   both sides of a Ganti proses / barcode) reads "✎ diedit" after its numbers, the latest edit's reason on hover
   (`BriefPart.edited`, `scans._part_edits`). A demo's Reset (`reasons.DEMO_RESET_REASON`) is not an edit of the floor's.
+  Sudah Dikonfirmasi's Status column says the same of a row, in orange instead of small grey text: "✎ Diedit: <reason>"
+  or "✎ Dari edit: <reason>" (`editNote` in `draftText.ts`).
 - **Nothing counts differently**: finished at KNIT, Antri linking, Kanban, Layar TV and the reports keep reading
   `combine` over the style's list as now.
 
