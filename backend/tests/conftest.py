@@ -53,6 +53,7 @@ from tests.factories import (  # noqa: E402
 TRANSACTIONAL_TABLES: tuple[str, ...] = (
     "change_events",
     "kanban_syncs",
+    "kanban_part_cards",
     "photo_folders",
     "product_photos",
     "line_capacity_days",
