@@ -15,7 +15,8 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
 `docs/superpowers/specs/2026-12-24-layar-tv-antrean-design.md` for its Antrean per proses,
 `docs/superpowers/specs/2026-12-24-dashboard-line-design.md` for Dashboard line's cards,
-`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang.
+`docs/superpowers/specs/2026-12-23-yarn-receiving-design.md` for Terima benang,
+`docs/superpowers/specs/2026-12-25-kanban-part-cards-design.md` for the knit part cards from PROCESSING.
 Same stack and layout as to-do-list / wholesale-dashboard.
 
 ## Rules that bite
@@ -359,6 +360,13 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   its own connection). The Kanban page shows the admin the last run, the rows left out and Sinkron sekarang
   (`today/DropboxSync.tsx`). Started with the broker like the prune; off with `ENABLE_KANBAN_SYNC=false`
   (`docker-compose.prod-db.yml`) or without a link; tests blank `KANBAN_DROPBOX_LINK` in `conftest.py`.
+  A run that reads the workbook also reads its sheet PROCESSING (the user, 2026-12-25: "status barcode baru yaitu knit
+  badan belakang, badan depan dll sesuai dengan data kanban", "ikut sinkron"; `app/kanban_cards.py`, migration `0039`):
+  every breakdown of KNITTING it has not read before becomes a card `KNIT-<BAGIAN>` (process KNIT, the part of an older
+  card of that word, else sentence case: KNIT-BADAN DEPAN fills the lane of RAJUT-BDN DPN), once (`kanban_part_cards`:
+  one the admin deleted or changed stays so, a code already a card is left alone, a row taken off the sheet removes
+  nothing); FINISHING's are not read (EMBRO is a process here, a repair card starts with REPAIR). The run keeps the codes
+  in `kanban_syncs.cards` and records change `master` `what=card`; the Kanban page's panel names them.
 - **Product photos from Dropbox** (the user, 2026-12-18: "saat st5 menerima produk cari fotonya di dropbox";
   `app/product_photos.py`, `app/dropbox_api.py`, migration `0031`): the shoot's pictures IM Matrix's release
   plan reads (`DROPBOX_PHOTOS_ROOT` = the Photos shared folder's namespace, the same app key / secret /
@@ -616,7 +624,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   read API's `/api/v1/items` and `/items/{barcode}` (a new field; `status_text` stays for the other dashboards),
   Pengaturan › Produk and a job's Detail. Drawn by `components/JobStages.tsx` (`lib/stages.ts` `stagePills`,
   `stagesText`): pills in the Produk box, on /scan under the colour and size with the scanned process card's queue and
-  work outlined plus Diterima ST5 (✓ once nothing is left on the line), on /st5 under the facts without Diterima (its
+  work outlined plus Diterima ST5 (✓ once nothing is left on the line), and under them, for each step being worked on
+  with parts, how far each part is ("Sedang rajut · Badan depan 6/6 ✓ · Lengan 0/6"; `partLines` / `JobParts`, from the
+  brief's `by_part` = Detail's `part_details`, the scanned card's part outlined; the user, 2026-12-25), on /st5 under the
+  facts without Diterima (its
   ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
   choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a
   route keeps `status_text`. Not in Laporan produksi, whose queue / wip keep the F27 sheet's meaning.
