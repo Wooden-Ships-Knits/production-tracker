@@ -38,6 +38,13 @@ from app.errors import ApiError
 log = logging.getLogger("app.kanban_sync")
 
 DAYS_BACK = 7
+
+# What a run reads of the workbook, part of `file_hash`: a backend that reads more of it reads a
+# workbook the last run imported once more instead of finding it unchanged (2026-12-25: after the
+# deploy of sheet PROCESSING its cards came only once the file changed or on Sinkron sekarang).
+# 1 = the kanban rows (a hash without it), 2 = + PROCESSING (`kanban_cards`).
+READS = 2
+
 LOCK = "SELECT pg_try_advisory_lock(hashtext('kanban_sync'))"
 UNLOCK = "SELECT pg_advisory_unlock(hashtext('kanban_sync'))"
 
@@ -153,7 +160,7 @@ def _run(session: Session, trigger: str, actor: str | None, force: bool) -> dict
         data = dropbox_source.fetch()
     except ApiError as exc:
         return _log(session, **base, ok=False, error=exc.message)
-    digest = hashlib.sha256(data).hexdigest()
+    digest = f"{READS}:{hashlib.sha256(data).hexdigest()}"
     last = session.scalar(
         text(
             "SELECT file_hash FROM kanban_syncs WHERE ok AND file_hash IS NOT NULL "

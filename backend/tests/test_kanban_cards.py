@@ -3,6 +3,7 @@
 sekarang di sinkron dari dropbox"): every Dropbox sync that reads the workbook makes a card
 KNIT-<BAGIAN> for a breakdown of KNITTING it has not seen, in the lane of the older cards."""
 
+import hashlib
 import io
 from typing import Any
 
@@ -117,6 +118,29 @@ def test_a_sync_makes_the_cards_once(client: TestClient, dropbox: Any) -> None:
     status = login(client).get("/api/admin/import/kanban/dropbox").json()
     assert status["last_import"]["cards"] == []
     assert status["last"]["cards"] == []
+
+
+def test_a_workbook_imported_before_the_cards_is_read_once_more(
+    client: TestClient, dropbox: Any
+) -> None:
+    """The workbook the last sync before this feature imported has not changed since: its cards
+    still come on the next run, not only once the file changes or an admin presses Sinkron
+    sekarang; after that run it is unchanged again."""
+    data = book()
+    dropbox(data)
+    with get_engine().begin() as conn:  # the run of a backend that did not read PROCESSING yet
+        conn.execute(
+            sa.text(
+                "INSERT INTO kanban_syncs (started_at, trigger, file_hash, ok)"
+                " VALUES (now() - interval '15 minutes', 'auto', :h, true)"
+            ),
+            {"h": hashlib.sha256(data).hexdigest()},
+        )
+    first = run()
+    assert first["ok"] and not first["unchanged"]
+    assert first["cards"] == MADE
+    second = run()
+    assert second["ok"] and second["unchanged"] and second["cards"] == []
 
 
 def test_the_admin_has_the_last_word(client: TestClient, dropbox: Any) -> None:

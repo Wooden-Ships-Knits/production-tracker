@@ -370,7 +370,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   back on (`DAYS_BACK`, the pop-up's default) through `kanban_import.import_rows` (change `import`
   `what=kanban`). A row the pop-up would block is left out, never guessed (no / unscannable barcode, a barcode
   twice in the range (every copy), no qty) and kept in `kanban_syncs.skipped` with its Excel row and why; a job
-  without HARI is in no range. A workbook byte for byte the last imported one imports nothing (`unchanged`);
+  without HARI is in no range. A workbook byte for byte the last imported one imports nothing (`unchanged`), unless the
+  backend now reads more of it (`READS` in `file_hash`: after PROCESSING's deploy it reads it once more);
   Sinkron sekarang (`POST .../kanban/dropbox/sync`, admin) imports anyway. One run at a time (advisory lock on
   its own connection). The Kanban page shows the admin the last run, the rows left out and Sinkron sekarang
   (`today/DropboxSync.tsx`). Started with the broker like the prune; off with `ENABLE_KANBAN_SYNC=false`
