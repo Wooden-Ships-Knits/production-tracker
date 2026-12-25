@@ -95,15 +95,14 @@ export function JobParts({
         <p key={line.key} title={partLineText(line)} className="flex flex-wrap justify-center gap-x-2 gap-y-1 text-body-sm">
           <span className="font-semibold text-blue-hover">{line.label}</span>
           {line.parts.map((p) => (
-            <span
-              key={p.part}
-              className={`whitespace-nowrap rounded-md px-1 ${p.current ? 'ring-2 ring-blue ring-offset-1' : ''}`}
-            >
+            <span key={p.part} className="whitespace-nowrap">
               <span aria-hidden="true" className="text-muted">
                 ·{' '}
               </span>
-              {p.name} <span className="tabular-nums">{idNumber(p.done)}/{idNumber(p.qty)}</span>
-              {p.complete && <span className="font-semibold text-kale-ink"> ✓</span>}
+              <span className={`rounded-md px-1 ${p.current ? 'ring-2 ring-blue ring-offset-1' : ''}`}>
+                {p.name} <span className="tabular-nums">{idNumber(p.done)}/{idNumber(p.qty)}</span>
+                {p.complete && <span className="font-semibold text-kale-ink"> ✓</span>}
+              </span>
             </span>
           ))}
         </p>
