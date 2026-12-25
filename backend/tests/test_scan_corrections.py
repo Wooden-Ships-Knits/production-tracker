@@ -126,18 +126,40 @@ def test_selesai_qty_down_reopens_the_lot_and_up_closes_it(
     assert progress(EIGHT, "KNIT") == (5, 3)
     assert lots(EIGHT) == [(5, 2)]
     assert listed(client, st, selesai)["qty"] == 3
-    # Back up to 4: a new SELESAI (source admin) at the original time closes one piece.
+    # Back up to 4: counted again (the user, 2026-12-25: "saat edit tidak menambah baris baru"):
+    # every piece taken back and a new SELESAI (source admin) of 4 at the original time.
     res = correct(client, selesai, kind="QTY", qty=4, reason="Qty salah")
     assert res.status_code == 200, res.text
     new_id = res.json()["new_scan_id"]
+    assert res.json()["qty"] == 0
     assert progress(EIGHT, "KNIT") == (5, 4)
     assert lots(EIGHT) == [(5, 1)]
     added = listed(client, st, new_id)
-    assert (added["qty"], added["action"], added["made_by_edit"]) == (1, "SELESAI", "Qty salah")
+    assert (added["qty"], added["action"], added["made_by_edit"]) == (4, "SELESAI", "Qty salah")
     assert added["scanned_at"] == listed(client, st, selesai)["scanned_at"]
-    # Never above the job's qty.
-    over = correct(client, selesai, kind="QTY", qty=9)
+    assert listed(client, st, selesai)["qty"] == 0
+    # Never above the job's qty; the row the edit made is the one edited now.
+    over = correct(client, new_id, kind="QTY", qty=9)
     assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
+    assert progress(EIGHT, "KNIT") == (5, 4)
+
+
+def test_a_mulai_partly_finished_adds_only_its_extra_pieces(
+    client: TestClient, st: Stations
+) -> None:
+    """Its finished pieces cannot be taken back, so a higher qty adds a scan of the extra pieces
+    and the scan keeps its own."""
+    mulai = ok(scan(client, st["RAJUT"], EIGHT, "MULAI", qty=5, at=t(0)))
+    ok(scan(client, st["RAJUT"], EIGHT, "SELESAI", qty=3, at=t(30)))
+    login(client)
+    res = correct(client, mulai, kind="QTY", qty=6, reason="Kurang satu")
+    assert res.status_code == 200, res.text
+    assert res.json()["qty"] == 6
+    assert progress(EIGHT, "KNIT") == (6, 3)
+    assert listed(client, st, mulai)["qty"] == 5
+    added = listed(client, st, res.json()["new_scan_id"])
+    assert (added["qty"], added["edit"]["made"], added["edit"]["replaced"]) == (1, True, False)
+    assert listed(client, st, mulai)["edit"] is None  # nothing taken from it
 
 
 def test_barcode_moves_the_pieces_to_the_right_job(client: TestClient, st: Stations) -> None:
@@ -251,14 +273,14 @@ def test_editing_a_part_scan_changes_its_lane_and_the_step(
     ok(scan(client, rajut, EIGHT, "SELESAI", at=t(40), qty=1, card="RAJUT-BDN BLKNG"))
     assert lane_counts(EIGHT)["Badan belakang"] == (8, 6)
     assert progress(EIGHT, "KNIT") == (8, 6)
-    # Pieces added back go to the same lane, within its qty.
+    # Counted again at a higher qty in the same lane, within its qty.
     res = correct(client, back, kind="QTY", qty=7, reason="Qty salah")
     assert res.status_code == 200, res.text
     assert lane_counts(EIGHT)["Badan belakang"] == (8, 8)
     assert progress(EIGHT, "KNIT") == (8, 8)
     added = listed(client, st, res.json()["new_scan_id"])
-    assert (added["part"], added["qty"]) == ("Badan belakang", 2)
-    over = correct(client, back, kind="QTY", qty=8)
+    assert (added["part"], added["qty"]) == ("Badan belakang", 7)
+    over = correct(client, res.json()["new_scan_id"], kind="QTY", qty=8)
     assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
 
 
@@ -313,7 +335,8 @@ def test_editing_a_repair_takes_no_pieces(client: TestClient, st: Stations) -> N
         )
     assert warnings == ["REPAIR"]
     assert progress(EIGHT, "KNIT") == (2, 0)
-    over = correct(client, repair, kind="QTY", qty=9)
+    assert sorted(lots(EIGHT)) == [(2, 2), (2, 2)]
+    over = correct(client, res.json()["new_scan_id"], kind="QTY", qty=9)
     assert (over.status_code, over.json()["error"]["code"]) == (409, "over_qty")
 
 
@@ -405,15 +428,20 @@ def test_daftar_produksi_says_what_an_edit_changed(client: TestClient, st: Stati
         "from_barcode": EIGHT,
         "to_barcode": None,
         "reason": "Salah ID card",
+        "replaced": True,  # the new row stands for it (the list shows one row)
     }
     assert edit(mulai) == {**worker, "made": False}
     assert edit(moved.json()["new_scan_id"]) == {**worker, "made": True}
-    # The row keeps its own edit (4 -> 3); the pieces added back are the new row's (3 -> 4).
-    assert (edit(selesai)["before"], edit(selesai)["after"], edit(selesai)["reason"]) == (
-        4,
-        3,
-        "Qty salah",
-    )
+    # A higher qty counts the scan again: the latest edit of the row (3 -> 4), and of the new one.
+    own = edit(selesai)
+    assert (own["kind"], own["before"], own["after"], own["reason"]) == ("QTY", 3, 4, "Kurang satu")
+    assert (own["made"], own["replaced"]) == (False, True)
     added = edit(raised.json()["new_scan_id"])
     assert (added["kind"], added["before"], added["after"], added["made"]) == ("QTY", 3, 4, True)
+    assert added["replaced"]
+    assert listed(client, st, raised.json()["new_scan_id"])["qty"] == 4
+    # Lowered only: its own row, nothing replaced.
+    lowered = ok(scan(client, st["RAJUT"], EIGHT, "SELESAI", qty=1, at=t(30)))
+    assert correct(client, lowered, kind="CANCEL", reason="Salah scan").status_code == 200
+    assert (edit(lowered)["kind"], edit(lowered)["replaced"]) == ("CANCEL", False)
     assert edit(untouched) is None

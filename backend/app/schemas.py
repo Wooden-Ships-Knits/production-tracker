@@ -360,13 +360,18 @@ class LineScanEdit(BaseModel):
 
     kind: Literal["CANCEL", "QTY", "BARCODE", "WORKER", "PROCESS", "ACTION"]
     before: int = Field(description="Pieces of the edited scan before the edit")
-    after: int = Field(description="Its pieces after (0 when they were moved)")
+    after: int = Field(description="Its pieces after (0 when moved; QTY: the new qty)")
     change_from: str | None = Field(description="Worker, process or action before")
     change_to: str | None = Field(description="Worker, process or action after")
     from_barcode: str = Field(description="The edited scan's job")
     to_barcode: str | None = Field(description="Ganti barcode: the job the pieces went to")
     reason: str | None
     made: bool = Field(description="This row was made by the edit (pieces added, moved here)")
+    replaced: bool = Field(
+        default=False,
+        description="The edit counted every piece of the edited scan again on the row it made, "
+        "which the list shows in its place",
+    )
 
 
 class LineScan(BaseModel):

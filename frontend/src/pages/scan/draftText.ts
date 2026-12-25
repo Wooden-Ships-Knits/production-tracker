@@ -227,7 +227,8 @@ export function editParts(info: EditInfo): EditParts | null {
   const e = info?.edit
   if (e) {
     const { name, from, to } = changeOf(e)
-    const label = ['✎', e.made ? 'Dari edit:' : '', name].filter(Boolean).join(' ')
+    // "Dari edit:" only on pieces added beside the scan; a row that stands for the scan it replaced is that scan.
+    const label = ['✎', e.made && !e.replaced ? 'Dari edit:' : '', name].filter(Boolean).join(' ')
     return { label, from, to, reason: e.reason || null }
   }
   if (info?.edited) return { label: '✎ Diedit:', from: null, to: null, reason: info.edited }
@@ -244,9 +245,13 @@ export function editNote(info: EditInfo): string | null {
   return `${p.label} ${p.reason ?? ''}`.trim()
 }
 
-/** Its pieces went to another worker, process card, action or job: "Diganti", not "Dibatalkan" (as in Transaksi). */
+/** Its pieces were counted again on another row (another worker, process card, action, job or a higher qty):
+ * "Diganti", not "Dibatalkan" (as in Transaksi), and Sudah Dikonfirmasi shows that row in its place (the user,
+ * 2026-12-25: "saat edit tidak menambah baris baru. tampilkan yang lama aja dengan detail perubahannya"). */
 export const replaced = (info: EditInfo): boolean =>
-  !!info?.edit && !info.edit.made && ['WORKER', 'PROCESS', 'ACTION', 'BARCODE'].includes(info.edit.kind)
+  !!info?.edit &&
+  !info.edit.made &&
+  (info.edit.replaced ?? ['WORKER', 'PROCESS', 'ACTION', 'BARCODE'].includes(info.edit.kind))
 
 export function lineScanItem(row: LineScan): ScanItem {
   const answer = row.response

@@ -126,6 +126,10 @@ function Details({ parts }: { parts: string[] }) {
   ))
 }
 
+/** A confirmed scan with no pieces left whose edit counted them all again on another row. */
+const standsReplaced = (item: ScanItem): boolean =>
+  item.state !== 'draft' && rowQty(item) === 0 && replaced(item.info)
+
 function rowOf(item: ScanItem, drafts: ScanItem[], problem?: string): Row {
   const info = item.info
   const draft = item.state === 'draft'
@@ -529,9 +533,12 @@ export default function DraftList({
   // Newest scan first (the user, 2026-12-12), unless a column sort is chosen. Column filters and
   // the sort; Konfirmasi and Kirim ke ST5 still cover every row.
   // Worked out again only when the scans change (rowOf formats dates: slow for thousands of rows).
+  // A scan an edit counted again on another row is left out: that row, at the same time, says what changed (the
+  // user, 2026-12-25: "saat edit tidak menambah baris baru"); Transaksi keeps both.
   const allRows = useMemo(
     () =>
       [...items]
+        .filter((item) => !standsReplaced(item))
         .sort((a, b) => b.body.scanned_at.localeCompare(a.body.scanned_at))
         .map((item) => rowOf(item, items, problems.get(item.id))),
     [items, problems],

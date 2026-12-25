@@ -170,8 +170,9 @@ SELECT e.scan_id, e.status, e.reject_reason, e.detail -> 'response' ->> 'reason'
     + """ AS line_qty,
        e.qty + coalesce(d.added, 0) - coalesce(d.taken, 0) AS receipt_qty,
        coalesce(ec.n, 0) AS edits, coalesce(sn.qty, 0) AS sent, fr.decision,
-       EXISTS (SELECT 1 FROM scan_corrections mc WHERE mc.scan_id = e.scan_id
-               AND mc.kind IN ('BARCODE', 'WORKER', 'PROCESS', 'ACTION')) AS moved,
+       EXISTS (SELECT 1 FROM scan_corrections mc WHERE mc.scan_id = e.scan_id)
+       AND NOT EXISTS (SELECT 1 FROM scan_corrections mc WHERE mc.scan_id = e.scan_id
+                       AND mc.kind = 'CANCEL') AS moved,
        """
     + _JOB_COLUMNS
     + """
@@ -554,8 +555,12 @@ def _edits_of(parts: list[tuple[str, Any]]) -> list[dict[str, Any]]:
                 after, kind = 0, edit["_stored"]
             # A production scan keeps the pieces an edit added as their own row (Daftar Produksi):
             # its own qty only goes down; a receipt and a send carry them.
-            net = before - edit["_taken"] if edit["target_kind"] == "scan" else after
-            edit.update(kind=kind, before=before, after=after)
+            scan = edit["target_kind"] == "scan"
+            net = before - edit["_taken"] if scan else after
+            # Every piece taken back and counted again on a row of its own (a change of worker,
+            # process, action, job or a higher qty): that row stands for this one.
+            again = bool(edit["to_barcode"] or edit["_added"] or edit["_stored"] in _MOVES)
+            edit.update(kind=kind, before=before, after=after, replaced=scan and net <= 0 and again)
             for key in ("_stored", "_taken", "_added", "_original"):
                 del edit[key]
             out.append(edit)
@@ -597,17 +602,30 @@ def with_edits(
     itu darimana. contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"):
     each of the line's scans since `since` gets `edit`, what changed it, before and after, as the
     log works it out: the latest edit that took pieces from it (lower qty, cancelled, moved to
-    another worker / process / action / job), else the edit that made it (`edit_id`, its
-    detail.correction_id: pieces added, the moved row), else None."""
+    another worker / process / action / job, counted again at a higher qty), else the edit that
+    made it (`edit_id`, its detail.correction_id: pieces added, the moved row), else None.
+    `replaced`: the edit counted every piece again on another row, which the list shows in this
+    one's place (the user, 2026-12-25: "saat edit tidak menambah baris baru")."""
     params = {**Scope(lines=True, warehouse=False, line_id=line_id).params()}
     params.update(target=None, since=since)
     edits = _edits_of([("scan", r) for r in session.execute(text(_SCAN_EDITS_SQL), params)])
     edits.sort(key=lambda e: e["at"])
-    took = {str(e["target_id"]): e for e in edits if e["after"] < e["before"]}  # the latest wins
+    took = {  # the latest wins
+        str(e["target_id"]): e for e in edits if e["after"] < e["before"] or e["replaced"]
+    }
     by_id = {e["id"]: e for e in edits}
 
     def shown(e: dict[str, Any], made: bool) -> dict[str, Any]:
-        keys = ("kind", "before", "after", "change_from", "change_to", "to_barcode", "reason")
+        keys = (
+            "kind",
+            "before",
+            "after",
+            "change_from",
+            "change_to",
+            "to_barcode",
+            "reason",
+            "replaced",
+        )
         return {**{k: e[k] for k in keys}, "from_barcode": e["barcode"], "made": made}
 
     for row in rows:

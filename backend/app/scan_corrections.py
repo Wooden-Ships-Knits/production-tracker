@@ -2,8 +2,10 @@
 (app/corrections.py). Nothing is changed in place: scan_events stays append-only.
 
 - CANCEL: every piece of the scan is taken back (a scan_corrections row linked to it).
-- QTY: a lower qty takes the difference back; a higher one counts the extra pieces as a new
-  ACCEPTED event (source 'admin', detail.corrects) under the same limits as a scan.
+- QTY: a lower qty takes the difference back; a higher one takes every piece back and counts
+  them again at the new qty as a new ACCEPTED event (source 'admin', detail.corrects) under the
+  same limits as a scan, as WORKER does, so the lists keep one row (the user, 2026-12-25). A MULAI
+  whose pieces are partly finished cannot give them all back: only its extra pieces are added.
 - BARCODE: the pieces belonged to another job: taken back here, counted on the right barcode at
   the time of the original scan, same worker, process and MULAI/SELESAI.
 - WORKER / PROCESS / ACTION (the user, 2026-12-18): another worker's ID card, another process card
@@ -134,6 +136,14 @@ def _take_progress(session: Session, event: ScanEvent, step: Step, final: bool, 
         row.started_qty -= qty
     else:
         row.finished_qty -= qty
+
+
+def _finished_part(session: Session, event: ScanEvent, qty: int) -> bool:
+    """A MULAI some of whose `qty` pieces are finished already: they cannot all be taken back."""
+    if event.action != "MULAI" or not event.lot_id:
+        return False
+    lot = session.get(WorkLot, event.lot_id)
+    return lot is not None and lot.open_qty < qty
 
 
 def _take_back(session: Session, event: ScanEvent, step: Step, final: bool, qty: int) -> None:
@@ -270,13 +280,20 @@ def correct_scan(
         elif body.kind == "QTY":
             if body.qty is None or body.qty == before:
                 raise ApiError(422, "same_qty", f"Qty sekarang sudah {before}")
+            after = body.qty
             if body.qty < before:
                 take_back(before - body.qty)
             elif repair and body.qty > product.qty:
                 raise Rejected("OVER_QTY", why=f"Repair paling banyak {product.qty} pcs per scan")
-            else:
+            elif _finished_part(session, event, before):
+                # Its finished pieces cannot be taken back: the extra ones are a scan of their own.
                 new_event = add(product, step, body.qty - before)
-            after = body.qty
+            else:
+                # Counted again at the new qty, as a change of worker is, so the lists keep one
+                # row (the user, 2026-12-25: "saat edit tidak menambah baris baru").
+                take_back(before)
+                new_event = add(product, step, body.qty)
+                after = 0
         elif body.kind == "WORKER":
             badge = (body.operator_badge or "").strip()
             worker = (

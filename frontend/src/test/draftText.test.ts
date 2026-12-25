@@ -379,6 +379,9 @@ describe('editNote', () => {
     expect(replaced({ edit: change({}) })).toBe(true)
     expect(replaced({ edit: change({ made: true }) })).toBe(false)
     expect(replaced({ edit: change({ kind: 'CANCEL' }) })).toBe(false)
+    // A higher qty counted again on another row replaced the scan too; the server says so.
+    expect(replaced({ edit: change({ kind: 'QTY', before: 3, after: 4, replaced: true }) })).toBe(true)
+    expect(replaced({ edit: change({ kind: 'QTY', before: 4, after: 3, replaced: false }) })).toBe(false)
   })
 
   // The user, 2026-12-25: "highilight sebelum dan sesudahnya biar tidak nyatu dengan fontnya": the values apart.
@@ -410,6 +413,12 @@ describe('editNote', () => {
       from: '111',
       to: '–',
     })
+    // A row that stands for the scan it counted again is that scan: no "Dari edit:" (the user, 2026-12-25: "saat
+    // edit tidak menambah baris baru"); pieces only added beside a scan keep it.
+    expect(editParts({ edit: change({ made: true, replaced: true }) })?.label).toBe('✎ Karyawan')
+    expect(editParts({ edit: change({ kind: 'QTY', before: 3, after: 4, made: true, replaced: false }) })?.label).toBe(
+      '✎ Dari edit: Qty',
+    )
     // Without what changed only the reason, nothing to mark.
     expect(editParts({ edited: 'Qty salah' })).toEqual({
       label: '✎ Diedit:',

@@ -189,25 +189,31 @@ def test_production_edits_show_before_and_after(client: TestClient, st: Stations
     first = scan(client, st["RAJUT"], JOB, "MULAI", at=t(0), qty=5)["scan_id"]
     login(client)
     assert correct_scan(client, first, kind="QTY", qty=3).status_code == 200
-    assert correct_scan(client, first, kind="QTY", qty=6).status_code == 200
-    res = correct_scan(client, first, kind="BARCODE", barcode=OTHER)
+    # A higher qty counts the scan again on a row of its own (the user, 2026-12-25), which is
+    # the one edited from then on.
+    raised = correct_scan(client, first, kind="QTY", qty=4)
+    assert raised.status_code == 200, raised.text
+    again = raised.json()["new_scan_id"]
+    res = correct_scan(client, again, kind="BARCODE", barcode=OTHER)
     assert res.status_code == 200, res.text
 
     rows = {r["id"]: r for r in log(client)["rows"]}
-    assert rows[first]["edits"] == 3
-    assert rows[first]["status"] == "replaced"  # the pieces went to the right job
-    # The pieces added by an edit are their own row, as in Daftar Produksi.
+    assert rows[first]["edits"] == 2
+    assert rows[first]["status"] == "replaced"  # counted again at 4
+    assert rows[again]["status"] == "replaced"  # the pieces went to the right job
+    # The pieces counted again by an edit are their own row, as in Daftar Produksi.
     added = [r for r in rows.values() if r["note"] and r["note"].startswith("Hasil koreksi")]
     assert {r["barcode"] for r in added} == {JOB, OTHER}
 
     history = edits(client, target=first)
     assert [(e["edit_kind"], e["before"], e["after"]) for e in reversed(history)] == [
         ("QTY", 5, 3),
-        ("QTY", 3, 6),
-        ("BARCODE", 3, 0),
+        ("QTY", 3, 4),
     ]
-    assert history[0]["to_barcode"] == OTHER
-    assert history[0]["actor"] == "Admin" and history[0]["reason"] == "Qty salah"
+    moved = edits(client, target=again)
+    assert [(e["edit_kind"], e["before"], e["after"]) for e in moved] == [("BARCODE", 4, 0)]
+    assert moved[0]["to_barcode"] == OTHER
+    assert moved[0]["actor"] == "Admin" and moved[0]["reason"] == "Qty salah"
     assert {e["target_kind"] for e in history} == {"scan"}
     # The tab lists them by the day they were made.
     assert len(edits(client)) == 3
