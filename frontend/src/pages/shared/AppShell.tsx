@@ -14,7 +14,7 @@ import { SIDEBAR_KEY, SidebarContext } from './sidebar.ts'
 const GROUPS: { key: string; title?: string; paths: string[] }[] = [
   {
     key: 'main',
-    paths: ['/scan', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/layar-tv', '/hp'],
+    paths: ['/scan', '/siapkan-benang', '/terima-benang', '/st5', '/hari-ini', '/kapasitas-line', '/layar-tv', '/hp'],
   },
   {
     key: 'reports',
@@ -47,6 +47,8 @@ const ICONS: Record<string, ReactNode> = {
   ),
   // A cone of yarn with its thread: what the line gets from the yarn warehouse (the user, 2026-12-23).
   '/terima-benang': icon('M9 3h4l4 15H5zM3 21h16M8 7.5l6 1.5M6.8 12l8.4 2M17 18c4 0 4-5 2-7'),
+  // The same cone with a tick: ready for the line (the user, 2026-12-25).
+  '/siapkan-benang': icon('M8 3h4l3.5 11M8 3 4 18H2M2 21h9M6.9 7.5l6 1.5M5.7 12l5 1M13.5 18.5l2.5 2.5 5-5'),
   '/st5': icon('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'),
   // A calendar with a tick: what is due today.
   '/hari-ini': icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4'),

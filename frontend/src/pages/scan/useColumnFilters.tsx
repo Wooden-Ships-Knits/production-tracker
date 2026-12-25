@@ -11,6 +11,8 @@ export interface FilterColumn<R> {
   /** The values of a cell that holds several (the lines of an order), each its own choice in the menu. */
   parts?: (row: R) => string[]
   sortBy?: (row: R) => string
+  /** The menu's choices of a row, when they are more than what the row is filtered by now (Persiapan Benang's held rows). */
+  choices?: (row: R) => string[]
 }
 
 const partsOf = <R,>(column: FilterColumn<R>, row: R) => column.parts?.(row) ?? [column.value(row)]
@@ -57,7 +59,7 @@ export function useColumnFilters<R>(all: R[], columns: FilterColumn<R>[]) {
     return (
       <ColumnFilter
         label={column.label}
-        options={() => [...new Set(all.flatMap((row) => partsOf(column, row)))].sort(collator.compare)}
+        options={() => [...new Set(all.flatMap((row) => column.choices?.(row) ?? partsOf(column, row)))].sort(collator.compare)}
         state={filters[key]}
         sort={sort?.key === key ? sort.dir : null}
         onApply={(state) => setFilters((now) => ({ ...now, [key]: state }))}

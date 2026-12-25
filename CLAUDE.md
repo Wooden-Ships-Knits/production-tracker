@@ -13,7 +13,7 @@ cards, leader confirmation, overnight pause), which overrides the base spec wher
 `docs/superpowers/specs/2026-12-18-production-performance-design.md` for Performa produksi,
 `docs/superpowers/specs/2026-12-18-st5-hourly-design.md` for Output per jam ST5,
 `docs/superpowers/specs/2026-12-22-layar-tv-design.md` for Layar TV,
-`docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md` for Terima benang (over
+`docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md` for Persiapan Benang and Penerimaan Benang (over
 `docs/superpowers/specs/2026-12-23-yarn-receiving-design.md`, whose Tambah benang still holds).
 Same stack and layout as to-do-list / wholesale-dashboard.
 
@@ -119,35 +119,57 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (new `st5_transfers` with the edit's `correction_id`, "Hasil koreksi" in Data transaksi); every reader of sent pieces reads the view `st5_sent` (qty after edits,
   0 = cancelled), never `st5_transfers` (kanban_prune excepted: a cancelled send is still history); a scan whose
   sends were all cancelled is editable again.
-- **Terima benang** (the user, 2026-12-23, per kanban item since 2026-12-24: "di gudang benang scan per item kanban …
-  langsung muncul data benang apa saja yang diperlukan"; `/terima-benang`, admin and leader, right under Produksi;
-  `app/yarn.py`, `app/yarn_needs.py`, `routers/yarn.py`, `pages/yarn/`, migrations `0036`, `0039`, `0040`, specs
+- **Penerimaan Benang** (Terima benang until 2026-12-25; the user, 2026-12-23, per kanban item since 2026-12-24: "di gudang benang scan per item kanban …
+  langsung muncul data benang apa saja yang diperlukan"; `/terima-benang`, role `yarn` and admin write, a leader only looks at their own line;
+  `app/yarn.py`, `app/yarn_needs.py`, `routers/yarn.py`, `pages/yarn/`, migrations `0036`, `0039`, `0040`, `0041`, `0043`, specs
   `2026-12-24-yarn-per-kanban-design.md` over `2026-12-23-yarn-receiving-design.md`): the yarn a line gets from the
   yarn warehouse, in whole grams, apart from Produksi: not a route step, it changes no progress, queue or WIP, and MULAI
-  never asks for it. The barcode of a kanban item shows the yarns it needs (`needs_of`: BOM columns of its
+  never asks for it. **Only gudang benang records** (the user, 2026-12-25: "secara otomatis di akun leader juga sudah ikut
+  terkonfirmasi"): its "Sudah diberikan ke leader" is one `yarn_entries` receipt, the line's too, shown on the leader's page
+  by the change `yarn`; never a second record or a confirmation by the leader, whose writes are all 403 (`writer` in
+  `routers/yarn.py`; Tambah benang too). A Line select filters the lists; the receiving line is the item's planned one or the
+  one chosen on its card (`line_required` when the kanban names none); a leader opens another line's item only when yarn of it went to their line (`other_line`). The barcode of a kanban item shows the yarns it needs (`needs_of`: BOM columns of its
   `kanban_cells` when the sheet has them (MASTER DATA has none), else Salesforce's BOM of its SKU × qty, read from
-  web-apps' copy on a scan and kept 10 minutes; a material whose code starts with Y is a yarn), "Diterima sekarang"
-  filled in with what is left, so a hand-over as planned is only Simpan. No list: the reason is shown, the item's
+  web-apps' copy on a scan and kept 10 minutes; a material whose code starts with Y is a yarn), "Diberikan sekarang"
+  filled in with what is left, so a hand-over as planned is one press. No list: the reason is shown, the item's
   colours are offered and the need is typed (`estimate_required`), never guessed, and receiving never waits for
-  Salesforce. One RECEIPT per yarn, counted per item over every line; the first may be above the need, the rest (Terima
+  Salesforce. One RECEIPT per yarn, counted per item over every line; the first may be above the need, the rest (Beri
   sisa) only up to it (`over_estimate`). Batches (2026-12-23) are only read and cancelled ("Batch N" in the list).
   EXTRA = Tambah benang for the item with the problem (button on its card, or the repeat-scan reason BENANG_KURANG; no
-  tab of its own since 2026-12-24, the user: one flow from one scan; its list stands under the receipts): always with a reason
+  tab of its own since 2026-12-24, the user: one flow from one scan; its list stands under the receipts; never beside "+ Benang lain",
+  a typed row of the receipt that only an item without a list, nothing received yet, has: `writesYarns` in `lib/yarn.ts`,
+  the user, 2026-12-25): always with a reason
   of `yarn.REASONS` (served by the API, not mirrored in the frontend; LAINNYA needs an explanation of 5 letters,
   mirrored in `lib/yarn.ts`), whose second value presets "Kesalahan worker?"; Ya needs the worker (`operator_badge`:
   who scanned the job, an ID card, a NIK). No limit, no approval. No box on the page takes the focus by itself (the next
-  scan must be read); a scan with changed, unsaved numbers is refused. `yarn_name`: upper case, single spaces. All tables
+  scan must be read); a scan with changed, unsaved numbers is refused, and an item scanned past unconfirmed stays in an orange line on the card (Buka lagi / Abaikan). `yarn_name`: upper case, single spaces. All tables
   are append-only: a wrong entry is cancelled with a reason, stays in the lists as Dibatalkan and is recorded again;
   every sum reads the view `yarn_active`, never `yarn_entries`. `entry_id` from the browser makes a retry idempotent
   (`already_saved` when it differs). An item planned for another line is accepted with a warning and counts at the
   receiving line. Every scan is kept (`yarn_scans`, `POST /api/yarn/scans`; the user, 2026-12-24): from an
   item's second scan on its card says how often it was scanned and asks why with a dropdown (`yarn.SCAN_REASONS`, served
-  by the API; `yarn_scan_reasons`, `RepeatScan.tsx`) before its yarns show; in the list the item's
+  by the API; `yarn_scan_reasons`, `RepeatScan.tsx`) before its yarns show; Batal there takes the scan back (the user, 2026-12-25;
+  `yarn_scan_cancellations`, every count reads the view `yarn_scans_active`, never `yarn_scans`) and brings back what was open before it; in the list the item's
   rows are orange, how often on hover (no Scan column and no line with the reasons, the user, 2026-12-24; Export has both
   as columns), and Detail's Riwayat scan has every scan with its time, who and why (`scanWhy`); other items of the same SO are only told
   (`so_scanned`). The scan box and the item it opens are one card (`ScanCard.tsx` around `ReceiveCard.tsx`); Kecilkan
-  folds it to its title with the item's state (`foldedNote`), any scan or Terima sisa opens it. Terima sisa is no scan. A scan (`what=scan`) never rereads the open form.
+  folds it to its title with the item's state (`foldedNote`), any scan or Beri sisa opens it, and the item drops down in it (`lib/dropDown.ts`, from the height before it) and rolls up again on Batal / Tutup (`rollUp`; both the user, 2026-12-25). Beri sisa and Berikan are no scan. A scan (`what=scan`) never rereads the open form.
   Change type `yarn` (`barcode`; `batch` for an old batch's cancel).
+- **Persiapan Benang** (the user, 2026-12-25; `/siapkan-benang`, admin and the role `yarn`; `app/yarn_ready.py`,
+  `pages/yarn/PrepPage.tsx`, rules in `lib/yarnPrep.ts`, migrations `0042`, `0043`, spec `2026-12-24-yarn-per-kanban-design.md`
+  "Gudang benang"): the yarn warehouse says per kanban item whether its yarn is prepared, nothing else (the user: "hanya bisa
+  memberi tanda"): the items due (HARI) in a period plus every one waiting, **Tandai siap** / Batalkan tanda on the row,
+  whose yarns stand under it by default, one small box each from the Style column on with one number (what is still to be prepared; "45 g dari 245 g" once part was given, ✓ when complete; all three on hover) and no label in front, the whole box in the yarn's colour with the colour's name bold (`lib/yarnColor.ts`: a list of estimates from the names, for gudang benang to check; not in it = a dashed white box, never a near colour; given = a pale tint) (the user, 2026-12-25; the arrow slides a row's away and back, 300ms, the user, 2026-12-25; read per page of the list at once, `POST /api/yarn/ready/yarns`, one Salesforce read, `yarn_needs.read_ahead`); no scan, no grams typed; from 640px the list fills the window and scrolls inside under
+  its pinned header row (the user, 2026-12-25); Size has its own column after Warna, not under Style
+  (the user, 2026-12-25). Tandai siap asks nothing: the pressed row turns green and stays in its place with Batalkan tanda (`hold` /
+  `listed`; filters and sort read it as it was listed, `listedAs`) until another list, filter or sort is chosen or the page is
+  opened again, and a second click on the same button within a second is not read (`isSecondClick`) (the user, 2026-12-25). A mark (`yarn_ready`; one at a time, append-only but for
+  demo marks) holds no line (it shows at the line the kanban names now) and no grams. Sudah diberikan comes by itself from Penerimaan Benang, given in part = Belum
+  disiapkan with "Sisa" (`groupOf`). Every reader of waiting marks reads the view `yarn_ready_open` (ended by the first
+  receipt or Tambah benang after it), never `yarn_ready`; what an item still gets comes from `yarn_item_needs` (its need
+  as of the last mark or receipt; `yarn_ready_items` is history). On Penerimaan Benang the list "Siap diambil (N)" shows
+  them (a leader their line's) and an item without a mark is given with a notice (`rowsFor` ignores the mark).
+  Change `yarn` with `what=ready`.
 - **Demo bar** (the user, 2026-12-21; spec `docs/superpowers/specs/2026-12-21-demo-bar-design.md`, `app/demo.py`,
   `components/DemoBar.tsx`): on staging and `make dev-demo` only, an admin moves a job forward to any status from a
   bar above every page (pieces per route process up to the send step, Kirim ke ST5, Diterima ST5) and resets it
@@ -179,7 +201,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   drops it), `send_to_st5` (`sent_by = 'demo'`) and the receipt at ST5; Reset cancels only those, newest first,
   through `correct_receipt` / `correct_transfer` / `correct_scan` (reason "Reset demo"). Only forward: a lower
   target is refused (`demo_backwards`), Reset is the way back. A page that takes a job's barcode alone registers with
-  `lib/demoPage.ts` (Terima benang: "Scan ke Terima benang"); a receipt or a Tambah
+  `lib/demoPage.ts` (Penerimaan Benang: "Scan ke Penerimaan Benang"); a receipt or a Tambah
   benang saved from it carries `yarn_entries.demo` and Reset cancels it. `make dev-demo` runs on `tracker_demo`, a copy of the
   local database (`make dev-demo-reset` copies it again; `make dev-bg` goes back to `tracker`).
 - **A job of another line** (IMA full, PARWATI takes it): `products.kanban_line` keeps the kanban's
@@ -613,7 +635,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   ('01-05 FCL', month first; the user chose to read it there, 2026-12-22): `app/sf_shipping.py` reads web-apps'
   Salesforce copy (database shopify on reports-vm, the wholesale dashboard's; `SALESFORCE_DATABASE_URL`, role
   `tracker_reader` of `deploy/warehouse-role.sql`, SELECT on `salesforce.sales_order`, and since
-  2026-12-24 `salesforce.product` / `product_detail` for Terima benang) every
+  2026-12-24 `salesforce.product` / `product_detail` for Penerimaan Benang) every
   `SF_SHIPPING_MINUTES` (10) into memory like the shipment feed (one backend process, nothing stored, no
   migration; a failed read keeps the last good one), SO key → Est. Shipment, mode as the dashboard's
   `SHIPPING_SQL` (FCL first, then AIR). Never for SY jobs (Shopify '#265964'). `product_brief` and
@@ -761,11 +783,13 @@ ATT. HEADER cards and the SWEATER route by `0021` (`excel_flow_master_data`); th
 - **Login and roles** (`app/routers/auth.py`, `app/deps.py`, migrations `0006`, `0018`): users log in with
   username + password (scrypt) into a signed `pt_session` cookie that carries only the user id; the
   account is re-read on every request, so deactivating it logs it out. The page's session check asks again when the request got
-  no answer (`lib/session.ts`): only a 401 or a server that stays unreachable leads to /login. Three roles: `admin` opens
-  everything; `leader` (has a `line_id`) opens /scan, /terima-benang, /hp, /dashboard and only the line
+  no answer (`lib/session.ts`): only a 401 or a server that stays unreachable leads to /login. Four roles: `admin` opens
+  everything; `leader` (has a `line_id`) opens /scan, /terima-benang (to look only), /hp, /dashboard and only the line
   stations of their own line, never ST5; `warehouse` (Gudang ST5, no line; the account `gudang`) opens
   /st5, /hp, /dashboard, /laporan-gudang and only ST5 stations (`default_action = SELESAI`), and
-  edits receipts. Stations go through `check_station_access` (choices, claim, remote-scan, receipt
+  edits receipts. The fourth, `yarn` (Gudang benang, no line; the user, 2026-12-25), opens only /siapkan-benang and /terima-benang:
+  `current_user` and `read_access` refuse it, so a new endpoint is closed to it unless it asks for `any_user` or names
+  the role (`tests/test_yarn_ready.py` walks every route). Stations go through `check_station_access` (choices, claim, remote-scan, receipt
   edits); Daftar Produksi and Kirim ke ST5 through `check_line_access` (leader's own line). The env
   admin (username `admin`, `ADMIN_PASSWORD`, user id 0) always works. Screen access is mirrored in
   `frontend/src/lib/auth.ts` (`SCREENS`); a TV with a read key may show /dashboard without login.
@@ -869,8 +893,11 @@ row (each call builds a formatter: seconds on a list of thousands); pass `useCol
 while the data is the same (state or `useMemo`) and its columns as a constant, so filter and sort run only
 when they change; a filter menu draws at most 200 values (search finds the rest). Every screen but the kiosk
 (`ScanPage`, cached by the service worker for offline starts) is `lazy` in `App.tsx`; `main.tsx` reloads once
-when a tab left open across a deploy asks for a file the new build no longer has. A hidden tab skips the
-change feed and catches up once when shown (`hiddenGate` in `lib/useEventStream.ts`, screens with `reconnect`).
+when a tab left open across a deploy asks for a file the new build no longer has. A login
+in such a tab loads the page again first when the server has a newer build (`isOutdated` in `lib/build.ts`; the user,
+2026-12-25: old code did not know the new role, so the menu was empty). A hidden tab skips the
+change feed and catches up once when shown (`hiddenGate` in `lib/useEventStream.ts`, screens with `reconnect`). A stream the proxy answered with 502
+(a deploy) is closed for good by the browser, so the hook opens it again itself (`reopenDelay`).
 Messages are toasts: `toast.add({ title, description, type })` (`components/ui/toast-manager.ts`; the
 shadcn base Toast on `@base-ui/react`, `<Toaster />` in `main.tsx`); they hide by themselves, errors
 after 8 s.

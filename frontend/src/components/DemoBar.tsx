@@ -70,7 +70,7 @@ export default function DemoBar() {
   // fill as with a scanner); "Langsung" writes the transactions at once, as on every other page.
   const kiosk = useDemoKiosk()
   const [direct, setDirect] = useState(false)
-  // A page that takes a job's barcode alone (Terima benang): the chosen job is scanned into it.
+  // A page that takes a job's barcode alone (Penerimaan Benang): the chosen job is scanned into it.
   const page = useDemoPage()
   // Pinned at the top of the window (the user, 2026-12-21): its height goes to --demo-bar-h, so the
   // pages' own pinned title bars sit under it (index.css top-page / h-page). It wraps on a narrow window.

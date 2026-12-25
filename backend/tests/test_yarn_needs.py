@@ -25,11 +25,11 @@ def salesforce(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     """A Salesforce copy that answers `rows` (or fails with `error`), and how often it was read."""
     state: dict[str, Any] = {"rows": [], "error": None, "reads": 0}
 
-    def read(sku: str) -> list[dict[str, Any]]:
+    def read(skus: list[str]) -> dict[str, list[dict[str, Any]]]:
         state["reads"] += 1
         if state["error"]:
             raise state["error"]
-        return list(state["rows"])
+        return {sku: list(state["rows"]) for sku in skus}
 
     monkeypatch.setattr(get_settings(), "salesforce_database_url", "postgresql://x")
     monkeypatch.setattr(yarn_needs, "_read", read)
@@ -112,6 +112,32 @@ def test_why_there_is_no_list(salesforce: dict[str, Any]) -> None:
     assert salesforce["reads"] == 2  # after a failure the next scan does not wait again
 
 
+def test_a_page_of_items_is_one_read(salesforce: dict[str, Any]) -> None:
+    salesforce["rows"] = [{"bom1__c": "YCA NAVY", "bom1qty__c": 0.2}]
+    page = [
+        product(),
+        product(sku="SKU2"),
+        product(sku=None),
+        product(sku="SKU3", BOM1="YCA X", BOM1TTL="1"),  # its kanban has the list
+    ]
+    yarn_needs.read_ahead(page)
+    assert [list(yarn_needs.needs_of(p).yarns) for p in page] == [
+        ["YCA NAVY"],
+        ["YCA NAVY"],
+        [],
+        ["YCA X"],
+    ]
+    yarn_needs.read_ahead(page)
+    assert salesforce["reads"] == 1
+    # Salesforce down: one wait for the whole page, not one per item.
+    salesforce["error"] = psycopg.OperationalError("password=secret")
+    more = [product(sku=f"NEW{n}") for n in range(5)]
+    yarn_needs.read_ahead(more)
+    yarn_needs.read_ahead(more)
+    assert {yarn_needs.needs_of(p).problem for p in more} == {yarn_needs.UNREADABLE}
+    assert salesforce["reads"] == 2
+
+
 def test_the_query_reads_the_copy(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """The real SQL, on tables shaped like web-apps' copy (made in the test database)."""
     with get_engine().begin() as conn:
@@ -132,7 +158,9 @@ def test_the_query_reads_the_copy(client: TestClient, monkeypatch: pytest.Monkey
         address = get_engine().url.render_as_string(hide_password=False)
         monkeypatch.setattr(get_settings(), "salesforce_database_url", address)
         yarn_needs.forget()
-        assert yarn_needs.needs_of(product(qty=2)).yarns == {"YCA NAVY": 430}
+        page = [product(qty=2), product(sku="NONE")]
+        yarn_needs.read_ahead(page)
+        assert [yarn_needs.needs_of(p).yarns for p in page] == [{"YCA NAVY": 430}, {}]
     finally:
         yarn_needs.forget()
         with get_engine().begin() as conn:

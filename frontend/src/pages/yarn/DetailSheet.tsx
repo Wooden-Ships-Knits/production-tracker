@@ -15,19 +15,19 @@ interface Detail {
   sub: string
   yarns: { yarn: string; estimate_g: number | null; received_g: number }[]
   /** `line`: who received it, when that may differ per receipt. */
-  entries: (YarnReceipt & { line?: string; mayCancel: boolean })[]
+  entries: (YarnReceipt & { line?: string })[]
   /** The first one first; null = a batch, which was never scanned. */
   scans: YarnScan[] | null
 }
 
-async function read(of: DetailOf, admin: boolean): Promise<Detail> {
+async function read(of: DetailOf): Promise<Detail> {
   if ('batchId' in of) {
     const batch = await yarnApi.batch(of.batchId)
     return {
       title: `Batch ${batch.number}`,
       sub: `Line ${batch.line} · ${dayTime(batch.at)} · dari sebelum benang diterima per kanban`,
       yarns: batch.yarns,
-      entries: batch.entries.map((e) => ({ ...e, mayCancel: true })),
+      entries: batch.entries,
       scans: null,
     }
   }
@@ -36,8 +36,7 @@ async function read(of: DetailOf, admin: boolean): Promise<Detail> {
     title: jobText(job.product) || job.product.barcode,
     sub: `${jobSub(job.product)} · barcode ${job.product.barcode}`,
     yarns: job.yarns,
-    // A leader cancels only what their own line received (the server checks it too).
-    entries: job.receipts.map((e) => ({ ...e, mayCancel: admin || e.line === job.line })),
+    entries: job.receipts,
     scans: [...job.scans].reverse(),
   }
 }
@@ -87,8 +86,8 @@ function Scans({ scans }: { scans: YarnScan[] }) {
   )
 }
 
-/** One receipt, with Batalkan while it still counts. */
-function Receipt({ entry, onCancelled }: { entry: Detail['entries'][number]; onCancelled: () => void }) {
+/** One receipt, with Batalkan while it still counts (`writer`). */
+function Receipt({ entry, writer, onCancelled }: { entry: Detail['entries'][number]; writer: boolean; onCancelled: () => void }) {
   const [asking, setAsking] = useState(false)
   const gone = entry.cancelled
   return (
@@ -99,7 +98,7 @@ function Receipt({ entry, onCancelled }: { entry: Detail['entries'][number]; onC
         </p>
         <div className="flex items-center gap-3">
           <span className="text-body-sm tabular-nums text-muted">{dayTime(entry.at)}</span>
-          {!gone && !asking && entry.mayCancel && (
+          {!gone && !asking && writer && (
             <button type="button" className={rowButton} onClick={() => setAsking(true)}>
               Batalkan
             </button>
@@ -107,7 +106,7 @@ function Receipt({ entry, onCancelled }: { entry: Detail['entries'][number]; onC
         </div>
       </div>
       <p className="text-body">
-        Diterima oleh <span className="font-semibold">{entry.actor}</span>
+        Dicatat oleh <span className="font-semibold">{entry.actor}</span>
         {entry.line && <> · line {entry.line}</>} · permintaan {grams(entry.estimate_g)}
       </p>
       {gone && (
@@ -121,15 +120,16 @@ function Receipt({ entry, onCancelled }: { entry: Detail['entries'][number]; onC
 }
 
 /** Detail of a kanban item's yarn: what it needs and got of each yarn, every scan of it and why it was scanned again, and
- * every receipt (cancelled ones too), newest first. A wrong receipt is cancelled here, with a reason, and recorded again. */
+ * every receipt (cancelled ones too), newest first. A wrong receipt is cancelled here by
+ * who may write (`writer`: gudang benang, an admin), with a reason, and recorded again. */
 export default function DetailSheet({
   of,
-  admin,
+  writer,
   onClose,
   onChanged,
 }: {
   of: DetailOf
-  admin: boolean
+  writer: boolean
   onClose: () => void
   onChanged: () => void
 }) {
@@ -138,7 +138,7 @@ export default function DetailSheet({
   // Counts up to read it again after a cancel.
   const [again, setAgain] = useState(0)
 
-  const load = useEffectEvent(() => read(of, admin))
+  const load = useEffectEvent(() => read(of))
   useEffect(() => {
     let live = true
     load()
@@ -213,6 +213,7 @@ export default function DetailSheet({
                 <Receipt
                   key={e.entry_id}
                   entry={e}
+                  writer={writer}
                   onCancelled={() => {
                     setAgain((n) => n + 1)
                     onChanged()

@@ -1,42 +1,32 @@
-import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { panelFooter, panelThead } from '../../components/panel.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
-import { ApiError, yarnApi, type YarnJob, type YarnScanReasonChoice } from '../../lib/api.ts'
-import { shortSo } from '../../lib/format.ts'
+import { yarnApi, type YarnJob, type YarnScanReasonChoice } from '../../lib/api.ts'
+import { dropDown, type Drop } from '../../lib/dropDown.ts'
+import { hhmm } from '../../lib/format.ts'
 import { numberFormat } from '../../lib/intl.ts'
-import { formProblem, grams, isDirty, itemsOf, newRow, repeatOf, rowsFor, skipped, yarnName, type YarnFormRow } from '../../lib/yarn.ts'
-import { StockText } from '../scan/ShipInfo.tsx'
+import { formProblem, grams, isComplete, isDirty, itemsOf, newRow, overNeed, repeatOf, rowsFor, skipped, writesYarns, yarnName, type YarnFormRow } from '../../lib/yarn.ts'
+import ItemHead from './ItemHead.tsx'
 import RepeatScan from './RepeatScan.tsx'
-import { field, jobText, right, rowButton, targetDay, td, th } from './yarnText.ts'
+import { failText, field, fullDate, gramCell, jobText, phoneLabel, phoneName, phoneRow, right, rowButton, td, th } from './yarnText.ts'
 
-const gramCell = `${field} w-32 text-right tabular-nums max-sm:w-full`
-// On a phone a yarn takes two lines (its name, then the numbers), so no box is off the screen.
-const phoneRow = 'border-t border-line max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:items-center max-sm:pr-2.5'
-const phoneName = 'max-sm:col-span-3'
-const phoneLabel = 'text-muted sm:hidden'
-
-const SOURCE = { KANBAN: 'Daftar bahan dari kanban', SALESFORCE: 'Daftar bahan dari Salesforce' }
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-caption text-muted">{label}</dt>
-      <dd className="text-body font-semibold">{children}</dd>
-    </div>
-  )
-}
-
-/** One kanban item at the yarn warehouse (the user, 2026-12-24): which yarns it needs, how many grams, what was
- * received, and "Diterima sekarang" already filled in with what is left, so a hand-over as planned is only Simpan.
+/** One kanban item at the yarn warehouse (the user, 2026-12-24): which yarns it needs, how many grams, what was given,
+ * and "Diberikan sekarang" already filled in with what is left, so a hand-over as planned is one press on "Sudah
+ * diberikan ke leader" (the user, 2026-12-25: that is the line's receipt too, the leader confirms nothing).
  * Without a list of materials its colours are shown and the need is typed. An item scanned again first asks why
  * (RepeatScan); its yarns show once that is answered. It stands in the scan's own card (ScanCard; the user,
- * 2026-12-24: one container). The page gives it a new `key` for every item opened. */
+ * 2026-12-24: one container) and drops down in it after a scan (the user, 2026-12-25). The page gives it a new `key`
+ * for every item opened. */
 export default function ReceiveCard({
   job,
   scan,
   names,
+  lines,
   demo,
+  drop,
+  onLine,
   onExplained,
+  onScanCancelled,
   onDirty,
   onSaving,
   onSaved,
@@ -44,24 +34,34 @@ export default function ReceiveCard({
   onClose,
 }: {
   job: YarnJob
-  /** The scan that opened it; null = opened with Terima sisa. */
+  /** The scan that opened it; null = opened with Beri sisa or Berikan. */
   scan: string | null
   /** Yarn names to choose from while typing. */
   names: string[]
+  /** The lines that can get yarn. */
+  lines: string[]
   /** The demo bar gave this item: its receipts are marked, so Reset job ini finds them. */
   demo: boolean
+  /** How it slides open; null = shown at once (read again because something changed elsewhere). */
+  drop: Drop | null
+  /** The yarn goes to this line; what was typed stays. */
+  onLine: (line: string) => void
   /** Why it was scanned again is saved (or was already): the item as it is now. */
   onExplained: (job: YarnJob, next: YarnScanReasonChoice['next']) => void
+  /** Batal there: the scan counts no more, the item as it is now. */
+  onScanCancelled: (job: YarnJob) => Promise<void>
   onDirty: (dirty: boolean) => void
   onSaving: (saving: boolean) => void
   onSaved: () => void
-  /** Tambah benang for this item. */
+  /** Tambah benang for this item; its button is not there while the yarns are written down here (`writesYarns`). */
   onExtra: () => void
   onClose: () => void
 }) {
-  // The rows' ids are kept until the save succeeds, so pressing Simpan again after a network error stores them once.
+  // The rows' ids are kept until the save succeeds, so pressing the button again after a network error stores them once.
   const [rows, setRows] = useState<YarnFormRow[]>(() => rowsFor(job))
   const [busy, setBusy] = useState(false)
+  // Set at once: a second click before the next draw sends nothing.
+  const sending = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLFormElement>(null)
@@ -75,10 +75,11 @@ export default function ReceiveCard({
     tellDirty(dirty)
   }, [dirty])
   // Opened from the list below: bring it into view. No box takes the focus, so the next item can be scanned at once.
-  // In braces: newer Chrome's scrollIntoView returns a promise, which React would call as the effect's cleanup.
-  useEffect(() => {
+  // Before it slides open: at its full height, the scroll lands where the whole item is on screen.
+  useLayoutEffect(() => {
     card.current?.scrollIntoView({ block: 'nearest' })
   }, [])
+  useLayoutEffect(() => (drop && card.current ? dropDown(card.current, drop) : undefined), [drop])
   useEffect(() => {
     if (added.current === null) return
     form.current?.querySelector<HTMLInputElement>(`[data-name="${added.current}"]`)?.focus()
@@ -87,9 +88,11 @@ export default function ReceiveCard({
 
   const { product } = job
   const asking = repeatOf(job, scan)
+  const writing = writesYarns(job)
   const problem = formProblem(job, rows)
-  const complete = job.yarns.length > 0 && job.yarns.every((y) => y.left_g === 0)
+  const complete = isComplete(job)
   const left = skipped(rows)
+  const over = overNeed(rows)
   const change = (id: string, part: Partial<YarnFormRow>) => {
     setError(null)
     setRows((list) => list.map((r) => (r.id === id ? { ...r, ...part } : r)))
@@ -100,10 +103,10 @@ export default function ReceiveCard({
     setRows((list) => [...list, row])
   }
 
-  /** Enter goes to the next box and, after the last one, to Simpan. */
+  /** Enter goes to the next box and, after the last one, to the button. */
   function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
     if (e.key !== 'Enter' || e.repeat) return
-    // The page listens for scans, which takes Enter away from every button (useScanner): press Simpan here.
+    // The page listens for scans, which takes Enter away from every button (useScanner): press it here.
     if (e.target === saveButton.current) void save()
     if (!(e.target instanceof HTMLInputElement)) return
     e.preventDefault()
@@ -114,7 +117,8 @@ export default function ReceiveCard({
   }
 
   async function save() {
-    if (busy || problem) return
+    if (sending.current || problem) return
+    sending.current = true
     setBusy(true)
     onSaving(true)
     setError(null)
@@ -123,8 +127,8 @@ export default function ReceiveCard({
       await yarnApi.receive({ barcode: product.barcode, line: job.line, items, ...(demo && { demo }) })
       const total = items.reduce((sum, i) => sum + i.qty_g, 0)
       toast.add({
-        title: `Benang diterima: ${grams(total)}`,
-        description: `${jobText(product)} · Line ${job.line} · ${items.length} benang`,
+        title: 'Tersimpan',
+        description: `${jobText(product)}: ${grams(total)} (${items.length} benang) sudah diberikan ke line ${job.line}`,
         type: 'success',
       })
       // No box keeps the focus, so the next scan is read.
@@ -132,7 +136,8 @@ export default function ReceiveCard({
       onSaving(false)
       onSaved()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi')
+      setError(failText(e, 'Belum tersimpan: server tidak terhubung. Isian tetap ada, tekan tombolnya lagi'))
+      sending.current = false
       setBusy(false)
       onSaving(false)
     }
@@ -151,8 +156,8 @@ export default function ReceiveCard({
   )
   const qtyBox = (r: YarnFormRow) => (
     <input
-      placeholder="diterima"
-      aria-label={`${yarnName(r.yarn) || 'Benang baru'}: diterima sekarang, dalam gram`}
+      placeholder="diberikan"
+      aria-label={`${yarnName(r.yarn) || 'Benang baru'}: diberikan sekarang, dalam gram`}
       inputMode="numeric"
       autoComplete="off"
       className={gramCell}
@@ -164,48 +169,64 @@ export default function ReceiveCard({
 
   return (
     <div ref={card} role="group" aria-labelledby="receive-title" className="scroll-mt-32 border-t border-line">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4">
-        {product.image_thumb_url && (
-          <img src={product.image_thumb_url} alt="" className="size-20 shrink-0 rounded-lg border border-line object-cover" />
-        )}
-        <div className="grid min-w-0 flex-1 basis-72 gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <h3 id="receive-title" className="text-h3 font-semibold">
-              {[product.style, product.color].filter(Boolean).join(' · ') || product.barcode}
-            </h3>
-            {!asking && (
-              <button
-                type="button"
-                className={rowButton}
-                disabled={busy}
-                onClick={(e) => {
-                  e.currentTarget.blur()
-                  onExtra()
-                }}
-              >
-                Tambah benang
-              </button>
-            )}
-          </div>
-          <dl className="flex flex-wrap gap-x-7 gap-y-2">
-            <Fact label="SO">{shortSo(product.so_number) ?? '–'}</Fact>
-            <Fact label="Size">{product.size ?? '–'}</Fact>
-            <Fact label="Qty">{product.qty} pcs</Fact>
-            <Fact label="Akun">{product.account ?? '–'}</Fact>
-            <Fact label="Stock?">
-              <StockText stock={product.stock} />
-            </Fact>
-            <Fact label="HARI">{targetDay(product.target_date)}</Fact>
-            <Fact label="Line penerima">{job.line}</Fact>
-            <Fact label="Barcode">
-              <span className="tabular-nums">{product.barcode}</span>
-            </Fact>
-          </dl>
-        </div>
-      </div>
-      <RepeatScan job={job} asking={asking} onExplained={onExplained} />
-      {!asking && (other || job.problem) && (
+      <ItemHead
+        product={product}
+        titleId="receive-title"
+        line={{
+          label: 'Line penerima',
+          value: asking ? (
+            job.line
+          ) : (
+            <select
+              aria-label="Line penerima"
+              className="-ml-2 h-9 rounded-lg border border-line bg-paper pl-2 text-body font-semibold text-ink"
+              value={job.line}
+              disabled={busy}
+              onChange={(e) => {
+                // It keeps no focus, so the scanner's next Enter never changes it.
+                e.target.blur()
+                onLine(e.target.value)
+              }}
+            >
+              {(lines.includes(job.line) ? lines : [job.line, ...lines]).map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+          ),
+        }}
+        aside={
+          !asking &&
+          !writing && (
+            <button
+              type="button"
+              className={rowButton}
+              disabled={busy}
+              onClick={(e) => {
+                e.currentTarget.blur()
+                onExtra()
+              }}
+            >
+              Tambah benang
+            </button>
+          )
+        }
+      />
+      <RepeatScan job={job} asking={asking} onExplained={onExplained} onCancelled={onScanCancelled} />
+      {!asking && (other || job.problem || job.ready || !complete) && (
         <div className="grid gap-2 px-5 pb-4">
+          {job.ready ? (
+            <p className="rounded-lg bg-kale-soft px-4 py-2.5 text-body text-kale-ink">
+              <strong>✓ Sudah disiapkan</strong> oleh {job.ready.actor}, {fullDate(job.ready.at)} {hhmm(job.ready.at)}
+            </p>
+          ) : (
+            !complete && (
+              <p className="rounded-lg bg-sun-soft px-4 py-2.5 text-body text-sun-ink">
+                ! Belum ditandai siap di Persiapan Benang. Benangnya tetap bisa diberikan.
+              </p>
+            )
+          )}
           {other && (
             <p className="rounded-lg bg-sun-soft px-4 py-2.5 text-body text-sun-ink">
               ! Kanban ini direncanakan untuk line <strong>{other}</strong>, benangnya dicatat ke line <strong>{job.line}</strong>.
@@ -243,8 +264,8 @@ export default function ReceiveCard({
                 <tr>
                   <th className={th}>Benang</th>
                   <th className={`${th} text-right`}>Permintaan (g)</th>
-                  <th className={`${th} text-right`}>Sudah diterima</th>
-                  <th className={`${th} text-right`}>Diterima sekarang (g)</th>
+                  <th className={`${th} text-right`}>Sudah diberikan</th>
+                  <th className={`${th} text-right`}>Diberikan sekarang (g)</th>
                   <th className={`${th} w-full`} aria-label="Hapus" />
                 </tr>
               </thead>
@@ -268,10 +289,11 @@ export default function ReceiveCard({
                         )}
                       </td>
                       <td className={`${td} ${right}`}>
-                        <span className={phoneLabel}>ada </span>
+                        <span className={phoneLabel}>sudah diberikan </span>
                         {grams(y.received_g)}
                       </td>
-                      <td className={`${td} text-right ${row ? 'max-sm:col-span-3 max-sm:pl-5' : ''}`}>
+                      <td className={`${td} text-right max-sm:col-span-3 max-sm:pl-5 ${row ? '' : 'max-sm:pt-0 max-sm:text-left'}`}>
+                        {row && <span className={`${phoneLabel} mb-1 block text-left`}>Diberikan sekarang (g)</span>}
                         {row ? qtyBox(row) : <span className="font-semibold text-kale-ink">✓ Lengkap</span>}
                       </td>
                       <td className="max-sm:hidden" />
@@ -313,17 +335,19 @@ export default function ReceiveCard({
                       </td>
                     </tr>
                   ))}
-                <tr className="border-t border-line max-sm:block">
-                  <td colSpan={5} className="px-2.5 py-1.5 max-sm:block">
-                    <button type="button" className="h-9 text-body font-semibold text-blue hover:underline" onClick={addRow}>
-                      + Benang lain
-                    </button>
-                  </td>
-                </tr>
+                {writing && (
+                  <tr className="border-t border-line max-sm:block">
+                    <td colSpan={5} className="px-2.5 py-1.5 max-sm:block">
+                      <button type="button" className="h-9 text-body font-semibold text-blue hover:underline" onClick={addRow}>
+                        + Benang lain
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-          {(job.source || job.extras.length > 0) && (
+          {(job.extras.length > 0 || job.others.length > 0) && (
             <div className="grid gap-1 border-t border-line px-5 py-3 text-body-sm text-muted">
               {job.extras.length > 0 && (
                 <p>
@@ -333,7 +357,7 @@ export default function ReceiveCard({
               )}
               {job.others.length > 0 && (
                 <p>
-                  Bahan lain di daftar, tidak diterima di sini:{' '}
+                  Bahan lain di daftar, tidak dicatat di sini:{' '}
                   <span className="text-ink">
                     {job.others
                       .map((o) => (o.qty === null ? o.name : `${o.name} × ${numberFormat({ maximumFractionDigits: 2 }).format(o.qty)}`))
@@ -341,29 +365,37 @@ export default function ReceiveCard({
                   </span>
                 </p>
               )}
-              {job.source && <p>{SOURCE[job.source]}, dihitung untuk {product.qty} pcs</p>}
             </div>
           )}
           <footer className={panelFooter}>
-            <p
-              role="status"
-              className={`min-w-0 flex-1 basis-60 ${error ? 'font-semibold text-red' : complete && !dirty ? 'font-semibold text-kale-ink' : 'text-muted'}`}
-            >
-              {error
-                ? `✕ ${error}`
-                : complete && !dirty
-                  ? `✓ ${problem}`
-                  : dirty && problem
-                    ? problem
-                    : dirty && left.length > 0
-                      ? `Belum diisi, tidak ikut disimpan: ${left.join(', ')}`
-                      : 'Ubah jumlahnya kalau yang diterima berbeda'}
-            </p>
-            <div className="flex gap-2">
+            <div role="status" className="grid min-w-0 flex-1 basis-60 gap-0.5">
+              {error ? (
+                <p className="font-semibold text-red">✕ {error}</p>
+              ) : complete && !dirty ? (
+                <p className="font-semibold text-kale-ink">✓ {problem}</p>
+              ) : problem ? (
+                <p className={dirty ? 'font-semibold text-sun-ink' : 'text-muted'}>
+                  {dirty && '! '}
+                  {problem}
+                </p>
+              ) : over.length === 0 && !(dirty && left.length > 0) ? (
+                <p className="text-muted">Ubah jumlahnya kalau yang diberikan berbeda</p>
+              ) : (
+                <>
+                  {over.length > 0 && (
+                    <p className="font-semibold text-sun-ink">! {over.join(', ')} lebih banyak dari permintaan. Periksa lagi.</p>
+                  )}
+                  {dirty && left.length > 0 && (
+                    <p className="font-semibold text-sun-ink">! Belum diisi, tidak ikut disimpan: {left.join(', ')}</p>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="flex gap-2 max-sm:w-full max-sm:flex-col-reverse">
               <button
                 type="button"
                 disabled={busy}
-                className="h-10 rounded-lg px-4 text-body font-semibold hover:bg-subtle"
+                className="h-12 rounded-lg px-4 text-body font-semibold hover:bg-subtle"
                 onClick={(e) => {
                   e.currentTarget.blur()
                   onClose()
@@ -375,9 +407,9 @@ export default function ReceiveCard({
                 ref={saveButton}
                 type="submit"
                 aria-disabled={busy || problem !== null}
-                className="h-10 rounded-lg bg-blue px-6 text-body font-semibold text-paper shadow-sm hover:bg-blue-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-blue"
+                className="h-12 rounded-lg bg-blue px-6 text-body-lg font-semibold text-paper shadow-sm hover:bg-blue-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-blue"
               >
-                {busy ? 'Menyimpan…' : 'Simpan'}
+                {busy ? 'Menyimpan…' : 'Sudah diberikan ke leader'}
               </button>
             </div>
           </footer>

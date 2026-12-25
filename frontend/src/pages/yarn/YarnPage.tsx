@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import FilterPanel from '../../components/FilterPanel.tsx'
 import { pageX, titleRow } from '../../components/page.ts'
 import { toast } from '../../components/ui/toast-manager.ts'
 import {
@@ -16,10 +17,11 @@ import {
 import { useAuth } from '../../lib/auth.ts'
 import { classifyScan } from '../../lib/classify.ts'
 import { registerDemoPage } from '../../lib/demoPage.ts'
+import { rollUp, type Drop } from '../../lib/dropDown.ts'
 import { num } from '../../lib/format.ts'
 import { newScanId } from '../../lib/stationStore.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import { extraTotal, foldedNote, grams, repeatOf, SAME_SCAN_MS, totalsOf } from '../../lib/yarn.ts'
+import { extraTotal, foldedNote, grams, isComplete, repeatOf, SAME_SCAN_MS, totalsOf } from '../../lib/yarn.ts'
 import { Kpi } from '../report/Card.tsx'
 import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
 import { useScanner } from '../scan/useScanner.ts'
@@ -28,34 +30,42 @@ import DetailSheet, { type DetailOf } from './DetailSheet.tsx'
 import ExtraList from './ExtraList.tsx'
 import ExtraSheet from './ExtraSheet.tsx'
 import ReceiveCard from './ReceiveCard.tsx'
+import ReadyList from './ReadyList.tsx'
 import ScanCard from './ScanCard.tsx'
 import YarnDialog from './YarnDialog.tsx'
 import YarnList from './YarnList.tsx'
-import { ghost, jobSub, jobText } from './yarnText.ts'
+import { failText, ghost, jobSub, jobText, rowButton, targetDay } from './yarnText.ts'
 
-const EMPTY: YarnData = { rows: [], extras: [], lines: [], reasons: [] }
-/** The kanban item on screen; `scan`: the scan that opened it, null = opened with Terima sisa. */
+const EMPTY: YarnData = { rows: [], extras: [], ready: [], lines: [], reasons: [] }
+/** The kanban item on screen; `scan`: the scan that opened it, null = opened with Beri sisa or Berikan. */
 interface Opened {
   job: YarnJob
   demo: boolean
   scan: string | null
+  /** How it slides open (the user, 2026-12-25); null = shown at once. */
+  drop: Drop | null
+  /** What this scan took the place of: Batal at the question why brings it back. */
+  before: Opened | null
 }
-const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Tidak terhubung ke server, coba lagi')
 
-/** Terima benang (the user, 2026-12-24; spec docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md): at the yarn
- * warehouse a kanban item's barcode is scanned and shows at once which yarns it needs, in grams; what is handed over is
- * received for that item. Every scan is counted: from an item's second one on, the page first asks why it is scanned
+const clock = () => Date.now()
+
+/** Penerimaan Benang (the user, 2026-12-24; spec docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md): gudang
+ * benang scans a kanban item's barcode, which shows at once the yarns it needs, in grams, and confirms what it gave to
+ * the leader. That one record is the line's receipt too: the leader's page only shows it, by itself, and confirms
+ * nothing (the user, 2026-12-25). Every scan is counted: from an item's second one on, the page first asks why it is scanned
  * again (the user, 2026-12-24). Tambah benang (more yarn, with its reason and worker) starts from that same item's card,
  * and its list stands under the receipts: one flow from one scan, no tab of its own (the user, 2026-12-24).
- * Apart from Produksi: nothing here changes a job's processes. A leader records for their own line, an admin for the
- * line chosen in the title bar (else the item's planned one). */
+ * Apart from Produksi: nothing here changes a job's processes. The yarn goes to the item's planned line unless another
+ * is chosen on its card; the Line filter only filters what is shown. */
 export default function YarnPage() {
   const { user } = useAuth()
-  const admin = user?.role === 'admin'
+  /** Gudang benang and an admin give yarn, for every line; a leader only sees their own line's. */
+  const writer = user?.role === 'admin' || user?.role === 'yarn'
   const [params, setParams] = useSearchParams()
   const from = params.get('from') ?? daysAgo(0)
   const to = params.get('to') ?? daysAgo(0)
-  const line = admin ? params.get('line') || null : null
+  const line = writer ? params.get('line') || null : null
 
   const [data, setData] = useState<YarnData>(EMPTY)
   const [names, setNames] = useState<string[]>([])
@@ -65,11 +75,19 @@ export default function YarnPage() {
   // The kanban item on screen. `card` counts up for a fresh form every time one is opened.
   const [open, setOpen] = useState<Opened | null>(null)
   const [card, setCard] = useState(0)
+  // It is rolling up after Batal: still drawn, but closed for everything else (a scan opens the next one at once).
+  const [closing, setClosing] = useState(false)
+  const leaving = useRef<object | null>(null)
   // The scan's card is folded to its title (Kecilkan; the user, 2026-12-24). Open again on every load and every scan.
   const [folded, setFolded] = useState(false)
   const saving = useRef(false)
   const extras = useRef<HTMLDivElement>(null)
+  const item = useRef<HTMLDivElement>(null)
   const [opening, setOpening] = useState(false)
+  /** Opened without a line of its own (its kanban names none): asked for before it opens. */
+  const [lineless, setLineless] = useState<{ barcode: string; demo: boolean; counted: boolean } | null>(null)
+  /** Scanned past without being confirmed, the latest first: said until opened again, given or put aside. */
+  const [missed, setMissed] = useState<YarnJob[]>([])
   const [extra, setExtra] = useState<{ job: YarnJob; demo: boolean } | null>(null)
   const [detail, setDetail] = useState<DetailOf | null>(null)
   const [cancelling, setCancelling] = useState<YarnExtraRow | null>(null)
@@ -105,7 +123,7 @@ export default function YarnPage() {
       setProblem(null)
     } catch (e) {
       if (mine !== asked.current) return
-      setProblem(e instanceof ApiError ? e.message : 'Server tidak bisa dihubungi. Data di layar adalah data terakhir.')
+      setProblem(failText(e, 'Server tidak bisa dihubungi. Data di layar adalah data terakhir.'))
     } finally {
       if (mine === asked.current) setLoading(false)
     }
@@ -118,15 +136,16 @@ export default function YarnPage() {
 
   // Only a help while typing: without them any name can still be typed.
   useEffect(() => {
+    if (!writer) return
     let live = true
     yarnApi
-      .names(line)
+      .names(null)
       .then((next) => live && setNames(next))
       .catch(() => undefined)
     return () => {
       live = false
     }
-  }, [line, card])
+  }, [writer, card])
 
   function scheduleLoad() {
     if (reload.current) clearTimeout(reload.current)
@@ -139,30 +158,52 @@ export default function YarnPage() {
     [],
   )
 
+  const settle = (barcode: string) => setMissed((list) => list.filter((j) => j.product.barcode !== barcode))
   /** Show this item (null: none), as it is on the server now. */
   function showItem(next: Opened | null) {
+    leaving.current = null
+    setClosing(false)
     setOpen(next)
+    if (next) settle(next.job.product.barcode)
     setDirty(false)
     setCard((n) => n + 1)
   }
+  /** Slides open from the height the card's item has now (none: 0). `fresh`: a scan or Beri sisa, not the same item
+   * going on. */
+  const dropFrom = (fresh: boolean): Drop => ({ from: item.current?.offsetHeight ?? 0, fresh })
+  /** Batal, Tutup (the user, 2026-12-25): the item rolls up to the scan box, then `next` drops down (none: the card is
+   * empty). `part`: the same item stays, only this part of it rolls up. A scan meanwhile goes first. */
+  async function closeItem(next: Opened | null, part?: string) {
+    const mine = {}
+    leaving.current = mine
+    setClosing(true)
+    setDirty(false)
+    const block = item.current?.querySelector<HTMLElement>(part ?? ':scope > *')
+    // Another item takes its place: the height stays, so the page under it does not jump up and down.
+    if (block) await rollUp(block, next && !part ? block.offsetHeight : 0)
+    if (leaving.current === mine) showItem(next && { ...next, drop: dropFrom(!part) })
+  }
+  /** The item on screen, none while it rolls up. */
+  const shown = closing ? null : open
   /** Scanned again and nobody said why yet: that comes first. */
-  const asking = open !== null && repeatOf(open.job, open.scan) !== null
+  const asking = shown !== null && repeatOf(shown.job, shown.scan) !== null
   // The item on screen was received or cancelled elsewhere: read it again, unless numbers are being typed (the server
   // still refuses more than what is left).
   function reread() {
-    if (!open || dirty || saving.current || asking) return
+    if (!shown || dirty || saving.current || asking) return
     const mine = ++jobAsked.current
     yarnApi
-      .job(open.job.product.barcode, open.job.line)
-      .then((job) => mine === jobAsked.current && showItem({ ...open, job }))
+      .job(shown.job.product.barcode, shown.job.line)
+      .then((job) => mine === jobAsked.current && !leaving.current && showItem({ ...shown, job, drop: null }))
       .catch(() => undefined)
   }
 
   function onChange(change: Change) {
     if (change.type !== 'yarn') return
     scheduleLoad()
+    if (change.keys.what === 'receipt' && typeof change.keys.barcode === 'string') settle(change.keys.barcode)
     // A scan (this page's own too) changes nothing of the yarns: the form stays as it is.
-    if (change.keys.what !== 'scan' && open && change.keys.barcode === open.job.product.barcode) reread()
+    if (change.keys.what !== 'scan' && shown && change.keys.barcode === shown.job.product.barcode) reread()
   }
   useEventStream(readApi.streamUrl(null), { change: onChange, reconnect: scheduleLoad })
 
@@ -173,49 +214,55 @@ export default function YarnPage() {
     toast.add({ title: 'Bukan barcode kanban', description: `${raw}: scan barcode produk dari kanban`, type: 'error' })
     return null
   }
-  /** Show the item and the yarns it needs. A scan is counted (`rest`: "Terima sisa" of the list is not). */
-  async function openItem(raw: string, { demo = false, rest }: { demo?: boolean; rest?: { line: string | null } } = {}) {
+  /** Show the item and the yarns it needs. A scan is counted; opened from a list (`counted: false`) it is not. `to`: the
+   * line that gets the yarn, null = the item's planned one. */
+  async function openItem(
+    raw: string,
+    { demo = false, counted = true, to = null }: { demo?: boolean; counted?: boolean; to?: string | null } = {},
+  ) {
     const barcode = barcodeOf(raw)
     if (!barcode) return
     // Whatever comes of it (its yarns, the question why, numbers not saved yet) is in the card.
     setFolded(false)
-    if (!rest) {
+    setLineless(null)
+    if (counted) {
       if (sent.current?.busy && sent.current.code === barcode) return
-      if (open && opened.current?.code === barcode && Date.now() - opened.current.at < SAME_SCAN_MS) return
+      if (shown && opened.current?.code === barcode && clock() - opened.current.at < SAME_SCAN_MS) return
     }
     if (asking) {
       askFirst()
       return
     }
-    const before = open?.job.product
+    const before = shown?.job.product
     if (saving.current || (before && dirty)) {
       toast.add({
-        title: 'Benang yang diisi belum disimpan',
-        description: `${jobText(before!)}: tekan Simpan atau Batal dulu, lalu scan lagi`,
+        title: 'Benang yang diisi belum dikonfirmasi',
+        description: `${jobText(before!)}: tekan Sudah diberikan ke leader atau Batal dulu, lalu scan lagi`,
         type: 'error',
       })
       return
     }
     const mine = ++jobAsked.current
     setOpening(true)
-    const scan = rest ? null : { code: barcode, id: sent.current?.code === barcode ? sent.current.id : newScanId(), busy: true }
+    const scan = !counted ? null : { code: barcode, id: sent.current?.code === barcode ? sent.current.id : newScanId(), busy: true }
     if (scan) sent.current = scan
     try {
       const job = scan
-        ? await yarnApi.scan({ scan_id: scan.id, barcode, line, ...(demo && { demo }) })
-        : await yarnApi.job(barcode, rest?.line ?? line)
+        ? await yarnApi.scan({ scan_id: scan.id, barcode, line: to, ...(demo && { demo }) })
+        : await yarnApi.job(barcode, to)
       if (scan && sent.current === scan) sent.current = null
       if (mine !== jobAsked.current) return
-      // Scanned past an item without Simpan: said, so a hand-over is not thought to be recorded.
-      if (before && before.barcode !== barcode && open.job.yarns.some((y) => y.left_g !== 0)) {
-        toast.add({ title: 'Kanban sebelumnya tidak disimpan', description: jobText(before), type: 'info' })
+      // Scanned past an item without confirming it: said, so a hand-over is not thought to be recorded.
+      if (before && before.barcode !== barcode && !isComplete(shown.job)) {
+        setMissed((list) => [shown.job, ...list.filter((j) => j.product.barcode !== before.barcode)])
       }
-      if (scan) opened.current = { code: barcode, at: Date.now() }
-      showItem({ job, demo, scan: scan?.id ?? null })
+      if (scan) opened.current = { code: barcode, at: clock() }
+      showItem({ job, demo, scan: scan?.id ?? null, drop: dropFrom(true), before: shown && { ...shown, before: null } })
     } catch (e) {
       if (scan) scan.busy = false
       if (mine === jobAsked.current) {
-        toast.add({ title: 'Kanban tidak bisa dibuka', description: `${barcode}: ${messageOf(e)}`, type: 'error' })
+        if (e instanceof ApiError && e.code === 'line_required') setLineless({ barcode, demo, counted })
+        else toast.add({ title: 'Kanban tidak bisa dibuka', description: `${barcode}: ${failText(e)}`, type: 'error' })
       }
     } finally {
       if (mine === jobAsked.current) setOpening(false)
@@ -224,78 +271,205 @@ export default function YarnPage() {
   function askFirst() {
     toast.add({
       title: 'Pilih dulu alasan scan ulang',
-      description: `${jobText(open!.job.product)} sudah pernah discan`,
+      description: `${jobText(open!.job.product)} sudah pernah discan. Pilih alasannya, atau tekan Batal`,
       type: 'error',
     })
   }
   /** Why it was scanned again is known: on with what that reason needs. */
   function onExplained(job: YarnJob, next: YarnScanReasonChoice['next']) {
     if (next === 'CLOSE') {
-      showItem(null)
+      void closeItem(null)
       toast.add({ title: 'Kanban ditutup', description: `${jobText(job.product)}: dicatat sebagai salah scan`, type: 'info' })
       return
     }
-    const now = { ...open!, job }
+    const now = { ...open!, job, drop: dropFrom(false) }
     showItem(now)
     if (next === 'EXTRA') setExtra(now)
   }
+  /** Batal at that question (the user, 2026-12-25): the scan counts no more, and the page is as it was before it (an
+   * item that was open and not scanned away on purpose would else need one more scan, asked about again). */
+  async function onScanCancelled(job: YarnJob) {
+    const back = open!.before
+    const same = back?.job.product.barcode === job.product.barcode && back.job.line === job.line
+    // Another item may have changed meanwhile.
+    const now = back && !same ? await yarnApi.job(back.job.product.barcode, back.job.line).catch(() => back.job) : job
+    opened.current = null
+    toast.add({ title: 'Scan dibatalkan', description: `${jobText(job.product)}: scan ini tidak dihitung`, type: 'info' })
+    // The same item stays: only the question rolls up (all of its box when no other repeat is left to tell).
+    const part = !same ? undefined : job.scans.length > 1 ? '[data-part=question]' : '[data-part=repeat]'
+    await closeItem(back && { ...back, job: now }, part)
+  }
   const popup = extra !== null || detail !== null || cancelling !== null
   function onScan(code: string, demo = false) {
-    if (!popup) void openItem(code, { demo })
+    if (writer && !popup) void openItem(code, { demo })
   }
   useScanner((code) => onScan(code))
   const scanDemo = useEffectEvent((barcode: string) => onScan(barcode, true))
   useEffect(() => {
-    if (popup) return
-    return registerDemoPage({ label: 'Terima benang', scan: (barcode) => scanDemo(barcode) })
-  }, [popup])
+    if (popup || !writer) return
+    return registerDemoPage({ label: 'Penerimaan Benang', scan: (barcode) => scanDemo(barcode) })
+  }, [popup, writer])
 
-  /** The admin's line: the item on screen is received for it too, unless numbers were typed for the line before. */
-  function chooseLine(next: string) {
-    if (asking) {
-      setFolded(false)
-      askFirst()
-      return
+  /** The item's yarn goes to this line; what was typed stays (the card's `key` too). */
+  async function toLine(next: string) {
+    if (!shown || saving.current) return
+    const mine = ++jobAsked.current
+    try {
+      const job = await yarnApi.job(shown.job.product.barcode, next)
+      if (mine === jobAsked.current && !leaving.current) setOpen((o) => o && { ...o, job, drop: null })
+    } catch (e) {
+      toast.add({ title: 'Line belum diganti', description: failText(e), type: 'error' })
     }
-    if (open && dirty) {
-      setFolded(false)
-      toast.add({ title: 'Benang yang diisi belum disimpan', description: 'Tekan Simpan atau Batal dulu, lalu ganti line', type: 'error' })
-      return
-    }
-    showItem(null)
-    set({ line: next })
   }
   function showExtras() {
     // The card keeps no focus, so the scanner's next Enter never presses it.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     extras.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
+  /** From a list: no scan. */
+  function give(barcode: string, to: string | null) {
+    void openItem(barcode, { counted: false, to })
+  }
+  /** Received by several lines ("IMA, PARWATI"): seen from the first. */
+  const firstLine = (row: YarnRow) => row.line.split(',')[0]!.trim()
   const detailOf = (row: YarnRow): DetailOf =>
-    // Received by several lines ("IMA, PARWATI"): seen from the first.
-    row.barcode === null ? { batchId: row.batch_id! } : { barcode: row.barcode, line: admin ? row.line.split(',')[0]!.trim() : null }
+    row.barcode === null ? { batchId: row.batch_id! } : { barcode: row.barcode, line: writer ? firstLine(row) : null }
 
   const totals = useMemo(() => totalsOf(data.rows), [data.rows])
   const added = useMemo(() => extraTotal(data.extras), [data.extras])
-  const share = totals.estimate > 0 ? Math.round((added / totals.estimate) * 100) : 0
   const period = from === to ? from : `${from} ${to}`
-  const showLine = admin && line === null
+  const showLine = writer && line === null
 
   return (
     <div className="min-h-full bg-snow text-ink">
       <header className={`sticky top-page z-30 border-b border-line bg-paper pt-2 pb-[7px] text-ink shadow-sm ${pageX}`}>
         <div className={`${titleRow} justify-between`}>
-          <h1 className="font-display text-h2">Terima benang</h1>
-          {admin && (
-            <label className="flex items-center gap-2 text-body text-muted">
-              Line
+          <h1 className="font-display text-h2">Penerimaan Benang</h1>
+          {!writer && <p className="text-body text-muted max-sm:hidden">Dicatat gudang benang, otomatis masuk ke sini</p>}
+        </div>
+      </header>
+
+      <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
+        {writer && (
+          <ScanCard
+            opening={opening}
+            onOpen={(barcode) => onScan(barcode)}
+            folded={folded}
+            onFold={setFolded}
+            note={{
+              ...foldedNote(shown?.job ?? null, asking, dirty),
+              item: shown && `${jobText(shown.job.product)} · ${jobSub(shown.job.product)}`,
+            }}
+            alert={
+              missed.length > 0 && (
+                <ul role="alert" className="border-b border-line bg-sun-soft">
+                  {missed.map((j) => (
+                    <li
+                      key={j.product.barcode}
+                      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-5 py-2.5 first:border-t-0"
+                    >
+                      <p className="text-body text-sun-ink">
+                        ! <strong>{jobText(j.product)}</strong> · {jobSub(j.product)} belum dikonfirmasi
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className={rowButton}
+                          onClick={(e) => {
+                            e.currentTarget.blur()
+                            give(j.product.barcode, j.line)
+                          }}
+                        >
+                          Buka lagi
+                        </button>
+                        <button
+                          type="button"
+                          className="h-9 rounded-lg px-3 text-body-sm font-semibold text-ink hover:bg-subtle"
+                          onClick={(e) => {
+                            e.currentTarget.blur()
+                            settle(j.product.barcode)
+                          }}
+                        >
+                          Abaikan
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          >
+            {lineless && (
+              <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line bg-sun-soft px-5 py-4">
+                <p className="text-body text-sun-ink">
+                  ! Kanban <strong className="tabular-nums">{lineless.barcode}</strong> belum punya line. Pilih line yang menerima benangnya.
+                </p>
+                <div className="flex gap-2">
+                  <select
+                    aria-label="Line yang menerima benang"
+                    className="h-10 rounded-lg border border-line bg-paper pl-3 text-body font-semibold text-ink"
+                    value=""
+                    onChange={(e) => {
+                      e.target.blur()
+                      void openItem(lineless.barcode, { demo: lineless.demo, counted: lineless.counted, to: e.target.value })
+                    }}
+                  >
+                    <option value="" disabled>
+                      Pilih line
+                    </option>
+                    {data.lines.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.code}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className={ghost} onClick={() => setLineless(null)}>
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+            <div ref={item} inert={closing}>
+              {open && (
+                <ReceiveCard
+                  key={card}
+                  job={open.job}
+                  scan={open.scan}
+                  names={names}
+                  lines={data.lines.map((l) => l.code)}
+                  onLine={(next) => void toLine(next)}
+                  demo={open.demo}
+                  drop={open.drop}
+                  onExplained={onExplained}
+                  onScanCancelled={onScanCancelled}
+                  onDirty={setDirty}
+                  onSaving={(now) => {
+                    saving.current = now
+                  }}
+                  onSaved={() => {
+                    showItem(null)
+                    void load()
+                  }}
+                  onExtra={() => setExtra(open)}
+                  onClose={() => void closeItem(null)}
+                />
+              )}
+            </div>
+          </ScanCard>
+        )}
+
+        <FilterPanel label="Filter benang" summary={[from === to ? targetDay(from) : `${targetDay(from)} sampai ${targetDay(to)}`, line].filter(Boolean).join(' · ')}>
+          <PeriodFilter from={from} to={to} onChange={set} />
+          {writer && (
+            <label className="grid gap-1">
+              <span className="text-body-sm font-semibold text-muted">Line</span>
               <select
-                aria-label="Line penerima"
                 className="h-10 rounded-lg border border-line bg-paper pl-3 text-body font-semibold text-ink"
                 value={line ?? ''}
                 onChange={(e) => {
                   // The select keeps no focus, so the scanner's next Enter never changes it.
                   e.target.blur()
-                  chooseLine(e.target.value)
+                  set({ line: e.target.value })
                 }}
               >
                 <option value="">Semua line</option>
@@ -307,48 +481,13 @@ export default function YarnPage() {
               </select>
             </label>
           )}
-        </div>
-      </header>
+        </FilterPanel>
 
-      <main className={`grid min-w-0 gap-[0.9375rem] py-6 ${pageX}`}>
-        <ScanCard
-          opening={opening}
-          onOpen={(barcode) => onScan(barcode)}
-          folded={folded}
-          onFold={setFolded}
-          note={{
-            ...foldedNote(open?.job ?? null, asking, dirty),
-            item: open && `${jobText(open.job.product)} · ${jobSub(open.job.product)}`,
-          }}
-        >
-          {open && (
-            <ReceiveCard
-              key={card}
-              job={open.job}
-              scan={open.scan}
-              names={names}
-              demo={open.demo}
-              onExplained={onExplained}
-              onDirty={setDirty}
-              onSaving={(now) => {
-                saving.current = now
-              }}
-              onSaved={() => {
-                showItem(null)
-                void load()
-              }}
-              onExtra={() => setExtra(open)}
-              onClose={() => showItem(null)}
-            />
-          )}
-        </ScanCard>
-
-        <div
-          className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-paper px-5 py-4 shadow-md"
-          aria-label="Filter benang"
-        >
-          <PeriodFilter from={from} to={to} onChange={set} />
-        </div>
+        <ReadyList
+          rows={data.ready}
+          showLine={showLine}
+          onTake={writer ? (row) => give(row.barcode, row.line) : undefined}
+        />
 
         {problem && (
           <p role="alert" className="rounded-lg bg-red-soft px-4 py-3 font-semibold text-red">
@@ -369,7 +508,7 @@ export default function YarnPage() {
             value={num(added)}
             unit="g"
             tone={added > 0 ? 'sun' : 'ink'}
-            hint={added === 0 ? 'Tidak ada tambah benang' : totals.estimate > 0 ? `${share}% dari permintaan` : 'Di periode ini'}
+            hint={added === 0 ? 'Tidak ada tambah benang' : 'Di luar permintaan'}
             onClick={data.extras.length > 0 ? showExtras : undefined}
           />
         </div>
@@ -378,13 +517,13 @@ export default function YarnPage() {
           period={period}
           loading={loading}
           showLine={showLine}
-          onRest={(row) => void openItem(row.barcode!, { rest: { line: admin ? row.line.split(',')[0]!.trim() : null } })}
+          onRest={writer ? (row) => give(row.barcode!, firstLine(row)) : undefined}
           onDetail={(row) => setDetail(detailOf(row))}
         />
         {/* Most days have none: the card Tambahan says so, and the list is left out. */}
         {data.extras.length > 0 && (
           <div ref={extras} className="min-w-0 scroll-mt-32">
-            <ExtraList rows={data.extras} period={period} loading={loading} showLine={showLine} onCancel={setCancelling} />
+            <ExtraList rows={data.extras} period={period} loading={loading} showLine={showLine} onCancel={writer ? setCancelling : undefined} />
           </div>
         )}
       </main>
@@ -407,7 +546,7 @@ export default function YarnPage() {
       {detail && (
         <DetailSheet
           of={detail}
-          admin={admin}
+          writer={writer}
           onClose={() => setDetail(null)}
           onChanged={() => {
             toast.add({ title: 'Penerimaan benang dibatalkan', type: 'success' })

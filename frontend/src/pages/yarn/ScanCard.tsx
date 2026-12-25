@@ -5,7 +5,8 @@ import { field, rowButton } from './yarnText.ts'
 
 const NOTE_TONE = { muted: 'text-muted', sun: 'font-semibold text-sun-ink', kale: 'font-semibold text-kale-ink' }
 
-/** Where everything on the page starts, Tambah benang too: a kanban item's barcode, scanned with no box focused, or typed.
+/** Where everything the yarn warehouse writes on Penerimaan Benang starts, Tambah benang too: a kanban item's barcode,
+ * scanned with no box focused, or typed.
  * The item it opens stands in the same card (`children`; the user, 2026-12-24: one container). Kecilkan folds the card
  * to its title, which then says what is inside; what was typed stays, and the page opens it again on a scan. */
 export default function ScanCard({
@@ -14,6 +15,7 @@ export default function ScanCard({
   folded,
   onFold,
   note,
+  alert,
   children,
 }: {
   opening: boolean
@@ -22,6 +24,8 @@ export default function ScanCard({
   onFold: (folded: boolean) => void
   /** Said next to the title while folded: the item inside and where it stands. */
   note: ReturnType<typeof foldedNote> & { item: string | null }
+  /** Stays in view while folded too. */
+  alert?: ReactNode
   children: ReactNode
 }) {
   const [typed, setTyped] = useState('')
@@ -62,6 +66,7 @@ export default function ScanCard({
           {folded ? 'Lebarkan' : 'Kecilkan'}
         </button>
       </header>
+      {alert}
       {/* Slides like Output ST5 on /st5. Kept mounted, so numbers typed before folding are still there; inert while
           folded. overflow-clip: a hidden box could be scrolled by the item's scrollIntoView. */}
       <div
@@ -81,7 +86,7 @@ export default function ScanCard({
               setTyped('')
             }}
           >
-            <p className="text-body-lg">Scan barcode kanban untuk menerima atau menambah benang</p>
+            <p className="text-body-lg">Scan barcode kanban untuk memberikan atau menambah benang</p>
             <span className="text-body text-muted">atau</span>
             <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
               <input

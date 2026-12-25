@@ -40,6 +40,7 @@ from app.schemas import (
 from app.transfers import correct_transfer, send_to_st5, sent_qty, unsent_qty
 from app.yarn import cancel as cancel_yarn
 from app.yarn import forget_demo_scans as forget_scans
+from app.yarn_ready import forget_demo as forget_ready
 
 MARKER = "demo_database"
 DEMO_SENDER = "demo"  # sent_by of a demo send
@@ -179,7 +180,10 @@ def demo_rows(session: Session, barcode: str) -> int:
                 "     + (SELECT count(*) FROM st5_sent t"
                 f"         WHERE t.barcode = :b AND {DEMO_SEND} AND t.qty > 0)"
                 "     + (SELECT count(*) FROM yarn_active y WHERE y.barcode = :b AND y.demo)"
-                "     + (SELECT count(*) FROM yarn_scans y WHERE y.barcode = :b AND y.demo)"
+                "     + (SELECT count(*) FROM yarn_scans_active y WHERE y.barcode = :b AND y.demo)"
+                "     + (SELECT count(*) FROM yarn_ready y WHERE y.barcode = :b AND y.demo"
+                "           AND NOT EXISTS (SELECT 1 FROM yarn_ready_cancellations c"
+                "                            WHERE c.ready_id = y.ready_id))"
             ),
             {"b": barcode, "d": DEMO_SENDER},
         )
@@ -534,6 +538,6 @@ def reset(session: Session, user: SessionUser, barcode: str) -> dict[str, Any]:
     for entry_id in entries:
         cancel_yarn(session, user, entry_id, RESET_REASON)
         cancelled += 1
-    cancelled += forget_scans(session, code)
+    cancelled += forget_scans(session, code) + forget_ready(session, code)
     session.expire_all()
     return {"cancelled": cancelled, "job": job_view(session, code)}

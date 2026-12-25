@@ -8,13 +8,13 @@ import { dayTime, hhmm, num, shortSo } from '../../lib/format.ts'
 import { extraTotal, grams } from '../../lib/yarn.ts'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
 import { useColumnFilters, type FilterColumn } from '../scan/useColumnFilters.tsx'
-import { actionCol, fullDate, right, rowButton, td, th } from './yarnText.ts'
+import { actionCol, listDate, right, rowButton, td, th, twoTitles } from './yarnText.ts'
 
-const workerOf = (r: YarnExtraRow) => (r.operator_badge ? (r.operator_name ?? `NIK ${r.operator_badge}`) : '–')
+const workerOf = (r: YarnExtraRow) => (r.operator_badge ? (r.operator_name ?? `NIK ${r.operator_badge}`) : 'Bukan kesalahan worker')
 const statusOf = (r: YarnExtraRow) => (r.cancelled ? 'Dibatalkan' : 'Tercatat')
 
 const COLUMNS: FilterColumn<YarnExtraRow>[] = [
-  { key: 'date', label: 'Tanggal', value: (r) => fullDate(r.at), sortBy: (r) => r.at },
+  { key: 'date', label: 'Tanggal', value: (r) => listDate(r.at), sortBy: (r) => r.at },
   { key: 'so', label: 'SO', value: (r) => shortSo(r.so_number) ?? '–' },
   { key: 'style', label: 'Style', value: (r) => r.style ?? '–' },
   { key: 'color', label: 'Warna', value: (r) => r.color ?? '–' },
@@ -65,7 +65,8 @@ export default function ExtraList({
   period: string
   loading: boolean
   showLine: boolean
-  onCancel: (row: YarnExtraRow) => void
+  /** None for a leader, who only looks. */
+  onCancel?: (row: YarnExtraRow) => void
 }) {
   const { rows, title: column, filtered, sorted, clear, key } = useColumnFilters(all, COLUMNS)
   const paged = usePagination(rows, `${period}|${key}`, 'tambahan')
@@ -89,25 +90,43 @@ export default function ExtraList({
         <table className="w-full border-collapse text-body">
           <thead className={panelThead}>
             <tr>
-              <th className={th}>{column('date', 'Tanggal')}</th>
-              <th className={th}>{column('so', 'SO')}</th>
-              <th className={th}>{column('style', 'Style')}</th>
-              <th className={th}>{column('color', 'Warna')}</th>
-              <th className={th}>{column('size', 'Size')}</th>
-              {showLine && <th className={th}>{column('line', 'Line')}</th>}
+              <th className={th}>
+                <div className={twoTitles}>
+                  {column('date', 'Tanggal')}
+                  {column('actor', 'Dicatat oleh')}
+                </div>
+              </th>
+              <th className={th}>
+                <div className={twoTitles}>
+                  {column('so', 'SO')}
+                  {showLine && column('line', 'Line')}
+                </div>
+              </th>
+              <th className={th}>
+                <div className={twoTitles}>
+                  {column('style', 'Style')}
+                  <span className="flex gap-3">
+                    {column('color', 'Warna')}
+                    {column('size', 'Size')}
+                  </span>
+                </div>
+              </th>
               <th className={th}>{column('yarn', 'Benang')}</th>
               <th className={`${th} text-right`}>{column('qty', 'Jumlah')}</th>
-              <th className={th}>{column('reason', 'Alasan')}</th>
-              <th className={th}>{column('worker', 'Worker')}</th>
+              <th className={th}>
+                <div className={twoTitles}>
+                  {column('reason', 'Alasan')}
+                  {column('worker', 'Worker')}
+                </div>
+              </th>
               <th className={th}>{column('note', 'Penjelasan')}</th>
-              <th className={th}>{column('actor', 'Dicatat oleh')}</th>
-              <th className={`${th} ${actionCol} bg-snow`}>Aksi</th>
+              <th className={`${th} ${actionCol} bg-snow`}>{onCancel ? 'Aksi' : 'Keterangan'}</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={13} className={`${td} text-muted`}>
+                <td colSpan={8} className={`${td} text-muted`}>
                   Tidak ada tambahan yang cocok dengan filter.
                 </td>
               </tr>
@@ -115,34 +134,39 @@ export default function ExtraList({
             {paged.rows.map((r) => (
               <tr key={r.entry_id} className={`border-t border-line ${r.cancelled ? 'text-muted' : ''}`}>
                 <td className={`${td} tabular-nums`}>
-                  {fullDate(r.at)} <span className="text-muted">{hhmm(r.at)}</span>
+                  {listDate(r.at)} <span className="text-muted">{hhmm(r.at)}</span>
+                  <span className="block text-muted">{r.actor}</span>
                 </td>
                 <td className={td} title={r.so_number ?? undefined}>
                   {shortSo(r.so_number) ?? '–'}
-                </td>
-                <td className={td}>{r.style ?? '–'}</td>
-                <td className={td}>{r.color ?? '–'}</td>
-                <td className={td}>{r.size ?? '–'}</td>
-                {showLine && <td className={td}>{r.line}</td>}
-                <td className={`${td} font-semibold`}>{r.yarn}</td>
-                <td className={`${td} ${right} ${r.cancelled ? 'line-through' : 'font-semibold'}`}>{grams(r.qty_g)}</td>
-                <td className={td}>{r.reason}</td>
-                <td className={td} title={r.operator_badge ? `NIK ${r.operator_badge}` : 'Bukan kesalahan worker'}>
-                  {workerOf(r)}
+                  {showLine && <span className="block text-muted">{r.line}</span>}
                 </td>
                 <td className={td}>
-                  <span className="block max-w-80 truncate" title={r.note ?? undefined}>
+                  {r.style ?? '–'}
+                  <span className="block text-muted">{[r.color, r.size].filter(Boolean).join(' · ')}</span>
+                </td>
+                <td className={`${td} font-semibold`}>{r.yarn}</td>
+                <td className={`${td} ${right} ${r.cancelled ? 'line-through' : 'font-semibold'}`}>{grams(r.qty_g)}</td>
+                <td className={td}>
+                  {r.reason}
+                  <span className="block text-muted" title={r.operator_badge ? `NIK ${r.operator_badge}` : undefined}>
+                    {workerOf(r)}
+                  </span>
+                </td>
+                <td className={td}>
+                  <span className="block max-w-40 truncate" title={r.note ?? undefined}>
                     {r.note ?? '–'}
                   </span>
                 </td>
-                <td className={td}>{r.actor}</td>
                 <td className={`${td} ${actionCol} bg-paper`}>
                   {r.cancelled ? (
                     <span title={`${r.cancelled.reason} (${r.cancelled.actor}, ${dayTime(r.cancelled.at)})`}>– Dibatalkan</span>
-                  ) : (
+                  ) : onCancel ? (
                     <button type="button" className={rowButton} onClick={() => onCancel(r)}>
                       Batalkan
                     </button>
+                  ) : (
+                    '–'
                   )}
                 </td>
               </tr>

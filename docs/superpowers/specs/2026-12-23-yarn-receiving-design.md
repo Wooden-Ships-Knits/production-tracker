@@ -55,7 +55,7 @@ every report. So yarn has its own append-only tables and screen, and nothing in 
   optional, required for Lainnya (at least 5 letters). No upper limit, no approval.
 - **Reasons** (`app/yarn.py` `REASONS`, sent to the screen by the server), each with its answer to "Kesalahan worker?":
   - yes: Salah rajut, dibongkar atau diulang · Salah ukuran atau pola · Salah warna benang
-  - no: Benang cacat dari gudang · Mesin bermasalah · Estimasi kurang
+  - no: Benang cacat dari gudang · Mesin bermasalah · Estimasi kurang · Benang tidak ada di daftar (2026-12-25)
   - the leader says: Panel rusak atau bolong · Perbaikan dari QC · Benang putus atau kusut · Benang hilang atau
     tercecer · Lainnya
 - The leader can change that answer. With **Ya** the worker is required: one of those who scanned the job (shown with

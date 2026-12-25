@@ -352,7 +352,7 @@ def _user_out(session: Session, user: User) -> UserAdmin:
 
 
 def _check_user_line(session: Session, role: str, line_id: int | None) -> int | None:
-    """A line leader needs an existing line; an admin and the warehouse account have none."""
+    """A line leader needs an existing line; an admin and the warehouse accounts have none."""
     if role != "leader":
         return None
     if line_id is None:

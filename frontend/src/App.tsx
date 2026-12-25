@@ -29,6 +29,7 @@ const KanbanTodayPage = lazy(() => import('./pages/today/KanbanTodayPage.tsx'))
 const CapacityLinePage = lazy(() => import('./pages/report/capacity/CapacityLinePage.tsx'))
 const TransaksiPage = lazy(() => import('./pages/log/TransaksiPage.tsx'))
 const LineDisplayPage = lazy(() => import('./pages/tv/LineDisplayPage.tsx'))
+const PrepPage = lazy(() => import('./pages/yarn/PrepPage.tsx'))
 const YarnPage = lazy(() => import('./pages/yarn/YarnPage.tsx'))
 
 /** "/" has no page of its own: it opens the first screen this user may use (Produksi). */
@@ -76,6 +77,14 @@ export default function App() {
           element={
             <RequireRole screen="/terima-benang">
               <YarnPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/siapkan-benang"
+          element={
+            <RequireRole screen="/siapkan-benang">
+              <PrepPage />
             </RequireRole>
           }
         />

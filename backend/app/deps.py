@@ -15,8 +15,8 @@ from app.security import ENV_ADMIN_ID, hash_token, verify_session
 
 SESSION_COOKIE = "pt_session"
 
-Role = Literal["admin", "leader", "warehouse"]
-ROLES: tuple[Role, ...] = ("admin", "leader", "warehouse")
+Role = Literal["admin", "leader", "warehouse", "yarn"]
+ROLES: tuple[Role, ...] = ("admin", "leader", "warehouse", "yarn")
 
 
 def role_of(stored: str) -> Role:
@@ -100,10 +100,25 @@ def session_user(session: Session, request: Request) -> SessionUser | None:
     return SessionUser(user.id, user.username, user.name, role_of(user.role), user.line_id)
 
 
-def current_user(request: Request, session: Session = Depends(get_session)) -> SessionUser:
+def any_user(request: Request, session: Session = Depends(get_session)) -> SessionUser:
+    """Whoever is logged in, the yarn warehouse too: only for its own screens and what every page
+    needs (the session check, product photos). Everything else asks for `current_user`."""
     user = session_user(session, request)
     if user is None:
         raise ApiError(401, "unauthorized", "Silakan login dulu")
+    return user
+
+
+def _refuse_yarn(user: SessionUser) -> None:
+    if user.role == "yarn":
+        raise ApiError(403, "forbidden", "Akun gudang benang hanya membuka halaman benang")
+
+
+def current_user(user: SessionUser = Depends(any_user)) -> SessionUser:
+    """The logged-in user of every screen but the yarn warehouse's two (Persiapan Benang and
+    Penerimaan Benang). Its account opens those alone (the user, 2026-12-25), so it is refused here
+    once, for new endpoints as well."""
+    _refuse_yarn(user)
     return user
 
 
@@ -141,7 +156,8 @@ def get_setting(session: Session, key: str) -> Any:
 
 
 def check_read_access(session: Session, request: Request, api_key: str | None) -> None:
-    """Read API access: a valid API key (other dashboards) or a logged-in admin or line leader."""
+    """Read API access: a valid API key (other dashboards) or any logged-in user. By itself only
+    for the change feed, which Persiapan Benang listens to as well; the rest is `read_access`."""
     if api_key:
         row = session.scalar(
             select(ApiKey).where(
@@ -166,3 +182,5 @@ def read_access(
     session: Session = Depends(get_session),
 ) -> None:
     check_read_access(session, request, x_api_key)
+    if not x_api_key and (user := session_user(session, request)) is not None:
+        _refuse_yarn(user)

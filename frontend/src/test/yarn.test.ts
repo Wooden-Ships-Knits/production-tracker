@@ -7,9 +7,11 @@ import {
   foldedNote,
   formProblem,
   gramsOf,
+  isComplete,
   isDirty,
   itemsOf,
   newRow,
+  overNeed,
   repeatOf,
   repeatProblem,
   repeatReasons,
@@ -18,6 +20,7 @@ import {
   scanWhy,
   skipped,
   totalsOf,
+  writesYarns,
   type ExtraForm,
 } from '../lib/yarn.ts'
 
@@ -74,7 +77,7 @@ describe('the form of a kanban item', () => {
     expect(formProblem(fresh, rows)).toBeNull()
     expect(skipped(rows)).toEqual(['YCA RED PAPRIKA'])
     expect(itemsOf(rows)).toHaveLength(1)
-    expect(formProblem(fresh, [{ ...navy!, qty: '' }])).toBe('Isi jumlah yang diterima')
+    expect(formProblem(fresh, [{ ...navy!, qty: '' }])).toBe('Isi jumlah yang diberikan dulu')
   })
   it('the first hand-over may be more than the need, the rest only up to it', () => {
     const [navy] = rowsFor(fresh)
@@ -82,10 +85,22 @@ describe('the form of a kanban item', () => {
     const [rest] = rowsFor(half)
     expect(formProblem(half, [{ ...rest!, qty: '151' }])).toBe('NIGHT NAVY: sisa permintaan 150 g, lebihnya lewat Tambah benang')
   })
+  it('says how much is above the need, also of a need that is typed', () => {
+    const [navy, red] = rowsFor(fresh)
+    expect(overNeed([navy!, red!])).toEqual([])
+    expect(overNeed([{ ...navy!, qty: '3460' }, { ...red!, qty: '' }])).toEqual(['YCA NIGHT NAVY: 3.114 g'])
+    const [kale] = rowsFor(unknown)
+    expect(overNeed([{ ...kale!, estimate: '100', qty: '110' }])).toEqual(['KALE: 10 g'])
+    expect(overNeed([{ ...kale!, qty: '110' }])).toEqual([])
+  })
+  it('is complete only once every yarn was given in full', () => {
+    expect([fresh, half, unknown, { yarns: [] }].map(isComplete)).toEqual([false, false, false, false])
+    expect(isComplete({ yarns: [yarn('NIGHT NAVY', 400, 420)] })).toBe(true)
+  })
   it('asks for the need only where the list does not give it', () => {
     const [kale] = rowsFor(unknown)
     expect(formProblem(unknown, [{ ...kale!, qty: '90' }])).toBe('KALE: isi permintaan dalam gram')
-    expect(formProblem(unknown, [{ ...kale!, estimate: '100' }])).toBe('KALE: isi jumlah diterima dalam gram')
+    expect(formProblem(unknown, [{ ...kale!, estimate: '100' }])).toBe('KALE: isi jumlah yang diberikan dalam gram')
     const filled = [{ ...kale!, estimate: '100', qty: '90' }]
     expect(formProblem(unknown, filled)).toBeNull()
     expect(itemsOf(filled)).toEqual([{ entry_id: kale!.id, yarn: 'KALE', estimate_g: 100, qty_g: 90 }])
@@ -107,7 +122,21 @@ describe('the form of a kanban item', () => {
   it('a complete item has nothing left to save', () => {
     const done: Item = { yarns: [yarn('NIGHT NAVY', 400, 420)] }
     expect(rowsFor(done)).toEqual([])
-    expect(formProblem(done, [])).toBe('Semua benang sudah diterima, lebihnya lewat Tambah benang')
+    expect(formProblem(done, [])).toBe('Semua benang sudah diberikan, lebihnya lewat Tambah benang')
+  })
+})
+
+describe('one button for more yarn', () => {
+  const colour = (name: string, estimate_g: number | null, received_g = 0) => ({ ...yarn(name, estimate_g, received_g), needed: false })
+  it('a list names the yarns: Tambah benang, before and after a receipt', () => {
+    expect(writesYarns(fresh)).toBe(false)
+    expect(writesYarns(half)).toBe(false)
+    expect(writesYarns(unknown)).toBe(false) // on the list, only its grams are missing
+  })
+  it('no list: the yarns are written down until the first receipt', () => {
+    expect(writesYarns({ yarns: [] })).toBe(true)
+    expect(writesYarns({ yarns: [colour('KALE', null)] })).toBe(true)
+    expect(writesYarns({ yarns: [colour('KALE', 100, 60), colour('RED', null)] })).toBe(false)
   })
 })
 
@@ -126,10 +155,10 @@ describe('the folded card', () => {
     expect(foldedNote(null, false, false).text).toBe('Scanner tetap bisa dipakai')
     expect(foldedNote(done, true, false).text).toBe('! Alasan belum diisi')
     expect(foldedNote(done, false, false).text).toBe('✓ Lengkap')
-    expect(foldedNote(done, false, true).text).toBe('! Belum disimpan')
-    expect(foldedNote(half, false, false).text).toBe('! Belum disimpan')
-    expect(foldedNote(unknown, false, false).text).toBe('! Belum disimpan')
-    expect(foldedNote({ yarns: [] }, false, false).text).toBe('! Belum disimpan')
+    expect(foldedNote(done, false, true).text).toBe('! Belum dikonfirmasi')
+    expect(foldedNote(half, false, false).text).toBe('! Belum dikonfirmasi')
+    expect(foldedNote(unknown, false, false).text).toBe('! Belum dikonfirmasi')
+    expect(foldedNote({ yarns: [] }, false, false).text).toBe('! Belum dikonfirmasi')
   })
 })
 
@@ -159,8 +188,8 @@ describe('the lists', () => {
     expect(differenceText(250, 400)).toBe('−150 g (38%)')
   })
   it('says where a yarn stands', () => {
-    expect(rowStatus({ cancelled: false, left_g: 0 })).toBe('Lengkap')
-    expect(rowStatus({ cancelled: false, left_g: 150 })).toBe('Belum lengkap')
+    expect(rowStatus({ cancelled: false, left_g: 0 })).toBe('Sudah diterima')
+    expect(rowStatus({ cancelled: false, left_g: 150 })).toBe('Sebagian')
     expect(rowStatus({ cancelled: true, left_g: 0 })).toBe('Dibatalkan')
   })
   it('adds up, without what was cancelled', () => {

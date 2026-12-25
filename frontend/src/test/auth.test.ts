@@ -37,14 +37,22 @@ describe('who opens which screen', () => {
     expect(firstScreen(warehouse)).toBe('/st5')
   })
 
-  it('Terima benang is right under Produksi, for the leader and the admin only (the user, 2026-12-23)', () => {
-    for (const role of ['admin', 'leader'] as const) {
-      expect(screensFor(user(role)).map((s) => s.to).slice(0, 2)).toEqual(['/scan', '/terima-benang'])
-    }
+  it('Penerimaan Benang is right under Produksi for the leader, after Persiapan Benang for the admin', () => {
+    expect(screensFor(user('leader')).map((s) => s.to).slice(0, 2)).toEqual(['/scan', '/terima-benang'])
+    expect(screensFor(user('admin')).map((s) => s.to).slice(0, 3)).toEqual(['/scan', '/siapkan-benang', '/terima-benang'])
     expect(canOpen(user('warehouse'), '/terima-benang')).toBe(false)
   })
 
-  it('every role opens Kanban', () => {
+  it('Gudang benang opens Persiapan Benang and Penerimaan Benang, nothing else, and no station (the user, 2026-12-25)', () => {
+    const yarn = user('yarn')
+    expect(screensFor(yarn).map((s) => s.to)).toEqual(['/siapkan-benang', '/terima-benang'])
+    expect(firstScreen(yarn)).toBe('/siapkan-benang')
+    expect(canOpen(user('admin'), '/siapkan-benang')).toBe(true)
+    expect(canOpen(user('leader'), '/siapkan-benang')).toBe(false)
+    for (const default_action of [null, 'SELESAI']) expect(mayUseStation(yarn, { line: { id: 1 }, default_action })).toBe(false)
+  })
+
+  it('every role but Gudang benang opens Kanban', () => {
     for (const role of ['admin', 'leader', 'warehouse'] as const) expect(canOpen(user(role), '/hari-ini')).toBe(true)
   })
 

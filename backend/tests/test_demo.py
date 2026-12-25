@@ -412,6 +412,8 @@ def test_reset_forgets_the_demo_scans_of_terima_benang(demo: TestClient) -> None
     again = scanned(True)[0]["scan_id"]
     said = {"reason_code": "CEK_DATA"}
     assert demo.post(f"/api/yarn/scans/{again}/reason", json=said, headers=CSRF).status_code == 200
+    taken_back = scanned(True)[0]["scan_id"]
+    assert demo.post(f"/api/yarn/scans/{taken_back}/cancel", headers=CSRF).status_code == 200
     assert demo.get(f"/api/demo/jobs/{JOB}").json()["demo_rows"] == 1
     out = demo.post(f"/api/demo/jobs/{JOB}/reset", headers=CSRF).json()
     assert (out["cancelled"], out["job"]["demo_rows"]) == (1, 0)

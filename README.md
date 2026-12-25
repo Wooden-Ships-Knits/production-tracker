@@ -9,15 +9,23 @@ tab "Grid to PB" di Google Sheet F27) bisa diambil dashboard lain lewat API.
   `/scan` komputer itu, qty dan konfirmasi tetap di komputer. Worker scan ID Karyawan, barcode, kartu MULAI/SELESAI,
   kartu proses, lalu isi qty; line leader mengonfirmasi di layar stasiun sebelum data disimpan.
   Tetap jalan saat offline.
-- **Terima benang** `/terima-benang` (admin dan leader line-nya sendiri): benang dari gudang benang, dalam gram,
-  diterima per kanban: scan barcode kanban di gudang benang, benang yang dibutuhkan dan gramnya langsung muncul, lalu
-  Simpan. Daftar benangnya dari kolom BOM di kanban, atau dari BOM Salesforce menurut SKU (`SALESFORCE_DATABASE_URL`,
-  lihat "FCL / AIR"); tanpa daftar, permintaannya diketik. Sisa yang menyusul dicatat lewat **Terima sisa**. Kalau
-  benangnya kurang: tombol **Tambah benang** di kanban yang sama (tanpa tab sendiri), dengan alasan
-  (daftar pilihan atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan worker. Kanban yang discan
-  lagi ditanya alasannya; barisnya jadi oranye, dan **Detail** menampilkan jam dan alasan setiap scan.
+- **Penerimaan Benang** `/terima-benang` (akun **Gudang benang** dan admin; leader hanya melihat line-nya sendiri): benang
+  yang diberikan gudang benang ke line, dalam gram, per kanban: gudang scan barcode kanban, benang yang dibutuhkan dan
+  gramnya langsung muncul, lalu **Sudah diberikan ke leader**. Di akun leader kanban itu otomatis jadi **Sudah diterima**,
+  tanpa scan atau konfirmasi lagi. Daftar benangnya dari kolom BOM di kanban, atau dari BOM Salesforce menurut SKU (`SALESFORCE_DATABASE_URL`,
+  lihat "FCL / AIR"); tanpa daftar, permintaannya diketik. Sisa yang menyusul dicatat lewat **Beri sisa**. Kalau
+  benangnya kurang: tombol **Tambah benang** di kanban yang sama (juga dicatat gudang), dengan alasan
+  (daftar pilihan, juga untuk benang yang tidak ada di daftar, atau Lainnya), penjelasan, dan worker-nya kalau itu kesalahan worker. Kanban yang discan
+  lagi ditanya alasannya (**Batal** membatalkan scan itu, jadi tidak dihitung); barisnya jadi oranye, dan **Detail**
+  menampilkan jam dan alasan setiap scan.
   Kotak scan bisa dikecilkan, scan berikutnya membukanya lagi. Kedua daftar bisa diekspor ke Excel. Terpisah dari
   alur Produksi.
+- **Persiapan Benang** `/siapkan-benang` (akun **Gudang benang**, dan admin): kanban yang benangnya perlu disiapkan per
+  HARI dan line. Benang dan gramnya tampil di bawah tiap baris, lalu **Tandai siap**: leader line melihatnya di
+  Penerimaan Benang (**Siap diambil**). Barisnya menjadi hijau dan tetap di tempatnya sampai daftar atau filternya
+  diganti. Tanda yang salah bisa dibatalkan. Setelah diberikan, statusnya jadi Sudah
+  diberikan dengan sendirinya. Akunnya dibuat di Pengaturan > Pengguna, tanpa line, dan hanya bisa membuka dua layar
+  benang ini.
 - **Dashboard line** `/dashboard?line=PARWATI`: untuk TV, update realtime.
 - **Laporan produksi** `/laporan-produksi` (admin): Realtime dan Analisis, lihat di bawah.
 - **Laporan gudang** `/laporan-gudang` (admin dan gudang): barang yang diterima ST5 dibanding kanban, per kanal SY dan

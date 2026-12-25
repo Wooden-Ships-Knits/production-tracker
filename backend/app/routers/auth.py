@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.clock import now_utc
 from app.config import get_settings
 from app.db import get_session
-from app.deps import ENV_ADMIN, SESSION_COOKIE, SessionUser, current_user, role_of
+from app.deps import ENV_ADMIN, SESSION_COOKIE, SessionUser, any_user, role_of
 from app.errors import ApiError
 from app.models import Line, User
 from app.schemas import AuthUser, LineRef, LoginRequest
@@ -76,7 +76,5 @@ def logout(response: Response) -> None:
 
 
 @router.get("/me", response_model=AuthUser)
-def me(
-    user: SessionUser = Depends(current_user), session: Session = Depends(get_session)
-) -> AuthUser:
+def me(user: SessionUser = Depends(any_user), session: Session = Depends(get_session)) -> AuthUser:
     return auth_user(session, user)

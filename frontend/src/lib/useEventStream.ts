@@ -54,8 +54,13 @@ export function hiddenGate(isHidden: () => boolean, canCatchUp: () => boolean) {
   }
 }
 
+/** Milliseconds before a closed stream is opened again: 3 s, then double, at most a minute. */
+export const reopenDelay = (tries: number) => Math.min(3_000 * 2 ** tries, 60_000)
+
 /** Server-Sent Events from /api/v1/stream; EventSource reconnects by itself after a drop and
- * sends Last-Event-ID, so the server replays the changes missed meanwhile. */
+ * sends Last-Event-ID, so the server replays the changes missed meanwhile. An answer that is no stream
+ * (the proxy's 502 while the server restarts, as on every deploy) closes it for good, so it is opened
+ * again here and the screen catches up with `reconnect`. */
 export function useEventStream(url: string | null, handlers: Handlers): StreamState {
   const [state, setState] = useState<StreamState>('connecting')
   const onScan = useEffectEvent((item: FeedItem) => handlers.scan?.(item))
@@ -69,21 +74,36 @@ export function useEventStream(url: string | null, handlers: Handlers): StreamSt
     const gate = hiddenGate(() => document.hidden, canCatchUp)
     const onVisible = () => gate.shown(onReconnect)
     document.addEventListener('visibilitychange', onVisible)
-    const source = new EventSource(url)
+    let source: EventSource
+    let timer: number | undefined
     let opened = false
-    source.onopen = () => {
-      setState('live')
-      if (opened) onReconnect()
-      opened = true
+    let tries = 0
+    const connect = () => {
+      source = new EventSource(url)
+      source.onopen = () => {
+        setState('live')
+        tries = 0
+        if (opened) onReconnect()
+        opened = true
+      }
+      source.onerror = () => {
+        const closed = source.readyState === EventSource.CLOSED
+        setState(closed ? 'down' : 'connecting')
+        if (!closed) return
+        opened = true // what happened before the next open was missed
+        window.clearTimeout(timer)
+        timer = window.setTimeout(connect, reopenDelay(tries++))
+      }
+      bindStream(source, {
+        scan: gate.wrap(onScan),
+        station: gate.wrap(onStation),
+        change: gate.wrap(onChange),
+        reconnect: gate.wrap<void>(() => onReconnect()),
+      })
     }
-    source.onerror = () => setState(source.readyState === EventSource.CLOSED ? 'down' : 'connecting')
-    bindStream(source, {
-      scan: gate.wrap(onScan),
-      station: gate.wrap(onStation),
-      change: gate.wrap(onChange),
-      reconnect: gate.wrap<void>(() => onReconnect()),
-    })
+    connect()
     return () => {
+      window.clearTimeout(timer)
       source.close()
       document.removeEventListener('visibilitychange', onVisible)
     }

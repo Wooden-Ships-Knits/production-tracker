@@ -17,6 +17,7 @@ A material whose code starts with Y is a yarn (YCA, YST, YPL ...). The others (b
 labels) are listed as they are, in the BOM's own unit: they are not received in grams.
 """
 
+import contextlib
 import logging
 import re
 import threading
@@ -50,12 +51,15 @@ _SF_NAME = re.compile(r"bom(\d+)__c")
 # An SKU may sit on more than one Salesforce product: the newest with a BOM. The whole row as json,
 # so a copy with fewer BOM columns reads the same.
 _SQL = """
-SELECT to_jsonb(d)
-FROM salesforce.product p
-JOIN salesforce.product_detail d ON d.kugo2p__referenceproduct__c = p.id
-WHERE btrim(p.sku__c) = %s AND p._deleted_at IS NULL AND d._deleted_at IS NULL
-ORDER BY p.createddate DESC NULLS LAST
-LIMIT 20
+SELECT sku, detail FROM (
+    SELECT btrim(p.sku__c) AS sku, to_jsonb(d) AS detail,
+           row_number() OVER (PARTITION BY btrim(p.sku__c)
+                              ORDER BY p.createddate DESC NULLS LAST) AS n
+    FROM salesforce.product p
+    JOIN salesforce.product_detail d ON d.kugo2p__referenceproduct__c = p.id
+    WHERE btrim(p.sku__c) = ANY(%s) AND p._deleted_at IS NULL AND d._deleted_at IS NULL
+) found WHERE n <= 20
+ORDER BY sku, n
 """
 
 # A material and its kilograms (None = not given).
@@ -153,7 +157,8 @@ _failed_at: float | None = None
 UNREADABLE = "Daftar benang di Salesforce sedang tidak bisa dibaca"
 
 
-def _read(sku: str) -> list[dict[str, Any]]:
+def _read(skus: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Every SKU asked with its rows, [] when Salesforce has none."""
     # A plain libpq address, as sf_shipping._read.
     url = make_url(get_settings().salesforce_database_url.strip()).set(drivername="postgresql")
     with psycopg.connect(
@@ -161,7 +166,10 @@ def _read(sku: str) -> list[dict[str, Any]]:
         connect_timeout=CONNECT_TIMEOUT_SECONDS,
         options="-c default_transaction_read_only=on -c statement_timeout=5000",
     ) as conn:
-        return [row for (row,) in conn.execute(_SQL, (sku,)).fetchall()]
+        found: dict[str, list[dict[str, Any]]] = {sku: [] for sku in skus}
+        for sku, row in conn.execute(_SQL, (skus,)).fetchall():
+            found[sku].append(row)
+        return found
 
 
 def forget() -> None:
@@ -174,7 +182,6 @@ def forget() -> None:
 
 def _details(sku: str) -> list[dict[str, Any]] | None:
     """The SKU's BOM rows, newest product first; None when Salesforce cannot be read now."""
-    global _failed_at
     now = time.monotonic()
     with _lock:
         kept = _kept.get(sku)
@@ -183,19 +190,53 @@ def _details(sku: str) -> list[dict[str, Any]] | None:
         if _failed_at is not None and now - _failed_at < RETRY_SECONDS:
             return kept[1] if kept else None
     try:
-        rows = _read(sku)
+        return _read_and_keep([sku])[sku]
+    except psycopg.Error:
+        return kept[1] if kept else None
+
+
+def _read_and_keep(skus: list[str]) -> dict[str, list[dict[str, Any]]]:
+    global _failed_at
+    now = time.monotonic()
+    try:
+        found = _read(skus)
     except psycopg.Error as exc:
         # Never the message: it may hold the address.
         log.warning("yarn needs: Salesforce cannot be read (%s)", type(exc).__name__)
         with _lock:
             _failed_at = time.monotonic()
-        return kept[1] if kept else None
+        raise
     with _lock:
         _failed_at = None
-        if len(_kept) >= KEEP_SKUS:
+        if len(_kept) + len(found) > KEEP_SKUS:
             _kept.clear()
-        _kept[sku] = (now, rows)
-    return rows
+        _kept.update({sku: (now, rows) for sku, rows in found.items()})
+    return found
+
+
+def _sku(product: Product) -> str:
+    return (product.sku or (product.kanban_cells or {}).get("SKU") or "").strip()
+
+
+def read_ahead(products: Iterable[Product]) -> None:
+    """Read the lists of a page of items from Salesforce at once, so `needs_of` of each finds its
+    own kept: one read, and one wait when Salesforce is down."""
+    if not get_settings().salesforce_database_url.strip():
+        return
+    skus = {_sku(p) for p in products if not _from_cells(p)} - {""}
+    now = time.monotonic()
+    with _lock:
+        if _failed_at is not None and now - _failed_at < RETRY_SECONDS:
+            return
+        new = sorted(s for s in skus if s not in _kept or now - _kept[s][0] >= KEEP_SECONDS)
+    if new:
+        with contextlib.suppress(psycopg.Error):  # needs_of says so
+            _read_and_keep(new)
+
+
+def kanban_needs(product: Product) -> dict[str, int | None]:
+    """The yarns its kanban row itself lists, for a list of many items: never asks Salesforce."""
+    return _needs(_from_cells(product), KANBAN).yarns
 
 
 def needs_of(product: Product) -> Needs:
@@ -205,7 +246,7 @@ def needs_of(product: Product) -> Needs:
         return _needs(bom, KANBAN)
     if not get_settings().salesforce_database_url.strip():
         return Needs(problem="Kanban barang ini tidak berisi data benang")
-    sku = (product.sku or (product.kanban_cells or {}).get("SKU") or "").strip()
+    sku = _sku(product)
     if not sku:
         return Needs(problem="Barang ini belum punya SKU di kanban")
     rows = _details(sku)

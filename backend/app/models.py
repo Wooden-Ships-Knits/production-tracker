@@ -467,6 +467,61 @@ class YarnScanReason(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class YarnScanCancellation(Base):
+    """A repeat scan taken back with Batal (migration 0041), one per scan. Append-only; the view
+    yarn_scans_active leaves these scans out."""
+
+    __tablename__ = "yarn_scan_cancellations"
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("yarn_scans.scan_id"), primary_key=True
+    )
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class YarnReady(Base):
+    """A kanban item's yarn put ready for its line by the yarn warehouse (migration 0042). No line
+    (0043): the job has none yet, it is chosen when the yarn is given.
+    Append-only, but for the demo bar's; the view yarn_ready_open has those still waiting."""
+
+    __tablename__ = "yarn_ready"
+
+    ready_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    barcode: Mapped[str] = mapped_column(Text, ForeignKey("products.barcode"))
+    line_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("lines.id"))
+    actor: Mapped[str] = mapped_column(Text)
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class YarnItemNeed(Base):
+    """One yarn an item needed when it was last marked ready or given yarn (migration 0043), for
+    the lists, which cannot ask Salesforce for every item. A copy: written again each time."""
+
+    __tablename__ = "yarn_item_needs"
+
+    barcode: Mapped[str] = mapped_column(
+        Text, ForeignKey("products.barcode", ondelete="CASCADE"), primary_key=True
+    )
+    yarn: Mapped[str] = mapped_column(Text, primary_key=True)
+    estimate_g: Mapped[int | None] = mapped_column(Integer)
+
+
+class YarnReadyCancellation(Base):
+    """A ready mark taken back, one per mark. Append-only."""
+
+    __tablename__ = "yarn_ready_cancellations"
+
+    ready_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("yarn_ready.ready_id"), primary_key=True
+    )
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class YarnCancellation(Base):
     """A wrong yarn entry taken back (migration 0036), one per entry. Append-only."""
 

@@ -1,4 +1,4 @@
-# Terima benang per kanban item
+# Penerimaan Benang per kanban item
 
 The user, 2026-12-24: "pada flow terima benang, buatkan flow nya agar di gudang benang scan per item kanban. … pada data
 tersebut, sudah ada data benang yang diperlukan, jadi setelah user scan barcode benang tersebut langsung muncul data
@@ -7,27 +7,48 @@ benang apa saja yang diperlukan oleh line leader untuk mengerjakan kanban terseb
 This replaces "per batch" of `2026-12-23-yarn-receiving-design.md`. What that spec says about Tambah benang, yarn names,
 grams, cancelling, access and why yarn is apart from Produksi still holds.
 
+## Who records what (the user, 2026-12-25)
+
+"setelah gudang mengonfirmasi, berarti secara real nya leader sudah menerima benang tersebut jadi secara otomatis di akun
+leader juga sudah ikut terkonfirmasi. hal ini dilakukan agar mengurangi inputtan yang harus diinputkan oleh leader/line."
+
+- **Gudang benang** (role `yarn`; an admin too) writes everything about yarn: marks it prepared, scans the kanban item,
+  confirms what it gave, records Tambah benang, answers why it scanned again, cancels.
+- **The leader** writes nothing. One record (`yarn_entries`) is the warehouse's hand-over and the line's receipt; the
+  leader's Penerimaan Benang shows it at once (change `yarn`). For Tambah benang the leader only tells the reason and the
+  worker. Until 2026-12-25 the leader scanned and pressed Simpan; those receipts stay and count.
+
 ## Flow
 
-1. At the yarn warehouse the leader (or an admin) opens `/terima-benang` and scans the barcode of one kanban item (one
-   row of Kanban › Data Barang). It may be typed too.
-2. The item and its yarns show at once: name, **Permintaan** (grams for the whole item; it was "Butuh" until the
-   user's 2026-12-24 ask, the same word on every part of the page), **Sudah diterima**, and **Diterima sekarang**,
-   already filled in with what is left. The other materials of the list (buttons, zips) are named, not received.
-3. Simpan records all rows, or the leader changes the numbers first. An emptied row is left out.
-4. The next barcode may be scanned at once. When numbers were changed and not saved, the scan is refused until Simpan or
-   Batal; an untouched item is left with a note that it was not saved.
+1. Gudang benang marks the item prepared on **Persiapan Benang** (below). Not required.
+2. On **Penerimaan Benang** (`/terima-benang`; "Terima benang" until 2026-12-25) it scans the barcode of one kanban item
+   (one row of Kanban › Data Barang; the user's "barcode SO"), or types it.
+3. The item and its yarns show at once: name, **Permintaan** (grams for the whole item; it was "Butuh" until the
+   user's 2026-12-24 ask, the same word on every part of the page), **Sudah diberikan**, and **Diberikan sekarang**,
+   already filled in with what is left. The other materials of the list (buttons, zips) are named, not recorded.
+4. **Sudah diberikan ke leader** records all rows ("Tersimpan"), the numbers changed first when needed. An emptied row
+   is left out. It is the line's receipt too: status **Sudah diterima** (or **Sebagian**), the time and
+   "Diberikan oleh" the account, on every screen.
+5. The next barcode may be scanned at once. When numbers were changed and not confirmed, the scan is refused until that
+   button or Batal; an untouched item is left, and an orange line on the card says it was not
+   confirmed until Buka lagi (no scan, never asked why), a receipt, or Abaikan.
+
+**Line penerima** is the item's planned line and can be changed on its card (typed numbers stay). An item whose kanban
+names no line asks for one before it opens (`line_required`). An item not marked prepared is given all the same, with a
+notice. Without an answer from the server the card says "Belum tersimpan", keeps what was typed, and pressing again
+records it once.
 
 ## Scanned more than once
 
 The user, 2026-12-24: "ketika leader line scan di SO yang sama, tambahkan sebuah indikator bahwa terjadi multiple scan,
 dan arahkan user nya untuk menginput kenapa dia scan lebih dari sekali via dropdown".
 
-Every scan at Penerimaan is kept, whether or not yarn is received after it. From an item's second scan on (any day, any
+Every scan at Penerimaan Benang is kept, whether or not yarn is given after it. (Gudang benang scans since 2026-12-25; the
+leader did before.) From an item's second scan on (any day, any
 line) its card says "Kanban ini sudah discan N kali" with the scans before (when, who, line, why) and asks for the
 **Alasan scan ulang** with a dropdown (the label the export uses too; the user, 2026-12-24, it was "Kenapa
-discan lagi?"). Nothing is chosen for the leader; the yarns, Simpan and Tambah benang show once it is answered, and
-another scan or line waits for it too.
+discan lagi?"). Nothing is chosen beforehand; the yarns, the button and Tambah benang show once it is answered, and
+another scan waits for it too.
 
 | Reason | Then |
 | --- | --- |
@@ -38,9 +59,14 @@ another scan or line waits for it too.
 | Salah scan | the item is closed |
 | Lainnya (explanation of 5 letters) | go on |
 
+- **Batal** beside Lanjut (the user, 2026-12-25: "tambahkan tombol Batal, disamping tombol Lanjut yang dapat ditekan oleh
+  user ketika user ingin membatalkan hasil scan nya") takes the scan back: it counts no more (not in "discan N kali",
+  the orange rows, Riwayat scan or Export) and needs no reason. The page is as it was before that scan: the item that
+  was open comes back, else the card closes. Not once the reason is saved. The reason "Salah scan" stays: it closes
+  the item too, but keeps the scan in the history.
 - What repeats is the **kanban item**. Other items of the same SO scanned before are only told ("SO 74124 juga sudah
   discan untuk 2 kanban lain"): an SO has an item per style, colour and size, each scanned once.
-- Not a scan: Terima sisa in the list. The same barcode again
+- Not a scan: Beri sisa in the list, and Berikan in Siap diambil. The same barcode again
   within 3 seconds of opening is the scanner reading one label twice; a retry after a lost answer keeps its `scan_id`.
 - The list has no Scan column (it said "3x"; the user, 2026-12-24: "hilangkan kolom scan nya"), so no filter on the
   count or the reasons either, and not the reasons: the line "Alasan scan ulang: …" under the item's yarns was taken out once Detail had them (the user, 2026-12-24: "hilangkan saja label ini, tapi make sure data ini muncul di
@@ -67,8 +93,8 @@ them, and is read from the first place that has it:
 
 A material whose code starts with Y (YCA, YST, YPL …) is a yarn. Kilograms become whole grams.
 
-**No list** (no SKU, not in Salesforce, not reachable): the screen says why, shows the item's colours, and the leader
-types the need with the grams. Receiving never waits for Salesforce, and no number is guessed.
+**No list** (no SKU, not in Salesforce, not reachable): the screen says why, shows the item's colours, and gudang
+benang types the need with the grams. Receiving never waits for Salesforce, and no number is guessed.
 
 ## Rules
 
@@ -78,8 +104,12 @@ Counted per **kanban item + yarn**, over every line.
   stays the first receipt's.
 - The first receipt may be above the need (a whole cone); the rest only up to it (`over_estimate`). More than that is
   Tambah benang, with its reason.
-- An item planned for another line is accepted with a warning, and counts at the receiving line.
-- A leader cancels only their own line's receipts.
+- An item given to another line than planned is accepted with a warning, and counts at the receiving line.
+- Writing (scan, why, receipt, Tambah benang, cancel, looking a worker up) is `403` for a leader; reading is their own
+  line: an item planned for another line only when some of its yarn went to theirs (`other_line`), then with its whole totals.
+- A first receipt above the need is said in orange beside the button (`overNeed`), never blocked.
+- An `entry_id` sent again is answered as saved only when all of it is the same, the line too (`already_saved`), and never
+  once it was cancelled.
 - Batches from before stay readable ("Batch 3" in the list, Detail) and can be cancelled; none is made any more.
 
 ## Data and API
@@ -90,10 +120,15 @@ on receipts too. Nothing else changes; the tables stay append-only and every sum
 Migration `0040`: `yarn_scans` and `yarn_scan_reasons` (one per scan), append-only except that Reset job ini deletes the
 demo bar's own scans. A job with a scan is never pruned.
 
+Migration `0041`: `yarn_scan_cancellations` (one per scan, append-only alike) and the view `yarn_scans_active` without
+those scans, which every count reads.
+
 - `GET /api/yarn/jobs/{code}?line=`: the item with `source`, `problem`, `yarns`, `others`, `receipts`, `extras`, workers,
   `scans` (newest first), `so_scanned`, `scan_reasons` (the dropdown, with what follows).
 - `POST /api/yarn/scans` `{scan_id, barcode, line}`: counts a scan; `POST /api/yarn/scans/{scan_id}/reason`
-  `{reason_code, note}`: why again, said once. Both return the item. Change `yarn` with `what=scan`.
+  `{reason_code, note}`: why again, said once; `POST /api/yarn/scans/{scan_id}/cancel`: Batal (`409 already_saved` once
+  explained; a cancelled scan sent or explained again is `409 scan_cancelled`). All return the item. Change `yarn` with
+  `what=scan`.
 - `POST /api/yarn/receipts` `{barcode, line, items[{entry_id, yarn, qty_g, estimate_g?}]}`: all or none; returns the item.
 - `GET /api/yarn`: `rows` per item (or old batch) + yarn, whole totals.
 - Change `yarn` with key `barcode` (`batch` only when an old batch's receipt is cancelled).
@@ -105,13 +140,63 @@ dengan container scan barcode kanban"):
 
 - **Receiving**: the card "Scan barcode kanban", which also holds the item once one is open (the user, 2026-12-24:
   "gabungkan ini ke 1 container"), the number cards (Permintaan, Diterima, Tambahan) and the list per item + yarn with
-  Selisih, Status, Detail and Terima sisa.
+  Selisih, Status, Diberikan oleh, Detail and Beri sisa. A leader has the lists, the numbers, Detail and Export of their own
+  line, and none of the buttons. The Line filter (gudang benang, admin) stands beside the period and only filters.
 - **Kecilkan** (the user, 2026-12-24) folds that card to its title, which then names the item and where it stands
-  ("! Belum disimpan", "! Alasan belum diisi", "✓ Lengkap"; `foldedNote`). Typed numbers stay. Lebarkan, a scan or
-  Terima sisa opens it again, and so does a new load of the page: the choice is not kept.
+  ("! Belum dikonfirmasi", "! Alasan belum diisi", "✓ Lengkap"; `foldedNote`). Typed numbers stay. Lebarkan, a scan or
+  Beri sisa opens it again, and so does a new load of the page: the choice is not kept.
+- **Drops down after a scan** (the user, 2026-12-25: "tambahkan animasi dropdown turun ke bawah setelah user scan
+  benang nya"): the item slides open from the scan box down in under half a second (`lib/dropDown.ts`). A next item starts at the height
+  of the one before, so the page under it never jumps; after Alasan scan ulang only the yarns slide out; Beri sisa
+  drops down as a scan does. Not when the item is only read again (a change elsewhere), nor on a computer set to less
+  motion.
+- **Rolls up on Batal** (the user, 2026-12-25: "tambahkan animasi ketika user klik tombol Batal"; `rollUp`): the other
+  way, in 0.3 seconds, for Batal at the question why, and Batal / Tutup and "Tutup kanban ini" on the item. What was open
+  before the scan then drops down again; when that is the same item only the question rolls up. The item is closed at
+  once for everything else, so a scan during it opens the next one.
 - **Tambah benang**: the button on the item's card, or the reason "Benang kurang atau rusak" of a repeat scan, opens the
-  pop-up. The list Benang tambahan stands under the receipts, only when the period has any; the number card Tambahan
+  pop-up. The card has **one** button for more yarn (the user, 2026-12-25: "agar tidak ada 2 tombol yang memiliki fungsi
+  yang sama"; `writesYarns`): Tambah benang, also for a yarn the list does not name (reason "Benang tidak ada di
+  daftar"). Only while no list names the yarns and nothing was received yet, it is "+ Benang lain" under the yarns
+  instead, a row of the receipt itself: there the need is typed, and no reason is asked. The list Benang tambahan stands under the receipts, only when the period has any; the number card Tambahan
   scrolls to it.
 - No box takes the focus by itself, so the next scan is always read.
 
-**Not in it**: an account for the yarn warehouse's own staff, yarn given back, the warehouse's stock, the phone scanner.
+## Gudang benang
+
+The user, 2026-12-25: "tambahkan 1 role lagi … role gudang benang … hanya berfokus pada pendataan benang nya saja dan bisa
+ditandai kalau benang nya kalau sudah siap untuk diberikan ke line", then "pada halaman ini user hanya bisa memberi tanda
+apakah benang nya sudah disiapkan atau belum. nanti akan ada menu baru namanya penerimaan benang".
+
+- **Role `yarn`** (Gudang benang, migration `0042`): no line, covers every line, made in Pengaturan > Pengguna. It opens
+  Persiapan Benang (`/siapkan-benang`) and Penerimaan Benang (`/terima-benang`); an admin too. The server refuses it
+  everywhere else by default (`deps.current_user`, `read_access`): an endpoint has to let it in (`any_user`, the yarn
+  module's `reader` / `writer`, the stream). `check_line_access` is not loosened.
+- **Persiapan Benang** (`pages/yarn/PrepPage.tsx`, `app/yarn_ready.py`): the kanban items due (HARI) in a period, a week back
+  to two weeks ahead by default, and every one waiting for its line whatever its HARI. No scan and no grams: a row has
+  **Tandai siap** or **Batalkan tanda**, and under it by default its yarns, a small box each with one number, what is still to be prepared ("45 g dari 245 g" once part was given, ✓ when complete), without a label (the user, 2026-12-25; the arrow folds them away). The whole box is in the yarn's colour, white or dark text on it, the colour's name bold (the user, 2026-12-25). No system holds a yarn's colour: `lib/yarnColor.ts` lists estimates by colour name, to be checked by gudang benang; a name not in it gets a dashed white box, and a yarn given already a pale tint. They are read for the page of the list on screen at once (`POST /api/yarn/ready/yarns`, at most 200 items, one read of Salesforce). Three numbers filter
+  the list: Belum disiapkan, Sudah disiapkan, Sudah diberikan. Sudah diberikan comes by itself from Penerimaan Benang;
+  an item given in part is Belum disiapkan again, with "Sisa". From 640px the list fills the browser window's height and its
+  rows scroll inside under the pinned header row; a phone scrolls the page (the user, 2026-12-25). Size has
+  its own column, after Warna, with its own filter (the user, 2026-12-25).
+- **One click, no pop-up** (the user, 2026-12-25): a prepared item's row is green with "✓ Sudah disiapkan" and Batalkan tanda.
+  The row pressed stays in its place, also in the list Belum disiapkan, under a Status filter or a sort, and also when its
+  mark is taken back: were it to leave at once, the next row would move up under the pointer and a quick second click would
+  mark an item nobody prepared. It takes its new place once another list, period, line, column filter or sort is chosen, or
+  the page is opened again; the three numbers count it right away. A second click on the same button within a second of the
+  first one's answer is not read, so a double click does not take the mark back.
+- **One mark at a time** waits per item (`409 already_ready`; `already_taken` once everything was given). Batalkan tanda
+  takes it back (`yarn_ready_cancellations`); that id never marks again (`ready_cancelled`). Append-only; only the demo bar's marks are deleted, by Reset. A mark holds
+  no grams and, since migration `0043`, no line either (`yarn_ready.line_id` stays empty): it shows at the line the kanban
+  names now, and the line is chosen when the yarn is given. A mark ends (`yarn_ready_open`) with the first receipt or Tambah benang of the item recorded after it.
+- What an item needs is kept at its last mark or receipt (`yarn_item_needs`, migration `0043`), so the lists know what
+  is left without asking Salesforce for every row. `yarn_ready_items` (the grams of marks made before) is history.
+- **Siap diambil (N)** on Penerimaan Benang: the prepared items, the longest waiting first, left out while empty. A
+  leader sees those of their line; gudang benang and an admin have Berikan there, which opens the item without counting a
+  scan.
+- API: `GET /api/yarn/ready?day_from&day_to&line`, `GET /api/yarn/ready/jobs/{code}`, `POST /api/yarn/ready`
+  `{ready_id, barcode}` (the id makes a retry idempotent), `POST /api/yarn/ready/{ready_id}/cancel`; `ready` in
+  `GET /api/yarn` and in the item. Change `yarn` with `what=ready`.
+
+**Not in it**: yarn given back, the warehouse's stock, the phone scanner, marking many items at once, the name of the
+leader who fetched it.

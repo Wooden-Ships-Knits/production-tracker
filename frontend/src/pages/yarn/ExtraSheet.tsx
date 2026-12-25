@@ -73,7 +73,7 @@ export default function ExtraSheet({
   const [other, setOther] = useState(job.suggested.length === 0)
   const [qty, setQty] = useState('')
   const [reason, setReason] = useState<string | null>(null)
-  // What the leader said about "Kesalahan worker?"; until then the reason's own answer holds.
+  // What was chosen for "Kesalahan worker?"; until then the reason's own answer holds.
   const [answered, setAnswered] = useState<boolean | null>(null)
   const [worker, setWorker] = useState<YarnWorker | null>(null)
   const [nik, setNik] = useState('')
@@ -86,6 +86,8 @@ export default function ExtraSheet({
 
   const yarn = other ? typedYarn : (picked ?? '')
   const fault = answered ?? reasons.find((r) => r.code === reason)?.worker ?? null
+  const filled =
+    picked !== only || [typedYarn, qty, nik, note].some((t) => t.trim() !== '') || reason !== null || answered !== null || worker !== null
   const problem = extraProblem({ yarn, qty, reason, fault, worker: worker?.badge ?? null, note })
 
   async function findWorker(badge: string) {
@@ -166,6 +168,7 @@ export default function ExtraSheet({
         </div>
       }
       busy={busy}
+      filled={filled}
       onClose={onClose}
       footer={
         <>

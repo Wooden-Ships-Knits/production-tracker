@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { authApi, type AuthUser } from '../../lib/api.ts'
 import { AuthContext, type Auth } from '../../lib/auth.ts'
+import { isOutdated } from '../../lib/build.ts'
 import { checkSession } from '../../lib/session.ts'
 
 /** Checks the session cookie once on load; login and logout update it for every screen. */
@@ -16,7 +17,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (username: string, password: string) => {
-    const me = await authApi.login(username, password)
+    const [me, outdated] = await Promise.all([authApi.login(username, password), isOutdated()])
+    if (outdated) {
+      // A newer build is out: load the login page again, logged in now, and the new code picks the screen.
+      location.reload()
+      return new Promise<AuthUser>(() => {})
+    }
     setUser(me)
     return me
   }, [])

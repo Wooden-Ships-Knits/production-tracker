@@ -1022,7 +1022,7 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
-UserRole = Literal["admin", "leader", "warehouse"]
+UserRole = Literal["admin", "leader", "warehouse", "yarn"]
 USERNAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,39}$"
 
 
@@ -2977,10 +2977,10 @@ class YarnReceiptItem(BaseModel):
 
 
 class YarnReceiptIn(BaseModel):
-    """The yarns a line took at the yarn warehouse for one kanban item, all or none."""
+    """The yarns the yarn warehouse gave a line for one kanban item, all or none."""
 
     barcode: str = Field(max_length=64)
-    line: str | None = Field(default=None, description="Admin: the receiving line's code")
+    line: str | None = Field(default=None, description="The line that gets it; none = the job's")
     items: list[YarnReceiptItem] = Field(min_length=1, max_length=60)
     demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
 
@@ -2990,7 +2990,7 @@ class YarnExtraIn(BaseModel):
 
     entry_id: uuid.UUID = Field(description="Idempotency key: the same id is stored once")
     barcode: str = Field(max_length=64)
-    line: str | None = Field(default=None, description="Admin: the receiving line's code")
+    line: str | None = Field(default=None, description="The line that gets it; none = the job's")
     yarn: YarnName
     qty_g: Grams
     reason_code: str = Field(description="One of the list's `reasons`")
@@ -3004,11 +3004,11 @@ class YarnExtraIn(BaseModel):
 
 
 class YarnScanIn(BaseModel):
-    """A kanban item scanned at the yarn warehouse (Penerimaan)."""
+    """A kanban item scanned at the yarn warehouse (Penerimaan Benang)."""
 
     scan_id: uuid.UUID = Field(description="Idempotency key: the same id is one scan")
     barcode: str = Field(max_length=64)
-    line: str | None = Field(default=None, description="Admin: the receiving line's code")
+    line: str | None = Field(default=None, description="The line that gets it; none = the job's")
     demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
 
 
@@ -3132,6 +3132,23 @@ class YarnScanReasonChoice(BaseModel):
     )
 
 
+class YarnReadyYarn(BaseModel):
+    yarn: str
+    qty_g: int | None = Field(description="Still to be given; none = the list has no amount")
+
+
+class YarnReadyMark(BaseModel):
+    """A kanban item's yarn that the yarn warehouse put ready, waiting for the line."""
+
+    ready_id: uuid.UUID
+    line: str | None = Field(description="The line it is for; none = chosen when it is given")
+    actor: str
+    at: datetime
+    yarns: list[YarnReadyYarn] = Field(
+        description="What the item still needs; empty = there is no list of its yarns"
+    )
+
+
 class YarnJob(BaseModel):
     """One kanban item at the yarn warehouse."""
 
@@ -3151,6 +3168,7 @@ class YarnJob(BaseModel):
     scans: list[YarnScanOut] = Field(description="Its scans at every line, newest first")
     so_scanned: int = Field(description="Other kanban items of the same SO scanned already")
     scan_reasons: list[YarnScanReasonChoice] = Field(description="Why an item is scanned again")
+    ready: YarnReadyMark | None = Field(description="Its yarn is ready at the yarn warehouse")
 
 
 class YarnRow(BaseModel):
@@ -3166,6 +3184,7 @@ class YarnRow(BaseModel):
     qty: int | None = Field(description="Pieces of the kanban item")
     line: str = Field(description="Who received it; several with a comma")
     at: datetime = Field(description="Its latest receipt in the period")
+    actor: str = Field(description="Who recorded its latest receipt")
     yarn: str
     estimate_g: int
     received_g: int
@@ -3211,13 +3230,95 @@ class YarnReason(BaseModel):
     )
 
 
+class YarnReadyItemRow(YarnReadyMark):
+    """A ready mark with its kanban item."""
+
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+
+
 class YarnList(BaseModel):
     rows: list[YarnRow] = Field(description="Yarns received in the period, whole totals")
     extras: list[YarnExtraRow] = Field(description="The period's Tambah benang, cancelled ones too")
     lines: list[YarnLine] = Field(description="The lines the account may choose")
     reasons: list[YarnReason]
+    ready: list[YarnReadyItemRow] = Field(
+        description="Ready at the yarn warehouse and not given yet, whenever, oldest first"
+    )
 
 
 class YarnCancelOut(BaseModel):
     entry_id: uuid.UUID
     batch: YarnBatchOut | None = Field(description="An old receipt's batch as it is now")
+
+
+# ---- Persiapan Benang: the yarn warehouse's own screen (role yarn) ------------------------------
+
+
+class YarnReadyIn(BaseModel):
+    """Tandai siap: the yarn of one kanban item is ready."""
+
+    ready_id: uuid.UUID = Field(description="Idempotency key: the same id is stored once")
+    barcode: str = Field(max_length=64)
+    demo: bool = Field(default=False, description="Given by the demo bar; kept only on a demo")
+
+
+YarnState = Literal["todo", "ready", "partial", "taken"]
+
+
+class YarnPrepJob(BaseModel):
+    """One kanban item on Persiapan Benang."""
+
+    product: YarnProduct
+    line: str | None = Field(description="The job's line; none = to be chosen")
+    source: Literal["KANBAN", "SALESFORCE"] | None
+    problem: str | None = Field(description="Why there is no list, or what it misses")
+    yarns: list[YarnJobYarn]
+    others: list[YarnMaterial]
+    ready: YarnReadyMark | None
+    state: YarnState = Field(
+        description="todo = nothing ready or handed over; ready = waiting for the line;"
+        " partial = handed over in part, the rest not ready; taken = handed over"
+    )
+
+
+class YarnPrepYarnsIn(BaseModel):
+    """The rows on screen: one page of the list."""
+
+    barcodes: list[Annotated[str, Field(max_length=64)]] = Field(max_length=200)
+
+
+class YarnPrepYarns(BaseModel):
+    """What one kanban item of the list needs."""
+
+    barcode: str
+    problem: str | None = Field(description="Why there is no list, or what it misses")
+    yarns: list[YarnJobYarn]
+
+
+class YarnPrepRow(BaseModel):
+    barcode: str
+    so_number: str | None
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int
+    account: str | None
+    stock: str | None = Field(description="The kanban's STOCK? cell")
+    target_date: dt.date | None = Field(description="The kanban's HARI")
+    line: str | None = Field(description="Of the open mark, else the kanban's")
+    state: YarnState
+    ready: YarnReadyMark | None
+    received_g: int = Field(description="At every line, without Tambah benang")
+    received_at: datetime | None
+
+
+class YarnPrepList(BaseModel):
+    rows: list[YarnPrepRow] = Field(
+        description="The jobs due in the period, and every one whose yarn waits for its line"
+    )
+    lines: list[YarnLine]

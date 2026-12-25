@@ -40,7 +40,7 @@ function allowedText(screen: ScreenPath): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} dan ${names.at(-1)}` : names[0]!
 }
 
-const ROLE_WORD: Record<UserRole, string> = { admin: 'admin', leader: 'leader line', warehouse: 'akun gudang' }
+const ROLE_WORD: Record<UserRole, string> = { admin: 'admin', leader: 'leader line', warehouse: 'akun gudang', yarn: 'akun gudang benang' }
 
 function NoAccess({ who, allowed, to, label }: { who: string; allowed: string; to: string; label: string }) {
   return (

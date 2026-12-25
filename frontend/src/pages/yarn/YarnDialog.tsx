@@ -1,12 +1,14 @@
 import { useEffect, useEffectEvent, type ReactNode } from 'react'
 
-/** The pop-up of Terima benang (Tambah benang, Detail benang), in the look of the other dialogs: title band,
- * a body that scrolls, a grey footer. Esc and a click outside close it, unless something is being saved. */
+/** The pop-up of Penerimaan Benang (Tambah benang, Detail benang), in the look of the other dialogs: title band,
+ * a body that scrolls, a grey footer. Esc and a click outside close it, unless something is being saved or was filled in
+ * (`filled`: then only its own Batal does). */
 export default function YarnDialog({
   title,
   sub,
   wide = false,
   busy = false,
+  filled = false,
   onClose,
   footer,
   children,
@@ -15,12 +17,13 @@ export default function YarnDialog({
   sub: ReactNode
   wide?: boolean
   busy?: boolean
+  filled?: boolean
   onClose: () => void
   footer: ReactNode
   children: ReactNode
 }) {
   const close = useEffectEvent(() => {
-    if (!busy) onClose()
+    if (!busy && !filled) onClose()
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -33,7 +36,7 @@ export default function YarnDialog({
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-ink/30 p-4 backdrop-blur-sm animate-[backdrop-in_180ms_ease-out] sm:p-8"
-      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
+      onClick={(e) => e.target === e.currentTarget && !busy && !filled && onClose()}
     >
       <div
         role="dialog"

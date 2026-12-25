@@ -11,8 +11,10 @@ import { usePagination } from '../../components/usePagination.tsx'
 
 type Message = { tone: 'ok' | 'error'; text: string }
 
-/** What an account without a line covers: the admin every screen, the warehouse ST5 of every line. */
+/** What an account without a line covers: the admin every screen, the warehouse ST5 of every line, the yarn
+ * warehouse the yarn of every line. */
 function lineText(role: UserRole): string {
+  if (role === 'yarn') return 'Semua line'
   return role === 'warehouse' ? 'ST5 (semua line)' : 'Semua line'
 }
 
@@ -76,7 +78,7 @@ export default function UsersPage() {
         intro={
           <>
             Leader Line hanya bisa membuka Produksi, Scanner HP, Dashboard line dan Shipment, dan hanya stasiun di
-            line-nya sendiri. Admin bisa membuka semua layar. Akun <code className="font-code">admin</code> bawaan
+            line-nya sendiri. Gudang benang hanya bisa membuka Persiapan Benang dan Penerimaan Benang. Admin bisa membuka semua layar. Akun <code className="font-code">admin</code> bawaan
             (password dari <code className="font-code">ADMIN_PASSWORD</code>) selalu bisa masuk.
           </>
         }
@@ -151,6 +153,7 @@ export default function UsersPage() {
             <select className={input} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}>
               <option value="leader">{ROLE_LABEL.leader}</option>
               <option value="warehouse">{ROLE_LABEL.warehouse}</option>
+              <option value="yarn">{ROLE_LABEL.yarn}</option>
               <option value="admin">{ROLE_LABEL.admin}</option>
             </select>
           </Field>

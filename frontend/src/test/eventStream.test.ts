@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Change, FeedItem, StationStatus } from '../lib/api.ts'
-import { bindStream, hiddenGate } from '../lib/useEventStream.ts'
+import { bindStream, hiddenGate, reopenDelay } from '../lib/useEventStream.ts'
 
 function setup() {
   const source = new EventTarget()
@@ -64,5 +64,11 @@ describe('hiddenGate', () => {
     const got: number[] = []
     gate.wrap((n: number) => got.push(n))(1)
     expect(got).toEqual([1])
+  })
+})
+
+describe('reopenDelay', () => {
+  it('opens a closed stream again soon, then less often, at least once a minute', () => {
+    expect([0, 1, 2, 10].map(reopenDelay)).toEqual([3_000, 6_000, 12_000, 60_000])
   })
 })

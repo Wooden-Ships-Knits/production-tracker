@@ -1,5 +1,6 @@
-// Terima benang's forms and texts (spec docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md). The server
-// checks the same rules (app/yarn.py); here they say what is missing before Simpan.
+// Penerimaan Benang's forms and texts (spec docs/superpowers/specs/2026-12-24-yarn-per-kanban-design.md). The server
+// checks the same rules (app/yarn.py); here they say what is missing before
+// it is confirmed.
 import type { YarnExtraRow, YarnJob, YarnReceiptItem, YarnRow, YarnScan } from './api.ts'
 import { num } from './format.ts'
 import { newScanId } from './stationStore.ts'
@@ -30,11 +31,11 @@ export const isBarcode = (name: string) => /^\d{8,}$/.test(name)
 
 export const grams = (n: number) => `${num(n)} g`
 
-// ---- Terima benang per kanban item ----
+// ---- what is given per kanban item ----
 
 /** One yarn of the form. */
 export interface YarnFormRow {
-  /** The entry's id, so pressing Simpan again after a network error stores it once. */
+  /** The entry's id, so confirming again after a network error stores it once. */
   id: string
   yarn: string
   /** Typed: the need of a yarn the item's list does not give. */
@@ -48,7 +49,8 @@ export interface YarnFormRow {
 
 export const newRow = (): YarnFormRow => ({ id: newScanId(), yarn: '', estimate: '', qty: '', start: '', of: null })
 
-/** The rows the form starts with: every yarn not complete yet, its grams filled in with what is left of the need. */
+/** The rows the form starts with: every yarn not complete yet, its grams filled in with what is left of the need (a
+ * mark of Persiapan Benang has no grams; the user, 2026-12-25). */
 export const rowsFor = (job: Pick<YarnJob, 'yarns'>): YarnFormRow[] =>
   job.yarns
     .filter((y) => y.left_g !== 0)
@@ -56,6 +58,11 @@ export const rowsFor = (job: Pick<YarnJob, 'yarns'>): YarnFormRow[] =>
       const start = y.left_g === null ? '' : String(y.left_g)
       return { ...newRow(), yarn: y.yarn, qty: start, start, of: { need: y.estimate_g, received: y.received_g, left: y.left_g } }
     })
+
+/** Whether the card has "+ Benang lain" instead of Tambah benang, never both (the user, 2026-12-25: no two buttons that
+ * do the same). Only a first receipt no list names the yarns of is written down yarn by yarn; any other yarn on top of
+ * the list, or after a receipt, is an addition with its reason. */
+export const writesYarns = (job: Pick<YarnJob, 'yarns'>) => !job.yarns.some((y) => y.needed || y.received_g > 0)
 
 /** No grams for this yarn: it is left out of the save. */
 const isEmpty = (row: YarnFormRow) => !row.qty.trim() && !row.estimate.trim()
@@ -68,16 +75,28 @@ export const isDirty = (rows: YarnFormRow[]) =>
   rows.some((r) => r.qty !== r.start || r.estimate.trim() !== '' || (r.of === null && r.yarn.trim() !== ''))
 
 /** A barcode scanned while a gram box had the focus. */
-const gramText = (text: string, what: string) =>
+export const gramText = (text: string, what: string) =>
   /\d{8,}$/.test(text.trim()) ? 'ada barcode di kotak gram, hapus dulu' : `isi ${what} dalam gram`
 
-/** What stops Simpan, or null. */
+/** Every yarn of the item was given in full. */
+export const isComplete = (job: Pick<YarnJob, 'yarns'>) => job.yarns.length > 0 && job.yarns.every((y) => y.left_g === 0)
+
+/** More than the item needs ("YDM KALE GREEN: 2.205 g"): allowed at the first hand-over (a whole cone), said before it is
+ * confirmed, because a digit too many looks the same. */
+export const overNeed = (rows: YarnFormRow[]): string[] =>
+  rows.flatMap((r) => {
+    const need = r.of?.need != null ? r.of.left : gramsOf(r.estimate)
+    const over = (gramsOf(r.qty) ?? 0) - (need ?? Infinity)
+    return over > 0 ? [`${yarnName(r.yarn)}: ${grams(over)}`] : []
+  })
+
+/** What stops the confirmation, or null. */
 export function formProblem(job: Pick<YarnJob, 'yarns'>, rows: YarnFormRow[]): string | null {
   const filled = rows.filter((r) => !isEmpty(r))
   if (filled.length === 0) {
-    return job.yarns.length > 0 && job.yarns.every((y) => y.left_g === 0)
-      ? 'Semua benang sudah diterima, lebihnya lewat Tambah benang'
-      : 'Isi jumlah yang diterima'
+    return isComplete(job)
+      ? 'Semua benang sudah diberikan, lebihnya lewat Tambah benang'
+      : 'Isi jumlah yang diberikan dulu'
   }
   if (filled.length > MAX_YARNS) return `Paling banyak ${MAX_YARNS} benang sekali simpan`
   const seen = new Set<string>()
@@ -91,7 +110,7 @@ export function formProblem(job: Pick<YarnJob, 'yarns'>, rows: YarnFormRow[]): s
     if (row.of === null && known) return known.left_g === 0 ? `${name} sudah lengkap untuk kanban ini` : `${name} ada dua kali`
     if ((row.of?.need ?? null) === null && gramsOf(row.estimate) === null) return `${name}: ${gramText(row.estimate, 'permintaan')}`
     const qty = gramsOf(row.qty)
-    if (qty === null) return `${name}: ${gramText(row.qty, 'jumlah diterima')}`
+    if (qty === null) return `${name}: ${gramText(row.qty, 'jumlah yang diberikan')}`
     // The first hand-over may be more than the need (a whole cone); the rest only up to it.
     if (row.of && row.of.received > 0 && row.of.left !== null && qty > row.of.left) {
       return `${name}: sisa permintaan ${grams(row.of.left)}, lebihnya lewat Tambah benang`
@@ -150,8 +169,7 @@ export function foldedNote(
 ): { text: string; tone: 'muted' | 'sun' | 'kale' } {
   if (!job) return { text: 'Scanner tetap bisa dipakai', tone: 'muted' }
   if (asking) return { text: `! ${NO_REASON}`, tone: 'sun' }
-  const complete = job.yarns.length > 0 && job.yarns.every((y) => y.left_g === 0)
-  return complete && !dirty ? { text: '✓ Lengkap', tone: 'kale' } : { text: '! Belum disimpan', tone: 'sun' }
+  return isComplete(job) && !dirty ? { text: '✓ Lengkap', tone: 'kale' } : { text: '! Belum dikonfirmasi', tone: 'sun' }
 }
 
 // ---- Tambah benang ----
@@ -193,8 +211,9 @@ export function differenceText(total: number, estimate: number): string {
   return `${sign}${grams(Math.abs(diff))} (${share}%)`
 }
 
+/** As the line sees it (the user, 2026-12-25): what the yarn warehouse gave is received, nobody confirms it again. */
 export const rowStatus = (r: Pick<YarnRow, 'cancelled' | 'left_g'>) =>
-  r.cancelled ? 'Dibatalkan' : r.left_g > 0 ? 'Belum lengkap' : 'Lengkap'
+  r.cancelled ? 'Dibatalkan' : r.left_g > 0 ? 'Sebagian' : 'Sudah diterima'
 
 /** The sums of a list of yarns (a cancelled one counts 0). */
 export function totalsOf(rows: Pick<YarnRow, 'estimate_g' | 'received_g' | 'left_g'>[]) {

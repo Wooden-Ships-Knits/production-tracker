@@ -1931,7 +1931,7 @@ export const readApi = {
 
 // ---- login -----------------------------------------------------------------------------------
 
-export type UserRole = 'admin' | 'leader' | 'warehouse'
+export type UserRole = 'admin' | 'leader' | 'warehouse' | 'yarn'
 
 /** Who is logged in on this browser. A leader has a line; an admin sees every line. */
 /** Kanban hari ini (GET /api/v1/report/kanban-today, app/kanban_today.py). */
@@ -2648,7 +2648,7 @@ export const demoApi = {
     }),
 }
 
-// ---- Terima benang (specs 2026-12-24-yarn-per-kanban-design.md, 2026-12-23-yarn-receiving-design.md): whole grams ----
+// ---- Penerimaan Benang and Persiapan Benang (specs 2026-12-24-yarn-per-kanban-design.md, 2026-12-23-yarn-receiving-design.md): whole grams ----
 
 export interface YarnCancelled {
   reason: string
@@ -2721,6 +2721,73 @@ export interface YarnJobYarn {
   left_g: number | null
 }
 
+/** The yarn warehouse prepared the item's yarn: it waits for the line. */
+export interface YarnReadyMark {
+  ready_id: string
+  /** The line that fetches it; null = the kanban names none, it is chosen when the yarn is given. */
+  line: string | null
+  actor: string
+  at: string
+  /** What is still to be given, null grams = unknown; empty = the item has no list of materials. */
+  yarns: { yarn: string; qty_g: number | null }[]
+}
+
+/** One prepared item whose yarn was not given yet (Penerimaan Benang's "Siap diambil"). */
+export interface YarnReadyItem extends YarnReadyMark {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+}
+
+/** Where an item's yarn is: not prepared, waiting for the line, partly given, all given. */
+export type YarnState = 'todo' | 'ready' | 'partial' | 'taken'
+
+/** One kanban item on Persiapan Benang, the yarn warehouse's own screen. */
+export interface YarnPrepJob {
+  product: YarnProduct
+  /** The line that fetches it; null = the kanban names none. */
+  line: string | null
+  source: 'KANBAN' | 'SALESFORCE' | null
+  problem: string | null
+  yarns: YarnJobYarn[]
+  others: { name: string; qty: number | null }[]
+  ready: YarnReadyMark | null
+  state: YarnState
+}
+
+/** The yarns of one row of Persiapan Benang. */
+export interface YarnPrepYarns {
+  barcode: string
+  /** Why there is no list, or what it misses. */
+  problem: string | null
+  yarns: YarnJobYarn[]
+}
+
+export interface YarnPrepRow {
+  barcode: string
+  so_number: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number
+  account: string | null
+  stock: string | null
+  target_date: string | null
+  line: string | null
+  state: YarnState
+  ready: YarnReadyMark | null
+  received_g: number
+  received_at: string | null
+}
+
+export interface YarnPrepList {
+  rows: YarnPrepRow[]
+  lines: { code: string; name: string }[]
+}
+
 /** One time a kanban item was scanned at the yarn warehouse. */
 export interface YarnScan {
   scan_id: string
@@ -2754,6 +2821,8 @@ export interface YarnJob {
   yarns: YarnJobYarn[]
   /** The other materials of the list (buttons, zips), not received here. */
   others: { name: string; qty: number | null }[]
+  /** Prepared by the yarn warehouse and not fetched yet. */
+  ready: YarnReadyMark | null
   /** Cancelled ones too, newest first. */
   receipts: (YarnReceipt & { line: string })[]
   /** Yarn names for Tambah benang. */
@@ -2786,6 +2855,8 @@ export interface YarnRow {
   line: string
   /** Its latest receipt in the period. */
   at: string
+  /** The account that recorded it: the yarn warehouse's (before 2026-12-25 the leader's). */
+  actor: string
   yarn: string
   estimate_g: number
   received_g: number
@@ -2831,6 +2902,8 @@ export interface YarnReason {
 export interface YarnList {
   rows: YarnRow[]
   extras: YarnExtraRow[]
+  /** Prepared by the yarn warehouse and not fetched yet, whatever the period, the longest waiting first. */
+  ready: YarnReadyItem[]
   /** The lines the account may choose. */
   lines: { code: string; name: string }[]
   reasons: YarnReason[]
@@ -2857,13 +2930,13 @@ export interface YarnExtraIn {
 }
 
 export const yarnApi = {
-  /** `line`: an admin's choice, null = every line (a leader always gets their own). */
+  /** `line`: a choice of the admin or the yarn warehouse, null = every line (a leader always gets their own). */
   list: (dayFrom: string, dayTo: string, line: string | null) =>
     request<YarnList>(`/api/yarn${query({ day_from: dayFrom, day_to: dayTo, line })}`),
   /** Yarn names to choose from: used before, and the colours of the line's jobs of about now. */
   names: (line: string | null) => request<string[]>(`/api/yarn/names${query({ line })}`),
   batch: (batchId: string) => request<YarnBatch>(`/api/yarn/batches/${batchId}`),
-  /** `line` null: a leader's own, for an admin the job's planned line. */
+  /** `line` null: a leader's own, else the job's planned line (422 `line_required` when it has none). */
   job: (code: string, line: string | null) => request<YarnJob>(`/api/yarn/jobs/${encodeURIComponent(code)}${query({ line })}`),
   /** A kanban item scanned at Penerimaan: counted, and the item as `job` gives it. The same `scan_id` counts once. */
   scan: (body: { scan_id: string; barcode: string; line: string | null; demo?: boolean }) =>
@@ -2871,6 +2944,8 @@ export const yarnApi = {
   /** Why the item was scanned again. */
   explainScan: (scanId: string, body: { reason_code: string; note: string | null }) =>
     request<YarnJob>(`/api/yarn/scans/${scanId}/reason`, { method: 'POST', body }),
+  /** Take a repeat scan back before its reason is given: it counts no more. */
+  cancelScan: (scanId: string) => request<YarnJob>(`/api/yarn/scans/${scanId}/cancel`, { method: 'POST' }),
   worker: (badge: string) => request<YarnWorker>(`/api/yarn/workers/${encodeURIComponent(badge)}`),
   /** The yarns taken for one kanban item, all or none; the item as it is now. */
   receive: (body: { barcode: string; line: string; items: YarnReceiptItem[]; demo?: boolean }) =>
@@ -2882,4 +2957,14 @@ export const yarnApi = {
       method: 'POST',
       body: { reason },
     }),
+  // Everything that records (POST), `worker` and Persiapan Benang: the yarn warehouse and an admin only.
+  /** The items due (HARI) in the period, and every one waiting for its line. */
+  prepList: (dayFrom: string, dayTo: string, line: string | null) =>
+    request<YarnPrepList>(`/api/yarn/ready${query({ day_from: dayFrom, day_to: dayTo, line })}`),
+  /** The yarns of the rows on screen, at most 200; a kanban item that is gone is left out. */
+  prepYarns: (barcodes: string[]) => request<YarnPrepYarns[]>('/api/yarn/ready/yarns', { method: 'POST', body: { barcodes } }),
+  /** The item's yarn is ready. `line` null: the job's own. The same `ready_id` marks once. */
+  markReady: (body: { ready_id: string; barcode: string }) =>
+    request<YarnPrepJob>('/api/yarn/ready', { method: 'POST', body }),
+  cancelReady: (readyId: string) => request<YarnPrepJob>(`/api/yarn/ready/${readyId}/cancel`, { method: 'POST' }),
 }

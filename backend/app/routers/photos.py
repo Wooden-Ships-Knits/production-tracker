@@ -3,10 +3,10 @@ from sqlalchemy.orm import Session
 
 from app import dropbox_api, product_photos
 from app.db import get_session
-from app.deps import current_user
+from app.deps import any_user
 from app.errors import ApiError
 
-router = APIRouter(prefix="/api/photos", tags=["photos"], dependencies=[Depends(current_user)])
+router = APIRouter(prefix="/api/photos", tags=["photos"], dependencies=[Depends(any_user)])
 
 
 @router.get("/{photo_id}", response_class=Response)

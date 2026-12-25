@@ -2,12 +2,14 @@ import { createContext, useContext } from 'react'
 import type { AuthUser, UserRole } from './api.ts'
 
 /** Every screen, who may open it, and how it is listed in the menu (the first one is where "/" and login lead).
- * Three roles: admin (everything), leader (a line: its own line stations, never ST5) and warehouse (Gudang
- * ST5: only ST5). The backend enforces the same split (admin API: admin only; stations: check_station_access). */
+ * Four roles: admin (everything), leader (a line: its own line stations, never ST5), warehouse (Gudang
+ * ST5: only ST5) and yarn (Gudang benang: only Persiapan Benang and Penerimaan Benang; the user, 2026-12-25). The backend enforces the same split (admin API: admin only; stations: check_station_access). */
 export const SCREENS = [
   { to: '/scan', label: 'Produksi', note: 'Scan worker dan konfirmasi leader', roles: ['admin', 'leader'] },
-  // Right under Produksi and apart from it (the user, 2026-12-23): yarn from the yarn warehouse, in grams.
-  { to: '/terima-benang', label: 'Terima benang', note: 'Benang dari gudang benang per batch, dan tambahannya', roles: ['admin', 'leader'] },
+  // Right under Produksi and apart from it (the user, 2026-12-23): the yarn warehouse marks what it prepared, then
+  // records what it gave (the user, 2026-12-25); a leader only reads what their line got.
+  { to: '/siapkan-benang', label: 'Persiapan Benang', note: 'Gudang benang: tandai benang yang sudah disiapkan', roles: ['admin', 'yarn'] },
+  { to: '/terima-benang', label: 'Penerimaan Benang', note: 'Benang yang diberikan gudang benang ke line, dan tambahannya', roles: ['admin', 'leader', 'yarn'] },
   { to: '/st5', label: 'Penerimaan ST5', note: 'Gudang: terima barang, 1 scan = 1 qty', roles: ['admin', 'warehouse'] },
   { to: '/hari-ini', label: 'Kanban', note: 'Yang harus selesai hari ini per line', roles: ['admin', 'leader', 'warehouse'] },
   // Its own entry (the user, 2026-12-22; a Kanban tab from 2026-12-14): a leader fills in their own line.
@@ -49,7 +51,7 @@ export function initials(name: string): string {
   return letters.toUpperCase()
 }
 
-export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'Leader Line', warehouse: 'Gudang ST5' }
+export const ROLE_LABEL: Record<UserRole, string> = { admin: 'Admin', leader: 'Leader Line', warehouse: 'Gudang ST5', yarn: 'Gudang benang' }
 
 /** "Parwati · Leader Line" / "Admin · Admin". */
 export function whoText(user: AuthUser): string {
@@ -64,7 +66,7 @@ export function roleText(user: AuthUser): string {
 
 /** Whether the station a kiosk remembers may stay for this account (as the server's
  * check_station_access): a leader only a line station of their own line, the warehouse only a
- * warehouse station (default_action SELESAI), an admin any. The station and its device token are kept
+ * warehouse station (default_action SELESAI), the yarn warehouse none, an admin any. The station and its device token are kept
  * on the computer across logins, so without this a leader who logs in after the admin went on at
  * the admin's station (the first line, ASTIN) and every own-line job asked "job line lain". */
 export function mayUseStation(
@@ -74,6 +76,7 @@ export function mayUseStation(
   const warehouse = station.default_action === 'SELESAI'
   if (user.role === 'leader') return !warehouse && station.line.id === user.line?.id
   if (user.role === 'warehouse') return warehouse
+  if (user.role === 'yarn') return false
   return true
 }
 
