@@ -229,7 +229,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `transaction_log.with_edits` (the log's `_edits_of`, so it matches Transaksi: the latest edit that took pieces
   from the row, else the one that made it, `detail.correction_id`); the value before is on red and the value after
   on green, each kept on one line, never struck through (the user, 2026-12-25: "highilight sebelum dan sesudahnya biar
-  tidak nyatu dengan fontnya", "jangan dicoret"; `EditNote` in `DraftList.tsx`); `editParts` / `editNote` / `replaced` in `draftText.ts`.
+  tidak nyatu dengan fontnya", "jangan dicoret"; `EditNote` in `DraftList.tsx`); `editParts` / `editNote` / `replaced` in `draftText.ts`. A scan the
+  server took has no "Terkonfirmasi" label there (the user, 2026-12-25: every row is one), a warning only "! <text>";
+  waiting, refused and Diganti / Dibatalkan keep theirs, the Status filter and Export still say Terkonfirmasi.
   Readers that sum scan qty use `summary.NET_SCAN_QTY` (Daftar Produksi, hourly board, worker report,
   Analisis, Kirim ke ST5).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes the worker's lots of the same process

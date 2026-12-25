@@ -350,13 +350,16 @@ function EditNote({ parts, title }: { parts: EditParts; title: string }) {
 }
 
 /** Label, then why it was rejected (or the warning) in full: next to the label when it fits, else
- * on a new line, wrapping (never cut off). */
+ * on a new line, wrapping (never cut off). A confirmed scan the server took has no label: every row of Sudah
+ * Dikonfirmasi is one, so only what needs a look shows (the user, 2026-12-25: "tag Terkonfirmasi sebaiknya
+ * dihilangkan"); a warning keeps its text after "!". Waiting, refused and drafts keep their label. */
 function Status({ row }: { row: Row }) {
   const { state } = row
   const tone = CONFIRM_TONE[state.kind]
   const info = row.item.info
   const parts = editParts(info)
   const note = parts && <EditNote parts={parts} title={editNote(info) ?? ''} />
+  const labelled = state.kind !== 'ok' && state.kind !== 'warn'
   if (!row.draft && row.qty === 0) {
     return (
       <div className="grid min-w-0 gap-0.5">
@@ -368,16 +371,19 @@ function Status({ row }: { row: Row }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {note && <span className="order-last basis-full">{note}</span>}
-      <span
-        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
-      >
-        <span aria-hidden="true">{tone.mark}</span>
-        {state.text}
-      </span>
+      {labelled && (
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
+        >
+          <span aria-hidden="true">{tone.mark}</span>
+          {state.text}
+        </span>
+      )}
       {state.reason && (
         <span
           className={`min-w-0 text-body-sm text-pretty break-words ${state.kind === 'reject' ? 'text-red' : 'text-sun-ink'}`}
         >
+          {!labelled && <span className="font-semibold">! </span>}
           {state.reason}
         </span>
       )}
