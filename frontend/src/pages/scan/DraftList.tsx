@@ -10,6 +10,7 @@ import { draftMax } from '../../lib/draftCheck.ts'
 import {
   confirmation,
   editNote,
+  editParts,
   leftToSend,
   replaced,
   missing,
@@ -22,6 +23,7 @@ import {
   soNumber,
   workTimes,
   type Confirmation,
+  type EditParts,
   minutesOf,
 } from './draftText.ts'
 import { FilterSummary } from './ColumnFilter.tsx'
@@ -316,26 +318,56 @@ function Worker({ item }: { item: ScanItem }) {
   return <span className="whitespace-nowrap">{name ?? `ID ${item.body.operator_badge}`}</span>
 }
 
+/** An edited scan, in the status colour of a warning so the leader sees it (the user, 2026-12-25), with the value
+ * before struck through on red and the value after on green, so neither runs into the words around them ("highilight
+ * sebelum dan sesudahnya biar tidak nyatu dengan fontnya"); the arrow and the strike say which is which. */
+function EditNote({ parts, title }: { parts: EditParts; title: string }) {
+  const value = 'whitespace-nowrap rounded px-1.5 py-px font-semibold'
+  return (
+    <span className="text-body-sm text-pretty break-words text-sun-ink leading-relaxed" title={title}>
+      <span className="font-semibold">{parts.label}</span>
+      {parts.from !== null && (
+        <>
+          {' '}
+          <span className={`${value} bg-red-soft text-red line-through decoration-red/60`}>
+            <span className="sr-only">sebelum </span>
+            {parts.from}
+          </span>
+          <span aria-hidden="true" className="px-1 font-semibold text-muted">
+            →
+          </span>
+          <span className={`${value} bg-kale-soft text-kale-ink`}>
+            <span className="sr-only">sesudah </span>
+            {parts.to}
+          </span>
+        </>
+      )}
+      {parts.reason && (
+        <span className="text-muted">{parts.from !== null ? ` (${parts.reason})` : ` ${parts.reason}`}</span>
+      )}
+    </span>
+  )
+}
+
 /** Label, then why it was rejected (or the warning) in full: next to the label when it fits, else
  * on a new line, wrapping (never cut off). */
 function Status({ row }: { row: Row }) {
   const { state } = row
   const tone = CONFIRM_TONE[state.kind]
   const info = row.item.info
-  // Edited in Daftar Produksi: in the status colour of a warning, so the leader sees it (the user, 2026-12-25).
-  const note = editNote(info)
-  const edited = 'text-body-sm font-semibold text-sun-ink text-pretty break-words'
+  const parts = editParts(info)
+  const note = parts && <EditNote parts={parts} title={editNote(info) ?? ''} />
   if (!row.draft && row.qty === 0) {
     return (
       <div className="grid min-w-0 gap-0.5">
         <span className="font-semibold text-muted">{replaced(info) ? 'Diganti' : 'Dibatalkan'}</span>
-        {note && <span className={edited}>{note}</span>}
+        {note}
       </div>
     )
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      {note && <span className={`order-last basis-full ${edited}`}>{note}</span>}
+      {note && <span className="order-last basis-full">{note}</span>}
       <span
         className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-body-sm font-medium ${tone.className}`}
       >

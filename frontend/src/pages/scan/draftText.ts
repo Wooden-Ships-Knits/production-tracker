@@ -195,34 +195,53 @@ export function minutesOf(item: ScanItem): { perPiece: string; totalMinutes: str
  * Daftar Produksi: the same shape as a confirmed scan of this computer, so the list reads both alike. */
 type EditInfo = { edited?: string | null; made_by_edit?: string | null; edit?: LineScanEdit | null } | undefined
 
-/** What an edit changed, before → after ("Karyawan Iluh → Esin"). */
-function changeText(e: LineScanEdit): string {
+/** What an edit changed: its name and the value before and after ("Karyawan", Iluh, Esin). */
+function changeOf(e: LineScanEdit): { name: string; from: string; to: string } {
+  const was = (v: string | null) => v ?? '–'
   switch (e.kind) {
     case 'WORKER':
-      return `Karyawan ${e.change_from ?? '–'} → ${e.change_to ?? '–'}`
+      return { name: 'Karyawan', from: was(e.change_from), to: was(e.change_to) }
     case 'PROCESS':
-      return `Proses ${e.change_from ?? '–'} → ${e.change_to ?? '–'}`
+      return { name: 'Proses', from: was(e.change_from), to: was(e.change_to) }
     case 'ACTION':
-      return `Aksi ${e.change_from ?? '–'} → ${e.change_to ?? '–'}`
+      return { name: 'Aksi', from: was(e.change_from), to: was(e.change_to) }
     case 'BARCODE':
-      return `Barcode ${e.from_barcode} → ${e.to_barcode ?? '–'}`
+      return { name: 'Barcode', from: e.from_barcode, to: was(e.to_barcode) }
     case 'CANCEL':
-      return `${e.before} pcs → dibatalkan`
+      return { name: '', from: `${e.before} pcs`, to: 'dibatalkan' }
     case 'QTY':
-      return `Qty ${e.before} → ${e.after}`
+      return { name: 'Qty', from: String(e.before), to: String(e.after) }
   }
 }
+
+/** An edit note in its parts: the words before the values, the value before and after (null when not known)
+ * and why, so the screen can mark the two values apart (the user, 2026-12-25: "highilight sebelum dan sesudahnya
+ * biar tidak nyatu dengan fontnya"). */
+export type EditParts = { label: string; from: string | null; to: string | null; reason: string | null }
 
 /** A confirmed scan edited in Daftar Produksi, said where it is seen (the user, 2026-12-25: "kasih informasi kalau
  * itu diedit scannya", then "contoh dari iluh ke esin nanti ada informasi sebelum dan sesudah editnya"): what the
  * edit changed, before → after, and why ("✎ Karyawan Iluh → Esin (Salah ID card)"); on the row it made "Dari edit:"
  * first. Without `edit` (a row read before the server had it) the reason alone; null when never edited. */
-export function editNote(info: EditInfo): string | null {
+export function editParts(info: EditInfo): EditParts | null {
   const e = info?.edit
-  if (e) return `✎ ${e.made ? 'Dari edit: ' : ''}${changeText(e)}${e.reason ? ` (${e.reason})` : ''}`
-  if (info?.edited) return `✎ Diedit: ${info.edited}`
-  if (info?.made_by_edit) return `✎ Dari edit: ${info.made_by_edit}`
+  if (e) {
+    const { name, from, to } = changeOf(e)
+    const label = ['✎', e.made ? 'Dari edit:' : '', name].filter(Boolean).join(' ')
+    return { label, from, to, reason: e.reason || null }
+  }
+  if (info?.edited) return { label: '✎ Diedit:', from: null, to: null, reason: info.edited }
+  if (info?.made_by_edit) return { label: '✎ Dari edit:', from: null, to: null, reason: info.made_by_edit }
   return null
+}
+
+/** The edit note as one line of text (a tooltip, a test). */
+export function editNote(info: EditInfo): string | null {
+  const p = editParts(info)
+  if (!p) return null
+  const change = p.from !== null ? ` ${p.from} → ${p.to}` : ''
+  if (change) return `${p.label}${change}${p.reason ? ` (${p.reason})` : ''}`
+  return `${p.label} ${p.reason ?? ''}`.trim()
 }
 
 /** Its pieces went to another worker, process card, action or job: "Diganti", not "Dibatalkan" (as in Transaksi). */

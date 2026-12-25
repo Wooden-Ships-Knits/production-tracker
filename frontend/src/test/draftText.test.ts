@@ -4,6 +4,7 @@ import type { DraftInfo, OutboxState, ScanItem } from '../lib/outbox.ts'
 import {
   confirmation,
   editNote,
+  editParts,
   replaced,
   leftToSend,
   lineScanItem,
@@ -378,6 +379,45 @@ describe('editNote', () => {
     expect(replaced({ edit: change({}) })).toBe(true)
     expect(replaced({ edit: change({ made: true }) })).toBe(false)
     expect(replaced({ edit: change({ kind: 'CANCEL' }) })).toBe(false)
+  })
+
+  // The user, 2026-12-25: "highilight sebelum dan sesudahnya biar tidak nyatu dengan fontnya": the values apart.
+  it('gives the values before and after apart, to be marked on screen', () => {
+    expect(editParts({ edit: change({}) })).toEqual({
+      label: '✎ Karyawan',
+      from: 'Iluh',
+      to: 'Esin',
+      reason: 'Salah ID card',
+    })
+    expect(editParts({ edit: change({ made: true, reason: null }) })).toEqual({
+      label: '✎ Dari edit: Karyawan',
+      from: 'Iluh',
+      to: 'Esin',
+      reason: null,
+    })
+    expect(editParts({ edit: change({ kind: 'QTY', before: 4, after: 3 }) })).toMatchObject({
+      label: '✎ Qty',
+      from: '4',
+      to: '3',
+    })
+    expect(editParts({ edit: change({ kind: 'CANCEL', before: 4 }) })).toMatchObject({
+      label: '✎',
+      from: '4 pcs',
+      to: 'dibatalkan',
+    })
+    expect(editParts({ edit: change({ kind: 'BARCODE', to_barcode: null }) })).toMatchObject({
+      label: '✎ Barcode',
+      from: '111',
+      to: '–',
+    })
+    // Without what changed only the reason, nothing to mark.
+    expect(editParts({ edited: 'Qty salah' })).toEqual({
+      label: '✎ Diedit:',
+      from: null,
+      to: null,
+      reason: 'Qty salah',
+    })
+    expect(editParts(undefined)).toBeNull()
   })
 
   it('names the latest edit of the scan, else the edit that made the row', () => {

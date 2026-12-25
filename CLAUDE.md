@@ -227,7 +227,9 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   (Salah ID card)", "✎ Qty 4 → 3 (…)", Proses / Aksi / Barcode, "✎ 4 pcs → dibatalkan"; "✎ Dari edit: …" on the row
   an edit made; a row whose pieces went elsewhere reads "Diganti", not "Dibatalkan". `LineScan.edit` from
   `transaction_log.with_edits` (the log's `_edits_of`, so it matches Transaksi: the latest edit that took pieces
-  from the row, else the one that made it, `detail.correction_id`); `editNote` / `replaced` in `draftText.ts`.
+  from the row, else the one that made it, `detail.correction_id`); the value before is struck through on red and
+  the value after on green, each kept on one line (the user, 2026-12-25: "highilight sebelum dan sesudahnya biar
+  tidak nyatu dengan fontnya"; `EditNote` in `DraftList.tsx`); `editParts` / `editNote` / `replaced` in `draftText.ts`.
   Readers that sum scan qty use `summary.NET_SCAN_QTY` (Daftar Produksi, hourly board, worker report,
   Analisis, Kirim ke ST5).
 - **Worker time**: `work_lots` (MULAI opens, SELESAI closes the worker's lots of the same process
