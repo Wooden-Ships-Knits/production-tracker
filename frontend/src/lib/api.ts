@@ -2501,6 +2501,8 @@ export interface KanbanSync {
   updated: number
   skipped: KanbanSyncSkipped[]
   error: string | null
+  /** Process cards this run made from the workbook's sheet PROCESSING (KNIT-BADAN DEPAN). */
+  cards: string[]
 }
 
 export interface KanbanDropboxStatus {
