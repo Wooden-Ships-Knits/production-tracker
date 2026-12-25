@@ -153,6 +153,8 @@ export interface PartCounts {
 export interface PartDetail extends PartCounts {
   reached_qty: number
   done_qty: number
+  /** The product brief only: reason of the latest edit of the job's scans of this part there; null = never edited. */
+  edited?: string | null
 }
 
 export interface StepProgress {

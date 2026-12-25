@@ -102,6 +102,12 @@ export function JobParts({
               <span className={`rounded-md px-1 ${p.current ? 'ring-2 ring-blue ring-offset-1' : ''}`}>
                 {p.name} <span className="tabular-nums">{idNumber(p.done)}/{idNumber(p.qty)}</span>
                 {p.complete && <span className="font-semibold text-kale-ink"> ✓</span>}
+                {p.edited && (
+                  <span className="font-semibold text-sun-ink" title={`Diedit: ${p.edited}`}>
+                    {' '}
+                    ✎ diedit
+                  </span>
+                )}
               </span>
             </span>
           ))}

@@ -50,7 +50,7 @@ from app.progress import (
     status_text,
     step_values,
 )
-from app.reasons import flag_message, reject_message, warning
+from app.reasons import DEMO_RESET_REASON, flag_message, reject_message, warning
 from app.routing import Route, Step, load_route
 from app.schemas import OrderBrief, ProductBrief, ScanRequest, ScanResponse, WorkDone
 from app.shipment import find_product, lock_order, order_state
@@ -449,18 +449,42 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def _part_edits(session: Session, barcode: str) -> dict[tuple[str, str], str]:
+    """(process, lane) -> the reason of the latest edit of the job's scans there (the user,
+    2026-12-25: "kasih informasi kalau itu diedit scannya"): pieces taken back (scan_corrections)
+    or added by an edit (an event with detail.corrects). A demo's Reset is not one."""
+    rows = session.execute(
+        text(
+            "SELECT process_code, coalesce(part, '') AS part, reason FROM ("
+            " SELECT e.process_code, e.part, c.reason, c.created_at AS at"
+            " FROM scan_corrections c JOIN scan_events e ON e.scan_id = c.scan_id"
+            " WHERE e.barcode = :b AND c.reason <> :reset"
+            " UNION ALL"
+            " SELECT e.process_code, e.part, e.detail ->> 'reason', e.received_at"
+            " FROM scan_events e WHERE e.barcode = :b AND e.status = 'ACCEPTED'"
+            " AND e.detail ? 'corrects') x"
+            " ORDER BY at"
+        ),
+        {"b": barcode, "reset": DEMO_RESET_REASON},
+    )
+    return {(r.process_code, r.part): r.reason for r in rows}  # the latest wins
+
+
 def product_brief(session: Session, product: Product, route: Route | None) -> ProductBrief:
     steps = (
         step_values(route, load_progress(session, product.barcode), product.qty) if route else []
     )
     parts = load_parts(session, product.barcode)
     required = required_of_style(session, product.product_type, product.style)
+    edits = _part_edits(session, product.barcode)
     for step in steps:  # the lanes below the last step, for the kiosk's limits per part
         code = step["process_code"]
         step["parts"] = parts.get(code, [])
         # How far each part of the style is, as a job's Detail says it (the Produk box of /scan).
         lanes = {p["part"]: Counts(p["started_qty"], p["finished_qty"]) for p in step["parts"]}
         step["by_part"] = part_details(lanes, required.get(code, ()), product.qty, step["done_qty"])
+        for part in step["by_part"]:
+            part["edited"] = edits.get((code, part["part"]))
     status, _ = status_text(steps, product.qty)
     line = session.get(Line, product.line_id) if product.line_id else None
     # A photo typed on the product, else the shoot's in Dropbox (app/product_photos.py).

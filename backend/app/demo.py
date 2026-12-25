@@ -28,6 +28,7 @@ from app.errors import ApiError
 from app.kanban_today import AT_QC, AT_SEND, IN_PROGRESS, NOT_STARTED, RECEIVED
 from app.models import Operator, OperatorEvent, Product, ScanEvent, Station
 from app.progress import Counts, combine, load_lanes, part_order, required_of_style
+from app.reasons import DEMO_RESET_REASON
 from app.routers.station import notify_station
 from app.routing import Route, Step, load_route, send_step
 from app.scan_corrections import correct_scan
@@ -52,7 +53,7 @@ DEMO_SEND = (
     " WHERE s.scan_id = t.scan_id AND s.detail ? 'demo'))"
 )
 STEP_SECONDS = 2  # demo scans are this far apart, in route order
-RESET_REASON = "Reset demo"
+RESET_REASON = DEMO_RESET_REASON
 
 
 def environment(session: Session) -> bool:

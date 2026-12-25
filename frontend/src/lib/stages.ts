@@ -61,6 +61,9 @@ export interface PartChip {
   complete: boolean
   /** The part of the scanned process card (/scan). */
   current: boolean
+  /** A scan of this part was edited: the latest edit's reason (the user, 2026-12-25: "kasih informasi kalau itu
+   * diedit scannya"); null = never. */
+  edited: string | null
 }
 
 export interface PartLine {
@@ -94,6 +97,7 @@ export function partLines(
       qty,
       complete: p.done_qty >= qty,
       current: code === process && p.part === (part ?? ''),
+      edited: p.edited ?? null,
     }))
     return [{ key: stage.key, label: stage.label, parts }]
   })
@@ -101,6 +105,11 @@ export function partLines(
 
 /** "Sedang rajut · Badan depan 6/6 ✓ · Lengan 0/6": a line as text (its title, tests). */
 export const partLineText = (line: PartLine): string =>
-  [line.label, ...line.parts.map((p) => `${p.name} ${idNumber(p.done)}/${idNumber(p.qty)}${p.complete ? ' ✓' : ''}`)].join(
+  [
+    line.label,
+    ...line.parts.map(
+      (p) => `${p.name} ${idNumber(p.done)}/${idNumber(p.qty)}${p.complete ? ' ✓' : ''}${p.edited ? ' ✎ diedit' : ''}`,
+    ),
+  ].join(
     ' · ',
   )

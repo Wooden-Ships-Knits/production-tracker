@@ -631,7 +631,10 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   `stagesText`): pills in the Produk box, on /scan under the colour and size with the scanned process card's queue and
   work outlined plus Diterima ST5 (✓ once nothing is left on the line), and under them, for each step being worked on
   with parts, how far each part is ("Sedang rajut · Badan depan 6/6 ✓ · Lengan 0/6"; `partLines` / `JobParts`, from the
-  brief's `by_part` = Detail's `part_details`, the scanned card's part outlined; the user, 2026-12-25), on /st5 under the
+  brief's `by_part` = Detail's `part_details`, the scanned card's part outlined; the user, 2026-12-25; a part whose scans
+  were edited reads "✎ diedit", the latest edit's reason on hover: `BriefPart.edited`, `scans._part_edits`, pieces taken
+  back or added by an edit, not a demo's Reset, `reasons.DEMO_RESET_REASON`; the user, 2026-12-25: "kasih informasi kalau
+  itu diedit scannya"), on /st5 under the
   facts without Diterima (its
   ST5 fact says it); Status Barang's Posisi column after Progres (`StageLines`, one place per line, each place a filter
   choice); Detail's "Sekarang"; /st5's held receipts; Pengaturan › Produk's Posisi column and Export. A job without a

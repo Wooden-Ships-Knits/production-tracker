@@ -186,3 +186,43 @@ def test_the_brief_says_how_far_each_part_is(client: TestClient, jobs: Stations)
     ]
     assert steps["LINKING"]["by_part"] == []
     assert ("Sedang rajut", 5) in [(s["label"], s["pcs"]) for s in product["stages"]]
+
+
+def test_the_brief_marks_a_part_whose_scan_was_edited(client: TestClient, jobs: Stations) -> None:
+    """The user, 2026-12-25: "kasih informasi kalau itu diedit scannya": the parts line of /scan
+    says which part had a scan edited, with the latest edit's reason (pieces taken back, or added
+    by an edit); a demo's Reset is not an edit of the floor's."""
+    import uuid
+
+    from tests.factories import CSRF
+
+    def scan_of(part: str, action: str) -> str:
+        with get_engine().connect() as conn:
+            return str(
+                conn.scalar(
+                    sa.text(
+                        "SELECT scan_id FROM scan_events WHERE barcode = :b AND part = :p"
+                        " AND action = :a"
+                    ),
+                    {"b": JOB, "p": part, "a": action},
+                )
+            )
+
+    def correct(scan_id: str, reason: str, **body: Any) -> None:
+        payload = {"correction_id": str(uuid.uuid4()), "reason": reason, **body}
+        res = client.post(f"/api/scans/{scan_id}/correct", json=payload, headers=CSRF)
+        assert res.status_code == 200, res.text
+
+    def edited() -> dict[str, str | None]:
+        res = client.get(f"/api/station/products/{JOB}", headers=auth(jobs["RAJUT"][1]))
+        steps = {s["process_code"]: s for s in res.json()["product"]["steps"]}
+        return {p["part"]: p["edited"] for p in steps["KNIT"]["by_part"]}
+
+    assert edited() == {"Badan depan": None, "Badan belakang": None, "Lengan": None}
+    login(client)
+    blkng = scan_of("Badan belakang", "SELESAI")
+    correct(blkng, "Qty salah", kind="QTY", qty=1)
+    assert edited()["Badan belakang"] == "Qty salah"
+    correct(blkng, "Kurang satu", kind="QTY", qty=2)  # pieces added: a new event made by the edit
+    correct(scan_of("Badan depan", "SELESAI"), "Reset demo", kind="CANCEL")
+    assert edited() == {"Badan depan": None, "Badan belakang": "Kurang satu", "Lengan": None}

@@ -57,6 +57,10 @@ list[str]` (and `api.ts`).
   belakang 2/6 · Lengan 0/6 · Kerah 0/6". The part of the scanned process card is outlined, like the scanned process's
   pills. Part names through `partName` ('' = "Tanpa bagian"). Wraps between parts, never inside one. The same for any
   step with parts (FIN Steam, QC CC / Pre): one rule.
+- **Edited** (the user, 2026-12-25: "kasih informasi kalau itu diedit scannya"): a part whose scans at this job were
+  edited (Edit in Daftar Produksi: pieces taken back, `scan_corrections`, or added, an event with `detail.corrects`;
+  both sides of a Ganti proses / barcode) reads "✎ diedit" after its numbers, the latest edit's reason on hover
+  (`BriefPart.edited`, `scans._part_edits`). A demo's Reset (`reasons.DEMO_RESET_REASON`) is not an edit of the floor's.
 - **Nothing counts differently**: finished at KNIT, Antri linking, Kanban, Layar TV and the reports keep reading
   `combine` over the style's list as now.
 
@@ -84,8 +88,9 @@ The user, 2026-12-25: "atur juga untuk demonya, itu perlu ditambahin juga status
 - Backend: reading PROCESSING (title row found, name carried down, only KNITTING, `#N/A` / empty / REPAIR left out,
   part of an existing card reused, sentence case otherwise); a sync creates the cards and records them and the change;
   a second sync creates nothing; a deleted card is not created again; an existing code is left alone; a workbook
-  without the sheet imports as before. The product brief's `by_part` (style list, not scanned yet, cumulative).
-- Frontend (vitest): the parts line's text and ✓, which steps get one, the outlined part.
+  without the sheet imports as before. The product brief's `by_part` (style list, not scanned yet, cumulative), and
+  its `edited` (a qty taken back, then added, the latest reason; a demo's Reset none).
+- Frontend (vitest): the parts line's text, ✓ and ✎ diedit, which steps get one, the outlined part.
 - Browser: /scan with a job in knitting, one part done.
 - Demo bar: the job view's parts (style list, PROCESSING's without a list, a listed part without a card, only KNIT,
   lane ''), apply per part with each part's card and Reset, the checks per part; `stepResult`, `setPart`, Sampai sini,

@@ -1,5 +1,9 @@
 """Reason and warning codes of a scan, with the Indonesian text shown on the station screen."""
 
+# The reason the Demo bar's Reset cancels its transactions with (app/demo.py): not an edit of the
+# floor's, so the parts line of /scan does not mark it (scans._part_edits).
+DEMO_RESET_REASON = "Reset demo"
+
 REJECT_MESSAGES: dict[str, str] = {
     "INVALID_FORMAT": "Format barcode tidak valid",
     "DEBOUNCED": "Scan ganda diabaikan",

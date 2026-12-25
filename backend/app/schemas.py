@@ -206,8 +206,16 @@ class StepDetail(StepProgress):
     )
 
 
+class BriefPart(PartDetail):
+    edited: str | None = Field(
+        default=None,
+        description="Reason of the latest edit of the job's scans of this part here; none = never "
+        "edited (a demo's Reset is not an edit)",
+    )
+
+
 class BriefStep(StepProgress):
-    by_part: list[PartDetail] = Field(
+    by_part: list[BriefPart] = Field(
         default_factory=list,
         description="How far every part of the job's style is at this step, as a job's Detail says"
         " it (none in answers stored before 2026-12-25)",

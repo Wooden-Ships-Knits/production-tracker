@@ -94,4 +94,11 @@ describe('the parts of a step being worked on', () => {
     const whole = partLines(STAGES, [step('KNIT', [part('Badan depan', 1), part('', 2)])], 6, { process: 'KNIT' })
     expect(current(whole)).toEqual(['Tanpa bagian'])
   })
+
+  // The user, 2026-12-25: "kasih informasi kalau itu diedit scannya".
+  it('marks a part whose scan was edited, with the reason', () => {
+    const lines = partLines(STAGES, [step('KNIT', [{ ...part('Badan depan', 6), edited: 'Qty salah' }, part('Lengan', 1)])], 6)
+    expect(lines[0]?.parts.map((p) => p.edited)).toEqual(['Qty salah', null])
+    expect(lines.map(partLineText)).toEqual(['Sedang rajut · Badan depan 6/6 ✓ ✎ diedit · Lengan 1/6'])
+  })
 })
