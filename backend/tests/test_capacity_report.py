@@ -32,7 +32,8 @@ from tests.factories import (
 
 DAY_A, DAY_B = "2026-12-07", "2026-12-08"  # t(0) is 09:00 WITA on DAY_A
 VERA_CELLS = {"mp_rajut": 10, "mp_linking": 2, "mp_finishing": 1, "mp_qc_leader": 1, "hours": 7}
-VERA_CAPACITY = 5880 / 212.5  # ROUNDUP(14 x 7 x 60) / 212.5
+VERA_EXACT = 14 * 7 * 60 / 212.5  # 27.67
+VERA_CAPACITY = 28  # up to a whole piece
 
 
 def minutes_file(rows: list[tuple[str | None, str, float | None, float]]) -> bytes:
@@ -185,11 +186,12 @@ def test_debt_is_the_previous_report_variance(gudang: TestClient, received: None
     put_cells(gudang, DAY_A, "VERA", service=2, **VERA_CELLS)
     put_cells(gudang, DAY_B, "VERA", **VERA_CELLS)
 
-    shortfall = 9 - VERA_CAPACITY  # DAY_A: 9 pieces against 27.7
+    # DAY_A: 9 pieces against 27.67, not the 28 shown, or DAY_B would be rounded twice (57).
+    shortfall = 9 - VERA_EXACT
     vera = row(sheet(gudang, DAY_B), "VERA")
     assert (vera["debt_source"], vera["debt_from"]) == ("auto", DAY_A)
     assert vera["debt"] == pytest.approx(shortfall)
-    assert vera["capacity"] == pytest.approx(VERA_CAPACITY - shortfall)
+    assert vera["capacity"] == math.ceil(VERA_EXACT - shortfall) == 47
     assert vera["actual"] == 0
 
     put_cells(gudang, DAY_B, "VERA", debt_override=5)
@@ -610,7 +612,7 @@ def test_minutes_import(client: TestClient) -> None:
 
 def test_line_divisors(gudang: TestClient) -> None:
     put_cells(gudang, DAY_A, "SELMA", mp_rajut=19, hours=10)  # 11400 minutes
-    assert row(sheet(gudang, DAY_A), "SELMA")["capacity"] == pytest.approx(11400 / 190)
+    assert row(sheet(gudang, DAY_A), "SELMA")["capacity"] == math.ceil(11400 / 190)
     assert (
         gudang.patch("/api/capacity/lines/SELMA", json={"divisor": 200}, headers=CSRF).status_code
         == 403
@@ -619,7 +621,7 @@ def test_line_divisors(gudang: TestClient) -> None:
     res = gudang.patch("/api/capacity/lines/SELMA", json={"divisor": None}, headers=CSRF)
     assert res.status_code == 200, res.text
     assert res.json()["divisors"]["main"] == 212.5  # back to the setting
-    assert row(sheet(gudang, DAY_A), "SELMA")["capacity"] == pytest.approx(11400 / 212.5)
+    assert row(sheet(gudang, DAY_A), "SELMA")["capacity"] == math.ceil(11400 / 212.5)
     bad = gudang.patch("/api/capacity/lines/SELMA", json={"divisor": 0}, headers=CSRF)
     assert bad.status_code == 422
 
@@ -789,13 +791,13 @@ def test_manpower_comes_from_each_workers_first_scan(
     }
     assert parwati["scanned_fields"] == ["mp_rajut", "mp_linking", "mp_qc_leader", "hours"]
     # Nobody scanned PULANG: each worker's day runs to their last scan (20, 0 and 10 minutes).
-    assert parwati["scanned_hours"] == 0.17 and parwati["inputs"]["hours"] == 0.17
+    assert parwati["scanned_hours"] == parwati["inputs"]["hours"] == pytest.approx(10 / 60)
     assert parwati["total_mp"] == 3 and parwati["filled"]
     assert mp(body, "VERA") == (0, 0, 0, 0)
     assert body["total"]["inputs"]["mp_rajut"] == 1
     # Hours typed in win: the scans' manpower makes the capacity.
     body = put_cells(gudang, DAY_A, "PARWATI", hours=7)
-    assert row(body, "PARWATI")["capacity"] == pytest.approx(3 * 7 * 60 / 212.5)
+    assert row(body, "PARWATI")["capacity"] == math.ceil(3 * 7 * 60 / 212.5)
     # The next day counts again, from that day's first scan.
     assert mp(sheet(gudang, DAY_B), "PARWATI") == (0, 0, 1, 0)
 
@@ -876,21 +878,21 @@ def test_finishing_follows_manpower(
     assert parwati["inputs"]["mp_finishing"] == 1  # 1001 started DAY_B at Finishing
     assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (1, 7)
     assert parwati["fin_capacity"] == pytest.approx(420 / 212.5)
-    assert parwati["capacity"] == pytest.approx(420 / 212.5)  # 1 MP x 7 h, counted once
+    assert parwati["capacity"] == math.ceil(420 / 212.5)  # 1 MP x 7 h, counted once
     assert parwati["total_mp_all"] == 1
     assert body["total"]["inputs"]["fin_hours"] is None  # hours are no sum
     # Manpower typed: Finishing follows it.
     parwati = row(put_cells(gudang, DAY_B, "PARWATI", mp_finishing=3, hours=8), "PARWATI")
     assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (3, 8)
     assert parwati["fin_capacity"] == pytest.approx(1440 / 212.5)
-    assert parwati["capacity"] == pytest.approx(1440 / 212.5)
+    assert parwati["capacity"] == math.ceil(1440 / 212.5)
     # Typed over (the user, 2026-12-22, later): the typed number wins, Manpower stays as it is and
     # the line's capacity too.
     parwati = row(put_cells(gudang, DAY_B, "PARWATI", fin_mp=2, fin_hours=4), "PARWATI")
     assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (2, 4)
     assert (parwati["inputs"]["mp_finishing"], parwati["inputs"]["hours"]) == (3, 8)
     assert parwati["fin_capacity"] == pytest.approx(480 / 212.5)
-    assert parwati["capacity"] == pytest.approx(1440 / 212.5)
+    assert parwati["capacity"] == math.ceil(1440 / 212.5)
     # Emptied: it follows Manpower again.
     parwati = row(put_cells(gudang, DAY_B, "PARWATI", fin_mp=None, fin_hours=None), "PARWATI")
     assert (parwati["inputs"]["fin_mp"], parwati["inputs"]["fin_hours"]) == (3, 8)
@@ -966,7 +968,7 @@ def test_hours_run_from_the_first_scan_to_pulang(client: TestClient) -> None:
     parwati = row(sheet(client, DAY_A), "PARWATI")
     assert parwati["scanned_hours"] == 4.5 and parwati["inputs"]["hours"] == 4.5
     assert "hours" in parwati["scanned_fields"]
-    assert parwati["capacity"] == pytest.approx(math.ceil(2 * 4.5 * 60) / 212.5)
+    assert parwati["capacity"] == math.ceil(math.ceil(2 * 4.5 * 60) / 212.5)
     assert row(sheet(client, DAY_B), "PARWATI")["scanned_hours"] is None
     assert any(c["keys"] == {"what": "pulang"} for c in changes("master"))
     # Typed over, then emptied: the scans' hours again.

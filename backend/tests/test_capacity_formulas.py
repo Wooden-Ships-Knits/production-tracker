@@ -1,7 +1,9 @@
 """Kapasitas line (spec 2026-12-14-line-capacity-design.md): the formulas of the OutputFinal sheet
 Menu, checked against the values the workbook computed for 2 Jul 2026 (Menu rows 8-16, header
-D3:F3) and the 1 Jul report it took the debt from (sheet Monhtly, pivot AJ20:AM29)."""
+D3:F3) and the 1 Jul report it took the debt from (sheet Monhtly, pivot AJ20:AM29). The workbook
+keeps the capacity's decimals; here it goes up to a whole piece (the user, 2026-12-25)."""
 
+import math
 from typing import Any
 
 import pytest
@@ -13,6 +15,7 @@ from app.capacity_report import (
     group_capacity,
     hr_variance,
     total_row,
+    whole_pieces,
 )
 from app.report_export import MANPOWER_COLUMNS, MENU_COLUMNS
 
@@ -231,27 +234,61 @@ def test_menu_row_matches_the_workbook(name: str) -> None:
     ]
     row = _line(name)
     assert row["filled"] is True
-    assert row["capacity"] == pytest.approx(capacity)
+    assert variance == pytest.approx(actual - capacity)  # the workbook's own, before rounding
+    assert row["capacity"] == math.ceil(capacity)
     assert row["actual"] == actual
-    assert row["variance"] == pytest.approx(variance)
+    assert row["variance"] == actual - math.ceil(capacity)
     assert row["efficiency"] == pytest.approx(efficiency)
-    assert row["percentage"] == pytest.approx(percentage)
+    assert percentage == pytest.approx(actual / capacity)
+    assert row["percentage"] == pytest.approx(actual / math.ceil(capacity))
     assert row["avail_minutes"] == pytest.approx(avail)
     assert row["total_mp_all"] == total_mp
     assert row["qty_as_per_mp"] == pytest.approx(qty_mp)
 
 
 def test_extra_groups_capacity() -> None:
-    """AY / BD / BI / BN: ROUNDUP(MP x hours x 60, 0) / divisor; SAMPLE REP/DEV /230 (DEV x0.8)."""
+    """AY / BD / BI / BN: MP x hours x 60 / divisor; SAMPLE REP/DEV /230 (DEV x0.8)."""
     assert group_capacity(1, 5, 212.5) == pytest.approx(1.411764705882353)  # PARWATI AY10
     assert group_capacity(2, 7, 230) == pytest.approx(3.652173913043478)  # VERA BN8
     assert group_capacity(2, 7, 230, 0.8) == pytest.approx(3.652173913043478 * 0.8)  # DEV BN16
-    assert group_capacity(1, 7.01, 212.5) == 421 / 212.5  # ROUNDUP: 420.6 minutes -> 421
+    assert group_capacity(1, 7.01, 212.5) == pytest.approx(420.6 / 212.5)  # minutes not rounded
     assert group_capacity(None, 7, 212.5) == 0
     assert group_capacity(3, None, 212.5) == 0
     row = _line("PARWATI")
     assert row["nft_capacity"] == pytest.approx(1.411764705882353)
-    assert row["base_capacity"] == pytest.approx(61.30588235294118 - 14.43529411764706)
+    # A group's own capacity keeps its decimals; the line's goes up once, over all of them.
+    assert row["base_capacity"] == math.ceil(61.30588235294118 - 14.43529411764706) == 47
+
+
+def test_a_line_capacity_goes_up_to_a_whole_piece() -> None:
+    """The user, 2026-12-25: a line at 59.8 is 60."""
+    assert whole_pieces(59.8) == 60
+    assert whole_pieces(59.01) == 60
+    assert whole_pieces(60) == 60
+    assert whole_pieces(60.00000001) == 60  # float noise
+    assert whole_pieces(-7.5) == -7  # a debt larger than the capacity: up too
+    # 12 MP x 7 h = 5040 minutes / 84.28 = 59.8.
+    line = Divisors(main=5040 / 59.8)
+    row = compute_line(inputs(mp_rajut=12, hours=7), Received(wh0=50), line, debt=0)
+    assert (row["base_capacity"], row["capacity"]) == (60, 60)
+    assert (row["variance"], row["variance_base"]) == (-10, -10)
+    # With a debt it is rounded once, not on top of the 60: 59.8 + 2.2 = 62, not 60 + 2.2 -> 63.
+    owed = compute_line(inputs(mp_rajut=12, hours=7), Received(), line, debt=-2.2)
+    assert (owed["base_capacity"], owed["capacity"]) == (60, 62)
+
+
+def test_a_capacity_is_rounded_once() -> None:
+    """The user, 2026-12-25: never twice. Not the minutes first (212.4 -> 213 would make 1.002, so
+    2), and not yesterday's capacity before it becomes today's debt."""
+    assert compute_line(inputs(mp_rajut=1, hours=3.54), Received(), Divisors(), debt=0)[
+        "capacity"
+    ] == (1)
+    line = Divisors(main=100)
+    day = inputs(mp_rajut=1, hours=0.5)  # 30 minutes / 100 = 0.3
+    before = compute_line(day, Received(), line, debt=0)
+    assert (before["capacity"], before["variance"]) == (1, -1)
+    today = compute_line(day, Received(), line, debt=before["variance_exact"])
+    assert today["capacity"] == 1  # 0.3 + 0.3, not 0.3 + 1 -> 2
 
 
 def test_a_line_without_manpower_or_hours_has_no_capacity() -> None:
@@ -289,22 +326,27 @@ def test_debt_is_the_previous_report_variance_without_its_own_debt() -> None:
         Divisors(),
         debt=-99,  # whatever its own debt was, the next day's debt ignores it
     )
-    assert vera_0701["base_capacity"] == pytest.approx(46.56982097186701)
-    assert vera_0701["variance_base"] == pytest.approx(MENU_0702["VERA"][2])
+    assert vera_0701["base_capacity"] == math.ceil(46.56982097186701) == 47
+    assert vera_0701["variance_base"] == 33 - 47 == -14
+    # The debt is the sheet's, from the capacity before it is rounded.
+    assert vera_0701["variance_exact"] == pytest.approx(MENU_0702["VERA"][2])
     ima_0701 = compute_line(
         inputs(mp_rajut=20, hours=7), Received(sy=10, wh0=25), Divisors(), debt=0
     )
-    assert ima_0701["variance_base"] == pytest.approx(MENU_0702["IMA"][2])
+    assert ima_0701["variance_exact"] == pytest.approx(MENU_0702["IMA"][2])
 
 
 def test_header_totals() -> None:
-    """D3 Actual = SUM(AM8:AM16) = 297; E3 Capacity = SUM(AL) of the lines with a capacity."""
+    """D3 Actual = SUM(AM8:AM16) = 297; E3 Capacity = SUM(AL) of the lines with a capacity, each
+    line's rounded up first."""
     rows = [_line(name) for name in MENU_0702]
     total = total_row(rows)
     assert total["actual"] == 297
     # The workbook's 470.4876 includes DEV's -12 (no manpower); here DEV has no capacity.
-    assert total["capacity"] == pytest.approx(470.48760263830934 + 12)
-    assert total["variance"] == pytest.approx(297 - (470.48760263830934 + 12))
+    exact = [capacity for capacity, *_ in EXPECTED_0702.values()]
+    assert sum(exact) == pytest.approx(470.48760263830934 + 12)
+    assert total["capacity"] == sum(math.ceil(c) for c in exact) == 487
+    assert total["variance"] == 297 - 487
     assert total["sy"] == 59 and total["wh0"] == 215 and total["sample"] == 23  # Y17, Z17, X17
     assert total["total_minutes"] == pytest.approx(
         2148 + 1764 + 860.3 + 3257.3 + 1745.8 + 930.1 + 1725.1 + 2856.1

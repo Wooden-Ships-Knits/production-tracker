@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cellText,
+  editText,
   keyMove,
   moveCell,
   parseCell,
@@ -44,6 +45,14 @@ describe('parseCell', () => {
 })
 
 describe('cellText', () => {
+  it('opens a cell with the two decimals it shows (Jam kerja from the scans is not rounded)', () => {
+    expect(editText(7.058333333333334)).toBe('7,06')
+    expect(editText(7.5)).toBe('7,5')
+    expect(editText(7.125)).toBe('7,125')
+    expect(editText(1250)).toBe('1250')
+    expect(editText(null)).toBe('')
+  })
+
   it('writes numbers in Indonesian, empty as nothing', () => {
     expect(cellText(7.5)).toBe('7,5')
     expect(cellText(60.70434782608696, 1)).toBe('60,7')

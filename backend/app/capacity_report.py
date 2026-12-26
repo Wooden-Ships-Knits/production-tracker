@@ -10,12 +10,16 @@ from `output_report.receipt_rows` (net of corrections, like every OutputFinal re
 MINUTES is those receipts times the standard minutes of sheet MINUTE PRODUCE (`standard_minutes`).
 
 The formulas are the sheet's (Menu row 8, VERA):
-    CAPACITY = ROUNDUP(TOTAL MP x hours x 60, 0) / 212.5 + the extra capacities - DEBT
-               (NOT FULL TIME, SPECIAL PROJECT, SAMPLE REP/DEV; FINISHING is already in TOTAL MP)
+    CAPACITY = TOTAL MP x hours x 60 / 212.5 + the extra capacities - DEBT
+               (NOT FULL TIME, SPECIAL PROJECT, SAMPLE REP/DEV; FINISHING is already in TOTAL MP),
+               then up to a whole piece, 59.8 -> 60: the only rounding (the user, 2026-12-25;
+               `whole_pieces`). The sheet rounds the minutes up instead and keeps the decimals.
     ACTUAL   = SERVICE + SY + WH0 + SAMPLE + SWATCH + OUTPUT SAMPLE REP
     VARIANCE = ACTUAL - CAPACITY;  %EFICIENT = TOTAL MINUTES / (TOTAL MP x hours x 60)
     DEBT     = the previous report's VARIANCE without its own debt (sheet Monhtly, which the
-               Menu reads with VLOOKUP), so yesterday's shortfall raises today's capacity.
+               Menu reads with VLOOKUP), so yesterday's shortfall raises today's capacity. Taken
+               before that report's capacity is rounded (`variance_exact`), or today's would be
+               rounded twice.
 Manpower per process and hours also come from the scans (the user, 2026-12-19, `scanned_mp`): a
 worker counts once a factory date, on the line of their first scan that day and in the column of
 their section in the HR data (the user, 2026-12-24, `hr_operators`), else of that first scan, for
@@ -191,10 +195,11 @@ def _n(value: float | None) -> float:
     return float(value) if value is not None else 0.0
 
 
-def roundup(value: float) -> int:
-    """Excel ROUNDUP(value, 0): away from zero; float noise (420.00000001) is not a minute more."""
-    rounded = round(value, 6)
-    return math.ceil(rounded) if rounded >= 0 else -math.ceil(-rounded)
+def whole_pieces(value: float) -> int:
+    """A line's capacity up to a whole piece: 59.8 -> 60 (the user, 2026-12-25). Up below zero too
+    (a debt larger than the capacity), -7.5 -> -7; float noise (60.00000001) is not a piece more.
+    The one rounding of the calculation: only for a result, never for a number counted on with."""
+    return math.ceil(round(value, 6))
 
 
 def _works(mp: float | None, hours: float | None) -> bool:
@@ -204,10 +209,10 @@ def _works(mp: float | None, hours: float | None) -> bool:
 def group_capacity(
     mp: float | None, hours: float | None, divisor: float, factor: float = 1
 ) -> float:
-    """ROUNDUP(MP x hours x 60, 0) / divisor (x factor: DEV's SAMPLE REP x0.8); 0 when empty."""
+    """MP x hours x 60 / divisor (x factor: DEV's SAMPLE REP x0.8), not rounded; 0 when empty."""
     if not _works(mp, hours):
         return 0.0
-    return roundup(_n(mp) * _n(hours) * 60) / divisor * factor
+    return _n(mp) * _n(hours) * 60 / divisor * factor
 
 
 def total_mp(values: Inputs) -> float:
@@ -237,8 +242,10 @@ def compute_line(
         for prefix, _ in EXTRA_GROUPS
     )
     added = sum(groups[prefix] for prefix, _ in ADDED_GROUPS)
-    base = group_capacity(mp, hours, divisors.main) + added if filled else None
-    capacity = base - debt if base is not None else None
+    # Each rounded once, from the exact number: base + a debt of 12.5 is not rounded up twice.
+    exact = group_capacity(mp, hours, divisors.main) + added if filled else None
+    base = whole_pieces(exact) if exact is not None else None
+    capacity = whole_pieces(exact - debt) if exact is not None else None
     actual = (
         _n(values.get("service"))
         + received.sy
@@ -275,6 +282,8 @@ def compute_line(
         "percentage": actual / capacity if capacity else None,
         "variance": actual - capacity if capacity is not None else None,
         "variance_base": actual - base if base is not None else None,
+        # The next report's debt: before the rounding.
+        "variance_exact": actual - exact if exact is not None else None,
         "total_mp_all": mp_all,
         "mp_shared": shared,
         "qty_as_per_mp": (
@@ -770,7 +779,7 @@ def scanned_mp(
             counts[mp_cell] += 1
             hours[(*key, hours_cell)].append(worked_there)
     for (day, line, field), worked in hours.items():
-        out[(day, line)][field] = round(sum(worked) / len(worked), 2)
+        out[(day, line)][field] = sum(worked) / len(worked)  # not rounded: capacity counts on it
     return {key: dict(counts) for key, counts in out.items()}
 
 
@@ -977,7 +986,7 @@ def capacity_days(
                     divisors,
                     debt=0,
                 )
-                debt, source, debt_from = float(before["variance_base"]), "auto", prev
+                debt, source, debt_from = float(before["variance_exact"]), "auto", prev
             computed = compute_line(
                 values, received.get((day, code), Received()), divisors, debt=debt
             )

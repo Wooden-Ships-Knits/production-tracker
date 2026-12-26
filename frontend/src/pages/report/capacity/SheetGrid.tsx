@@ -107,7 +107,9 @@ export default function SheetGrid<R, F extends string>({
       toast.add({ title: `${column.label}: tidak disimpan`, description: parsed.message, type: 'error' })
       return
     }
-    if (parsed.value === (column.editValue ?? column.value)(row)) {
+    const current = (column.editValue ?? column.value)(row)
+    // Left as the editor showed it: nothing typed, so a cell the scans fill in keeps following them.
+    if (parsed.value === current || editText(parsed.value) === editText(current)) {
       setStatus((s) => without(s, id))
       return
     }

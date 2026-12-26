@@ -5,7 +5,7 @@ import { dateFormat } from '../../lib/intl.ts'
 // as a column, CAPACITY as a line and VARIANCE as the gap between them (LineOutputChart.tsx), with the
 // numbers in a table under the lines. The
 // numbers are Kapasitas line's (`app/capacity_report.py`, the sheet's own formulas):
-//   CAPACITY = ROUNDUP(MP x hours x 60) / divisor + the extra groups - DEBT
+//   CAPACITY = MP x hours x 60 / divisor + the extra groups - DEBT, up to a whole piece
 //   ACTUAL   = SERVICE + SY + WH0 + SAMPLE + SWATCH + OUTPUT SAMPLE REP
 //   VARIANCE = ACTUAL - CAPACITY
 // A line nobody typed manpower for has no capacity and no variance ("belum diisi"); its receipts still
