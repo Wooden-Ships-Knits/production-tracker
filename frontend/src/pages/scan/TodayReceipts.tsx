@@ -43,7 +43,7 @@ const receiptSheet = (items: StationReceipt[]) =>
       { header: 'Qty awal', value: (r) => r.original_qty, kind: 'number' },
       { header: 'Account', value: (r) => r.account },
       { header: 'Line', value: (r) => r.line },
-      { header: 'Stock?', value: (r) => r.stock ?? null },
+      { header: 'Stock?', value: (r) => r.stock || '-' }, // never an empty cell (the user, 2026-12-26)
       { header: 'FCL/AIR', value: (r) => r.shipping ?? null },
       { header: 'Status', value: (r) => (r.qty === 0 ? 'Dibatalkan' : r.station) },
       { header: 'Catatan', value: (r) => r.note },

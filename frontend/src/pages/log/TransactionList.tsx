@@ -84,7 +84,7 @@ const logSheet = (rows: LogRow[]) =>
       { header: 'Qty', value: (r) => r.qty, kind: 'number' },
       { header: 'Account', value: (r) => r.account ?? null },
       { header: 'Line', value: (r) => r.job_line },
-      { header: 'Stock?', value: (r) => r.stock ?? null },
+      { header: 'Stock?', value: (r) => r.stock || '-' }, // never an empty cell (the user, 2026-12-26)
       { header: 'Status', value: statusText },
       { header: 'Jenis', value: (r) => KIND_LABEL[r.kind] },
       { header: 'Tempat', value: (r) => r.place },

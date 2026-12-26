@@ -48,7 +48,7 @@ const prepSheet = (rows: YarnPrepRow[]) =>
       { header: 'Size', value: (r) => r.size },
       { header: 'Qty (pcs)', value: (r) => r.qty, kind: 'number' },
       { header: 'Line', value: (r) => r.line },
-      { header: 'Stock?', value: (r) => r.stock },
+      { header: 'Stock?', value: (r) => r.stock || '-' }, // never an empty cell (the user, 2026-12-26)
       { header: 'Status', value: (r) => stateText(r.state) },
       { header: 'Benang', value: (r) => (r.ready ? readyYarns(r.ready) : null) },
       { header: 'Permintaan siap (g)', value: (r) => (r.ready ? readyTotal(r.ready) : null), kind: 'number' },
@@ -162,7 +162,8 @@ function Yarns({ job, failed }: { job: YarnPrepYarns | undefined; failed: boolea
         </ul>
       )}
       {job.problem ? (
-        <p className="text-sun-ink">! {job.problem}. Gramnya diisi di Penerimaan Benang saat diberikan.</p>
+        // Bold, without a "!" in front (the user, 2026-12-26).
+        <p className="font-bold text-sun-ink">{job.problem}. Gramnya diisi di Penerimaan Benang saat diberikan.</p>
       ) : (
         job.yarns.length === 0 && <p className="text-muted">{NO_LIST}.</p>
       )}
