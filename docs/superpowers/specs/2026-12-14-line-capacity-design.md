@@ -35,15 +35,15 @@
 | AVAIL MINUTE | TOTAL MP × jam × 60 |
 | TOTAL MINUTES | Σ pcs diterima × grand total menit style itu (MINUTE PRODUCE, dicocokkan lewat kode produk) |
 | %EFICIENT | TOTAL MINUTES ÷ AVAIL MINUTE |
-| CAPACITY | ROUNDUP(TOTAL MP × jam × 60) ÷ 212,5 + empat kapasitas tambahan − DEBT |
+| CAPACITY | TOTAL MP × jam × 60 ÷ 212,5 + empat kapasitas tambahan − DEBT, hasilnya dibulatkan ke atas ke pcs utuh (user 2026-12-25: 59,8 jadi 60). Hanya sekali (user 2026-12-25): menit, Jam kerja dari scan dan DEBT tidak dibulatkan lebih dulu; sheet membulatkan menitnya dan memakai desimal di hasilnya. VARIANCE, PERCENTAGE, TOTAL dan semua laporan memakai angka bulat ini; TOTAL = jumlah kapasitas line yang sudah dibulatkan. Kapasitas tiap kelompok tambahan tetap desimal |
 | ACTUAL OUTPUT | SERVICE + SY + WH0 + SAMPLE + SWATCH + OUTPUT SAMPLE REP |
 | VARIANCE | ACTUAL − CAPACITY |
 | PERCENTAGE | ACTUAL ÷ CAPACITY |
 | Total MP / Qty as per MP | semua MP (dengan tambahan); (Total MP × jam × 60) ÷ 212 × 0,9 |
-| Kapasitas tambahan | NOT FULL TIME, FINISHING, SPECIAL PROJECT: ROUNDUP(MP × jam × 60) ÷ 212,5; SAMPLE REP/DEV ÷ 230 |
+| Kapasitas tambahan | NOT FULL TIME, FINISHING, SPECIAL PROJECT: MP × jam × 60 ÷ 212,5; SAMPLE REP/DEV ÷ 230 |
 | FINISHING (user 2026-12-22) | MP = kolom Finishing Manpower, jam = Jam kerja line, selama tidak diketik (angka diketik menang, dikosongkan ikut lagi); kapasitasnya ditampilkan tetapi tidak ditambahkan lagi ke CAPACITY, Total MP semua kelompok dan variance Data HR (sudah di TOTAL MP) |
 | RAJUT / LINKING / FINSHING / QC+LEADER (user 2026-12-24) | tiap operator dihitung sekali sehari di kolom bagiannya menurut data HR, walaupun di lapangan ia mengerjakan bagian lain; tanpa bagian di data HR: kolom proses scan pertamanya hari itu. Line = line scan pertamanya. Tabel FINISHING mengikuti kolom Finishing |
-| DEBT | otomatis: VARIANCE laporan sebelumnya dari line itu, tanpa debt-nya sendiri (SOP: "kolom debt harus sama dengan variance yang ada di report terakhir"; sheet Monhtly); bisa diketik menimpa |
+| DEBT | otomatis: VARIANCE laporan sebelumnya dari line itu, tanpa debt-nya sendiri (SOP: "kolom debt harus sama dengan variance yang ada di report terakhir"; sheet Monhtly), dihitung dari kapasitas sebelum dibulatkan; bisa diketik menimpa |
 
 Kekurangan kemarin (variance negatif) menaikkan kapasitas hari ini. Line tanpa manpower atau jam di hari itu
 "belum diisi": kapasitasnya "–", bukan 0. Pcs yang diterima tanpa menit standar ditampilkan jumlahnya, tidak

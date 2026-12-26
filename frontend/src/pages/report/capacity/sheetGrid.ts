@@ -33,10 +33,13 @@ export function cellText(value: number | null | undefined, digits = 2, percent =
   return percent ? `${text}%` : text
 }
 
-/** What a typed value looks like in the editor: the number with a comma, no thousands dots. */
+/** What a value looks like in the editor: the number with a comma, no thousands dots. A typed one
+ *  (at most 4 decimals in the database) as it is; Jam kerja from the scans, not rounded, as its cell shows it:
+ *  7.058333… reads 7,06. */
 export function editText(value: number | null | undefined): string {
   if (value === null || value === undefined) return ''
-  return String(value).replace('.', ',')
+  const typed = Number(value.toFixed(4)) === value
+  return String(typed ? value : Number(value.toFixed(2))).replace('.', ',')
 }
 
 export type Move = 'up' | 'down' | 'left' | 'right' | 'next' | 'prev'

@@ -2320,9 +2320,11 @@ class CapacityComputed(BaseModel):
     fin_capacity: float
     sp_capacity: float
     rep_capacity: float
-    base_capacity: float | None = Field(description="Capacity before the debt")
+    base_capacity: float | None = Field(description="Capacity before the debt, up to a whole piece")
     debt: float
-    capacity: float | None = Field(description="null: belum diisi (no manpower and hours)")
+    capacity: float | None = Field(
+        description="Up to a whole piece (59.8 -> 60); null: belum diisi (no manpower and hours)"
+    )
     actual: float
     percentage: float | None = Field(description="ACTUAL / CAPACITY (a fraction)")
     variance: float | None

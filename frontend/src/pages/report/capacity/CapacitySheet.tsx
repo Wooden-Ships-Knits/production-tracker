@@ -126,10 +126,11 @@ export function CapacitySheet({
           </span>
         </p>
         <p>
-          Kapasitas = pembulatan ke atas (total MP × jam × 60) / {oneDigit(data.lines[0]?.divisors.main ?? 212.5)} +
-          kapasitas tambahan (tanpa Finishing, yang sudah ada di total MP) − debt.{' '}
+          Kapasitas = total MP × jam × 60 / {oneDigit(data.lines[0]?.divisors.main ?? 212.5)} +
+          kapasitas tambahan (tanpa Finishing, yang sudah ada di total MP) − debt. Hanya hasil akhirnya yang
+          dibulatkan ke atas ke pcs utuh (59,8 menjadi 60).{' '}
           {(!edit || ownLine) && 'Actual = service + SY + WH0 + sample + swatch + output sample rep. '}Debt =
-          variance laporan terakhir line itu (tanpa debt-nya sendiri), kecuali diubah manual.
+          variance laporan terakhir line itu (tanpa debt-nya sendiri, sebelum dibulatkan), kecuali diubah manual.
         </p>
         <p>
           Manpower Rajut, Linking, Finishing dan QC + leader terisi dari scan: setiap pekerja dihitung sekali sehari,

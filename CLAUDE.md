@@ -543,8 +543,11 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   Actual and Variance); the sheet's per-line result table is not shown (the user, 2026-12-14). Export Excel
   (`/report/capacity.xlsx`, sheets Menu, Manpower and Data HR) is left of "Salin dari hari sebelumnya". Actuals
   come from the same receipts, and the sheet's formulas
-  (CAPACITY = ROUNDUP(MP × hours × 60) / 212.5 + extra groups − DEBT; DEBT = the line's previous report's
-  variance, typed over if needed). Rekap bulanan and /st5 (totals, its ST 5 chart) read it too.
+  (CAPACITY = MP × hours × 60 / 212.5 + extra groups − DEBT, then up to a whole piece, 59.8 → 60 (the user,
+  2026-12-25; `capacity_report.whole_pieces`, so variance, totals and every reader follow). Rounded once (the user,
+  2026-12-25: "lakukan pembulatan sekali saja"): never the minutes (the sheet's ROUNDUP), the scans' hours, an extra
+  group's own Kapasitas or the debt; DEBT = the line's previous report's variance before that report's capacity was
+  rounded (`variance_exact`), typed over if needed). Rekap bulanan and /st5 (totals, its ST 5 chart) read it too.
   Upload Data HR (the user, 2026-12-23; admin only, a button in Data HR's header; `app/hr_import.py`,
   `POST /api/admin/import/data-hr/preview`, `.../preview-text`, `.../data-hr`; `capacity/HrUpload.tsx`, rules in
   `hrImport.ts`): Data HR's numbers per line from an Excel file (the table whose title row is LINE followed only by
