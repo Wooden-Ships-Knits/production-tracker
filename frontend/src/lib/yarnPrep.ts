@@ -17,6 +17,14 @@ export const GROUP: Record<PrepGroup, { label: string; hint: string; glyph: stri
   taken: { label: 'Sudah diberikan', hint: 'Terisi sendiri dari Penerimaan Benang', glyph: '✓', look: 'text-muted' },
 }
 
+/** What an empty list says, per choice above it. */
+export const EMPTY_TEXT: Record<PrepGroup | 'all', string> = {
+  all: 'Tidak ada kanban di HARI ini. Kanban baru muncul setelah admin mengupload data benang.',
+  todo: 'Tidak ada kanban yang belum disiapkan di HARI ini. Kanban baru muncul setelah admin mengupload data benang.',
+  ready: 'Belum ada benang yang ditandai siap.',
+  taken: 'Belum ada benang yang diberikan di HARI ini.',
+}
+
 /** "Belum disiapkan (Sisa)": the state in words, for the filter and Export. */
 export const stateText = (state: YarnState) => (state === 'partial' ? `${GROUP.todo.label} (Sisa)` : GROUP[groupOf(state)].label)
 

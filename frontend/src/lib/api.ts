@@ -2407,6 +2407,14 @@ export interface KanbanPreviewRow extends KanbanRowBase {
   target_text: string | null
   /** The barcode is already a job in the system. */
   exists: boolean
+  /** The yarns it has without a yarn sheet: kept from before, or its own columns. */
+  yarns: KanbanYarn[]
+}
+
+/** A yarn of a kanban item, for the item's qty; null grams = the cell cannot be read. */
+export interface KanbanYarn {
+  yarn: string
+  grams: number | null
 }
 
 export interface KanbanPreview {
@@ -2463,6 +2471,66 @@ export interface KanbanDropboxStatus {
 
 export interface KanbanImportRow extends KanbanRowBase {
   qty: number
+}
+
+export type KanbanYarnStatus = 'match' | 'not_found' | 'check'
+
+/** Upload Kanban, data benang: a row of the yarn sheet with the kanban item it belongs to
+ * (`app/schemas.py` KanbanYarnRow). The item's own values once found, else the sheet's. */
+export interface KanbanYarnRow {
+  /** The Excel row, or the pasted line. */
+  row: number
+  /** Only `match` is saved. */
+  status: KanbanYarnStatus
+  /** Why it cannot be saved. */
+  reasons: string[]
+  /** Good to know; it is saved all the same. */
+  warnings: string[]
+  barcode: string | null
+  so_number: string | null
+  product_code: string | null
+  /** The product name as the sheet writes it. */
+  name: string | null
+  style: string | null
+  color: string | null
+  size: string | null
+  qty: number | null
+  line: string | null
+  target_date: string | null
+  yarns: KanbanYarn[]
+  /** Materials of the row that are no yarn: said, never saved. */
+  others: string[]
+  /** The sheet's CEK YARN cell, as written. */
+  check_yarn: string | null
+  /** The cells read, sent back to save the row. */
+  cells: Record<string, string>
+}
+
+export interface KanbanYarnPreview {
+  source: 'file' | 'paste'
+  sheet: string
+  /** Sheets with yarn columns that were not read. */
+  other_sheets: string[]
+  rows: KanbanYarnRow[]
+}
+
+/** What an uploaded file (or pasted cells) holds, recognised by its columns: at least one of the two. */
+export interface KanbanUploadPreview {
+  kanban: KanbanPreview | null
+  yarn: KanbanYarnPreview | null
+}
+
+export interface KanbanYarnImportRow {
+  row: number
+  barcode: string
+  cells: Record<string, string>
+}
+
+export interface KanbanUploadReport extends ProductImportReport {
+  /** Items whose yarns were saved. */
+  yarns_saved: number
+  /** Of those, items that had yarn data already. */
+  yarns_replaced: number
 }
 
 export interface ImportReport {
@@ -2545,21 +2613,24 @@ export const adminApi = {
     upload<ImportReport>('/api/admin/import/products', file, { family_prefix: familyPrefix }),
   importSoReps: (file: File) => upload<SoRepReport>('/api/admin/import/so-reps', file),
   importInitialStatus: (file: File) => upload<InitialStatusReport>('/api/admin/import/initial-status', file),
-  /** Upload Kanban, step 1: the kanban sheet as rows to check (nothing is written). */
-  kanbanPreview: (file: File) => upload<KanbanPreview>('/api/admin/import/kanban/preview', file),
-  /** The same from cells copied in Excel and pasted (with or without the title row). */
+  /** Upload Kanban, step 1: what a file holds, kanban and / or yarns (nothing is written). */
+  kanbanPreview: (file: File) => upload<KanbanUploadPreview>('/api/admin/import/kanban/preview', file),
+  /** The same from cells copied in Excel and pasted (a yarn sheet with its title row). */
   kanbanPreviewText: (text: string) =>
-    request<KanbanPreview>('/api/admin/import/kanban/preview-text', { method: 'POST', body: { text } }),
+    request<KanbanUploadPreview>('/api/admin/import/kanban/preview-text', { method: 'POST', body: { text } }),
   /** Whether the kanban workbook can be read from Dropbox (KANBAN_DROPBOX_LINK is set). */
   kanbanDropbox: () => request<KanbanDropboxStatus>('/api/admin/import/kanban/dropbox'),
   /** Sinkron sekarang: the Dropbox sync at once, also when the workbook did not change. */
   kanbanDropboxSync: () => request<KanbanSync>('/api/admin/import/kanban/dropbox/sync', { method: 'POST' }),
   /** The same from the workbook in Dropbox (read like a chosen file). */
   kanbanPreviewDropbox: () =>
-    request<KanbanPreview>('/api/admin/import/kanban/preview-dropbox', { method: 'POST' }),
-  /** Upload Kanban, step 2: the rows confirmed in the pop-up, as sent (all or nothing). */
-  importKanban: (rows: KanbanImportRow[]) =>
-    request<ProductImportReport>('/api/admin/import/kanban', { method: 'POST', body: { rows } }),
+    request<KanbanUploadPreview>('/api/admin/import/kanban/preview-dropbox', { method: 'POST' }),
+  /** The yarn rows against the kanban as it will be once `rows` are saved (nothing is written). */
+  kanbanMatch: (rows: KanbanImportRow[], yarns: { row: number; cells: Record<string, string> }[]) =>
+    request<KanbanYarnRow[]>('/api/admin/import/kanban/match', { method: 'POST', body: { rows, yarns } }),
+  /** Upload Kanban, step 2: the kanban, then the yarns, as sent (all or nothing). */
+  importKanban: (rows: KanbanImportRow[], yarns: KanbanYarnImportRow[]) =>
+    request<KanbanUploadReport>('/api/admin/import/kanban', { method: 'POST', body: { rows, yarns } }),
 
   targets: (lineId: number) => request<TargetOut[]>(`/api/admin/targets?line_id=${lineId}`),
   saveTargets: (lineId: number, body: { process_code: string; qty_per_hour: number }[]) =>

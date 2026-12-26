@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import Boolean, Computed, Date, DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
@@ -103,6 +103,25 @@ class Product(Base):
         Text, Computed("make_order_key(so_number, style, color, size)")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The yarn columns of its kanban (migration 0044); only read here, written by yarn_needs.keep.
+    yarn_sheet: Mapped["KanbanYarn | None"] = relationship(viewonly=True, uselist=False)
+
+
+class KanbanYarn(Base):
+    """The yarn columns (Bom) of a kanban item and the QTY they are for, apart from `kanban_cells`,
+    which every kanban upload writes again (migration 0044). `actor`: who uploaded them as Data
+    benang; None = the kanban sheet itself carried them. `item`: what the item was then
+    (`yarn_needs.item_of`); a barcode that holds another item since does not use them."""
+
+    __tablename__ = "kanban_yarns"
+
+    barcode: Mapped[str] = mapped_column(
+        Text, ForeignKey("products.barcode", ondelete="CASCADE"), primary_key=True
+    )
+    item: Mapped[str] = mapped_column(Text)
+    cells: Mapped[dict[str, str]] = mapped_column(JSONB)
+    actor: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

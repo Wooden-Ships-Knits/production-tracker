@@ -12,6 +12,7 @@ twice does nothing the second time.
 import random
 import sys
 import uuid
+from collections.abc import Iterable
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
@@ -37,6 +38,7 @@ from app.scans import process_scan
 from app.schemas import ScanRequest
 from app.security import hash_password, hash_token, key_prefix, new_api_key
 from app.shipment import CATEGORIES
+from app.yarn_needs import keep, yarn_columns
 
 COLLECTIONS = ["ESSENTIALS COTTON", "ESSENTIALS GRASSY", "LUXE", "FALL", "GAME DAY"]
 REPS = [f"REP {c}" for c in "ABCDEFG"]
@@ -140,6 +142,8 @@ def seed_demo() -> None:
         for product in products:
             product.kanban_cells = _yarn_cells(product)
         session.add_all(products)
+        session.flush()
+        _keep_yarns(session, products)
 
         for process, qty in (("KNIT", 40), ("FIN", 35), ("QC_FINAL", 30), ("ST5", 30)):
             session.merge(HourlyTarget(line_id=line.id, process_code=process, qty_per_hour=qty))
@@ -209,8 +213,15 @@ def _demo_yarns(session: Session) -> int:
     ).all()
     for product in jobs:
         product.kanban_cells = _yarn_cells(product)
+    _keep_yarns(session, jobs)
     session.commit()
     return len(jobs)
+
+
+def _keep_yarns(session: Session, products: Iterable[Product]) -> None:
+    """As a kanban upload that carries the yarn columns."""
+    sheets = {p.barcode: yarn_columns(p.kanban_cells) for p in products}
+    keep(session, {code: cells for code, cells in sheets.items() if cells}, None)
 
 
 def _demo_orders(session: Session) -> int:

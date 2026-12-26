@@ -20,7 +20,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app import changes, product_photos
@@ -34,7 +34,6 @@ from app.models import (
     YarnBatch,
     YarnCancellation,
     YarnEntry,
-    YarnItemNeed,
     YarnScan,
     YarnScanCancellation,
     YarnScanReason,
@@ -45,7 +44,7 @@ from app.schemas import YarnExtraIn, YarnReceiptIn, YarnScanIn
 from app.shipment import find_product, so_key
 from app.summary import NET_SCAN_QTY, local_day_bounds
 from app.worker_report import part_label
-from app.yarn_needs import Needs, needs_of
+from app.yarn_needs import Needs, lock, needs_of, remember
 
 OTHER = "LAINNYA"
 MIN_NOTE = 5
@@ -283,7 +282,8 @@ def job_yarns(
 ) -> list[dict[str, Any]]:
     """The item's yarns: what it needs (in the BOM's order), what was received at any line, what is
     left. Without a list its colours, whose grams (`estimate_g` None) are typed; and always
-    every other yarn received for it, with the estimate it was received with."""
+    every other yarn received for it, with the estimate it was received with. When the barcode
+    became another item since, nothing is left of those: they were the old item's yarns."""
     received: dict[str, int] = {}
     estimates: dict[str, int] = {}
     for r in receipts:  # newest first
@@ -291,18 +291,19 @@ def job_yarns(
             received[r["yarn"]] = received.get(r["yarn"], 0) + r["qty_g"]
             estimates.setdefault(r["yarn"], r["estimate_g"])
     names = list(needs.yarns) or colour_yarns(product.color)
-    names += sorted(y for y in received if y not in names)
+    others = sorted(y for y in received if y not in names)
     rows = []
-    for yarn in names:
+    for yarn in names + others:
         estimate = needs.yarns.get(yarn) or estimates.get(yarn)
         have = received.get(yarn, 0)
+        left = None if estimate is None else max(0, estimate - have)
         rows.append(
             {
                 "yarn": yarn,
                 "needed": yarn in needs.yarns,
                 "estimate_g": estimate,
                 "received_g": have,
-                "left_g": None if estimate is None else max(0, estimate - have),
+                "left_g": 0 if needs.outdated and yarn in others else left,
             }
         )
     return rows
@@ -392,11 +393,7 @@ def remember_needs(session: Session, product: Product, needs: Needs) -> None:
     (it cannot be read now) the last one stays."""
     if not needs.yarns:
         return
-    session.execute(delete(YarnItemNeed).where(YarnItemNeed.barcode == product.barcode))
-    session.add_all(
-        YarnItemNeed(barcode=product.barcode, yarn=name, estimate_g=grams)
-        for name, grams in needs.yarns.items()
-    )
+    remember(session, product.barcode, needs.yarns)
 
 
 def ready_of(session: Session, barcode: str) -> dict[str, Any] | None:
@@ -494,7 +491,7 @@ def lock_item(session: Session, about: str) -> datetime:
     key: yarn never waits for the scans. Returns the time it is this writer's turn, for what is
     written under the lock: now() is when the transaction began, before a ready mark it waited for,
     and that mark would then never end (`yarn_ready_open`)."""
-    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"yarn:{about}"})
+    lock(session, about)
     turn: datetime = session.execute(select(func.clock_timestamp())).scalar_one()
     return turn
 

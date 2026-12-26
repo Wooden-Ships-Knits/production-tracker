@@ -128,8 +128,8 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   terkonfirmasi"): its "Sudah diberikan ke leader" is one `yarn_entries` receipt, the line's too, shown on the leader's page
   by the change `yarn`; never a second record or a confirmation by the leader, whose writes are all 403 (`writer` in
   `routers/yarn.py`; Tambah benang too). A Line select filters the lists; the receiving line is the item's planned one or the
-  one chosen on its card (`line_required` when the kanban names none); a leader opens another line's item only when yarn of it went to their line (`other_line`). The barcode of a kanban item shows the yarns it needs (`needs_of`: BOM columns of its
-  `kanban_cells` when the sheet has them (MASTER DATA has none), else Salesforce's BOM of its SKU × qty, read from
+  one chosen on its card (`line_required` when the kanban names none); a leader opens another line's item only when yarn of it went to their line (`other_line`). The barcode of a kanban item shows the yarns it needs (`needs_of`: the yarns
+  uploaded for it (`kanban_yarns`, Upload Kanban below), else Salesforce's BOM of its SKU × qty, read from
   web-apps' copy on a scan and kept 10 minutes; a material whose code starts with Y is a yarn), "Diberikan sekarang"
   filled in with what is left, so a hand-over as planned is one press. No list: the reason is shown, the item's
   colours are offered and the need is typed (`estimate_required`), never guessed, and receiving never waits for
@@ -158,7 +158,7 @@ Same stack and layout as to-do-list / wholesale-dashboard.
 - **Persiapan Benang** (the user, 2026-12-25; `/siapkan-benang`, admin and the role `yarn`; `app/yarn_ready.py`,
   `pages/yarn/PrepPage.tsx`, rules in `lib/yarnPrep.ts`, migrations `0042`, `0043`, spec `2026-12-24-yarn-per-kanban-design.md`
   "Gudang benang"): the yarn warehouse says per kanban item whether its yarn is prepared, nothing else (the user: "hanya bisa
-  memberi tanda"): the items due (HARI) in a period plus every one waiting, **Tandai siap** / Batalkan tanda on the row,
+  memberi tanda"): the items due (HARI) in a period that have yarn data (`kanban_yarns`) or were given yarn, plus every one waiting (the user, 2026-12-26: a kanban without it comes in once its yarn is uploaded; its barcode can be scanned on Penerimaan Benang all the same), **Tandai siap** / Batalkan tanda on the row,
   whose yarns stand under it by default, one small box each from the Style column on with one number (what is still to be prepared; "45 g dari 245 g" once part was given, ✓ when complete; all three on hover) and no label in front, the whole box in the yarn's colour with the colour's name bold (`lib/yarnColor.ts`: a list of estimates from the names, for gudang benang to check; not in it = a dashed white box, never a near colour; given = a pale tint) (the user, 2026-12-25; the arrow slides a row's away and back, 300ms, the user, 2026-12-25; read per page of the list at once, `POST /api/yarn/ready/yarns`, one Salesforce read, `yarn_needs.read_ahead`); no scan, no grams typed; from 640px the list fills the window and scrolls inside under
   its pinned header row (the user, 2026-12-25); Size has its own column after Warna, not under Style
   (the user, 2026-12-25). Tandai siap asks nothing: the pressed row turns green and stays in its place with Batalkan tanda (`hold` /
@@ -356,22 +356,37 @@ Same stack and layout as to-do-list / wholesale-dashboard.
   the actual (`summary.kanban_plan`, used by `/summary/daily` and Analisis); a job without HARI is in
   no target. Nothing is typed in: `daily_plans` and its admin page are gone. Target per jam (andon)
   stays an admin setting.
-- **Upload Kanban** (the user, 2026-12-12; `app/kanban_import.py`, `pages/today/KanbanUpload.tsx` →
-  `KanbanImportDialog.tsx`, rules in `kanbanImport.ts`): admin only, a button on the Kanban page. Step 1
-  chooses the source: an Excel file (`POST /api/admin/import/kanban/preview`, sheet MASTER DATA, else
-  KANBAN / DATABARANG / the first with GENERATE CODE), the same workbook from Dropbox ("Ambil dari
-  Dropbox", the user, 2026-12-18, like sticker-generator: `app/dropbox_source.py` downloads the shared
-  link `KANBAN_DROPBOX_LINK` in `.env`, the one sticker-generator's `PPIC_DROPBOX_LINK` holds, and
-  `.../kanban/preview-dropbox` reads it like a file; no account or token, the link is the access, never
-  returned; empty hides the card, `GET .../kanban/dropbox`) or cells copied from MASTER DATA and pasted
-  (`.../kanban/preview-text`, tab-separated; with the title row the columns are found by name, without
-  it MASTER DATA's order `MASTER_DATA_COLUMNS`; KANBAN pasted as `8-Dec` takes the year of its HARI,
-  `importer._kanban_days`). Neither writes anything. Step 2 (Kembali goes back to an empty paste box) shows
-  the Kanban page's columns (no barcode; cards below xl, full screen on a phone), editable, chosen by
-  HARI (a file: a week back by default, a whole MASTER DATA holds every past day; pasted cells: every date), and blocks
-  Import while a chosen row has a problem (barcode the kiosk cannot scan or twice, no qty, HARI
-  written but not a date). `POST /api/admin/import/kanban` writes the rows as sent (all or nothing)
-  through `importer._upsert_products`, change `import` (`what=kanban`).
+- **Upload Kanban** (the user, 2026-12-12; one door for kanban and yarn since 2026-12-26: "agak ribet" to choose first; admin only,
+  a button on the Kanban page; `app/kanban_upload.py` over `app/kanban_import.py` and `app/kanban_yarn.py`, `pages/today/KanbanUpload.tsx`
+  → `KanbanCheck.tsx`, `UploadSlot.tsx`, `KanbanRowEditor.tsx`, `PasteBox.tsx`, rules in `kanbanUpload.ts` / `kanbanImport.ts`, migration
+  `0044`, spec `2026-12-24-yarn-per-kanban-design.md` "Upload data benang"). Step 1 takes one or two files at once, cells pasted
+  ("Tempel dari Excel"; both boxes always show, the user, 2026-12-26) or the workbook from Dropbox; what each holds is recognised by its columns, never asked: GENERATE CODE = data
+  kanban, Bom columns without it = data benang (titles in one of the first 10 rows), and one workbook may hold both sheets.
+  `POST /api/admin/import/kanban/preview`, `.../preview-text`, `.../preview-dropbox` answer `{kanban, yarn}` and write nothing.
+  - Kanban sources: sheet MASTER DATA, else KANBAN / DATABARANG / the first with GENERATE CODE; Dropbox (the user, 2026-12-18, like
+    sticker-generator: `app/dropbox_source.py` downloads the shared link `KANBAN_DROPBOX_LINK` in `.env`, the one sticker-generator's
+    `PPIC_DROPBOX_LINK` holds; no account or token, the link is the access, never returned; empty hides it, `GET .../kanban/dropbox`);
+    pasted cells tab-separated, with the title row by name, without it MASTER DATA's order `MASTER_DATA_COLUMNS` (KANBAN pasted as
+    `8-Dec` takes the year of its HARI, `importer._kanban_days`); pasted yarn needs its title row.
+  - The check screen: each kanban with its yarns beside it, the rows that cannot be saved on top in red with their Excel row and why;
+    a dashed box adds the file still missing (Tambah file data kanban / benang). Chosen by HARI (a file: a week back by default, a whole
+    MASTER DATA holds every past day; pasted cells: every date); Ubah corrects a kanban row. A row with a problem (barcode the kiosk
+    cannot scan or twice, no qty, HARI written but not a date) is left out and no longer blocks the others; what was not saved stays on
+    screen after Simpan with Export Excel. A kanban without yarn is saved ("bisa menyusul"), yarn alone goes to kanban already here.
+  - `POST .../kanban/match` is Simpan as a dry run (same code, rolled back), so the screen shows what Simpan does;
+    `POST /api/admin/import/kanban` `{rows, yarns}` writes the kanban (`importer._upsert_products`, change `import` `what=kanban`), then
+    the yarns (`what=kanban_yarn`), in one commit, all or nothing.
+  - Yarn (`app/kanban_yarn.py`; `BomNTtl` in kilograms for the row's Qty): matched to a kanban item by SO (last 5 digits), Product Code
+    and the whole name `style-color-size`, never guessed and never a new item; not saved when no item fits, twins the Qty does not tell
+    apart, two rows of one item, a number that cannot be read, a yarn already given under another name. It writes
+    `kanban_yarns` only (the Bom cells and their QTY, so an item whose qty changed takes its share), never the item's line, HARI
+    or qty (a difference is a warning), and never `products.kanban_cells`, which every kanban upload and Dropbox sync writes
+    whole; a kanban sheet with Bom columns of its own fills `kanban_yarns` too (`actor` NULL) but never over an admin's upload for the
+    same item: `kanban_yarns.item` (`yarn_needs.item_of`) says which item the yarns are for, and when the barcode becomes another one
+    they are not used (`STALE`) until uploaded again, and nothing is left of the old item's yarns given in part (`Needs.outdated` in
+    `job_yarns`). A new upload changes what an item needs, never what was given (`follow_items`); both yarn screens
+    reload on it (`changesNeeds`), Penerimaan Benang's open item too, also after the tab was hidden (`catchUp`), never over numbers
+    being typed.
 - **Kanban sync from Dropbox** (the user, 2026-12-18: "aku ingin auto fetch", a known job follows Excel;
   `app/kanban_sync.py`, migration `0030`, `kanban_syncs`): every `KANBAN_SYNC_MINUTES` (15; the user, 2026-12-18: 60 was too long) the backend
   downloads the workbook (`dropbox_source`), reads it like Upload Kanban and imports the jobs due from a week

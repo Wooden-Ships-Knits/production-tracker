@@ -3,7 +3,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, Form, UploadFile
 from sqlalchemy.orm import Session
 
-from app import capacity_report, dropbox_source, hr_import, kanban_import, kanban_sync
+from app import (
+    capacity_report,
+    dropbox_source,
+    hr_import,
+    kanban_sync,
+    kanban_upload,
+)
 from app.config import get_settings
 from app.db import get_session
 from app.deps import SessionUser, admin_required
@@ -18,12 +24,14 @@ from app.schemas import (
     InitialStatusReport,
     KanbanDropboxStatus,
     KanbanImportIn,
+    KanbanMatchIn,
     KanbanPasteIn,
-    KanbanPreview,
     KanbanSync,
+    KanbanUpload,
+    KanbanUploadReport,
+    KanbanYarnRow,
     MinutesAdminStatus,
     MinutesImportReport,
-    ProductImportReport,
     SoRepReport,
 )
 
@@ -66,20 +74,20 @@ def initial_status(file: UploadFile, session: Session = Depends(get_session)) ->
     return import_initial_status(session, _read(file))
 
 
-@router.post("/kanban/preview", response_model=KanbanPreview)
+@router.post("/kanban/preview", response_model=KanbanUpload)
 def kanban_preview(file: UploadFile, session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Upload Kanban, step 1: the kanban sheet (MASTER DATA, KANBAN or DATABARANG) as rows to
-    check and correct. Nothing is written."""
-    return kanban_import.preview(session, _read(file))
+    """Upload Kanban, step 1: the kanban sheet (MASTER DATA, KANBAN or DATABARANG), the sheet with
+    the yarns of its items, or both, recognised by their columns. Nothing is written."""
+    return kanban_upload.read(session, _read(file))
 
 
-@router.post("/kanban/preview-text", response_model=KanbanPreview)
+@router.post("/kanban/preview-text", response_model=KanbanUpload)
 def kanban_preview_text(
     body: KanbanPasteIn, session: Session = Depends(get_session)
 ) -> dict[str, Any]:
-    """Upload Kanban, step 1 from cells copied in Excel (sheet MASTER DATA) and pasted: with the
-    title row, or in MASTER DATA's column order. Nothing is written."""
-    return kanban_import.preview_text(session, body.text)
+    """Upload Kanban, step 1 from cells copied in Excel and pasted: with the title row, or in
+    MASTER DATA's column order. Nothing is written."""
+    return kanban_upload.read_text(session, body.text)
 
 
 @router.get("/kanban/dropbox", response_model=KanbanDropboxStatus)
@@ -107,18 +115,37 @@ def kanban_dropbox_sync(
     return run
 
 
-@router.post("/kanban/preview-dropbox", response_model=KanbanPreview)
+@router.post("/kanban/preview-dropbox", response_model=KanbanUpload)
 def kanban_preview_dropbox(session: Session = Depends(get_session)) -> dict[str, Any]:
     """Upload Kanban, step 1 from Dropbox (the user, 2026-12-18, like sticker-generator): the
     workbook behind KANBAN_DROPBOX_LINK is downloaded and read like a chosen file. Nothing is
     written."""
-    return kanban_import.preview(session, dropbox_source.fetch())
+    return kanban_upload.read(session, dropbox_source.fetch())
 
 
-@router.post("/kanban", response_model=ProductImportReport)
-def kanban(body: KanbanImportIn, session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Upload Kanban, step 2: the rows confirmed in the pop-up, as sent (all or nothing)."""
-    return kanban_import.import_rows(session, [r.model_dump() for r in body.rows])
+@router.post("/kanban/match", response_model=list[KanbanYarnRow])
+def kanban_match(
+    body: KanbanMatchIn, session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
+    """Upload Kanban, step 1 with a yarn sheet: its rows matched again to the items as they will be
+    once the kanban rows sent are saved. Nothing is written."""
+    return kanban_upload.match(
+        session, [r.model_dump() for r in body.rows], [y.model_dump() for y in body.yarns]
+    )
+
+
+@router.post("/kanban", response_model=KanbanUploadReport)
+def kanban(
+    body: KanbanImportIn,
+    user: SessionUser = Depends(admin_required),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload Kanban, step 2: the rows confirmed in the pop-up, the kanban first and then the yarns
+    of its items (all or nothing). A yarn row writes only its yarns, never the item's line, HARI or
+    qty."""
+    return kanban_upload.save(
+        session, [r.model_dump() for r in body.rows], [y.model_dump() for y in body.yarns], user
+    )
 
 
 @router.post("/standard-minutes", response_model=MinutesImportReport)

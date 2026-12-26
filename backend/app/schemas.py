@@ -3,7 +3,7 @@
 import datetime as dt
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -1324,10 +1324,18 @@ class KanbanRowBase(BaseModel):
     )
 
 
+class KanbanYarn(BaseModel):
+    yarn: str
+    grams: int | None = Field(description="For the item's qty; None when it cannot be read")
+
+
 class KanbanPreviewRow(KanbanRowBase):
     qty: int | None = Field(description="None when the cell is not a whole number of at least 1")
     target_text: str | None = Field(description="HARI as written (shown when it is not a date)")
     exists: bool = Field(description="The barcode is already a job in the system")
+    yarns: list[KanbanYarn] = Field(
+        description="The yarns it has without a yarn sheet: kept from before, or its own columns"
+    )
 
 
 class KanbanPreview(BaseModel):
@@ -1384,8 +1392,74 @@ class KanbanImportRow(KanbanRowBase):
     qty: int = Field(ge=1)
 
 
+class KanbanYarnRow(BaseModel):
+    """A row of the yarn sheet with the kanban item it belongs to. The item's own values once it
+    is found, else the sheet's."""
+
+    row: int = Field(description="The Excel row, or the pasted line")
+    status: Literal["match", "not_found", "check"] = Field(description="Only match is saved")
+    reasons: list[str] = Field(description="Why it cannot be saved")
+    warnings: list[str] = Field(description="Good to know; it is saved all the same")
+    barcode: str | None
+    so_number: str | None
+    product_code: str | None
+    name: str | None = Field(description="The product name as the sheet writes it")
+    style: str | None
+    color: str | None
+    size: str | None
+    qty: int | None
+    line: str | None
+    target_date: dt.date | None
+    yarns: list[KanbanYarn]
+    others: list[str] = Field(description="Materials that are no yarn (not Y...): left out")
+    check_yarn: str | None = Field(description="The sheet's CEK YARN cell, as written")
+    cells: dict[str, str] = Field(description="The cells read, sent back to save the row")
+
+
+class KanbanYarnPreview(BaseModel):
+    source: Literal["file", "paste"]
+    sheet: str
+    other_sheets: list[str] = Field(description="Sheets with yarn columns that were not read")
+    rows: list[KanbanYarnRow]
+
+
+class KanbanUpload(BaseModel):
+    """What a file (or pasted cells) holds, recognised by its columns: at least one of the two."""
+
+    kanban: KanbanPreview | None = Field(description="GENERATE CODE: the kanban")
+    yarn: KanbanYarnPreview | None = Field(description="Bom1 … without GENERATE CODE: the yarns")
+
+
+class KanbanYarnCells(BaseModel):
+    row: int
+    cells: dict[str, str]
+
+
+class KanbanYarnImportRow(KanbanYarnCells):
+    barcode: str
+
+
+class KanbanMatchIn(BaseModel):
+    rows: list[KanbanImportRow] = Field(description="The kanban rows that will be saved")
+    yarns: list[KanbanYarnCells] = Field(min_length=1)
+
+
 class KanbanImportIn(BaseModel):
-    rows: list[KanbanImportRow] = Field(min_length=1)
+    """The kanban rows and the yarn rows of one upload, saved together or not at all."""
+
+    rows: list[KanbanImportRow] = Field(default=[])
+    yarns: list[KanbanYarnImportRow] = Field(default=[])
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if not self.rows and not self.yarns:
+            raise ValueError("Tidak ada baris untuk disimpan")
+        return self
+
+
+class KanbanUploadReport(ProductImportReport):
+    yarns_saved: int = Field(description="Items whose yarns were saved")
+    yarns_replaced: int = Field(description="Of those, items that had yarn data already")
 
 
 class OperatorImportReport(BaseModel):

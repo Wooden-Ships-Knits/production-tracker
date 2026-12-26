@@ -21,6 +21,7 @@ const row = (over: Partial<KanbanPreviewRow> = {}): KanbanPreviewRow => ({
   sku: 'K56C3W323-SOFT APRICOT-S/M',
   note: 'PRE PRODUCE',
   exists: false,
+  yarns: [],
   ...over,
 })
 

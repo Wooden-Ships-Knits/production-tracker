@@ -12,7 +12,8 @@ import csv
 import io
 import re
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from openpyxl import load_workbook
@@ -30,7 +31,8 @@ from app.importer import (
     cell_str,
     channel_of,
 )
-from app.models import Product
+from app.models import KanbanYarn, Product
+from app.yarn_needs import upload_needs
 
 # The sheet to read, in this order; any other sheet only when it has GENERATE CODE.
 SHEETS = ("MASTER DATA", "KANBAN", "DATABARANG")
@@ -79,7 +81,7 @@ def _preview_rows(
 ) -> list[dict[str, Any]]:
     """Rows of a kanban sheet (headers already normalized), read like the product import, plus
     what was written in HARI (so a cell that is not a date can be shown and corrected) and
-    whether the job is already in the system."""
+    whether the job is already in the system, with the yarns it will have."""
     rows: list[dict[str, Any]] = []
     for number, values in numbered:
         if not any(v is not None and str(v).strip() for v in values):
@@ -114,29 +116,43 @@ def _preview_rows(
         )
     codes = sorted({r["barcode"] for r in rows if r["barcode"]})
     existing: set[str] = set()
+    yarns: dict[str, KanbanYarn] = {}
     for start in range(0, len(codes), BATCH):
         chunk = codes[start : start + BATCH]
         existing.update(session.scalars(select(Product.barcode).where(Product.barcode.in_(chunk))))
+        kept = session.scalars(select(KanbanYarn).where(KanbanYarn.barcode.in_(chunk)))
+        yarns.update((k.barcode, k) for k in kept)
     for r in rows:
         r["exists"] = r["barcode"] in existing
+        needs = upload_needs(r, yarns.get(r["barcode"]))
+        r["yarns"] = [{"yarn": name, "grams": grams} for name, grams in needs.items()]
     return rows
 
 
 def preview(session: Session, data: bytes) -> dict[str, Any]:
     """Upload Kanban from a file: the kanban sheet of the workbook (row = Excel row)."""
+    with open_book(data) as wb:
+        return read_book(session, wb)
+
+
+@contextmanager
+def open_book(data: bytes) -> Iterator[Any]:
     try:
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except (zipfile.BadZipFile, OSError, KeyError, ValueError) as exc:
         raise ApiError(422, "unreadable_file", "File bukan Excel yang bisa dibaca") from exc
     try:
-        sheet = _pick_sheet(wb)
-        cells = sheet.iter_rows(values_only=True)
-        names = [_header(h) for h in next(cells, ())]
-        rows = _preview_rows(session, names, enumerate(cells, start=2))
-        title = sheet.title
+        yield wb
     finally:
         wb.close()
-    return {"source": "file", "sheet": title, "rows": rows}
+
+
+def read_book(session: Session, wb: Any) -> dict[str, Any]:
+    sheet = _pick_sheet(wb)
+    cells = sheet.iter_rows(values_only=True)
+    names = [_header(h) for h in next(cells, ())]
+    rows = _preview_rows(session, names, enumerate(cells, start=2))
+    return {"source": "file", "sheet": sheet.title, "rows": rows}
 
 
 def preview_text(session: Session, text: str) -> dict[str, Any]:
@@ -174,8 +190,16 @@ def _text(value: str | None) -> str | None:
 
 
 def import_rows(session: Session, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """`write_rows` alone (the Dropbox sync). Commits."""
+    report = write_rows(session, rows)
+    session.commit()
+    return report
+
+
+def write_rows(session: Session, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The rows the admin confirmed, as sent: a new job is inserted, a known barcode updated.
-    All or nothing: a row the kiosk could not scan, or a barcode twice, refuses the upload."""
+    All or nothing: a row the kiosk could not scan, or a barcode twice, refuses the upload. The
+    caller commits."""
     seen: dict[str, int] = {}
     items: list[dict[str, Any]] = []
     for r in rows:
@@ -228,5 +252,4 @@ def import_rows(session: Session, rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
     report = _upsert_products(session, items, None)
     changes.record(session, "import", what="kanban")
-    session.commit()
     return report

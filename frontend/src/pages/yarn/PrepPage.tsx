@@ -7,7 +7,8 @@ import { ApiError, readApi, yarnApi, type Change, type YarnPrepList, type YarnPr
 import { num } from '../../lib/format.ts'
 import { newScanId } from '../../lib/stationStore.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import { GROUP, GROUPS, groupCounts, hold, isSecondClick, listed, type HeldRow } from '../../lib/yarnPrep.ts'
+import { changesNeeds } from '../../lib/yarn.ts'
+import { EMPTY_TEXT, GROUP, GROUPS, groupCounts, hold, isSecondClick, listed, type HeldRow } from '../../lib/yarnPrep.ts'
 import { daysAgo } from '../report/PeriodFilter.tsx'
 import PrepListCard from './PrepList.tsx'
 import { failText, field, jobText, targetDay } from './yarnText.ts'
@@ -89,7 +90,7 @@ export default function PrepPage() {
   )
   // Given on Penerimaan Benang, or marked on another computer.
   function onChange(change: Change) {
-    if (change.type === 'import' || (change.type === 'yarn' && change.keys.what !== 'scan')) scheduleLoad()
+    if (changesNeeds(change) || (change.type === 'yarn' && change.keys.what !== 'scan')) scheduleLoad()
   }
   useEventStream(readApi.streamUrl(null), { change: onChange, reconnect: scheduleLoad })
 
@@ -239,6 +240,7 @@ export default function PrepPage() {
         <PrepListCard
           rows={rows}
           title={group ? GROUP[group].label : 'Kanban'}
+          empty={EMPTY_TEXT[group ?? 'all']}
           period={`${from} ${to}`}
           loading={loading}
           busy={busy}

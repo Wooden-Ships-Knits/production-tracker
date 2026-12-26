@@ -58,7 +58,8 @@ def preview(client: TestClient, data: bytes) -> dict[str, Any]:
         "/api/admin/import/kanban/preview", files={"file": ("kanban.xlsx", data)}, headers=CSRF
     )
     assert res.status_code == 200, res.text
-    body: dict[str, Any] = res.json()
+    assert res.json()["yarn"] is None
+    body: dict[str, Any] = res.json()["kanban"]
     return body
 
 
@@ -74,7 +75,7 @@ def products() -> dict[str, Any]:
 
 def as_sent(row: dict[str, Any], **changes_: Any) -> dict[str, Any]:
     """A preview row as the pop-up sends it back (without the preview-only fields)."""
-    sent = {k: v for k, v in row.items() if k not in ("target_text", "exists")}
+    sent = {k: v for k, v in row.items() if k not in ("target_text", "exists", "yarns")}
     return {**sent, **changes_}
 
 
@@ -136,6 +137,7 @@ def test_preview_reads_master_data_and_writes_nothing(admin: TestClient) -> None
             "FINISHING": "FAF",
             "SKU": "K56C3W323-SOFT APRICOT-S/M",  # LINE ITEM SKU read as SKU
         },
+        "yarns": [],
         "exists": True,
     }
     assert (rows[1]["target_date"], rows[1]["target_text"], rows[1]["qty"]) == (
@@ -169,7 +171,7 @@ def test_a_file_without_a_kanban_sheet_is_refused(admin: TestClient) -> None:
         headers=CSRF,
     )
     assert res.status_code == 422
-    assert res.json()["error"]["code"] == "no_kanban_sheet"
+    assert res.json()["error"]["code"] == "not_recognised"
     res = admin.post(
         "/api/admin/import/kanban/preview", files={"file": ("x.xlsx", b"not excel")}, headers=CSRF
     )
@@ -204,6 +206,8 @@ def test_import_writes_the_rows_as_corrected(admin: TestClient) -> None:
         "unknown_lines": {"ASTIN": 1},
         "no_target": 0,
         "unreadable_dates": 0,
+        "yarns_saved": 0,
+        "yarns_replaced": 0,
     }
     jobs = products()
     updated = jobs["47428707121"]
@@ -298,7 +302,7 @@ def test_paste_with_the_title_row(admin: TestClient) -> None:
     ]
     res = paste(admin, as_tsv(rows, header=True))
     assert res.status_code == 200, res.text
-    body = res.json()
+    body = res.json()["kanban"]
     assert (body["source"], body["sheet"]) == ("paste", "Tempelan")
     got = body["rows"]
     assert [r["row"] for r in got] == [2, 3, 4]  # as in Excel when copied from row 1
@@ -324,7 +328,7 @@ def test_paste_with_the_title_row(admin: TestClient) -> None:
 def test_paste_without_the_title_row_uses_master_datas_columns(admin: TestClient) -> None:
     res = paste(admin, as_tsv([master_row(47428707121, "11 DES 2026", size=None)], header=False))
     assert res.status_code == 200, res.text
-    (row,) = res.json()["rows"]
+    (row,) = res.json()["kanban"]["rows"]
     assert row["row"] == 1
     assert (row["barcode"], row["style"], row["size"], row["line"]) == (
         "47428707121",
@@ -376,7 +380,7 @@ def test_preview_from_dropbox(admin: TestClient, monkeypatch: pytest.MonkeyPatch
     assert admin.get("/api/admin/import/kanban/dropbox").json()["configured"] is True
     res = admin.post("/api/admin/import/kanban/preview-dropbox", headers=CSRF)
     assert res.status_code == 200, res.text
-    body = res.json()
+    body = res.json()["kanban"]
     assert (body["source"], body["sheet"]) == ("file", "MASTER DATA")
     assert [r["barcode"] for r in body["rows"]] == ["47428707121"]
     assert "dl=1" in asked[-1]

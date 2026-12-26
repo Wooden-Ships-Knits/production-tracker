@@ -3,6 +3,7 @@
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import sqlalchemy as sa
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.clock import now_utc
 from app.db import get_engine
 from app.security import hash_password, hash_token, key_prefix, new_api_key, new_device_token
+from app.yarn_needs import item_of, yarn_columns
 
 STATION_NAMES = ["RAJUT", "SWOTCH", "LINKING", "FINISHING", "EMBRO", "QC", "QC FINAL", "ST5"]
 # The process card a worker at each station scans (master data, migration 0003).
@@ -191,6 +193,23 @@ def make_product(
                 "cells": json.dumps(cells) if cells else None,
             },
         )
+        if yarns := yarn_columns(cells):  # as the import keeps them
+            item = item_of(
+                SimpleNamespace(
+                    so_number=so_number,
+                    product_code=product_code,
+                    style=style,
+                    color=color,
+                    size=None if product_type == "SWATCH" else size,
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO kanban_yarns (barcode, item, cells)"
+                    " VALUES (:b, :i, CAST(:c AS jsonb))"
+                ),
+                {"b": barcode, "i": item, "c": json.dumps(yarns)},
+            )
 
 
 def make_operator(

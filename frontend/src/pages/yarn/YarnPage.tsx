@@ -21,7 +21,7 @@ import { rollUp, type Drop } from '../../lib/dropDown.ts'
 import { num } from '../../lib/format.ts'
 import { newScanId } from '../../lib/stationStore.ts'
 import { useEventStream } from '../../lib/useEventStream.ts'
-import { extraTotal, foldedNote, grams, isComplete, repeatOf, SAME_SCAN_MS, totalsOf } from '../../lib/yarn.ts'
+import { changesNeeds, extraTotal, foldedNote, grams, isComplete, repeatOf, SAME_SCAN_MS, totalsOf } from '../../lib/yarn.ts'
 import { Kpi } from '../report/Card.tsx'
 import PeriodFilter, { daysAgo } from '../report/PeriodFilter.tsx'
 import { useScanner } from '../scan/useScanner.ts'
@@ -71,7 +71,13 @@ export default function YarnPage() {
   const [names, setNames] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirtyState] = useState(false)
+  // The same, read by an answer that was asked for before the typing began.
+  const typing = useRef(false)
+  function setDirty(now: boolean) {
+    typing.current = now
+    setDirtyState(now)
+  }
   // The kanban item on screen. `card` counts up for a fresh form every time one is opened.
   const [open, setOpen] = useState<Opened | null>(null)
   const [card, setCard] = useState(0)
@@ -194,18 +200,30 @@ export default function YarnPage() {
     const mine = ++jobAsked.current
     yarnApi
       .job(shown.job.product.barcode, shown.job.line)
-      .then((job) => mine === jobAsked.current && !leaving.current && showItem({ ...shown, job, drop: null }))
+      .then((job) => mine === jobAsked.current && !leaving.current && !typing.current && showItem({ ...shown, job, drop: null }))
       .catch(() => undefined)
   }
 
   function onChange(change: Change) {
+    // The admin uploaded yarns or the kanban changed: the item on screen may need something else now.
+    if (changesNeeds(change)) {
+      scheduleLoad()
+      reread()
+      return
+    }
     if (change.type !== 'yarn') return
     scheduleLoad()
     if (change.keys.what === 'receipt' && typeof change.keys.barcode === 'string') settle(change.keys.barcode)
     // A scan (this page's own too) changes nothing of the yarns: the form stays as it is.
     if (change.keys.what !== 'scan' && shown && change.keys.barcode === shown.job.product.barcode) reread()
   }
-  useEventStream(readApi.streamUrl(null), { change: onChange, reconnect: scheduleLoad })
+  /** Changes were missed (this tab was behind another one, or the connection was down): the item on screen may be one of
+   * them, so it is read again with the lists. */
+  function catchUp() {
+    scheduleLoad()
+    reread()
+  }
+  useEventStream(readApi.streamUrl(null), { change: onChange, reconnect: catchUp })
 
   /** The barcode of a kanban item, or null (said in a toast). */
   function barcodeOf(raw: string): string | null {

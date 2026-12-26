@@ -294,7 +294,14 @@ export default function ReceiveCard({
                       </td>
                       <td className={`${td} text-right max-sm:col-span-3 max-sm:pl-5 ${row ? '' : 'max-sm:pt-0 max-sm:text-left'}`}>
                         {row && <span className={`${phoneLabel} mb-1 block text-left`}>Diberikan sekarang (g)</span>}
-                        {row ? qtyBox(row) : <span className="font-semibold text-kale-ink">✓ Lengkap</span>}
+                        {row ? (
+                          qtyBox(row)
+                        ) : y.received_g < (y.estimate_g ?? 0) ? (
+                          // Part of it was given, then the kanban became another item: the rest is not asked for.
+                          <span className="font-semibold text-muted">Tidak diminta lagi</span>
+                        ) : (
+                          <span className="font-semibold text-kale-ink">✓ Lengkap</span>
+                        )}
                       </td>
                       <td className="max-sm:hidden" />
                     </tr>

@@ -40,7 +40,7 @@ export function inScope(row: DraftRow, scope: Scope): boolean {
 }
 
 /** Where a row number points: a row of the Excel file, or a line of what was pasted. */
-export const rowName = (source: 'file' | 'paste', n: number) => (source === 'file' ? `baris Excel ${n}` : `baris tempelan ke-${n}`)
+const rowName = (source: 'file' | 'paste', n: number) => (source === 'file' ? `baris Excel ${n}` : `baris tempelan ke-${n}`)
 
 /** What stops a row from being imported, in words; empty when it can go. `twin` is the row of
  * another chosen row with the same barcode. */

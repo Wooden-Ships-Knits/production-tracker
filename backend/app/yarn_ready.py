@@ -14,7 +14,7 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app import changes, yarn
 from app.deps import SessionUser
@@ -42,7 +42,8 @@ def _view(session: Session, product: Product, needs: Needs) -> dict[str, Any]:
         "state": _state(
             ready is not None,
             any(r["cancelled"] is None for r in receipts),
-            any(y["left_g"] for y in yarns),
+            # As the list says it: part given to the item the barcode was before is not all of it.
+            any((y["estimate_g"] or 0) > y["received_g"] for y in yarns),
         ),
     }
 
@@ -63,7 +64,11 @@ def job(session: Session, code: str) -> dict[str, Any]:
 def yarns_of(session: Session, barcodes: list[str]) -> list[dict[str, Any]]:
     """The yarns of a page of the list, which shows them under every row (the user, 2026-12-25).
     A barcode that is no kanban item (any more) is left out."""
-    products = session.scalars(select(Product).where(Product.barcode.in_(barcodes))).all()
+    products = session.scalars(
+        select(Product)
+        .where(Product.barcode.in_(barcodes))
+        .options(selectinload(Product.yarn_sheet))
+    ).all()
     read_ahead(products)
     receipts = yarn.receipts_of(session, [p.barcode for p in products])
     rows = []
@@ -170,14 +175,20 @@ def forget_demo(session: Session, barcode: str) -> int:
 
 # ---- the list --------------------------------------------------------------------------------
 
-# The jobs due in the period and every one waiting for its line, whenever it is due.
+# The jobs due in the period whose kanban carries its yarns (`kanban_yarns`; the user, 2026-12-26:
+# the others come by themselves once the admin uploads them) or that were given yarn already, and
+# every one waiting for its line, whenever it is due.
 _JOBS = """
 SELECT p.barcode, p.so_number, p.style, p.color, p.size, p.qty, p.account, p.note AS stock,
        p.target_date, coalesce(l.code, p.kanban_line) AS line
 FROM products p
 LEFT JOIN lines l ON l.id = p.line_id
 LEFT JOIN yarn_ready_open r ON r.barcode = p.barcode
-WHERE (p.target_date BETWEEN :from AND :to OR r.ready_id IS NOT NULL)
+WHERE (r.ready_id IS NOT NULL
+       OR p.target_date BETWEEN :from AND :to
+          AND (EXISTS (SELECT 1 FROM kanban_yarns y WHERE y.barcode = p.barcode)
+               OR EXISTS (SELECT 1 FROM yarn_active e
+                          WHERE e.barcode = p.barcode AND e.kind = 'RECEIPT')))
   AND (CAST(:line AS integer) IS NULL OR p.line_id = :line)
 ORDER BY p.target_date NULLS LAST, p.so_number, p.style, p.color, p.size, p.barcode
 """
@@ -220,7 +231,11 @@ def listing(
     shown = [item["barcode"] for item in jobs if item["barcode"] in received]
     listed = {
         p.barcode: kanban_needs(p)
-        for p in session.scalars(select(Product).where(Product.barcode.in_(shown)))
+        for p in session.scalars(
+            select(Product)
+            .where(Product.barcode.in_(shown))
+            .options(selectinload(Product.yarn_sheet))
+        )
     }
     rows = []
     for item in jobs:

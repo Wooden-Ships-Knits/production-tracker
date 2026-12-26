@@ -283,14 +283,30 @@ def test_the_yarns_of_a_page_of_the_list(gudang: TestClient) -> None:
 
 def test_the_list_is_the_jobs_due_and_all_that_wait(gudang: TestClient) -> None:
     make_line("VERA", "Vera", [])
-    make_product("1000000024", qty=1, line="VERA")
+    make_product("1000000024", qty=1, line="VERA", cells=BOM)
     due("1000000024", DAY)
-    make_product("1000000025", qty=1)
+    make_product("1000000025", qty=1, cells=BOM)
     due("1000000025", DAY + timedelta(days=30))
     assert [r["barcode"] for r in rows(gudang)] == [JOB, "1000000024"]
     assert [r["barcode"] for r in rows(gudang, line="VERA")] == ["1000000024"]
     mark(gudang, "1000000025")
     assert [r["barcode"] for r in rows(gudang)] == [JOB, "1000000024", "1000000025"]
+
+
+def test_a_job_without_yarn_data_waits_for_its_upload(gudang: TestClient) -> None:
+    """The user, 2026-12-26: only kanban with yarn data. One marked or given yarn stays listed."""
+    make_product("1000000024", qty=1, cells={"QTY": "1", "PRODUCT: BOM1 GAVE/EXTRA": "0"})
+    due("1000000024", DAY)
+    assert [r["barcode"] for r in rows(gudang)] == [JOB]
+    ready = mark(gudang, "1000000024").json()["ready"]["ready_id"]
+    assert [r["barcode"] for r in rows(gudang)] == [JOB, "1000000024"]
+    undo(gudang, ready)
+    assert [r["barcode"] for r in rows(gudang)] == [JOB]
+    # Its barcode is still given yarn on Penerimaan Benang.
+    given = receive(gudang, item(NAVY, 100, 200), barcode="1000000024").json()
+    assert [(r["barcode"], r["state"]) for r in rows(gudang)][1:] == [("1000000024", "partial")]
+    cancel(gudang, given["receipts"][0]["entry_id"])
+    assert [r["barcode"] for r in rows(gudang)] == [JOB]
 
 
 def test_a_mark_follows_the_job_to_its_line_of_now(gudang: TestClient) -> None:

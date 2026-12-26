@@ -4,8 +4,11 @@ warehouse, the item shows its yarns at once (app/yarn.py).
 It is the product's bill of materials (BOM): numbered pairs of a material and its kilograms. Read
 from the first place that has it, never guessed:
 
-1. the item's own kanban row (`products.kanban_cells`), when the sheet carries MASTER KANBAN's
-   columns: 'Product: Bom1 Gave/Extra' the material, 'Bom1Ttl' the kilograms for the row's qty;
+1. the item's own kanban: the columns 'Product: Bom1 Gave/Extra' (the material) and 'Bom1Ttl' (the
+   kilograms for the row's qty), uploaded by the admin (app/kanban_yarn.py) or carried by the
+   kanban sheet itself. Kept in `kanban_yarns` (migration 0044), which a later kanban upload
+   without them leaves alone. Only for the item it was written for: once its barcode holds another
+   SO, product, colour or size it is not read (`STALE`), its qty may change;
 2. Salesforce's BOM of the item's SKU: salesforce.product_detail `bomN__c` / `bomNqty__c`, the
    kilograms of ONE garment, times the item's qty. The same read-only copy as FCL / AIR
    (app/sf_shipping.py, `SALESFORCE_DATABASE_URL`; the role also needs SELECT on
@@ -22,26 +25,32 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
-from app.models import Product
+from app.models import KanbanYarn, Product, YarnItemNeed
 
 log = logging.getLogger(__name__)
 
 KANBAN = "KANBAN"
 SALESFORCE = "SALESFORCE"
+STALE = "Isi kanban ini berubah, data benangnya perlu diupload ulang"
 
 CONNECT_TIMEOUT_SECONDS = 4
 KEEP_SECONDS = 600  # a BOM read stays this long
 RETRY_SECONDS = 30  # after a failed read the next scans do not wait for another one
 KEEP_SKUS = 2000
+KEEP_BATCH = 500  # rows per upsert of the kanban's own yarn columns
 
 _YARN = re.compile(r"Y[A-Z]{1,3}\b")
 _KANBAN_NAME = re.compile(r"(?:PRODUCT: ?)?BOM ?(\d+)(?: GAVE/EXTRA)?")
@@ -74,6 +83,11 @@ class Needs:
     source: str | None = None  # KANBAN or SALESFORCE; None = no list was found
     problem: str | None = None  # why not, for the leader
 
+    @property
+    def outdated(self) -> bool:
+        """The barcode holds another item than its yarns were uploaded (and given) for."""
+        return self.problem == STALE
+
 
 def _number(value: Any) -> Decimal | None:
     """'0,24' and '0.24' are one number; an empty cell, text or a zero is none."""
@@ -97,10 +111,142 @@ def _name(value: Any) -> str:
     return name if re.search(r"[A-Z]", name) and not name.startswith("#") else ""
 
 
+def is_bom_title(title: str) -> bool:
+    """A material or total column of the kanban (its title as `importer._header` writes it)."""
+    return bool(_KANBAN_NAME.fullmatch(title) or _KANBAN_TOTAL.fullmatch(title))
+
+
+def unnamed_totals(cells: Mapping[str, str]) -> list[str]:
+    """The totals above zero whose material has no name."""
+    named = {int(m[1]) for t, v in cells.items() if (m := _KANBAN_NAME.fullmatch(t)) and _name(v)}
+    return [
+        title
+        for title, value in cells.items()
+        if (m := _KANBAN_TOTAL.fullmatch(title)) and int(m[1]) not in named and _number(value)
+    ]
+
+
+def yarn_columns(cells: Mapping[str, str] | None) -> dict[str, str] | None:
+    """A kanban row's Bom columns and its QTY; None when they name no yarn."""
+    found = {title: value for title, value in (cells or {}).items() if is_bom_title(title)}
+    if not any(_KANBAN_NAME.fullmatch(t) and _YARN.match(_name(v)) for t, v in found.items()):
+        return None
+    qty = (cells or {}).get("QTY")
+    return found | ({"QTY": qty} if qty else {})
+
+
+def _plain(value: str | None) -> str:
+    return " ".join((value or "").split()).upper()
+
+
+def item_of(product: Any) -> str:
+    """What the item is, apart from its qty: SO (last five digits), product code, style, colour and
+    size. The same text as migration 0044 writes."""
+    found = re.search(r"(\d+)\D*$", product.so_number or "")
+    so = (found[1].lstrip("0") if found else "") or _plain(product.so_number)
+    parts = (product.product_code, product.style, product.color, product.size)
+    return "|".join([("0000" + so)[-5:], *map(_plain, parts)])
+
+
+def keep(session: Session, sheets: Mapping[str, Mapping[str, str]], actor: str | None) -> None:
+    """The yarn columns per barcode, over what was kept, for the item the barcode is now. A kanban
+    sheet that carries them (actor None) never replaces what the admin uploaded for
+    the same item."""
+    codes = list(sheets)
+    for start in range(0, len(codes), KEEP_BATCH):
+        now = session.execute(
+            select(
+                Product.barcode,
+                Product.so_number,
+                Product.product_code,
+                Product.style,
+                Product.color,
+                Product.size,
+            ).where(Product.barcode.in_(codes[start : start + KEEP_BATCH]))
+        )
+        rows = [
+            {
+                "barcode": p.barcode,
+                "item": item_of(p),
+                "cells": dict(sheets[p.barcode]),
+                "actor": actor,
+            }
+            for p in now
+        ]
+        if not rows:
+            continue
+        stmt = insert(KanbanYarn).values(rows)
+        same_item = KanbanYarn.item == stmt.excluded.item
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[KanbanYarn.barcode],
+                set_={
+                    "item": stmt.excluded.item,
+                    "cells": stmt.excluded.cells,
+                    "actor": stmt.excluded.actor,
+                    "updated_at": func.now(),
+                },
+                where=KanbanYarn.actor.is_(None) | ~same_item if actor is None else None,
+            )
+        )
+
+
+def remember(session: Session, barcode: str, yarns: Mapping[str, int | None]) -> None:
+    """Keep the item's list for the lists of many items, which never ask Salesforce."""
+    session.execute(delete(YarnItemNeed).where(YarnItemNeed.barcode == barcode))
+    session.add_all(
+        YarnItemNeed(barcode=barcode, yarn=name, estimate_g=grams) for name, grams in yarns.items()
+    )
+    session.flush()
+
+
+def follow_items(session: Session, barcodes: Sequence[str]) -> None:
+    """After a kanban upload: what is remembered of these items (`yarn_item_needs`) follows their
+    new qty, and goes when the barcode holds another item now. Lists of Salesforce are read again
+    when the item is scanned."""
+    remembered: dict[str, dict[str, int | None]] = {}
+    for start in range(0, len(barcodes), KEEP_BATCH):
+        for need in session.scalars(
+            select(YarnItemNeed).where(
+                YarnItemNeed.barcode.in_(barcodes[start : start + KEEP_BATCH])
+            )
+        ):
+            remembered.setdefault(need.barcode, {})[need.yarn] = need.estimate_g
+    if not remembered:
+        return
+    products = session.scalars(
+        select(Product)
+        .where(Product.barcode.in_(sorted(remembered)))
+        .order_by(Product.barcode)
+        .options(selectinload(Product.yarn_sheet))
+        .execution_options(populate_existing=True)
+    ).all()
+    for product in products:
+        yarns = kanban_needs(product)
+        if product.yarn_sheet is not None and yarns != remembered[product.barcode]:
+            lock(session, product.barcode)
+            remember(session, product.barcode, yarns)
+
+
+def lock(session: Session, barcode: str) -> None:
+    """One writer per item's yarn (`yarn.lock_item`)."""
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"yarn:{barcode}"})
+
+
+def _stale(product: Product) -> bool:
+    """Its yarn data was uploaded for another item than the barcode holds now."""
+    sheet = product.yarn_sheet
+    return sheet is not None and sheet.item != item_of(product)
+
+
 def _from_cells(product: Product) -> Bom:
-    """The BOM columns of the item's kanban row; its totals are for the row's qty, so an item whose
+    """The BOM columns of the item's kanban; its totals are for the row's qty, so an item whose
     qty was changed since takes its share."""
-    cells: Mapping[str, str] = product.kanban_cells or {}
+    sheet = None if _stale(product) else product.yarn_sheet
+    return _bom_of(sheet.cells if sheet else product.kanban_cells or {}, product.qty)
+
+
+def _bom_of(cells: Mapping[str, str], qty: int | None) -> Bom:
     names: dict[int, str] = {}
     totals: dict[int, Decimal] = {}
     for title, value in cells.items():
@@ -108,8 +254,8 @@ def _from_cells(product: Product) -> Bom:
             names.setdefault(int(found[1]), _name(value))
         elif (found := _KANBAN_TOTAL.fullmatch(title)) and (total := _number(value)) is not None:
             totals.setdefault(int(found[1]), total)
-    row_qty = _number(cells.get("QTY")) or Decimal(product.qty)
-    share = Decimal(product.qty) / row_qty
+    row_qty = _number(cells.get("QTY"))
+    share = Decimal(qty) / row_qty if qty and row_qty else Decimal(1)
     return [(names[n], totals[n] * share if n in totals else None) for n in sorted(names)]
 
 
@@ -234,9 +380,25 @@ def read_ahead(products: Iterable[Product]) -> None:
             _read_and_keep(new)
 
 
+def cells_needs(cells: Mapping[str, str], qty: int | None = None) -> Needs:
+    """What a kanban row's own columns say, for `qty` pieces (None = for the row's qty)."""
+    return _needs(_bom_of(cells, qty), KANBAN)
+
+
 def kanban_needs(product: Product) -> dict[str, int | None]:
     """The yarns its kanban row itself lists, for a list of many items: never asks Salesforce."""
     return _needs(_from_cells(product), KANBAN).yarns
+
+
+def upload_needs(row: Mapping[str, Any], kept: KanbanYarn | None) -> dict[str, int | None]:
+    """The yarns a kanban row has once it is uploaded: what is kept for the same item, else the
+    row's own columns (as `keep` decides)."""
+    own = yarn_columns(row["cells"])
+    if kept is None and own is None:
+        return {}
+    same = kept is not None and kept.item == item_of(SimpleNamespace(**row))
+    cells = kept.cells if kept is not None and same and (kept.actor or own is None) else own
+    return _needs(_bom_of(cells or {}, row["qty"]), KANBAN).yarns
 
 
 def needs_of(product: Product) -> Needs:
@@ -244,6 +406,8 @@ def needs_of(product: Product) -> Needs:
     bom = _from_cells(product)
     if bom:
         return _needs(bom, KANBAN)
+    if _stale(product):
+        return Needs(problem=STALE)
     if not get_settings().salesforce_database_url.strip():
         return Needs(problem="Kanban barang ini tidak berisi data benang")
     sku = _sku(product)

@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useEffectEvent, useState } from 'react'
 import ExportButton from '../../components/ExportButton.tsx'
 import { panel, panelBody, panelHeader, panelThead, panelTitle } from '../../components/panel.ts'
+import YarnColorBox from '../../components/YarnColorBox.tsx'
 import { usePagination } from '../../components/usePagination.tsx'
 import { yarnApi, type YarnJobYarn, type YarnPrepRow, type YarnPrepYarns } from '../../lib/api.ts'
 import { excelFileName, factoryToday, sheet } from '../../lib/excel.ts'
 import { hhmm, num, shortSo } from '../../lib/format.ts'
 import { grams } from '../../lib/yarn.ts'
-import { paleOf, textOn, yarnLook } from '../../lib/yarnColor.ts'
 import { GROUP, groupOf, listedAs, NO_LIST, readyTotal, readyYarns, stateText, type PrepRow } from '../../lib/yarnPrep.ts'
 import { StockText } from '../scan/ShipInfo.tsx'
 import { FilterSummary } from '../scan/ColumnFilter.tsx'
@@ -123,30 +123,12 @@ const amounts = (y: YarnJobYarn) =>
     .filter(Boolean)
     .join(', ')
 
-/** One yarn: the whole box in the yarn's colour, the colour's name bold and a step larger (the user, 2026-12-25). Given
- * already is a pale tint with ✓. A colour the list does not have (`lib/yarnColor.ts`) is a dashed box, so it is not
- * taken for a white yarn. */
-function YarnBox({ yarn: y }: { yarn: YarnJobYarn }) {
-  const { before, color, after, hex } = yarnLook(y.yarn)
-  const given = y.left_g === 0
-  const fill = hex && (given ? paleOf(hex) : hex)
-  return (
-    <li
-      title={`${amounts(y)}${hex ? '' : '. Warnanya belum ada di daftar warna'}`}
-      style={fill ? { backgroundColor: fill, color: textOn(fill) } : undefined}
-      className={`flex w-76 max-w-full items-baseline justify-between gap-3 rounded-lg border px-2.5 py-1 max-sm:w-full ${given ? 'border-line-strong' : 'border-muted'} ${hex ? '' : 'border-dashed bg-paper'}`}
-    >
-      <span className="min-w-0 break-words">
-        {before}
-        <span className={`text-body-lg ${given ? '' : 'font-bold'}`}>{color}</span>
-        {after}
-      </span>
-      <span className="shrink-0 whitespace-nowrap tabular-nums">
-        <Amount yarn={y} />
-      </span>
-    </li>
-  )
-}
+/** One yarn of the item: given already is a pale tint with ✓. */
+const YarnBox = ({ yarn: y }: { yarn: YarnJobYarn }) => (
+  <YarnColorBox name={y.yarn} title={amounts(y)} pale={y.left_g === 0} className="w-76 max-sm:w-full">
+    <Amount yarn={y} />
+  </YarnColorBox>
+)
 
 /** The item's yarns, one small box each, side by side (one under the other on a phone), without a label in front (the
  * user, 2026-12-25). */
@@ -177,6 +159,7 @@ function Yarns({ job, failed }: { job: YarnPrepYarns | undefined; failed: boolea
 export default function PrepList({
   rows: all,
   title,
+  empty,
   period,
   loading,
   busy,
@@ -186,6 +169,8 @@ export default function PrepList({
   rows: PrepRow[]
   /** "Kanban", or the state chosen above. */
   title: string
+  /** Said when there is no row at all. */
+  empty: string
   period: string
   loading: boolean
   /** The item whose mark is being saved. */
@@ -222,7 +207,7 @@ export default function PrepList({
         />
       </header>
       {all.length === 0 ? (
-        <p className={`${panelBody} text-body-lg text-muted`}>{loading ? 'Memuat kanban…' : 'Tidak ada kanban di pilihan ini.'}</p>
+        <p className={`${panelBody} text-body-lg text-muted`}>{loading ? 'Memuat kanban…' : empty}</p>
       ) : (
         <>
           {problem && (

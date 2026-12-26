@@ -229,3 +229,9 @@ export function totalsOf(rows: Pick<YarnRow, 'estimate_g' | 'received_g' | 'left
 /** The grams of a list of Tambah benang, without the cancelled ones. */
 export const extraTotal = (rows: Pick<YarnExtraRow, 'qty_g' | 'cancelled'>[]) =>
   rows.reduce((sum, r) => sum + (r.cancelled ? 0 : r.qty_g), 0)
+
+const NEEDS_IMPORTS = ['kanban', 'kanban_yarn', 'kanban_prune', 'products']
+/** An upload that changes which items there are or the yarn they need (Upload Kanban, the Dropbox sync), not the
+ * other imports (the shipment feeds are read every few minutes). */
+export const changesNeeds = (change: { type: string; keys: Record<string, unknown> }) =>
+  change.type === 'import' && NEEDS_IMPORTS.includes(String(change.keys.what))

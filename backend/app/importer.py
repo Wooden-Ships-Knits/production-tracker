@@ -22,6 +22,8 @@ from app.master_data import kanban_line_text, line_code_of
 from app.models import Line, Operator, ProcessProgress, Product, ScanEvent
 from app.progress import Counts, add_to_lane, load_lanes, load_progress
 from app.routing import load_route
+from app.yarn_needs import follow_items, yarn_columns
+from app.yarn_needs import keep as keep_yarns
 
 BATCH = 500
 
@@ -382,6 +384,10 @@ def _upsert_products(
             },
         )
         session.execute(stmt)
+    # The yarn columns are kept apart: the next upload without them does not erase them.
+    yarns = {v["barcode"]: yarn_columns(v["kanban_cells"]) for v in values}
+    keep_yarns(session, {code: cells for code, cells in yarns.items() if cells}, None)
+    follow_items(session, codes)
     return {
         "inserted": len(codes) - len(existing),
         "updated": len(existing),
